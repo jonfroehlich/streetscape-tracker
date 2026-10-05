@@ -623,7 +623,7 @@ So the raise proceeds in stages, both channels together, with the forum delibera
 | Stage | `max_requests_per_minute` | `daily_request_budget` (each channel) | First UTC night (`--since`) | Gate to the next stage |
 |---|---|---|---|---|
 | 0 | 30 | 4,000 | — | |
-| **1 (current)** | **60** | **8,000** | *the first night after the deploy — fill in when it goes live* | **7 consecutive clean qualifying nights** under the gate rule below |
+| **1 (current)** | **60** | **8,000** | **2026-10-05** (deployed `e32584d` 2026-10-04 11:18 PDT) | **7 consecutive clean qualifying nights** under the gate rule below |
 | 2 | 90 | 12,000 | | another 7, same rule |
 
 The fourth column is a DEPLOY fact, not a merge fact, so the repo cannot derive it: whoever deploys a stage writes its first UTC night here, and it is the `--since` the gate check below is run with.
