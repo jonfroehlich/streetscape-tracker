@@ -449,14 +449,15 @@ The 90-day cycle therefore fits on paper with almost no headroom: the backlog ca
 **Falsifier for the sizing:** watch the Mapillary due backlog over the three-week Stage 1 window; if it grows week over week, the pool is too small for the rest schedule, independent of whether the blocks stop.
 Watch beside it **the size of the Mapillary-only-due population**: cities due on `mapillary` or `mapillary_streets` but not on `gsv`.
 A rest night still collects the gsv half of a city due on gsv and Mapillary, which leaves its Mapillary half in exactly that population — the STRANDED tier, reached only through the bounded `[schedule].opt_in_cities_per_day` reservation or when the city is next gsv-due, about one cycle (~83 days) later.
-Read it on a Thursday, after the Wednesday rest: `run-due --dry-run` builds the night's slate and logs `N of M cities not due on gsv are inside tonight's ...-city cap`.
+Read it on the night after a rest (a Monday, after the Sunday rest, since step 3; a Thursday before it): `run-due --dry-run` builds the night's slate and logs `N of M cities not due on gsv are inside tonight's ...-city cap`.
 **M is a noisy proxy, not that population**: in code it is every city not due on gsv, so it also counts the gsv-excluded cities (#301) and the cities due only on the KartaView or Panoramax opt-in channels.
 Read its week-over-week trend, not its level; if it grows while those enrolments and exclusions stand still, rest nights are deferring Mapillary by a cycle rather than by a night.
 The dry run does not split M by channel: its per-city rows list each previewed city's due channels, so the Mapillary-only cities inside tonight's cap are the rows naming only `mapillary`/`mapillary_streets`, and the ones past the cap are not shown.
 **Falsifier:** blocks continue at ≤ 1,200/night with two rest nights a week → volume and daily presence are not the inputs. Clean for three weeks → step up at most 25% a week, one knob at a time.
 
 **Rest nights (`rest_weekdays = ["Wed", "Sun"]`):** two nights a week with zero Mapillary presence, on the run's UTC snapshot date, while every other channel runs.
-A Mapillary-only rest, by the Maintainer's choice, so a rested city's Mapillary snapshot lands on a later night than its GSV one; the alternative (rest every channel through the timer) keeps pairing and costs GSV two nights a week.
+Since step 3 was taken first (below) it is one night, `["Sun"]`.
+A Mapillary-only rest, by the Maintainer's choice, so a rested city's Mapillary snapshot lands on a later night than its GSV one; the alternative (rest every channel through the timer) keeps pairing and would have cost GSV two nights a week (one since step 3).
 A rest night is a standing hold, not a refusal: no alert, no breaker trip, no failure, and the cities stay due.
 **Staying due is not leading the queue**: a city due on gsv and Mapillary still collects gsv on a rest night, so its held Mapillary channels re-enter through the stranded (Mapillary-only-due) tier — the bounded opt-in reservation — not at the head of the next night's queue (see the sizing falsifier above).
 Holds bind scheduler commands only (`run-due`, its `--limit` catch-ups, `assess-city`); a collector run directly (`streetscape_tracker.py` or `streetscape_street_analyzer.collect` with `--provider mapillary`) ignores them, so check `scheduler status` before one.
@@ -542,6 +543,7 @@ Mapillary's API documentation and forum were re-read for this stage on 2026-10-2
 1. pool 1,200 → 1,500 and the fill ceiling 600 → 750 together (one number's two faces), with the daily budgets scaled so the pool stays the binding term;
 2. pool 1,875, fill ceiling 940;
 3. only then the rest schedule (drop Wednesday, keep Sunday), because that tests a different axis (presence days) and must not share a step with volume.
+   **Taken first, decided 2026-11-26**, under the third revert trigger below; see "Step 3 first", which records the deploy date once it happens.
 
 Each step is +25% and one knob at a time.
 **Revert triggers, mechanical:**
@@ -642,12 +644,13 @@ Assuming every later active night is a design night, the rest nights stay Wednes
 | 2026-10-28 | the `opt_in_cities_per_day` 10 → 20 step's merge date (first night under it 10-29 at the earliest; the counts are unchanged since 10-28 was a rest night) ("`--since` at a step's first night"; "the 15 nights since the previous step") | 8 of 16 | **Tue 2026-12-22** |
 | 2026-10-22 | Stage 1's first night | 9 of 21 (10-27 finished at 374) | about **Tue 2027-01-12** |
 
-The 12-22 and 01-12 dates assume Wednesday and Sunday rests and are superseded once step 3 deploys ([#485](https://github.com/jonfroehlich/streetscape-tracker/pull/485)): a Wednesday then becomes an active night, and, since the staged schedule takes a step only once the criterion holds for the 15 nights since the previous step, each later volume step counts its own nights from step 3's first night.
+The 12-22 and 01-12 dates assume Wednesday and Sunday rests and are superseded once step 3 deploys ([#485](https://github.com/jonfroehlich/streetscape-tracker/pull/485)): a Wednesday then becomes an active night, and, since the staged schedule takes a step only once the criterion holds for the 15 nights since the previous step, the next volume step (step 1) counts its nights from step 3's first night, and step 2 from step 1's.
 
-**The choice is the operator's, and this read-out does not edit the criterion.**
+**The choice is the Maintainer's, and this read-out does not edit the criterion.**
 The file's literal text favours 10-28: the staged schedule says a step is taken once the criterion "holds for the 15 nights since the previous step", and the previous step was `opt_in_cities_per_day` 10 → 20, merged 10-28 (first night under it 10-29 at the earliest; the counts are unchanged since 10-28 was a rest night).
 Choosing 11-09 means reading "the clock starts only at the design volume" over that sentence, and should come with an amendment here that settles the conflict.
 Starting the window on the first design night also makes its ratio 100% by construction, so at 11-09 the 80% clause tests nothing until a later night falls short.
+**Settled 2026-11-29 for step 3: the Maintainer chose 11-09** ("Step 3 first" below records the amendment); the report read `criterion met: yes` on 11-28, the date the table forecast.
 
 ### The open 0-walk question: un-paired clocks
 
@@ -726,12 +729,80 @@ Two things were recorded here on 2026-11-19 and deliberately left unresolved:
 
 - The staged schedule above orders step 3 (drop the Wednesday rest) after two volume steps, while its third revert trigger sends a growing backlog **straight to step 3**.
   With the inflow above, that trigger will very likely fire on inflow alone, so the order had to be settled before it did.
-  It was decided on 2026-11-26 in [#485](https://github.com/jonfroehlich/streetscape-tracker/pull/485) (open; its merge is gated on the 11-28 night): step 3 first (issue [#444](https://github.com/jonfroehlich/streetscape-tracker/issues/444)).
+  It was decided on 2026-11-26 in [#485](https://github.com/jonfroehlich/streetscape-tracker/pull/485) (its merge gated on the criterion, which the 11-28 night met): step 3 first (issue [#444](https://github.com/jonfroehlich/streetscape-tracker/issues/444)).
 - Dropping Wednesday makes Monday through Saturday **six consecutive active nights**, the run length that preceded the October blocks (they began on the sixth consecutive fill night) and blocks 2 and 3 in August (n = 2 at best).
 
 When a volume step is taken, the grid channel's daily budget must rise **above** the new pool, not to it: today `[providers.mapillary].daily_request_budget` is 1,500, so step 1's 1,500 pool would tie it, and on a tie the launch names the channel budget as the governing term rather than the pool (`_combine_remainder` takes the pool only when it is strictly smaller).
 Step 2's 1,875 pool also exceeds `[providers.mapillary_streets].daily_request_budget` (1,750), so at step 2 both channel budgets have to move.
 Re-reading Mapillary's docs and forum belongs to that step's own PR at deploy time, per this file's opening rule; this read-out changes nothing about how, how often or how much we ask.
+
+## Step 3 first: Wednesday is no longer a rest night (issue #444, decided 2026-11-26)
+
+`[hosts.mapillary_tiles].rest_weekdays` goes from `["Wed", "Sun"]` to **`["Sun"]`** on prod.
+Nothing else moves: the 1,200 pool, the 600 fill ceiling, both daily budgets, the 36 h cooldown and 40/min at CV 0.6 are unchanged, so each Mapillary night keeps exactly the shape that has run clean.
+What changes is the number of active nights: five a week becomes six, about **+20%** weekly volume (6,000 → 7,200 at a full pool).
+
+**Why step 3 and not step 1.**
+The staged schedule above puts the volume steps first, and its third revert trigger says when to reorder them: a growing Mapillary-only-due backlog means the pool is too small for the rest schedule, and the next step is step 3 rather than a volume step.
+Read from prod on 2026-11-26 with `scripts/mapillary_night_report.py --since 2026-11-09`:
+
+- **The pool binds on 12 of 13 active nights.** All 13 active nights from 11-09 to 11-26 served at the design point: 12 served exactly 1,200 and deferred work, and 11-10 served 1,058 with no deferral.
+- **Nothing pushed back.** 0 tile-CDN rows in `host_refusals`, and 0 429, 0 5xx and 0 3xx in the summed tile statuses of every one of those nights.
+  All 7 `host_refusals` rows on prod are Overpass's.
+- **The work left over grows.** Launches deferred for the rolling pool, per active night: 32, 0, 107, 93, 74, 99, 88, 128, 127, 90, 155, 162, 273.
+  By week of active nights that is a mean of about 61 (11-09..11-14), 106 (11-16..11-21) and 197 (11-23..11-26, three nights).
+  On the active nights among the last five (11-22..11-26), the `Done:` lines' "mapillary N due not attempted" read 44, 49 and 105 (11-23, 11-24, 11-26), and `mapillary_streets` read 112, 115 and 174.
+  The rest nights among them (11-22 Sun, 11-25 Wed) are left out, because a hold leaves every due pair unattempted whatever the pool.
+- **The backlog is about eight full nights.** The Mapillary-only-due population is 176 cities (105 grid-due, 71 walk-only), priced at ≤ 9,258 requests.
+  That is one reading: the trigger's own metric is that population growing week over week, and the script reads it only for the current night.
+  The backward rebuild in the Stage 1 read-out above can read it back (104 on 11-12, 100 on 11-19), and 176 on 11-26 supersedes that read-out's "flat"; the rest of the growth evidence here is the deferrals and the due-not-attempted counts.
+
+**This is not the clean case the trigger describes.**
+It asks for growth "while enrolments stand still", and they did not: tranche 3 was enabled from 2026-11-06 and the five Wisconsin towns of tranche 4 on 2026-11-25.
+Some of the growth is cities we added on purpose, and this read cannot say how much.
+The step is taken anyway because it is the smaller change of the two candidates.
+A volume step changes every Mapillary night, while this one adds a night whose shape the last 13 nights have already measured.
+
+**What it does change: the longest run of consecutive Mapillary nights goes from 3 (Thu–Sat) to 6 (Mon–Sat).**
+Any single rest night a week allows a run of 6, so this is inherent to step 3, not to the choice of Sunday.
+It matters because of the October diagnosis above: the blocks began on the sixth back-to-back ~2k-request night (H1, presence days).
+The case that 6 nights at today's volume differ from the October runs is volume, not presence.
+The blocked onsets sat at 1,631–2,287 in the rolling 24 h, against today's 1,200 pool.
+Presence on the 13 design nights was 0.9–10.2 h, overlapping the October nights' at both ends (2.6–8.8 h on the clean fill nights 10-05..10-09 that led into the blocks, as the Stage 1 read-out above corrects; 6–9 h in the diagnosis above), so presence is not what separates them.
+In favour of trying: #292's window ran eleven consecutive nights (2026-08-30..09-09) clean, with a recorded high of 2,260 combined, so a run of consecutive nights alone has not been enough to trigger a block.
+**The H1 signature to watch for is a refusal late in a run**: a tile-CDN `refused` row on a Friday or Saturday (the 5th or 6th consecutive night), above all in the first two weeks.
+The revert puts the longest run back to 3, and the 36 h cooldown holds the host meanwhile.
+
+**The Stage 1 clock, at the time of the decision.**
+The clock is read `--since 2026-11-09`, not from the last Mapillary step (`opt_in_cities_per_day` 10 → 20, [#455](https://github.com/jonfroehlich/streetscape-tracker/pull/455), merged 2026-10-28 14:11 UTC after that night began, so its first night was 10-29 at the earliest), because the criterion above starts it only at the design volume, and 11-09 is the first night since that step to serve the full pool.
+From 10-28 the report reads 13 of 21 active nights at the design point, and that cumulative ratio would not reach 4 in 5 for about 19 more design nights.
+**This relaxes the rule above** ("run the script with `--since` at a step's first night", and 15 nights "since the previous step"), which taken literally means 10-28.
+The heading of the criterion ("the clock starts only at the design volume") supports reading from 11-09, but which reading governs is the Maintainer's call, not a mechanical result.
+**Settled 2026-11-29 by the Maintainer: for this step the clock reads from 11-09.**
+This is the amendment the Stage 1 read-out above asks for.
+It accepts that a window starting on the first design night makes the 80% clause vacuous at the start; what the 15 nights test is refusals and 429/5xx at the full pool, and the nights before 11-09 served less, so they cannot test that.
+The conflict arises only when a step's first nights run below the design volume, so it should not recur for the next volume step, which counts from step 3's first night, as long as the pool still binds.
+On 2026-11-26 the report read 13 of 13 active nights at the design point, 0 refusals, 0 429/5xx/3xx, `criterion met: no`, because 15 design nights are required.
+**Read on 2026-11-28 after that night's `run-due` finished: 15 of 15 active nights at the design point, 0 refusals, 0 429/5xx, 0 3xx, `criterion met: yes`.**
+**Deploy only once `scripts/mapillary_night_report.py --since 2026-11-09` reads `criterion met: yes`**, which it did after the 11-28 night; deployed by Tuesday 2026-12-01, the first un-rested Wednesday is 2026-12-02.
+A config change reaches prod with whatever deploy comes next, since `config/scheduler.makelab1.toml` is tracked, so do not merge this before then either.
+
+**Re-read before deploying, as this file's opening rule requires**, on 2026-11-26 through a web fetcher, never from a collecting host.
+The documentation's tile figure is unchanged: 50,000 requests a day, "(not per minute)", and status code 4xx on excess.
+It still says nothing on 429, `Retry-After`, `User-Agent` or IP blocking.
+The rate-limits section was read through the fetcher's summary, not verbatim.
+Thread 10644 still ends at this project's 2026-08-28 question, with no reply.
+No forum thread between 10-27 and 11-26 is about tile limits, IP blocks or login redirects.
+"Inconsistent API error states" (10-28) is about the Graph API's `ids=` batching, and the "Maps 2.0" thread is about map layers, not the tile API.
+
+**Revert triggers:** the first two above are unchanged; the third is spent by this step, and the falsifier below replaces it.
+A tile-CDN `refused` row puts `rest_weekdays` back to `["Wed", "Sun"]` in the next PR, and six consecutive active nights become the recorded ceiling.
+Volume steps 1 and 2 stay where they were: step 1 needs 15 design nights after this step, and step 2 needs 15 after step 1, and they never share a step with it.
+**Falsifier for this step:** if the weekly mean of the per-night pool deferrals keeps rising across three weeks at six nights, the extra night was not enough, and the next move is step 1.
+Compare weekly means, not first and last nights: dropping the Wednesday rest removes one post-rest night a week, the highest-deferral kind (11-26 read 273), so a single night can fall mechanically.
+Enrolments will not stand still in that window either: Duluth and the 25-place European tranche are registered disabled and are expected to be enabled night by night.
+So read the deferrals beside the enabling dates, and count only a rise across a week in which nothing new was enabled.
+If the three weeks contain no such week, extend the window until they hold two, rather than reading the falsifier on confounded weeks.
 
 ## Per-IP hosts and the cross-process host lock (issue #208)
 
