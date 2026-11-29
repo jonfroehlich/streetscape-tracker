@@ -646,9 +646,10 @@ Assuming every later active night is a design night, the rest nights stay Wednes
 
 The 12-22 and 01-12 dates assume Wednesday and Sunday rests and are superseded once step 3 deploys ([#485](https://github.com/jonfroehlich/streetscape-tracker/pull/485)): a Wednesday then becomes an active night, and, since the staged schedule takes a step only once the criterion holds for the 15 nights since the previous step, each later volume step counts its own nights from step 3's first night.
 
-**The choice is the operator's, and this read-out does not edit the criterion.**
+**The choice is the Maintainer's, and this read-out does not edit the criterion.**
 The file's literal text favours 10-28: the staged schedule says a step is taken once the criterion "holds for the 15 nights since the previous step", and the previous step was `opt_in_cities_per_day` 10 → 20, merged 10-28 (first night under it 10-29 at the earliest; the counts are unchanged since 10-28 was a rest night).
 Choosing 11-09 means reading "the clock starts only at the design volume" over that sentence, and should come with an amendment here that settles the conflict.
+**Settled 2026-11-29 for step 3: the Maintainer chose 11-09** ("Step 3 first" below records the amendment); the report read `criterion met: yes` on 11-28, the date the table forecast.
 Starting the window on the first design night also makes its ratio 100% by construction, so at 11-09 the 80% clause tests nothing until a later night falls short.
 
 ### The open 0-walk question: un-paired clocks
@@ -728,7 +729,7 @@ Two things were recorded here on 2026-11-19 and deliberately left unresolved:
 
 - The staged schedule above orders step 3 (drop the Wednesday rest) after two volume steps, while its third revert trigger sends a growing backlog **straight to step 3**.
   With the inflow above, that trigger will very likely fire on inflow alone, so the order had to be settled before it did.
-  It was decided on 2026-11-26 in [#485](https://github.com/jonfroehlich/streetscape-tracker/pull/485) (open; its merge is gated on the 11-28 night): step 3 first (issue [#444](https://github.com/jonfroehlich/streetscape-tracker/issues/444)).
+  It was decided on 2026-11-26 in [#485](https://github.com/jonfroehlich/streetscape-tracker/pull/485) (its merge gated on the criterion, which the 11-28 night met): step 3 first (issue [#444](https://github.com/jonfroehlich/streetscape-tracker/issues/444)).
 - Dropping Wednesday makes Monday through Saturday **six consecutive active nights**, the run length that preceded the October blocks (they began on the sixth consecutive fill night) and blocks 2 and 3 in August (n = 2 at best).
 
 When a volume step is taken, the grid channel's daily budget must rise **above** the new pool, not to it: today `[providers.mapillary].daily_request_budget` is 1,500, so step 1's 1,500 pool would tie it, and on a tie the launch names the channel budget as the governing term rather than the pool (`_combine_remainder` takes the pool only when it is strictly smaller).
@@ -780,7 +781,7 @@ The heading of the criterion ("the clock starts only at the design volume") supp
 **Settled 2026-11-29 by the Maintainer: for this step the clock reads from 11-09.**
 This is the amendment the Stage 1 read-out above asks for.
 It accepts that a window starting on the first design night makes the 80% clause vacuous at the start; what the 15 nights test is refusals and 429/5xx at the full pool, and the nights before 11-09 served less, so they cannot test that.
-The conflict arises only when a step's first nights run below the design volume, so it does not recur for the volume steps, which count from step 3's first night with the pool already binding.
+The conflict arises only when a step's first nights run below the design volume, so it should not recur for the next volume step, which counts from step 3's first night, as long as the pool still binds.
 On 2026-11-26 the report read 13 of 13 active nights at the design point, 0 refusals, 0 429/5xx/3xx, `criterion met: no`, because 15 design nights are required.
 **Read on 2026-11-28 after that night's `run-due` finished: 15 of 15 active nights at the design point, 0 refusals, 0 429/5xx, 0 3xx, `criterion met: yes`.**
 **Deploy only once `scripts/mapillary_night_report.py --since 2026-11-09` reads `criterion met: yes`**, which it did after the 11-28 night; deployed by Tuesday 2026-12-01, the first un-rested Wednesday is 2026-12-02.
