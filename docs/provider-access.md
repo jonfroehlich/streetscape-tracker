@@ -644,13 +644,13 @@ Assuming every later active night is a design night, the rest nights stay Wednes
 | 2026-10-28 | the `opt_in_cities_per_day` 10 → 20 step's merge date (first night under it 10-29 at the earliest; the counts are unchanged since 10-28 was a rest night) ("`--since` at a step's first night"; "the 15 nights since the previous step") | 8 of 16 | **Tue 2026-12-22** |
 | 2026-10-22 | Stage 1's first night | 9 of 21 (10-27 finished at 374) | about **Tue 2027-01-12** |
 
-The 12-22 and 01-12 dates assume Wednesday and Sunday rests and are superseded once step 3 deploys ([#485](https://github.com/jonfroehlich/streetscape-tracker/pull/485)): a Wednesday then becomes an active night, and, since the staged schedule takes a step only once the criterion holds for the 15 nights since the previous step, each later volume step counts its own nights from step 3's first night.
+The 12-22 and 01-12 dates assume Wednesday and Sunday rests and are superseded once step 3 deploys ([#485](https://github.com/jonfroehlich/streetscape-tracker/pull/485)): a Wednesday then becomes an active night, and, since the staged schedule takes a step only once the criterion holds for the 15 nights since the previous step, the next volume step (step 1) counts its nights from step 3's first night, and step 2 from step 1's.
 
 **The choice is the Maintainer's, and this read-out does not edit the criterion.**
 The file's literal text favours 10-28: the staged schedule says a step is taken once the criterion "holds for the 15 nights since the previous step", and the previous step was `opt_in_cities_per_day` 10 → 20, merged 10-28 (first night under it 10-29 at the earliest; the counts are unchanged since 10-28 was a rest night).
 Choosing 11-09 means reading "the clock starts only at the design volume" over that sentence, and should come with an amendment here that settles the conflict.
-**Settled 2026-11-29 for step 3: the Maintainer chose 11-09** ("Step 3 first" below records the amendment); the report read `criterion met: yes` on 11-28, the date the table forecast.
 Starting the window on the first design night also makes its ratio 100% by construction, so at 11-09 the 80% clause tests nothing until a later night falls short.
+**Settled 2026-11-29 for step 3: the Maintainer chose 11-09** ("Step 3 first" below records the amendment); the report read `criterion met: yes` on 11-28, the date the table forecast.
 
 ### The open 0-walk question: un-paired clocks
 
@@ -797,7 +797,7 @@ No forum thread between 10-27 and 11-26 is about tile limits, IP blocks or login
 
 **Revert triggers:** the first two above are unchanged; the third is spent by this step, and the falsifier below replaces it.
 A tile-CDN `refused` row puts `rest_weekdays` back to `["Wed", "Sun"]` in the next PR, and six consecutive active nights become the recorded ceiling.
-Volume steps 1 and 2 stay where they were: each needs 15 design nights after this step, and they never share a step with it.
+Volume steps 1 and 2 stay where they were: step 1 needs 15 design nights after this step, and step 2 needs 15 after step 1, and they never share a step with it.
 **Falsifier for this step:** if the weekly mean of the per-night pool deferrals keeps rising across three weeks at six nights, the extra night was not enough, and the next move is step 1.
 Compare weekly means, not first and last nights: dropping the Wednesday rest removes one post-rest night a week, the highest-deferral kind (11-26 read 273), so a single night can fall mechanically.
 Enrolments will not stand still in that window either: Duluth and the 25-place European tranche are registered disabled and are expected to be enabled night by night.
