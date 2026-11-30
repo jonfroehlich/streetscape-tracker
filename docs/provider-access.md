@@ -785,10 +785,11 @@ The conflict arises only when a step's first nights run below the design volume,
 On 2026-11-26 the report read 13 of 13 active nights at the design point, 0 refusals, 0 429/5xx/3xx, `criterion met: no`, because 15 design nights are required.
 **Read on 2026-11-28 after that night's `run-due` finished: 15 of 15 active nights at the design point, 0 refusals, 0 429/5xx, 0 3xx, `criterion met: yes`.**
 **Deploy only once `scripts/mapillary_night_report.py --since 2026-11-09` reads `criterion met: yes`**, which it did after the 11-28 night.
-**Deployed 2026-11-30 at about 12:30 PST**, after that day's `run-due` had finished: prod fast-forwarded from `7730a5e` to `87d7aed`, which also carried #479, #480 and #481, and a `run-due --dry-run` afterwards exited 0.
-The 11-30 night ran under the old config, but Monday was never a rest night, so nothing about it changes.
-The first un-rested Wednesday is 2026-12-02, and Mon 11-30..Sat 12-05 is the first six-night run, so **Fri 12-04 and Sat 12-05 are the first nights the H1 signature can appear on**.
-A config change reaches prod with whatever deploy comes next, since `config/scheduler.makelab1.toml` is tracked, so do not merge this before then either.
+**Deployed 2026-11-30 at about 12:30 PST**, after that day's `run-due` had finished: prod fast-forwarded from `7730a5e` to `87d7aed`, which also carried [#479](https://github.com/jonfroehlich/streetscape-tracker/pull/479), [#480](https://github.com/jonfroehlich/streetscape-tracker/pull/480) and [#481](https://github.com/jonfroehlich/streetscape-tracker/pull/481), and a `run-due --dry-run` afterwards exited 0 (20:30 UTC, so the next read-out will list it as an 11-30 hand run).
+The 11-30 night ran under the old config, but Monday was never a rest night, so step 3 changes nothing about it; it was an active Mapillary night (tile CDN 10:09–11:42 UTC in its `Done:` line).
+**Step 3's first night is 2026-12-01**, the first nightly `run-due` under the new config, so volume step 1's 15 design nights are read with `--since 2026-12-01`.
+The first un-rested Wednesday is 2026-12-02, and Mon 11-30..Sat 12-05 is the first six-night run under step 3, so **Fri 12-04 and Sat 12-05 are the first nights the H1 signature can appear on**.
+Because `config/scheduler.makelab1.toml` is tracked, a config change reaches prod with whatever deploy comes next, so #485 was merged only after the criterion was met (2026-11-29).
 
 **Re-read before deploying, as this file's opening rule requires**, on 2026-11-26 through a web fetcher, never from a collecting host.
 The documentation's tile figure is unchanged: 50,000 requests a day, "(not per minute)", and status code 4xx on excess.
