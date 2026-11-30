@@ -543,7 +543,7 @@ Mapillary's API documentation and forum were re-read for this stage on 2026-10-2
 1. pool 1,200 → 1,500 and the fill ceiling 600 → 750 together (one number's two faces), with the daily budgets scaled so the pool stays the binding term;
 2. pool 1,875, fill ceiling 940;
 3. only then the rest schedule (drop Wednesday, keep Sunday), because that tests a different axis (presence days) and must not share a step with volume.
-   **Taken first, decided 2026-11-26**, under the third revert trigger below; see "Step 3 first", which records the deploy date once it happens.
+   **Taken first, decided 2026-11-26**, under the third revert trigger below; see "Step 3 first", which records its deploy on 2026-11-30.
 
 Each step is +25% and one knob at a time.
 **Revert triggers, mechanical:**
@@ -644,7 +644,7 @@ Assuming every later active night is a design night, the rest nights stay Wednes
 | 2026-10-28 | the `opt_in_cities_per_day` 10 → 20 step's merge date (first night under it 10-29 at the earliest; the counts are unchanged since 10-28 was a rest night) ("`--since` at a step's first night"; "the 15 nights since the previous step") | 8 of 16 | **Tue 2026-12-22** |
 | 2026-10-22 | Stage 1's first night | 9 of 21 (10-27 finished at 374) | about **Tue 2027-01-12** |
 
-The 12-22 and 01-12 dates assume Wednesday and Sunday rests and are superseded once step 3 deploys ([#485](https://github.com/jonfroehlich/streetscape-tracker/pull/485)): a Wednesday then becomes an active night, and, since the staged schedule takes a step only once the criterion holds for the 15 nights since the previous step, the next volume step (step 1) counts its nights from step 3's first night, and step 2 from step 1's.
+The 12-22 and 01-12 dates assume Wednesday and Sunday rests and are superseded by step 3 ([#485](https://github.com/jonfroehlich/streetscape-tracker/pull/485), deployed 2026-11-30): a Wednesday then becomes an active night, and, since the staged schedule takes a step only once the criterion holds for the 15 nights since the previous step, the next volume step (step 1) counts its nights from step 3's first night, and step 2 from step 1's.
 
 **The choice is the Maintainer's, and this read-out does not edit the criterion.**
 The file's literal text favours 10-28: the staged schedule says a step is taken once the criterion "holds for the 15 nights since the previous step", and the previous step was `opt_in_cities_per_day` 10 → 20, merged 10-28 (first night under it 10-29 at the earliest; the counts are unchanged since 10-28 was a rest night).
@@ -784,7 +784,10 @@ It accepts that a window starting on the first design night makes the 80% clause
 The conflict arises only when a step's first nights run below the design volume, so it should not recur for the next volume step, which counts from step 3's first night, as long as the pool still binds.
 On 2026-11-26 the report read 13 of 13 active nights at the design point, 0 refusals, 0 429/5xx/3xx, `criterion met: no`, because 15 design nights are required.
 **Read on 2026-11-28 after that night's `run-due` finished: 15 of 15 active nights at the design point, 0 refusals, 0 429/5xx, 0 3xx, `criterion met: yes`.**
-**Deploy only once `scripts/mapillary_night_report.py --since 2026-11-09` reads `criterion met: yes`**, which it did after the 11-28 night; deployed by Tuesday 2026-12-01, the first un-rested Wednesday is 2026-12-02.
+**Deploy only once `scripts/mapillary_night_report.py --since 2026-11-09` reads `criterion met: yes`**, which it did after the 11-28 night.
+**Deployed 2026-11-30 at about 12:30 PST**, after that day's `run-due` had finished: prod fast-forwarded from `7730a5e` to `87d7aed`, which also carried #479, #480 and #481, and a `run-due --dry-run` afterwards exited 0.
+The 11-30 night ran under the old config, but Monday was never a rest night, so nothing about it changes.
+The first un-rested Wednesday is 2026-12-02, and Mon 11-30..Sat 12-05 is the first six-night run, so **Fri 12-04 and Sat 12-05 are the first nights the H1 signature can appear on**.
 A config change reaches prod with whatever deploy comes next, since `config/scheduler.makelab1.toml` is tracked, so do not merge this before then either.
 
 **Re-read before deploying, as this file's opening rule requires**, on 2026-11-26 through a web fetcher, never from a collecting host.
