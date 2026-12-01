@@ -880,10 +880,11 @@ def test_rebuild_from_raw_reproduces_the_crawl_and_keeps_the_last_answer_per_key
     rows = list(csv.DictReader(io.StringIO(_text(paths["history"]))))
     stamps = [row["harvested_at"] for row in rows]
     assert all("15.0" in t for t in stamps), "the pinned clock must stay adversarial"
-    assert len(set(stamps)) > 1, "each request must get its own stamp"
+    # Three requests, two rows each: one stamp per request.
+    assert sorted(Counter(stamps).values()) == [2, 2, 2], "each request must get its own stamp"
     # Each day tied to its row: the current pano (`p…`) carries 15, the
     # historical one (`h…`) none.
-    days = Counter((row["pano_id"][0], row["capture_day"]) for row in rows)
+    days = Counter((row["pano_id"][:1], row["capture_day"]) for row in rows)
     assert days == Counter({("p", "15"): 3, ("h", ""): 3})
     assert (
         history["pano_id"].str.startswith("h").sum() == 3 and queries["country_code"].eq("US").all()
