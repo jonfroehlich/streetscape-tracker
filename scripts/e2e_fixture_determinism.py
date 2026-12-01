@@ -52,7 +52,7 @@ DEFAULT_METRICS = ROOT / "docs" / "experiments" / "e2e-fixture-determinism_metri
 
 # _normalize_for_commit writes gzip.GzipFile's default level.
 LEVEL = 9
-# Header written by _normalize_for_commit: no FNAME, so a fixed 10 bytes.
+# Header written by _normalize_for_commit: no optional fields, so a fixed 10 bytes.
 GZIP_HEADER_BYTES = 10
 GZIP_TRAILER_BYTES = 8
 
@@ -95,9 +95,9 @@ def measure_redeflate(fixture_dir):
     files = {}
     for path in sorted(fixture_dir.iterdir()):
         raw = path.read_bytes()
-        if raw[3] & 0x08:
+        if raw[:3] != b"\x1f\x8b\x08" or raw[3] != 0:
             raise SystemExit(
-                f"{path.name} carries an FNAME header; the fixed header length does not hold"
+                f"{path.name} is not a flag-free deflate gzip member; the fixed header length does not hold"
             )
         stream = raw[GZIP_HEADER_BYTES:-GZIP_TRAILER_BYTES]
         payload = gzip.decompress(raw)
@@ -189,6 +189,22 @@ def environment():
     return env
 
 
+def _portable(arg):
+    """An argument as it may be committed: no local absolute path, POSIX separators.
+
+    A path under the repo is written relative to it; any other absolute path
+    (a scratch dir, a container mount) is replaced by a placeholder, so the
+    metrics JSON never records where on someone's machine it was measured.
+    """
+    path = pathlib.Path(arg)
+    if not path.is_absolute():
+        return arg.replace("\\", "/")
+    resolved = path.resolve()
+    if resolved.is_relative_to(ROOT):
+        return resolved.relative_to(ROOT).as_posix()
+    return f"<outside the repo>/{path.name}"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--label", required=True, help="the environment's key in the metrics JSON")
@@ -205,6 +221,7 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
+    _network_attempts.clear()
     _block_network()
     fixture_dir = args.fixture_dir.resolve()
     files, ng_version = measure_redeflate(fixture_dir)
@@ -213,14 +230,10 @@ def main(argv=None):
         "command": " ".join(
             [
                 "python scripts/e2e_fixture_determinism.py",
-                *(argv if argv is not None else sys.argv[1:]),
+                *(_portable(a) for a in (argv if argv is not None else sys.argv[1:])),
             ]
         ),
-        "fixture_dir": (
-            str(fixture_dir.relative_to(ROOT))
-            if fixture_dir.is_relative_to(ROOT)
-            else "outside the repo (see command)"
-        ),
+        "fixture_dir": _portable(str(fixture_dir)),
         "environment": environment(),
         "zlib_ng_package": ng_version,
         "files_committed": len(files),
@@ -244,6 +257,7 @@ def main(argv=None):
         "build": None if args.no_build else measure_build(fixture_dir),
         "size_bytes": measure_size_bytes(fixture_dir),
         "network_attempts": len(_network_attempts),
+        "files": files,
     }
 
     metrics = json.loads(args.metrics.read_text(encoding="utf-8")) if args.metrics.is_file() else {}
@@ -260,6 +274,7 @@ def main(argv=None):
     environments = metrics.setdefault("environments", {})
     environments[args.label] = block
     metrics["environments"] = dict(sorted(environments.items()))
+    args.metrics.parent.mkdir(parents=True, exist_ok=True)
     args.metrics.write_text(json.dumps(metrics, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     print(
         json.dumps(

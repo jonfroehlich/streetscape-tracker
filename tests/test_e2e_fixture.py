@@ -739,25 +739,70 @@ def _running_on_zlib_ng():
 
 
 def _classify(committed_bytes, built_bytes):
-    """``same``, ``payload`` (the decompressed content differs) or ``deflate_only``."""
+    """``same``, ``payload`` (the decompressed content differs), ``deflate_only``,
+    or ``unreadable`` (either side is not a complete gzip stream)."""
     if committed_bytes == built_bytes:
         return "same"
-    if gzip.decompress(committed_bytes) != gzip.decompress(built_bytes):
+    try:
+        committed, built = gzip.decompress(committed_bytes), gzip.decompress(built_bytes)
+    except (OSError, EOFError, zlib.error):
+        return "unreadable"
+    if committed != built:
         return "payload"
     return "deflate_only"
 
 
 def _payload_diff(name, committed_bytes, built_bytes):
-    """The first lines of a unified diff of the two decompressed files."""
+    """The first lines of a unified diff of the two decompressed files.
+
+    A line diff cannot see line endings or a missing final newline (pandas'
+    ``to_csv`` writes ``os.linesep``, so a rebuild on Windows is exactly that),
+    so when the diff comes back empty the file is named with the first byte
+    offset at which the two payloads part, rather than printing nothing.
+    """
+    committed = gzip.decompress(committed_bytes)
+    built = gzip.decompress(built_bytes)
     lines = difflib.unified_diff(
-        gzip.decompress(committed_bytes).decode("utf-8").splitlines(),
-        gzip.decompress(built_bytes).decode("utf-8").splitlines(),
+        committed.decode("utf-8", errors="replace").splitlines(),
+        built.decode("utf-8", errors="replace").splitlines(),
         fromfile=f"committed/{name}",
         tofile=f"built/{name}",
         lineterm="",
         n=1,
     )
-    return "\n".join(itertools.islice(lines, _DIFF_LINES_PER_FILE))
+    diff = "\n".join(itertools.islice(lines, _DIFF_LINES_PER_FILE))
+    if diff:
+        return diff
+    at = next(
+        (i for i, (a, b) in enumerate(zip(committed, built, strict=False)) if a != b),
+        min(len(committed), len(built)),
+    )
+    return (
+        f"{name}: the decompressed files differ only in line endings or a final "
+        f"newline, which a line diff cannot show; they part at byte {at} "
+        f"(committed {committed[at : at + 12]!r}, built {built[at : at + 12]!r})."
+    )
+
+
+def _content_failure_message(problems, on_zlib_ng):
+    """Test 1's failure message, with the zlib-ng caveat when it applies."""
+    if on_zlib_ng:
+        problems = [
+            *problems,
+            f"This interpreter's zlib is zlib-ng ({zlib.ZLIB_RUNTIME_VERSION}). "
+            "A difference confined to a data_file.size_bytes value can be this "
+            "zlib build rather than a writer, since that field records a "
+            "compressed size: confirm on vanilla zlib before regenerating.",
+        ]
+    return (
+        "The committed e2e fixture is not what tests/e2e/build_fixture.py writes "
+        "today:\n\n" + "\n\n".join(problems) + "\n\n" + _REGENERATE_REMEDY
+    )
+
+
+def _ci_is_set():
+    """Whether ``CI`` is set to a true value; ``CI=false`` or ``CI=0`` is not CI."""
+    return os.environ.get("CI", "").strip().lower() not in ("", "0", "false", "no")
 
 
 def _listing_problems(committed_dir, built_dir):
@@ -782,7 +827,7 @@ def _raw_pin_gate():
     """
     if not _running_on_zlib_ng():
         return
-    if os.environ.get("CI"):
+    if _ci_is_set():
         pytest.fail(
             f"This interpreter's zlib is zlib-ng ({zlib.ZLIB_RUNTIME_VERSION}), "
             "so the raw-byte pin cannot hold here: zlib-ng deflates some "
@@ -842,10 +887,16 @@ def rebuilt_fixture_dir(tmp_path):
         "build_fixture.build(out_dir=...) changed the committed fixture's content. "
         "Restore it with `git checkout -- tests/e2e/fixture`."
     )
+    assert pathlib.Path(build_fixture.FIXTURE_DIR).resolve() == FIXTURE_DIR.resolve(), (
+        f"build_fixture.FIXTURE_DIR is {build_fixture.FIXTURE_DIR} after "
+        "build(out_dir=...): the override was not restored, so a later build() "
+        "in this process would write into this test's temp dir."
+    )
     assert (
         returned.resolve() == out.resolve()
         and returned.resolve() != FIXTURE_DIR.resolve()
         and tmp_path.resolve() in returned.resolve().parents
+        and out.is_dir()
         and any(out.iterdir())
     ), (
         f"build_fixture.build(out_dir={out}) returned {returned}: it must write "
@@ -868,20 +919,15 @@ def test_every_committed_artifact_holds_what_the_builder_writes_today(rebuilt_fi
         if not committed.is_file():
             continue
         committed_bytes, built_bytes = committed.read_bytes(), built.read_bytes()
-        if _classify(committed_bytes, built_bytes) == "payload":
+        verdict = _classify(committed_bytes, built_bytes)
+        if verdict == "payload":
             problems.append(_payload_diff(built.name, committed_bytes, built_bytes))
+        elif verdict == "unreadable":
+            problems.append(
+                f"{built.name}: the committed or built file is not a complete gzip stream."
+            )
 
-    if problems and _running_on_zlib_ng():
-        problems.append(
-            f"This interpreter's zlib is zlib-ng ({zlib.ZLIB_RUNTIME_VERSION}). "
-            "A difference confined to a data_file.size_bytes value can be this "
-            "zlib build rather than a writer, since that field records a "
-            "compressed size: confirm on vanilla zlib before regenerating."
-        )
-    assert not problems, (
-        "The committed e2e fixture is not what tests/e2e/build_fixture.py writes "
-        "today:\n\n" + "\n\n".join(problems) + "\n\n" + _REGENERATE_REMEDY
-    )
+    assert not problems, _content_failure_message(problems, _running_on_zlib_ng())
 
 
 def test_every_committed_artifact_is_the_builder_s_bytes(rebuilt_fixture_dir):
@@ -901,7 +947,9 @@ def test_every_committed_artifact_is_the_builder_s_bytes(rebuilt_fixture_dir):
         for built in sorted(rebuilt_fixture_dir.iterdir())
         if (FIXTURE_DIR / built.name).is_file()
     }
-    content = sorted(name for name, verdict in verdicts.items() if verdict == "payload")
+    content = sorted(
+        name for name, verdict in verdicts.items() if verdict in ("payload", "unreadable")
+    )
     deflate = sorted(name for name, verdict in verdicts.items() if verdict == "deflate_only")
 
     assert not (listing or content), (
@@ -948,8 +996,9 @@ _SAMPLE_PAYLOAD = b"".join(b"pano_%06d,%d,2024-06-01\n" % (i, i % 7) for i in ra
         (_gzip_like_normalize(_SAMPLE_PAYLOAD), "same"),
         (_gzip_like_normalize(_SAMPLE_PAYLOAD + b"extra,row\n"), "payload"),
         (_gzip_like_normalize(_SAMPLE_PAYLOAD, level=6), "deflate_only"),
+        (_gzip_like_normalize(_SAMPLE_PAYLOAD)[:-5], "unreadable"),
     ],
-    ids=["identical", "edited-payload", "regzipped-level-6"],
+    ids=["identical", "edited-payload", "regzipped-level-6", "truncated"],
 )
 def test_a_byte_mismatch_is_classified_by_what_moved(built, expected):
     committed = _gzip_like_normalize(_SAMPLE_PAYLOAD)
@@ -964,6 +1013,8 @@ def test_a_byte_mismatch_is_classified_by_what_moved(built, expected):
         (False, None, "applies"),
         (False, "true", "applies"),
         (True, None, "skip"),
+        (True, "false", "skip"),
+        (True, "0", "skip"),
         (True, "true", "fail"),
     ],
 )
@@ -984,3 +1035,38 @@ def test_the_raw_pin_skips_on_zlib_ng_locally_and_fails_on_it_under_ci(
     else:
         with pytest.raises(pytest.fail.Exception, match="The runner's zlib moved"):
             _raw_pin_gate()
+
+
+@pytest.mark.parametrize(
+    ("built_payload", "expected_at"),
+    [(b"a,b\r\n1,2\r\n", 3), (b"a,b\n1,2", 7)],
+    ids=["crlf", "no-final-newline"],
+)
+def test_a_line_ending_only_difference_is_named_not_printed_empty(built_payload, expected_at):
+    """A line diff of these is empty; the message must still name the file and where."""
+    committed = _gzip_like_normalize(b"a,b\n1,2\n")
+    built = _gzip_like_normalize(built_payload)
+    assert _classify(committed, built) == "payload"
+    message = _payload_diff("x.csv.gz", committed, built)
+    assert message.startswith("x.csv.gz: ") and f"at byte {expected_at} " in message
+
+
+@pytest.mark.parametrize("on_zlib_ng", [False, True])
+def test_the_content_failure_adds_the_zlib_ng_caveat_only_on_zlib_ng(on_zlib_ng):
+    message = _content_failure_message(["x.json.gz differs"], on_zlib_ng)
+    assert "x.json.gz differs" in message and _REGENERATE_REMEDY in message
+    assert ("confirm on vanilla zlib before regenerating" in message) is on_zlib_ng
+
+
+def test_build_restores_the_module_fixture_dir_when_the_build_raises(tmp_path, monkeypatch):
+    """The override is restored on the exception path too (review of #474)."""
+    before = build_fixture.FIXTURE_DIR
+
+    def explode():
+        assert build_fixture.FIXTURE_DIR == str(tmp_path / "out")
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(build_fixture, "_build", explode)
+    with pytest.raises(RuntimeError, match="boom"):
+        build_fixture.build(out_dir=tmp_path / "out")
+    assert build_fixture.FIXTURE_DIR == before
