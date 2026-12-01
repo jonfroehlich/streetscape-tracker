@@ -9,6 +9,7 @@ import contextlib
 import csv
 import gzip
 import io
+import itertools
 import json
 import os
 import sys
@@ -849,8 +850,13 @@ def test_rebuild_from_raw_reproduces_the_crawl_and_keeps_the_last_answer_per_key
     # The clock is pinned at an instant whose `harvested_at` stamp contains
     # `15.0`, so the capture-day assertion below must read the field rather
     # than search the file's text (#475: a substring search failed ~1 run in 600).
+    # It advances one microsecond per call, so every stamp keeps `15.0` while
+    # each request still gets its OWN stamp: a constant clock would let the
+    # byte-equality asserts pass a rebuild that gave rows the wrong record's stamp.
+    ticks = itertools.count()
+
     def pinned():
-        return datetime(2026, 11, 19, 14, 22, 15, 20031, tzinfo=UTC)
+        return datetime(2026, 11, 19, 14, 22, 15, 20031 + next(ticks), tzinfo=UTC)
 
     with pytest.raises(dgh.HarvestIncompleteError):
         _run(wl, tmp_path, max_requests=2, now_func=pinned)  # two members on disk, like a crawl's
@@ -871,11 +877,14 @@ def test_rebuild_from_raw_reproduces_the_crawl_and_keeps_the_last_answer_per_key
     # The day is read from the `capture_day` FIELD, as text, because the file
     # also carries wall-clock stamps (`harvested_at`) that can contain `15.0`
     # (#475). Stdlib csv, not pandas: pandas reads `15` beside blanks as 15.0.
-    assert "15.0" in _text(paths["history"]), "the pinned clock must stay adversarial"
-    days = Counter(
-        row["capture_day"] for row in csv.DictReader(io.StringIO(_text(paths["history"])))
-    )
-    assert days == Counter({"15": 3, "": 3})
+    rows = list(csv.DictReader(io.StringIO(_text(paths["history"]))))
+    stamps = [row["harvested_at"] for row in rows]
+    assert all("15.0" in t for t in stamps), "the pinned clock must stay adversarial"
+    assert len(set(stamps)) > 1, "each request must get its own stamp"
+    # Each day tied to its row: the current pano (`p…`) carries 15, the
+    # historical one (`h…`) none.
+    days = Counter((row["pano_id"][0], row["capture_day"]) for row in rows)
+    assert days == Counter({("p", "15"): 3, ("h", ""): 3})
     assert (
         history["pano_id"].str.startswith("h").sum() == 3 and queries["country_code"].eq("US").all()
     )
