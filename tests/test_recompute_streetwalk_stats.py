@@ -225,10 +225,11 @@ def _find_boundary_north():
     Stage A (``_half_way_targets``) writes 600 latitudes -- each of
     ``_HALF_WAY_COUNT`` 9-decimal half-way points and its two
     ``math.nextafter`` neighbours -- as ``repr`` text, reads them with a bare
-    ``pd.read_csv``, and keeps those whose key the default parser moves. Stage B aims the boundary edge's midpoint sample at
-    each kept float in turn (at most ``_MAX_TARGETS``): start the north end at
-    ``2·f − south`` and, up to ``_MAX_CORRECTIONS`` times, re-sample the FULL
-    graph and correct by twice the miss. It accepts the first north end whose
+    ``pd.read_csv``, and keeps those whose key the default parser moves.
+    Stage B aims the boundary edge's midpoint sample at each kept float in
+    turn (at most ``_MAX_TARGETS``): start the north end at ``2·f − south``
+    and, up to ``_MAX_CORRECTIONS`` times, re-sample the FULL graph and
+    correct by twice the miss. It accepts the first north end whose
     edge 1_2 sample is exactly ``f`` and whose graph has exactly one key moved
     by the default parse, that sample's. No randomness, a fixed order, and at
     most 72 sampler calls, so the result is deterministic per platform.

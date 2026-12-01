@@ -91,7 +91,7 @@ Memory is unchanged: the dtypes are the same.
   The canary (`tests/test_recompute_streetwalk_stats.py`, the boundary-sample test) no longer hardcodes its boundary: `_find_boundary_north` finds one on the running platform, and on a pandas before 3.1 the test fails rather than skips when it finds none.
   To replicate, install `requirements.lock` in `docker run --platform linux/arm64 ubuntu:26.04` and in `docker run --platform linux/amd64 python:3.12-slim`, and on macOS, then from the repo root compare two things the test module exposes.
   The sample: `_boundary_samples(44.0501200169994)` returns the boundary sample as its second item, and `_default_parse_moved([lat], [lon])` says whether its key moves.
-  The parser's set: `_half_way_targets()` returns the 600 latitudes and, second, the kept ones; compare their `repr`s across platforms.
+  The parser's set: `_half_way_targets()` returns three values, the 600 latitudes, the kept ones and the fallback graph's samples (`floats, kept, _ = _half_way_targets()`); compare the kept ones' `repr`s across platforms.
 - The asymmetry between columns (longitude roughly 8× latitude) is reported, not explained.
 - Parse timings are single wall-clock readings on one laptop.
 
