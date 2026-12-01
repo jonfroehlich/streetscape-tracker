@@ -1,0 +1,464 @@
+{
+  "_about": {
+    "experiment": "e2e-fixture-determinism",
+    "writeup": "docs/experiments/e2e-fixture-determinism.md",
+    "generated_by": "scripts/e2e_fixture_determinism.py --label <environment> [--no-build], once per environment",
+    "note": "One block per environment, each written by its own run of the script; a run replaces only its own label. Measured against the committed tests/e2e/fixture/ at the commit the writeup names. Timings are wall-clock on the measuring machine."
+  },
+  "environments": {
+    "linux-amd64-ubuntu-26.04-system-python": {
+      "measured_on": "2026-12-01",
+      "command": "python scripts/e2e_fixture_determinism.py --label linux-amd64-ubuntu-26.04-system-python --no-build --metrics /out/m.json",
+      "fixture_dir": "tests/e2e/fixture",
+      "environment": {
+        "python": "3.14.4",
+        "implementation": "CPython",
+        "platform": "Linux-6.10.14-linuxkit-x86_64-with-glibc2.43",
+        "machine": "x86_64",
+        "zlib_runtime_version": "1.3.1",
+        "stdlib_zlib_is_zlib_ng": false,
+        "pandas": null
+      },
+      "zlib_ng_package": null,
+      "files_committed": 27,
+      "stdlib_reproduces": 27,
+      "zlib_ng_reproduces": null,
+      "zlib_ng_differs": null,
+      "stdlib_differs": [],
+      "build": null,
+      "size_bytes": {
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-01-15.json.gz": {
+          "recorded_size_bytes": 275,
+          "committed_data_file_bytes": 191
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 289,
+          "committed_data_file_bytes": 206
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_gsv_history_2026-04-10.json.gz": {
+          "recorded_size_bytes": 304,
+          "committed_data_file_bytes": 209
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_kartaview_2026-04-15.json.gz": {
+          "recorded_size_bytes": 478,
+          "committed_data_file_bytes": 385
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 404,
+          "committed_data_file_bytes": 311
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_panoramax_2026-04-15.json.gz": {
+          "recorded_size_bytes": 505,
+          "committed_data_file_bytes": 411
+        },
+        "map-ville--mapstate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 401,
+          "committed_data_file_bytes": 311
+        },
+        "zero-city--zerostate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 230,
+          "committed_data_file_bytes": 149
+        }
+      },
+      "network_attempts": 0
+    },
+    "linux-arm64-container-requirements-lock": {
+      "measured_on": "2026-12-01",
+      "command": "python scripts/e2e_fixture_determinism.py --label linux-arm64-container-requirements-lock --metrics /out/m.json",
+      "fixture_dir": "tests/e2e/fixture",
+      "environment": {
+        "python": "3.13.18",
+        "implementation": "CPython",
+        "platform": "Linux-6.10.14-linuxkit-aarch64-with-glibc2.41",
+        "machine": "aarch64",
+        "zlib_runtime_version": "1.3.1",
+        "stdlib_zlib_is_zlib_ng": false,
+        "pandas": "3.0.3"
+      },
+      "zlib_ng_package": null,
+      "files_committed": 27,
+      "stdlib_reproduces": 27,
+      "zlib_ng_reproduces": null,
+      "zlib_ng_differs": null,
+      "stdlib_differs": [],
+      "build": {
+        "seconds": 1.35,
+        "only_committed": [],
+        "only_built": [],
+        "counts": {
+          "same": 27,
+          "payload": 0,
+          "deflate_only": 0
+        },
+        "not_same": {}
+      },
+      "size_bytes": {
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-01-15.json.gz": {
+          "recorded_size_bytes": 275,
+          "committed_data_file_bytes": 191
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 289,
+          "committed_data_file_bytes": 206
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_gsv_history_2026-04-10.json.gz": {
+          "recorded_size_bytes": 304,
+          "committed_data_file_bytes": 209
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_kartaview_2026-04-15.json.gz": {
+          "recorded_size_bytes": 478,
+          "committed_data_file_bytes": 385
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 404,
+          "committed_data_file_bytes": 311
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_panoramax_2026-04-15.json.gz": {
+          "recorded_size_bytes": 505,
+          "committed_data_file_bytes": 411
+        },
+        "map-ville--mapstate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 401,
+          "committed_data_file_bytes": 311
+        },
+        "zero-city--zerostate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 230,
+          "committed_data_file_bytes": 149
+        }
+      },
+      "network_attempts": 0
+    },
+    "macos-arm64-repo-venv": {
+      "measured_on": "2026-12-01",
+      "command": "python scripts/e2e_fixture_determinism.py --label macos-arm64-repo-venv",
+      "fixture_dir": "tests/e2e/fixture",
+      "environment": {
+        "python": "3.14.8",
+        "implementation": "CPython",
+        "platform": "macOS-15.5-arm64-arm-64bit-Mach-O",
+        "machine": "arm64",
+        "zlib_runtime_version": "1.2.12",
+        "stdlib_zlib_is_zlib_ng": false,
+        "pandas": "3.0.1"
+      },
+      "zlib_ng_package": null,
+      "files_committed": 27,
+      "stdlib_reproduces": 27,
+      "zlib_ng_reproduces": null,
+      "zlib_ng_differs": null,
+      "stdlib_differs": [],
+      "build": {
+        "seconds": 0.89,
+        "only_committed": [],
+        "only_built": [],
+        "counts": {
+          "same": 27,
+          "payload": 0,
+          "deflate_only": 0
+        },
+        "not_same": {}
+      },
+      "size_bytes": {
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-01-15.json.gz": {
+          "recorded_size_bytes": 275,
+          "committed_data_file_bytes": 191
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 289,
+          "committed_data_file_bytes": 206
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_gsv_history_2026-04-10.json.gz": {
+          "recorded_size_bytes": 304,
+          "committed_data_file_bytes": 209
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_kartaview_2026-04-15.json.gz": {
+          "recorded_size_bytes": 478,
+          "committed_data_file_bytes": 385
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 404,
+          "committed_data_file_bytes": 311
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_panoramax_2026-04-15.json.gz": {
+          "recorded_size_bytes": 505,
+          "committed_data_file_bytes": 411
+        },
+        "map-ville--mapstate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 401,
+          "committed_data_file_bytes": 311
+        },
+        "zero-city--zerostate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 230,
+          "committed_data_file_bytes": 149
+        }
+      },
+      "network_attempts": 0
+    },
+    "macos-arm64-repo-venv-stale-fixture-e0dfa84": {
+      "measured_on": "2026-12-01",
+      "command": "python scripts/e2e_fixture_determinism.py --label macos-arm64-repo-venv-stale-fixture-e0dfa84 --fixture-dir experiments/e2e-fixture-determinism/e0dfa84/tests/e2e/fixture",
+      "fixture_dir": "experiments/e2e-fixture-determinism/e0dfa84/tests/e2e/fixture",
+      "environment": {
+        "python": "3.14.8",
+        "implementation": "CPython",
+        "platform": "macOS-15.5-arm64-arm-64bit-Mach-O",
+        "machine": "arm64",
+        "zlib_runtime_version": "1.2.12",
+        "stdlib_zlib_is_zlib_ng": false,
+        "pandas": "3.0.1"
+      },
+      "zlib_ng_package": null,
+      "files_committed": 27,
+      "stdlib_reproduces": 27,
+      "zlib_ng_reproduces": null,
+      "zlib_ng_differs": null,
+      "stdlib_differs": [],
+      "build": {
+        "seconds": 0.94,
+        "only_committed": [],
+        "only_built": [],
+        "counts": {
+          "same": 25,
+          "payload": 2,
+          "deflate_only": 0
+        },
+        "not_same": {
+          "alpha-city--alphastate--testland_width_100_height_100_step_20_gsv_history_2026-04-10.csv.gz": "payload",
+          "alpha-city--alphastate--testland_width_100_height_100_step_20_gsv_history_2026-04-10.json.gz": "payload"
+        }
+      },
+      "size_bytes": {
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-01-15.json.gz": {
+          "recorded_size_bytes": 275,
+          "committed_data_file_bytes": 191
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 289,
+          "committed_data_file_bytes": 206
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_gsv_history_2026-04-10.json.gz": {
+          "recorded_size_bytes": 291,
+          "committed_data_file_bytes": 196
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_kartaview_2026-04-15.json.gz": {
+          "recorded_size_bytes": 478,
+          "committed_data_file_bytes": 385
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 404,
+          "committed_data_file_bytes": 311
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_panoramax_2026-04-15.json.gz": {
+          "recorded_size_bytes": 505,
+          "committed_data_file_bytes": 411
+        },
+        "map-ville--mapstate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 401,
+          "committed_data_file_bytes": 311
+        },
+        "zero-city--zerostate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 230,
+          "committed_data_file_bytes": 149
+        }
+      },
+      "network_attempts": 0
+    },
+    "macos-arm64-requirements-lock": {
+      "measured_on": "2026-12-01",
+      "command": "python scripts/e2e_fixture_determinism.py --label macos-arm64-requirements-lock",
+      "fixture_dir": "tests/e2e/fixture",
+      "environment": {
+        "python": "3.11.15",
+        "implementation": "CPython",
+        "platform": "macOS-15.5-arm64-arm-64bit",
+        "machine": "arm64",
+        "zlib_runtime_version": "1.2.12",
+        "stdlib_zlib_is_zlib_ng": false,
+        "pandas": "3.0.3"
+      },
+      "zlib_ng_package": null,
+      "files_committed": 27,
+      "stdlib_reproduces": 27,
+      "zlib_ng_reproduces": null,
+      "zlib_ng_differs": null,
+      "stdlib_differs": [],
+      "build": {
+        "seconds": 1.0,
+        "only_committed": [],
+        "only_built": [],
+        "counts": {
+          "same": 27,
+          "payload": 0,
+          "deflate_only": 0
+        },
+        "not_same": {}
+      },
+      "size_bytes": {
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-01-15.json.gz": {
+          "recorded_size_bytes": 275,
+          "committed_data_file_bytes": 191
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 289,
+          "committed_data_file_bytes": 206
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_gsv_history_2026-04-10.json.gz": {
+          "recorded_size_bytes": 304,
+          "committed_data_file_bytes": 209
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_kartaview_2026-04-15.json.gz": {
+          "recorded_size_bytes": 478,
+          "committed_data_file_bytes": 385
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 404,
+          "committed_data_file_bytes": 311
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_panoramax_2026-04-15.json.gz": {
+          "recorded_size_bytes": 505,
+          "committed_data_file_bytes": 411
+        },
+        "map-ville--mapstate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 401,
+          "committed_data_file_bytes": 311
+        },
+        "zero-city--zerostate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 230,
+          "committed_data_file_bytes": 149
+        }
+      },
+      "network_attempts": 0
+    },
+    "macos-arm64-requirements-txt-unpinned": {
+      "measured_on": "2026-12-01",
+      "command": "python scripts/e2e_fixture_determinism.py --label macos-arm64-requirements-txt-unpinned",
+      "fixture_dir": "tests/e2e/fixture",
+      "environment": {
+        "python": "3.12.14",
+        "implementation": "CPython",
+        "platform": "macOS-15.5-arm64-arm-64bit",
+        "machine": "arm64",
+        "zlib_runtime_version": "1.2.12",
+        "stdlib_zlib_is_zlib_ng": false,
+        "pandas": "3.1.2"
+      },
+      "zlib_ng_package": null,
+      "files_committed": 27,
+      "stdlib_reproduces": 27,
+      "zlib_ng_reproduces": null,
+      "zlib_ng_differs": null,
+      "stdlib_differs": [],
+      "build": {
+        "seconds": 0.99,
+        "only_committed": [],
+        "only_built": [],
+        "counts": {
+          "same": 27,
+          "payload": 0,
+          "deflate_only": 0
+        },
+        "not_same": {}
+      },
+      "size_bytes": {
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-01-15.json.gz": {
+          "recorded_size_bytes": 275,
+          "committed_data_file_bytes": 191
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 289,
+          "committed_data_file_bytes": 206
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_gsv_history_2026-04-10.json.gz": {
+          "recorded_size_bytes": 304,
+          "committed_data_file_bytes": 209
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_kartaview_2026-04-15.json.gz": {
+          "recorded_size_bytes": 478,
+          "committed_data_file_bytes": 385
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 404,
+          "committed_data_file_bytes": 311
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_panoramax_2026-04-15.json.gz": {
+          "recorded_size_bytes": 505,
+          "committed_data_file_bytes": 411
+        },
+        "map-ville--mapstate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 401,
+          "committed_data_file_bytes": 311
+        },
+        "zero-city--zerostate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 230,
+          "committed_data_file_bytes": 149
+        }
+      },
+      "network_attempts": 0
+    },
+    "macos-arm64-zlib-ng-package": {
+      "measured_on": "2026-12-01",
+      "command": "python scripts/e2e_fixture_determinism.py --label macos-arm64-zlib-ng-package --no-build",
+      "fixture_dir": "tests/e2e/fixture",
+      "environment": {
+        "python": "3.13.15",
+        "implementation": "CPython",
+        "platform": "macOS-15.5-arm64-arm-64bit-Mach-O",
+        "machine": "arm64",
+        "zlib_runtime_version": "1.2.12",
+        "stdlib_zlib_is_zlib_ng": false,
+        "pandas": null
+      },
+      "zlib_ng_package": "2.3.3",
+      "files_committed": 27,
+      "stdlib_reproduces": 27,
+      "zlib_ng_reproduces": 25,
+      "zlib_ng_differs": {
+        "cities.json.gz": {
+          "vanilla_deflate_bytes": 2384,
+          "zlib_ng_deflate_bytes": 2388
+        },
+        "driving_plan.json.gz": {
+          "vanilla_deflate_bytes": 1457,
+          "zlib_ng_deflate_bytes": 1459
+        }
+      },
+      "stdlib_differs": [],
+      "build": null,
+      "size_bytes": {
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-01-15.json.gz": {
+          "recorded_size_bytes": 275,
+          "committed_data_file_bytes": 191
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 289,
+          "committed_data_file_bytes": 206
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_gsv_history_2026-04-10.json.gz": {
+          "recorded_size_bytes": 304,
+          "committed_data_file_bytes": 209
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_kartaview_2026-04-15.json.gz": {
+          "recorded_size_bytes": 478,
+          "committed_data_file_bytes": 385
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 404,
+          "committed_data_file_bytes": 311
+        },
+        "alpha-city--alphastate--testland_width_100_height_100_step_20_panoramax_2026-04-15.json.gz": {
+          "recorded_size_bytes": 505,
+          "committed_data_file_bytes": 411
+        },
+        "map-ville--mapstate--testland_width_100_height_100_step_20_mapillary_2026-04-15.json.gz": {
+          "recorded_size_bytes": 401,
+          "committed_data_file_bytes": 311
+        },
+        "zero-city--zerostate--testland_width_100_height_100_step_20_2026-04-15.json.gz": {
+          "recorded_size_bytes": 230,
+          "committed_data_file_bytes": 149
+        }
+      },
+      "network_attempts": 0
+    }
+  }
+}

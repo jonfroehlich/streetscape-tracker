@@ -62,6 +62,15 @@ Issue #425 — how often pandas' default C float parser misreads a run CSV's coo
 Read entirely out of CSVs already on disk, no network; the fix is one `read_csv` argument and the repair is the whole-series walk recompute.
 Generalizes #226 from dates to floats: a reader must return what is on disk, and "on disk" for a float is the text.
 
+### `e2e-fixture-determinism.md`
+
+Issue #474 — whether the committed e2e fixture can be pinned to `build_fixture.build()`'s output byte for byte, or only on its decompressed content.
+Read entirely out of the committed fixture and a temp-dir rebuild, with sockets disabled, in six environments (macOS and Linux, Python 3.11 to 3.14, pandas 3.0.1 to 3.1.2, the lockfile and the unpinned requirements).
+On vanilla zlib every environment rebuilds all 27 files byte-identical and re-deflates all 27 committed streams; the zlib-ng library reproduces 25, missing `cities.json.gz` and `driving_plan.json.gz`.
+That is why the content compare runs everywhere and the raw compare is gated on the stdlib's zlib.
+The GitHub runner is not among the six; the raw test's first CI run is that measurement.
+Before the regeneration the same rebuild found the two stale capture-history files and nothing else.
+
 ### `grid-density.md`
 
 Issue #106 — why production stays on the 20 m grid; below ~10 m you buy redundancy, not information, since official panos sit ~10 m apart.

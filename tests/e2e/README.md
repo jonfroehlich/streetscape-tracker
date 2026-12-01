@@ -10,7 +10,7 @@ frontend's data fetches intercepted so no live data host is needed.
 | File | Purpose |
 | --- | --- |
 | `build_fixture.py` | Regenerates the committed fixture using the project's own summarizer + aggregate code. |
-| `fixture/` | Committed synthetic data: `cities.json.gz` (aggregate v3) + per-run `csv.gz`/`json.gz`. |
+| `fixture/` | Committed synthetic data: `cities.json.gz` (aggregate v4) + per-run `csv.gz`/`json.gz`. |
 | `test_smoke.py` | Serves `www/`, intercepts `**/streetscape-tracker/data/**` with the fixture, drives Chromium. |
 
 The fixture has three cities, one per render path the test asserts on:
@@ -38,7 +38,7 @@ plugin installed simply skips it.
 
 ## Regenerating the fixture
 
-Re-run after any schema/format change (aggregate v3, per-run JSON, CSV columns),
+Re-run after any schema/format change (aggregate v4, per-run JSON, CSV columns),
 and after a provider is added to `naming.KNOWN_PROVIDERS`, then commit the
 regenerated `fixture/` files:
 
@@ -52,6 +52,16 @@ stop anything) and fails unless the committed artifacts carry a grid run and a
 road walk for every known provider on one city. Skipping a provider is possible
 but has to be written down, with the reason, in
 `build_fixture.FIXTURE_OMITTED_PROVIDERS` (#354).
+
+The content half is not left to memory either (#474). The fast suite rebuilds
+the fixture into a temp dir with `build_fixture.build(out_dir=...)` and fails
+when any committed file holds anything other than what the builder writes
+today, with a diff of what moved. So a change to any writer the builder calls
+(the summarizers, the diff writer, the `tests/conftest.py` frame builders)
+regenerates `fixture/` in the same PR, and so does a `requirements.lock` bump
+that moves a writer's output. Regenerate on macOS or Linux with the stdlib's
+vanilla zlib, not on a zlib-ng interpreter: a second test pins the raw gzip
+bytes, and zlib-ng deflates two of the artifacts differently.
 
 Because the fixture is produced by the same functions the real pipeline runs
 (`generate_city_metadata_summary_as_json`, `generate_aggregate_v2`), it tracks

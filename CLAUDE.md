@@ -367,6 +367,7 @@ Mapillary attribution is required by their ToS.
 **Tests → [`docs/testing.md`](docs/testing.md).**
 `pytest`, fast, no real network: downloader tests substitute an in-memory fetch primitive rather than mocking HTTP, and autouse fixtures neutralize pacing, the host lock, the Overpass probe and the backup directory suite-wide, so the suite can run during a live nightly batch.
 That doc records **what each test pins and why**; when you add a test, add to the section it belongs to, so two PRs adding tests to different subsystems do not collide.
+**A change to any writer the e2e builder calls regenerates `tests/e2e/fixture/` in the same PR** (`python tests/e2e/build_fixture.py`, on vanilla zlib, never zlib-ng): the fast suite rebuilds it and fails on any file that differs (#474).
 
 **Markdown conventions.**
 Write every markdown file with **semantic line breaks** — one sentence, or one independent clause, per line — because git merges line by line, and a paragraph written as one long line conflicts every time two branches touch it (#254; `test_no_prose_line_is_long_enough_to_be_unmergeable` refuses prose lines over 700 chars).
@@ -387,6 +388,7 @@ Keep any list a doc enumerates **alphabetical**, so two branches adding an entry
   - `carto-basemap-key.md`
   - `city-map-viewport-dots.md`
   - `csv-float-parse.md`
+  - `e2e-fixture-determinism.md`
   - `grid-density.md`
   - `gsv-history-pilot.md`
   - `gsv-history-sizing.md`
