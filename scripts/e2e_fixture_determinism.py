@@ -95,7 +95,7 @@ def measure_redeflate(fixture_dir):
     files = {}
     for path in sorted(fixture_dir.iterdir()):
         raw = path.read_bytes()
-        if raw[:3] != b"\x1f\x8b\x08" or raw[3] != 0:
+        if len(raw) < GZIP_HEADER_BYTES + GZIP_TRAILER_BYTES or raw[:4] != b"\x1f\x8b\x08\x00":
             raise SystemExit(
                 f"{path.name} is not a flag-free deflate gzip member; the fixed header length does not hold"
             )
@@ -189,20 +189,35 @@ def environment():
     return env
 
 
-def _portable(arg):
-    """An argument as it may be committed: no local absolute path, POSIX separators.
+def _portable(path):
+    """A parsed path as it may be committed: repo-relative and POSIX, or a placeholder.
 
-    A path under the repo is written relative to it; any other absolute path
-    (a scratch dir, a container mount) is replaced by a placeholder, so the
-    metrics JSON never records where on someone's machine it was measured.
+    A path under the repo is written relative to it; any other path (a scratch
+    dir, a container mount, a relative path that climbs out of the repo) is
+    replaced by a placeholder, so the metrics JSON never records where on
+    someone's machine it was measured.
     """
-    path = pathlib.Path(arg)
-    if not path.is_absolute():
-        return arg.replace("\\", "/")
-    resolved = path.resolve()
+    resolved = pathlib.Path(path).resolve()
     if resolved.is_relative_to(ROOT):
         return resolved.relative_to(ROOT).as_posix()
-    return f"<outside the repo>/{path.name}"
+    return f"<outside the repo>/{resolved.name}"
+
+
+def _command(args):
+    """The command that wrote a block, rebuilt from the PARSED arguments.
+
+    Built from ``args`` rather than echoed from argv, so ``--flag=/abs/path``
+    and ``..`` paths are scrubbed like any other path and a non-path value such
+    as the label is recorded exactly as given.
+    """
+    parts = ["python scripts/e2e_fixture_determinism.py", "--label", args.label]
+    if args.no_build:
+        parts.append("--no-build")
+    if args.metrics.resolve() != DEFAULT_METRICS.resolve():
+        parts += ["--metrics", _portable(args.metrics)]
+    if args.fixture_dir.resolve() != FIXTURE_DIR.resolve():
+        parts += ["--fixture-dir", _portable(args.fixture_dir)]
+    return " ".join(parts)
 
 
 def main(argv=None):
@@ -227,13 +242,8 @@ def main(argv=None):
     files, ng_version = measure_redeflate(fixture_dir)
     block = {
         "measured_on": date.today().isoformat(),
-        "command": " ".join(
-            [
-                "python scripts/e2e_fixture_determinism.py",
-                *(_portable(a) for a in (argv if argv is not None else sys.argv[1:])),
-            ]
-        ),
-        "fixture_dir": _portable(str(fixture_dir)),
+        "command": _command(args),
+        "fixture_dir": _portable(fixture_dir),
         "environment": environment(),
         "zlib_ng_package": ng_version,
         "files_committed": len(files),

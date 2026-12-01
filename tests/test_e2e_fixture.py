@@ -739,8 +739,9 @@ def _running_on_zlib_ng():
 
 
 def _classify(committed_bytes, built_bytes):
-    """``same``, ``payload`` (the decompressed content differs), ``deflate_only``,
-    or ``unreadable`` (either side is not a complete gzip stream)."""
+    """``same`` (identical bytes, whether or not they are valid gzip), ``payload``
+    (the decompressed content differs), ``deflate_only``, or ``unreadable``
+    (the bytes differ and either side is not a complete gzip stream)."""
     if committed_bytes == built_bytes:
         return "same"
     try:
@@ -778,8 +779,8 @@ def _payload_diff(name, committed_bytes, built_bytes):
         min(len(committed), len(built)),
     )
     return (
-        f"{name}: the decompressed files differ only in line endings or a final "
-        f"newline, which a line diff cannot show; they part at byte {at} "
+        f"{name}: the decompressed files differ in bytes a line diff cannot show "
+        f"(line endings, a final newline, a separator or undecodable bytes); they part at byte {at} "
         f"(committed {committed[at : at + 12]!r}, built {built[at : at + 12]!r})."
     )
 
@@ -1027,14 +1028,20 @@ def test_the_raw_pin_skips_on_zlib_ng_locally_and_fails_on_it_under_ci(
     else:
         monkeypatch.setenv("CI", ci)
 
-    if outcome == "applies":
-        assert _raw_pin_gate() is None
-    elif outcome == "skip":
-        with pytest.raises(pytest.skip.Exception, match="zlib-ng"):
-            _raw_pin_gate()
-    else:
-        with pytest.raises(pytest.fail.Exception, match="The runner's zlib moved"):
-            _raw_pin_gate()
+    # Each outcome is caught and compared, never left to propagate: a Skipped
+    # escaping pytest.raises(pytest.fail.Exception) would mark this test
+    # skipped, so a gate that lost its fail-under-CI branch read as a skip
+    # (review 2 of #474) -- the very silence the branch exists to prevent.
+    try:
+        _raw_pin_gate()
+        got, message = "applies", ""
+    except pytest.skip.Exception as exc:
+        got, message = "skip", str(exc)
+    except pytest.fail.Exception as exc:
+        got, message = "fail", str(exc)
+    assert got == outcome, f"expected {outcome}, the gate did {got}: {message}"
+    expected_text = {"applies": "", "skip": "zlib-ng", "fail": "The runner's zlib moved"}[outcome]
+    assert expected_text in message
 
 
 @pytest.mark.parametrize(
@@ -1061,6 +1068,9 @@ def test_the_content_failure_adds_the_zlib_ng_caveat_only_on_zlib_ng(on_zlib_ng)
 def test_build_restores_the_module_fixture_dir_when_the_build_raises(tmp_path, monkeypatch):
     """The override is restored on the exception path too (review of #474)."""
     before = build_fixture.FIXTURE_DIR
+    # Restores the global even if this test fails, so a broken restore cannot
+    # leak a temp dir into a later build() in the same process.
+    monkeypatch.setattr(build_fixture, "FIXTURE_DIR", before)
 
     def explode():
         assert build_fixture.FIXTURE_DIR == str(tmp_path / "out")
