@@ -83,13 +83,15 @@ Memory is unchanged: the dtypes are the same.
   On macOS the default parser moves that sample's key only at its exact float, not one ULP either side, so the likely cause is the sample's computed coordinate landing a ULP away under the image's maths library; that was **not confirmed** on the image, and nothing here measures how many production keys differ by platform.
   n = 1 sample on 2 images, so this bounds nothing about rates; the counts in Findings are macOS readings, and the loader fix does not depend on them.
 - **Update 2026-12-01 (#473): the platform split has two halves, and the canary now searches at run time.**
-  The 2026-11-19 guess above, that the sample's own float differs by platform, was reproduced on native Linux arm64 (`ubuntu:26.04` and `ubuntu:24.04` containers, `requirements.lock` wheels): the old hardcoded boundary's sample lands one ULP lower there than on macOS, and at that float the default parser does not move its key.
-  Separately, the set of floats the default parser misreads splits by wheel build, macOS versus manylinux: the same pandas 3.0.3 misreads a different set of latitudes beside half-way points on Linux, identically on arm64 and on emulated amd64, than on macOS.
+  The 2026-11-19 guess above, that the sample's own float differs by platform, was reproduced on native Linux arm64 (`ubuntu:26.04` and `ubuntu:24.04` containers, `requirements.lock` wheels): the old hardcoded north end, `44.0501200169994`, puts its sample at `44.0500600085` there and at `44.050060008500004`, one ULP higher, on macOS and emulated amd64, and the default parser moves that sample's key only at the macOS float.
+  Separately, the set of floats the default parser misreads splits by wheel build, macOS versus manylinux: of the canary's 600 latitudes beside half-way points, Linux keeps the same set on native arm64 (both images) and on emulated amd64, and macOS keeps a strict subset of it.
   So the "should not be platform-specific" caveat above is wrong for the parser too, not only for a single sample.
   Why CI's x86_64 image flipped between ubuntu-24.04 and ubuntu-26.04 is **still unexplained**: glibc 2.39 against 2.43 made no difference on native arm64, and emulated amd64 lacks FMA and AVX, so it reproduces the parser half but not CI's sample.
   No rate is quoted here, because none of these readings is a committed record.
   The canary (`tests/test_recompute_streetwalk_stats.py`, the boundary-sample test) no longer hardcodes its boundary: `_find_boundary_north` finds one on the running platform, and on a pandas before 3.1 the test fails rather than skips when it finds none.
-  To replicate, run that finder (or the test with `pytest -rfEs`) under `requirements.lock` in `docker run --platform linux/arm64 ubuntu:26.04` and in `docker run --platform linux/amd64 python:3.12-slim`.
+  To replicate, install `requirements.lock` in `docker run --platform linux/arm64 ubuntu:26.04` and in `docker run --platform linux/amd64 python:3.12-slim`, and on macOS, then from the repo root compare two things the test module exposes.
+  The sample: `_boundary_samples(44.0501200169994)` returns the boundary sample as its second item, and `_default_parse_moved([lat], [lon])` says whether its key moves.
+  The parser's set: `_half_way_targets()` returns the 600 latitudes and, second, the kept ones; compare their `repr`s across platforms.
 - The asymmetry between columns (longitude roughly 8× latitude) is reported, not explained.
 - Parse timings are single wall-clock readings on one laptop.
 

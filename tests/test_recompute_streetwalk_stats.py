@@ -128,9 +128,12 @@ FALLBACK_NORTH_LAT = 44.05012
 # Stage A: this many 9-decimal half-way latitudes, from the first one on.
 _HALF_WAY_COUNT = 200
 _FIRST_HALF_WAY = 50060008  # 44.0500600085: digits nine decimals deep, then a 5
-# Stage B: at most this many targets, each with at most this many sampler calls.
-_MAX_TARGETS = 12
-_MAX_CORRECTIONS = 6
+# Stage B: at most this many targets, each with at most this many sampler calls
+# (72 in all). Every target reached on macOS arm64 and native Linux arm64
+# converged within 4 calls, and an unreachable one spends them all, so the
+# budget goes to more targets rather than more corrections (#491 review).
+_MAX_TARGETS = 18
+_MAX_CORRECTIONS = 4
 
 
 def _boundary_graph(north_lat):
@@ -189,26 +192,17 @@ class _BoundarySearch(NamedTuple):
     sampler_calls: int
 
 
-@functools.cache
-def _find_boundary_north():
-    """Search this platform for a north end that arms the boundary canary.
+def _half_way_targets():
+    """Stage A on this platform: the 600 latitudes beside 9-decimal half-way
+    points (each half-way float and its two ``math.nextafter`` neighbours),
+    and those whose key a bare ``pd.read_csv`` of their ``repr`` moves, in
+    order. Also the FALLBACK_NORTH_LAT graph's samples, whose edge 1_2
+    longitude every latitude is keyed with.
 
-    Stage A writes 600 latitudes -- each of ``_HALF_WAY_COUNT`` 9-decimal
-    half-way points and its two ``math.nextafter`` neighbours -- as ``repr``
-    text, reads them with a bare ``pd.read_csv``, and keeps those whose key the
-    default parser moves. Stage B aims the boundary edge's midpoint sample at
-    each kept float in turn (at most ``_MAX_TARGETS``): start the north end at
-    ``2·f − south`` and, up to ``_MAX_CORRECTIONS`` times, re-sample the FULL
-    graph and correct by twice the miss. It accepts the first north end whose
-    edge 1_2 sample is exactly ``f`` and whose graph has exactly one key moved
-    by the default parse, that sample's. No randomness, a fixed order, and at
-    most 72 sampler calls, so the result is deterministic per platform.
+    Example, to compare platforms (the kept set differs by wheel build)::
 
-    On pandas >= 3.1 only Stage A runs (``north`` None): the default parser is
-    exact there, and the test asserts Stage A moved nothing.
-
-    Cached and called from the test body, never at import or collection, so
-    both provider params share one search.
+        _, targets, _ = _half_way_targets()
+        print(len(targets), [repr(f) for f in targets])
     """
     fallback, (_, lon) = _boundary_samples(FALLBACK_NORTH_LAT)
     floats = []
@@ -221,11 +215,51 @@ def _find_boundary_north():
         ]
     moved = _default_parse_moved(floats, [lon] * len(floats))
     targets = [f for f, m in zip(floats, moved, strict=True) if m]
+    return floats, targets, fallback
+
+
+@functools.cache
+def _find_boundary_north():
+    """Search this platform for a north end that arms the boundary canary.
+
+    Stage A (``_half_way_targets``) writes 600 latitudes -- each of
+    ``_HALF_WAY_COUNT`` 9-decimal half-way points and its two
+    ``math.nextafter`` neighbours -- as ``repr`` text, reads them with a bare
+    ``pd.read_csv``, and keeps those whose key the default parser moves. Stage B aims the boundary edge's midpoint sample at
+    each kept float in turn (at most ``_MAX_TARGETS``): start the north end at
+    ``2·f − south`` and, up to ``_MAX_CORRECTIONS`` times, re-sample the FULL
+    graph and correct by twice the miss. It accepts the first north end whose
+    edge 1_2 sample is exactly ``f`` and whose graph has exactly one key moved
+    by the default parse, that sample's. No randomness, a fixed order, and at
+    most 72 sampler calls, so the result is deterministic per platform.
+
+    The correction is an even number of ULPs and the first north end has an
+    even significand, so Stage B never visits an odd one: a target reachable
+    only from an odd north end is missed. Measured on macOS and native Linux
+    arm64 that is a minority of the unreachable targets, and a search that
+    finds nothing fails the test loudly rather than passing it (#491 review).
+
+    On pandas >= 3.1 only Stage A runs (``north`` None): the default parser is
+    exact there, and the test asserts Stage A moved nothing.
+
+    Cached and called from the test body, never at import or collection, so
+    both provider params share one search.
+    """
+    floats, targets, fallback = _half_way_targets()
     if PANDAS_PARSES_FLOATS_EXACTLY:
         return _BoundarySearch(None, len(floats), len(targets), 0, 0)
 
-    assert not any(_default_parse_moved(fallback["lat"].tolist(), fallback["lon"].tolist())), (
-        "FALLBACK_NORTH_LAT has a key the default parser moves on this platform"
+    # The fallback must be a NON-boundary here: it is the control that shows the
+    # equality premise fails without a boundary (a finder returning it must
+    # fail the test). Name the edge whose key moved, since a moved key on the
+    # fixed edge 3_4 would instead stop Stage B from ever accepting.
+    fallback_moved = _default_parse_moved(fallback["lat"].tolist(), fallback["lon"].tolist())
+    moved_edges = [
+        e for e, m in zip(fallback["edge_id"].tolist(), fallback_moved, strict=True) if m
+    ]
+    assert not moved_edges, (
+        f"the default parser moves the key of edge(s) {moved_edges} of the "
+        "FALLBACK_NORTH_LAT graph on this platform"
     )
 
     tried = calls = 0
