@@ -43,11 +43,19 @@ review:
   row tests below.
 """
 
+import contextlib
 import csv
+import difflib
 import gzip
+import hashlib
+import io
+import itertools
 import json
+import os
 import pathlib
 import re
+import sys
+import zlib
 from datetime import date
 
 import pandas as pd
@@ -676,3 +684,303 @@ def test_the_dense_city_is_named_by_the_generator_and_holds_what_it_says(
     assert contributor == info["n_contributor"]
     if provider == "gsv":
         assert 0 < contributor < len(ok)
+
+
+# --------------------------------------------------------------------------
+# The committed fixture is what the builder writes today (issue #474).
+#
+# Everything above reads the committed artifacts and asks whether they carry
+# enough; nothing asked whether they still hold what ``build()`` writes. They
+# did not: #442 added a ``third_party`` column to ``make_history_df`` after the
+# fixture was last regenerated, and the browser suite went on reading a history
+# CSV no current writer produces, with every test green. So the fixture below
+# rebuilds it into a temp dir and the two tests compare file by file.
+#
+# Two tests, because there are two questions with different answers on
+# different machines. The CONTENT (each file decompressed) depends only on our
+# writers and the pinned dependencies; the RAW BYTES also depend on the zlib
+# that deflated them, and the zlib-ng fork, which some interpreters ship as
+# their stdlib zlib, picks different streams for two of the artifacts at the
+# same level (docs/experiments/e2e-fixture-determinism.md). The content check
+# therefore runs everywhere; the raw check runs on vanilla zlib, skips by name
+# on zlib-ng locally, and FAILS by name on zlib-ng under CI, where a skip line
+# among thousands of dots would let the raw pin vanish unread.
+# --------------------------------------------------------------------------
+
+# Appended to every content failure: the fix is three steps, and stopping
+# after the first leaves the browser suite unrun against the new bytes.
+_REGENERATE_REMEDY = (
+    "Run `python tests/e2e/build_fixture.py`, commit the regenerated "
+    "tests/e2e/fixture/ files in the same PR as the writer change, and run "
+    "`pytest tests/e2e -m e2e` against them. A requirements.lock bump that "
+    "changes a writer's output trips this too, and regenerating is then "
+    "correct."
+)
+
+# How many lines of decompressed diff each mismatched file contributes to a
+# failure message: enough to show which column or key moved, short enough that
+# a whole-file churn does not bury the remedy under it.
+_DIFF_LINES_PER_FILE = 20
+
+
+def _zlib_is_zlib_ng(runtime_version, has_ng_attr):
+    """Whether the stdlib ``zlib`` is the zlib-ng fork rather than vanilla zlib.
+
+    Arguments rather than a read of ``zlib`` itself, so both ways of saying it
+    can be tested on any interpreter: a ``ZLIBNG_VERSION`` attribute, which
+    CPython builds against zlib-ng expose, and a runtime version string that
+    names it, which a distribution's zlib-ng-compat library reports.
+    """
+    return bool(has_ng_attr) or "zlib-ng" in runtime_version
+
+
+def _running_on_zlib_ng():
+    return _zlib_is_zlib_ng(zlib.ZLIB_RUNTIME_VERSION, hasattr(zlib, "ZLIBNG_VERSION"))
+
+
+def _classify(committed_bytes, built_bytes):
+    """``same``, ``payload`` (the decompressed content differs) or ``deflate_only``."""
+    if committed_bytes == built_bytes:
+        return "same"
+    if gzip.decompress(committed_bytes) != gzip.decompress(built_bytes):
+        return "payload"
+    return "deflate_only"
+
+
+def _payload_diff(name, committed_bytes, built_bytes):
+    """The first lines of a unified diff of the two decompressed files."""
+    lines = difflib.unified_diff(
+        gzip.decompress(committed_bytes).decode("utf-8").splitlines(),
+        gzip.decompress(built_bytes).decode("utf-8").splitlines(),
+        fromfile=f"committed/{name}",
+        tofile=f"built/{name}",
+        lineterm="",
+        n=1,
+    )
+    return "\n".join(itertools.islice(lines, _DIFF_LINES_PER_FILE))
+
+
+def _listing_problems(committed_dir, built_dir):
+    """Files only committed and files only built, as messages."""
+    committed = {p.name for p in committed_dir.iterdir()}
+    built = {p.name for p in built_dir.iterdir()}
+    problems = []
+    if committed - built:
+        problems.append(f"committed but no longer built: {sorted(committed - built)}")
+    if built - committed:
+        problems.append(f"built but not committed: {sorted(built - committed)}")
+    return problems
+
+
+def _raw_pin_gate():
+    """Return when the raw-byte pin applies; otherwise skip or fail, by name.
+
+    On zlib-ng the raw bytes are not expected to match, so the test is skipped
+    on a developer's machine. Under CI (GitHub Actions sets ``CI``) it fails
+    instead: a runner that moved to zlib-ng is a one-time event that someone
+    has to decide about, and a skip is how that decision would go unmade.
+    """
+    if not _running_on_zlib_ng():
+        return
+    if os.environ.get("CI"):
+        pytest.fail(
+            f"This interpreter's zlib is zlib-ng ({zlib.ZLIB_RUNTIME_VERSION}), "
+            "so the raw-byte pin cannot hold here: zlib-ng deflates some "
+            "artifacts to different bytes than the vanilla zlib that wrote the "
+            "committed fixture. No writer changed, and the content check "
+            "(test_every_committed_artifact_holds_what_the_builder_writes_today) "
+            "is unaffected. The runner's zlib moved: either regenerate the "
+            "fixture under it as the new canonical bytes, or retire this raw pin."
+        )
+    pytest.skip(
+        f"zlib is zlib-ng ({zlib.ZLIB_RUNTIME_VERSION}); the committed bytes "
+        "were deflated by vanilla zlib, so only the content check applies here."
+    )
+
+
+def _identity(path):
+    stat = path.stat()
+    return (stat.st_ino, stat.st_mtime_ns)
+
+
+@pytest.fixture
+def rebuilt_fixture_dir(tmp_path):
+    """The fixture as ``build_fixture.build()`` writes it today, in a temp dir.
+
+    Function-scoped on purpose: a module- or session-scoped fixture is set up
+    BEFORE the function-scoped autouse guards, so ``_no_real_network`` would
+    not be in force while the builder runs.
+
+    ``build()`` replaces the directory it writes, so the checks around the call
+    are what stop this fixture from ever rewriting the committed copy: if the
+    override were lost, the build would replace ``tests/e2e/fixture/`` with
+    byte-identical files and every content assertion would still pass — a
+    current fixture's digests do not move under an in-place rebuild, but every
+    inode and mtime does. A build that wrote here but reported the committed
+    path would turn both tests into a comparison of the fixture with itself.
+    """
+    out = tmp_path / "fixture"
+    dir_before = _identity(FIXTURE_DIR)
+    files_before = {p.name: _identity(p) for p in FIXTURE_DIR.iterdir()}
+    digests_before = {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in FIXTURE_DIR.iterdir()
+    }
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        returned = pathlib.Path(build_fixture.build(out_dir=out))
+
+    files_after = {p.name: _identity(p) for p in FIXTURE_DIR.iterdir()}
+    assert (_identity(FIXTURE_DIR), files_after) == (dir_before, files_before), (
+        "build_fixture.build(out_dir=...) touched the committed tests/e2e/fixture/ "
+        "(an inode or mtime moved): the out_dir override is not reaching the "
+        "writers. Restore it with `git checkout -- tests/e2e/fixture`."
+    )
+    digests_after = {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in FIXTURE_DIR.iterdir()
+    }
+    assert digests_after == digests_before, (
+        "build_fixture.build(out_dir=...) changed the committed fixture's content. "
+        "Restore it with `git checkout -- tests/e2e/fixture`."
+    )
+    assert (
+        returned.resolve() == out.resolve()
+        and returned.resolve() != FIXTURE_DIR.resolve()
+        and tmp_path.resolve() in returned.resolve().parents
+        and any(out.iterdir())
+    ), (
+        f"build_fixture.build(out_dir={out}) returned {returned}: it must write "
+        "the requested directory and return it, never the committed one, or "
+        "the comparison below is the fixture against itself."
+    )
+    return returned
+
+
+def test_every_committed_artifact_holds_what_the_builder_writes_today(rebuilt_fixture_dir):
+    """Issue #474: the committed fixture's CONTENT is the builder's, file for file.
+
+    Decompressed, so it holds on any zlib. No file is excluded: a field that
+    legitimately moves between builds would have to be frozen in the builder
+    (as ``generated_at`` and ``FIXTURE_TODAY`` are), not skipped here.
+    """
+    problems = _listing_problems(FIXTURE_DIR, rebuilt_fixture_dir)
+    for built in sorted(rebuilt_fixture_dir.iterdir()):
+        committed = FIXTURE_DIR / built.name
+        if not committed.is_file():
+            continue
+        committed_bytes, built_bytes = committed.read_bytes(), built.read_bytes()
+        if _classify(committed_bytes, built_bytes) == "payload":
+            problems.append(_payload_diff(built.name, committed_bytes, built_bytes))
+
+    if problems and _running_on_zlib_ng():
+        problems.append(
+            f"This interpreter's zlib is zlib-ng ({zlib.ZLIB_RUNTIME_VERSION}). "
+            "A difference confined to a data_file.size_bytes value can be this "
+            "zlib build rather than a writer, since that field records a "
+            "compressed size: confirm on vanilla zlib before regenerating."
+        )
+    assert not problems, (
+        "The committed e2e fixture is not what tests/e2e/build_fixture.py writes "
+        "today:\n\n" + "\n\n".join(problems) + "\n\n" + _REGENERATE_REMEDY
+    )
+
+
+def test_every_committed_artifact_is_the_builder_s_bytes(rebuilt_fixture_dir):
+    """Issue #474: and its RAW bytes are the builder's, on vanilla zlib.
+
+    Beside the content check because a fixture regenerated on a zlib-ng
+    interpreter, or by a ``_normalize_for_commit`` that changed its gzip
+    settings, holds the right content in bytes nobody else reproduces — and
+    the next regeneration on vanilla zlib would then rewrite files whose
+    content never moved, which is the diff noise #360 removed.
+    """
+    _raw_pin_gate()
+
+    listing = _listing_problems(FIXTURE_DIR, rebuilt_fixture_dir)
+    verdicts = {
+        built.name: _classify((FIXTURE_DIR / built.name).read_bytes(), built.read_bytes())
+        for built in sorted(rebuilt_fixture_dir.iterdir())
+        if (FIXTURE_DIR / built.name).is_file()
+    }
+    content = sorted(name for name, verdict in verdicts.items() if verdict == "payload")
+    deflate = sorted(name for name, verdict in verdicts.items() if verdict == "deflate_only")
+
+    assert not (listing or content), (
+        f"The fixture's file list or content differs ({listing + content}); "
+        "test_every_committed_artifact_holds_what_the_builder_writes_today "
+        "names what moved and how to fix it."
+    )
+    assert not deflate, (
+        f"{deflate}: the content is current and only the compressed stream "
+        "differs. These files were not written by vanilla zlib at "
+        "_normalize_for_commit's level, or _normalize_for_commit's gzip "
+        "settings changed. Regenerate with `python tests/e2e/build_fixture.py` "
+        "on macOS or Linux with vanilla zlib, NOT on a zlib-ng interpreter."
+    )
+
+
+@pytest.mark.parametrize(
+    ("runtime_version", "has_ng_attr", "expected"),
+    [
+        ("1.2.12", False, False),
+        ("1.3.1", False, False),
+        ("1.3.1.zlib-ng", False, True),
+        ("1.3.1", True, True),
+    ],
+)
+def test_zlib_ng_is_recognised_by_either_signal(runtime_version, has_ng_attr, expected):
+    assert _zlib_is_zlib_ng(runtime_version, has_ng_attr) is expected
+
+
+def _gzip_like_normalize(payload, level=9):
+    buf = io.BytesIO()
+    with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0, filename="", compresslevel=level) as gz:
+        gz.write(payload)
+    return buf.getvalue()
+
+
+# Repetitive enough that level 6 and level 9 choose different streams.
+_SAMPLE_PAYLOAD = b"".join(b"pano_%06d,%d,2024-06-01\n" % (i, i % 7) for i in range(2_000))
+
+
+@pytest.mark.parametrize(
+    ("built", "expected"),
+    [
+        (_gzip_like_normalize(_SAMPLE_PAYLOAD), "same"),
+        (_gzip_like_normalize(_SAMPLE_PAYLOAD + b"extra,row\n"), "payload"),
+        (_gzip_like_normalize(_SAMPLE_PAYLOAD, level=6), "deflate_only"),
+    ],
+    ids=["identical", "edited-payload", "regzipped-level-6"],
+)
+def test_a_byte_mismatch_is_classified_by_what_moved(built, expected):
+    committed = _gzip_like_normalize(_SAMPLE_PAYLOAD)
+    if expected == "deflate_only":
+        assert built != committed, "level 6 and 9 must differ for this case to mean anything"
+    assert _classify(committed, built) == expected
+
+
+@pytest.mark.parametrize(
+    ("is_ng", "ci", "outcome"),
+    [
+        (False, None, "applies"),
+        (False, "true", "applies"),
+        (True, None, "skip"),
+        (True, "true", "fail"),
+    ],
+)
+def test_the_raw_pin_skips_on_zlib_ng_locally_and_fails_on_it_under_ci(
+    monkeypatch, is_ng, ci, outcome
+):
+    monkeypatch.setattr(sys.modules[__name__], "_zlib_is_zlib_ng", lambda *_: is_ng)
+    if ci is None:
+        monkeypatch.delenv("CI", raising=False)
+    else:
+        monkeypatch.setenv("CI", ci)
+
+    if outcome == "applies":
+        assert _raw_pin_gate() is None
+    elif outcome == "skip":
+        with pytest.raises(pytest.skip.Exception, match="zlib-ng"):
+            _raw_pin_gate()
+    else:
+        with pytest.raises(pytest.fail.Exception, match="The runner's zlib moved"):
+            _raw_pin_gate()

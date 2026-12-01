@@ -1,16 +1,27 @@
 """Generate the committed synthetic frontend e2e fixture (issue #124).
 
 Reuses the project's OWN summarizer + aggregate code (the same functions the
-real pipeline runs), so the fixture tracks the live schema — aggregate v3, the
+real pipeline runs), so the fixture tracks the live schema — aggregate v4, the
 per-run JSON, the CSV column set — instead of drifting hand-authored JSON.
 
 Re-run after any schema/format bump, then commit the regenerated files:
 
     python tests/e2e/build_fixture.py
 
+A change to any writer this builder calls (the summarizers, the diff writer,
+the ``tests/conftest.py`` frame builders) regenerates the fixture in the same
+PR: ``tests/test_e2e_fixture.py`` rebuilds it into a temp dir with
+``build(out_dir=...)`` and fails when the committed files hold anything else
+(issue #474).
+
+One field is a fixture-only artifact: every ``data_file.size_bytes`` is the
+size of the file as its writer first wrote it, before ``_normalize_for_commit``
+re-gzips it, so it is not the size of the committed file. Production never
+re-gzips after summarizing, so there the two agree.
+
 Everything lands in ``tests/e2e/fixture/`` and is tiny enough to commit:
 
-  * ``cities.json.gz``              aggregate schema v3, 3 cities
+  * ``cities.json.gz``              aggregate schema v4, 3 cities
   * ``<city_id>_..._<date>.csv.gz`` + sibling ``.json.gz`` per run
   * ``streetwalks.json.gz``         road-walk manifest (#155), 1 walk
   * ``<city_id>_..._streetwalk_sp15_<date>_coverage.json.gz``
@@ -102,8 +113,8 @@ STEP = 20
 # ``build_fixture.py`` was not byte-reproducible: ``gzip.open`` writes the
 # current time into each member's MTIME header, and the aggregate, the
 # streetwalk manifest and the driving-plan summary each carry a wall-clock
-# ``generated_at``. Re-running it therefore rewrote all 24 files whether or not
-# a single byte of content had changed, so a diffstat could not tell a reviewer
+# ``generated_at``. Re-running it therefore rewrote every file (24 then) whether
+# or not a single byte of content had changed, so a diffstat could not tell a reviewer
 # which artifacts actually moved — and on a fixture commit that question is the
 # whole review. ``_normalize_for_commit`` below zeroes the gzip mtime and
 # rewrites this field; together they make the directory content-addressed.
@@ -713,7 +724,31 @@ def write_dense_city(
     }
 
 
-def build():
+def build(out_dir=None):
+    """Write the fixture and return the directory written.
+
+    With no argument this writes ``tests/e2e/fixture/`` (the committed copy),
+    as the CLI does. ``out_dir`` writes the same files somewhere else instead,
+    which is how ``tests/test_e2e_fixture.py`` compares a fresh build against
+    the committed one (issue #474). It REPLACES that directory, so pass one
+    the caller owns, never a parent of anything else.
+
+    Every helper reads the module-level ``FIXTURE_DIR``, so the override
+    rebinds it for the duration of the build and restores it afterwards,
+    rather than threading a parameter through every call site.
+    """
+    global FIXTURE_DIR
+    if out_dir is None:
+        return _build()
+    committed = FIXTURE_DIR
+    FIXTURE_DIR = os.fspath(out_dir)
+    try:
+        return _build()
+    finally:
+        FIXTURE_DIR = committed
+
+
+def _build():
     # Start from a clean fixture dir so re-runs are deterministic.
     if os.path.isdir(FIXTURE_DIR):
         shutil.rmtree(FIXTURE_DIR)
@@ -1221,7 +1256,7 @@ def build():
             cell_resolutions={7: 3},
         )
 
-        # 7) Aggregate → cities.json.gz (schema v3), the streetwalk sidecar
+        # 7) Aggregate → cities.json.gz (schema v4), the streetwalk sidecar
         # manifest, the driving-plan join and the provider screen, all written
         # into FIXTURE_DIR (as the real pipeline does).
         summary = generate_aggregate_v2(conn, FIXTURE_DIR)
