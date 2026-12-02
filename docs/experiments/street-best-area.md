@@ -51,8 +51,10 @@ Three readings.
 ### Distributions over found squares
 
 Percentiles are over found walks only; n is in each row.
+Every coverage figure in this writeup, the square's and the whole walk's (`city_coverage_pct`), is over **non-motorway** street, the edges the lattice holds.
+The catalog's own walk coverage counts every edge of the walk, motorways included, so the two are not interchangeable.
 
-**Coverage of the square (%)**
+**Coverage of the square (%, non-motorway street)**
 
 | Provider | n | min | p25 | p50 | p75 | p90 | p95 | max |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -98,7 +100,7 @@ New York's Mapillary square is the extreme: 2 km at 97.5% inside a walk 5.3% cov
 Every found square is 100% dated except two Mapillary walks: Denver at 19.4% and Galesburg, Illinois, at 70.6%.
 Denver is the undated batch [`undated-imagery-share.md`](undated-imagery-share.md) found; its age figures describe a fifth of its covered street.
 
-**Whole-walk coverage of the walks with a found square (%)**
+**Whole-walk coverage of the walks with a found square (%, non-motorway street, `city_coverage_pct`)**
 
 | Provider | n | min | p25 | p50 | p75 | p90 | p95 | max |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -107,7 +109,7 @@ Denver is the undated batch [`undated-imagery-share.md`](undated-imagery-share.m
 | Panoramax | 3 | 36.5 | 39.8 | 43.0 | 50.6 | 55.2 | 56.7 | 58.2 |
 | KartaView | 1 | 85.4 | 85.4 | 85.4 | 85.4 | 85.4 | 85.4 | 85.4 |
 
-This is the issue's motivating case, measured: **32 of Mapillary's 90 found walks are under 50% covered city-wide** (`under_50pct_city_wide`), as are 2 of Panoramax's 3 and 3 of GSV's 541.
+This is the issue's motivating case, measured: **32 of Mapillary's 90 found walks are under 50% of their non-motorway street covered city-wide** (`under_50pct_city_wide`), as are 2 of Panoramax's 3 and 3 of GSV's 541.
 A whole-city bar scores every one of those 37 as a miss, while each holds a square of at least 2 km at ≥ 90%.
 
 ### Sensitivity
@@ -169,14 +171,36 @@ For Mapillary the densest window fails the bar in half the found walks (45 of 90
 They carry no status and no figure in the CSV — their `status` is empty and `refusal` says why, so an empty status is never read as "not computed" or as a NULL result: every empty `status` row in the CSV has a reason, and every reason row has an empty status (50 and 50).
 
 What the reason means: the samples regenerated from the artifact's geometry matched the CSV key for key and the per-edge sample counts matched (no `missing sample key` and no `sample count mismatch` anywhere), but for at least one edge the number of samples scored covered differs from the artifact's `covered_samples`.
-The geometry and the sampling therefore reproduce exactly; what differs is the covered test's result over the same CSV.
+So the geometry and the sampling reproduce exactly; what differs is the covered test's result over the same CSV.
 
 **The refusals are confined to walks collected on or before 2026-10-14.**
-Of the census-provider walks (Mapillary and Panoramax) in the population, 50 of the 1,007 collected through 2026-10-14 are refused and **0 of the 770 collected after it** are.
+Of the Mapillary and Panoramax walks in the population, 50 of the 1,007 collected through 2026-10-14 are refused and **0 of the 770 collected after it** are.
+KartaView, also a census walk, has 877 walks (464 through 2026-10-14) and no refusal; GSV has 1,324 (737) and none.
 A defect in the seam's regeneration or scoring would not respect a collection date, while an artifact written under an older covered rule or CSV reader and never recomputed would.
-The cause is therefore the artifacts' vintage, and the candidates in that window are the definition and reader changes that `scripts/recompute_streetwalk_stats.py` exists to repair (#257's `NO_DATE` rule, merged 2026-08-25 in #261; #425's round-trip coordinate reader, merged 2026-10-08 in #437 — the refusals run six days past that merge, and when it reached production is not recorded here).
-**Which change, and whether a recompute pass would clear all 50, was not measured**: the run read the catalog host's files only once, and the recompute's dry run is the instrument that would answer it.
-Why GSV and KartaView have no refusals at all was not measured either.
+
+**The refusals rise with the size of the city.**
+Binning Mapillary's 935 walks through 2026-10-14 by the same city's street-km (the GSV walk's `city_length_km`, available for all 935):
+
+| City street-km (GSV walk) | Mapillary walks through 2026-10-14 | Refused |
+|---|---:|---:|
+| under 100 | 459 | 0 |
+| 100–300 | 169 | 3 |
+| 300–1,000 | 156 | 5 |
+| 1,000–2,000 | 56 | 10 |
+| 2,000–4,000 | 45 | 10 |
+| 4,000 and over | 50 | 13 |
+
+The 41 refused Mapillary cities have a median of 2,513 street-km against 93 for the 894 verified ones from the same period, and 40 of the 41 have a GSV `found` square.
+The 9 refused Panoramax cities hold 402 to 9,394 street-km.
+
+A refusal rate that rises with the amount of street is what a rare per-sample event produces, and the repository documents one with this signature.
+Before #425 (merged 2026-10-08 in #437), the walk loader's default float parser read some sample coordinates one ULP off their own text, and those samples scored uncovered: Seattle 5 of 247,292 samples, measured on the dev catalog ([`csv-float-parse.md`](csv-float-parse.md)).
+The repair is the walk recompute in the operations runbook ([the #425 runbook](../operations.md#the-walk-recompute-after-a-walk-definition-change-issues-257-262-425)), a deploy step whose dry run lists every walk it would change; that dry run is the instrument that would confirm or reject this reading.
+#257's `NO_DATE` rule (merged 2026-08-25 in #261) can explain at most 2 of the 50, because the other 48 were collected after that merge.
+
+**The cause was not measured.** The reading above is an inference from collection dates and city sizes in the committed files.
+The run read the catalog host's files once and did not run the recompute's dry run, so whether #425 is the cause, and whether a recompute pass would clear all 50, are open.
+Two observations the #425 reading does not explain on its own: GSV has 124 walks of 1,000 street-km or more through 2026-10-14 and none refused, against 33 of Mapillary's 151, although the dev measurement moved keys in GSV walks too; and the refusals run six days past #437's merge, while when that merge reached production is not recorded here.
 
 The refusals are not a random 3% of Mapillary.
 They include Seattle, Budapest and Phoenix, which the issue's pilot names as cities with a ≥ 90% window, and other large Mapillary cities (Auckland, Chicago, Copenhagen, Munich, San Francisco, San Diego, Salt Lake City, Taipei).
@@ -193,8 +217,19 @@ From `cost` (seconds per verified walk):
 | the same, verifying found walks only | | | | | | 2,241.3 |
 
 The search alone is milliseconds; the cost is regenerating and scoring the samples.
-Verifying every walk costs 2.4× verifying only found ones (5,470.8 s against 2,241.3 s, about 91 against 37 minutes, on the catalog host at idle priority), which is within an afternoon window, so the plan's whole-catalog verification for the backfill does not need its found-only fallback.
+Verifying every walk costs 2.4× verifying only found ones (5,470.8 s against 2,241.3 s, about 91 against 37 minutes, on the catalog host at idle priority).
 The slowest walk took 46.9 s.
+
+What the timers cover, and what they leave out:
+
+- **The timer starts after the files are read.** `t_block_s` times `compute_best_area` from the loaded artifact and CSV, so neither total includes reading each walk's `_coverage.json.gz` and snapshot CSV.
+  Found-only verification would also skip most CSV reads (only a found walk needs the CSV), so the true all-against-found-only ratio is **above** 2.4×.
+- **About 1,650 s of the loop is not attributed.** The loop's 8,089.5 s less `compute_best_area` (5,470.8 s), `find_best_square` (469.1 s) and the pilot re-derivation (499.9 s) leaves 1,649.7 s for reading files, the sensitivity grid and the other diagnostics, which the record does not separate.
+- **The backfill reads more walks than this run.** It covers every walk, about 5,400 by the review's count (not measured here), against the 3,928 verified here.
+  At this run's mean of 1.39 s per walk for `compute_best_area` alone that is about 2.1 hours; at the whole loop's 2.03 s per walk, which includes the file reads and diagnostics a backfill would not run, about 3.1 hours.
+  Older walks of the same cities are about the size of their latest ones, but `all_public` walks are larger than `drive` ones, so the estimate is a floor for those.
+
+So whole-catalog verification is a few hours at idle priority, run outside the nightly batch, and the plan's found-only fallback is not needed on cost grounds; the scaling is an estimate, not a measurement.
 
 ## Against the issue's pilot
 
@@ -214,20 +249,28 @@ What the committed data can and cannot attribute:
 
 - **The population is the same selection, and differs by size.** Both read the latest `drive` walk per city (one row per city here, checked), not every walk.
   The committed run read 1,313 Mapillary walks to the pilot's 1,307 and **verified 1,272: the 41 refusals above are excluded from every committed count**.
-  The windowed gaps (24 at 2 km) are smaller than the 41 refused walks, and the refusals are concentrated in exactly the large Mapillary cities the pilot's hits came from (Budapest is a named pilot 2 km hit at 100%; Seattle and Phoenix are named pilot hits), so the refusals alone **could** account for all of each gap.
-  This run cannot say how much of it they do, because a refused walk gets no figure.
+- **How much of the gap the refusals account for is unresolved.** For the 41 refused walks alone to close the 24-walk gap at 2 km, 24 of them (59%) would need a ≥ 90% 2 km square.
+  Among verified Mapillary walks in the same street-km bins (the table above), the found rate is 10.5% to 23.9% in the bins the refused cities fall in, and weighting those rates by where the refused cities fall gives **about 8 of 41**.
+  That estimate is biased low if #425 is the cause, because a misread key changes the covered count only where a sample has imagery, so such a refusal also selects for walks with more covered street.
+  So the refusals account for somewhere between about 8 and all 24 of the 2 km gap, and the rest, if any, is the definition's.
+  An artifact-only figure for the 50 refused walks, explicitly unverified (`find_best_square` needs only the artifact), would apportion the gap; it needs a new read of the production files, so it is left as an open decision rather than run here.
 - **The definition differs from the pilot's in two ways that can move a count**, and their share is **unmeasured**: the pilot binned an edge by its middle vertex where the committed code uses the true along-line midpoint, and the pilot compared floats where the committed code compares exact integers (which can only matter for a window within rounding of 90% or of the floor).
   A third difference cannot move a count: for a walk narrower than the window, the pilot clamped the window to the extent and centred it, while the committed code keeps the full window and centres the reported square; both judge density over the full s², so only the reported centre differs.
   The run did not execute the pilot's code, so it cannot separate the binning effect from the population effect; a binning change can move a walk either way, and nothing here shows it moving the counts systematically.
+  Two definitions in the committed table differ quietly from a reading of the pilot's: its fresh column is the share of the **tie-broken best** window at that side, not of any qualifying window, and every comparison (whole city, windows, densest) is exact, never on the rounded percentage.
 - **The whole-city row went the other way, 13 → 15, which no refusal can do**, since excluding walks only removes hits.
-  Whole-city coverage depends on neither binning nor windows, so the +2 is a population or denominator difference: walks collected between the pilot's read and the backup, or a different whole-city sum (the committed figure is over the non-motorway edges the lattice holds; the issue does not record whether the pilot's included motorways).
-  **It is unexplained, not resolved.**
+  Whole-city coverage depends on neither binning nor windows, and the issue's own city-wide figures show the pilot summed it differently.
+  For the same cities' latest walks, the issue quotes Milan 35%, Boston 26%, Orlando 46% and Los Angeles 21%, where the committed `city_coverage_pct` is 37.0, 22.9, 48.9 and 21.2: differences of up to 3 points in both directions, too large for whole-percent rounding.
+  The committed figure is over non-motorway edges; the issue does not record whether the pilot's included motorways, which is one likely reason, not a measured one.
+  So the +2 is a denominator difference, possibly with walks collected between the pilot's read and the backup, and **it is unexplained, not resolved.**
 
 The pilot's qualitative findings all survive: a ≥ 90% 2 km area is far commoner than a ≥ 90% city (90 against 15), a third of those cities are under 50% city-wide, about half the squares are mostly fresh (44 of 90 at 2 km), and the densest window is the wrong place to look in half the found walks.
 
 ## Caveats
 
-- **Refusals bias Mapillary and Panoramax low**, as above; GSV and KartaView are complete.
+- **Refusals bias Mapillary and Panoramax low**, as above, by an amount that is unresolved; GSV and KartaView are complete.
+- **Coverage is over non-motorway street throughout**, the square's and the whole walk's, so `city_coverage_pct` is not the catalog's walk coverage.
+- **The cost figures exclude reading the files** and are scaled, not measured, to the backfill's walk count.
 - **GSV capture dates are month-precision** and read as the first of the month, so a GSV sample reads up to a month older than it is against the 2-year cutoff; `fresh_pct` is slightly low for GSV.
 - **The density floor was calibrated on `drive` only.** The same floor is easier to reach on `all_public`, so its statuses are not comparable to these; this writeup reads `drive` alone.
 - **The fresh cutoff is two calendar years, inclusive** (`pd.DateOffset(years=2)`), while `median_age_years` counts 365.25-day years, so a fresh sample can display an age of 2.00.
@@ -237,7 +280,8 @@ The pilot's qualitative findings all survive: a ≥ 90% 2 km area is far commone
 
 Freeze the definition as committed (`best_area.DEFINITION` 1: 250 m cells, sides 2–6 km with the 6 km cap, ≥ 90%, ≥ 10 km/km², motorways excluded, three statuses), and catalog it in #493's next PR.
 The sensitivity grid shows the threshold moving the found count by a few percent per 5 points; the density floor moves it strongly, and stays at the issue's 10 km/km² because it is a definition of "urban", not a value tuned to a count.
-Before the backfill, a recompute dry run on the catalog host should establish whether the 50 refused walks are stale-definition artifacts it would repair.
+Before the backfill, a recompute dry run on the catalog host should establish whether the 50 refused walks are stale-definition artifacts it would repair (the #425 runbook's step 1).
+Whether to also report an artifact-only, unverified figure for the refused walks, which would apportion the pilot gap, is an open decision.
 
 ## Replicate
 
