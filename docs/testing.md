@@ -1973,6 +1973,35 @@ Deleting the `sequence_index` cast used to leave the whole fast suite green — 
 `_normalize_for_commit` is what does it; `driving_plan.json.gz` was the exception until #458: the fixture runs the real summarizer, which read `date.today()`, so a rebuild rewrote every `years_since_newest_capture` and, from 2026-11-02, flipped Zerostate's verdict from `planned_open` to `closed`.
 The builder now passes `today=build_fixture.FIXTURE_TODAY` (2026-09-21, the day the committed artifact was generated), which reproduces the committed bytes.
 
+**The committed fixture is what the builder writes today (issue #474).**
+Everything above asks whether the committed artifacts carry enough; until #474 nothing asked whether they still held what `build()` writes, and they did not: #442 added a `third_party` column to `tests/conftest.py::make_history_df` after the last regeneration, so the browser suite read a history CSV no writer produced, with every test green.
+**The rule: a change to any writer the e2e builder calls (the summarizers, the diff writer, the `conftest.py` frame builders) regenerates `tests/e2e/fixture/` in the same PR.**
+A `requirements.lock` bump that moves a writer's output trips the same tests, and regenerating is then the correct fix, not a workaround.
+`build_fixture.build(out_dir=...)` writes the fixture into a directory the caller names, by rebinding the module's `FIXTURE_DIR` for the build and restoring it; the CLI is unchanged.
+The function-scoped fixture `rebuilt_fixture_dir` builds into `tmp_path` and asserts around the call that the committed directory's inodes and nanosecond mtimes, and every committed file's sha256, did not move, and that `build()` returned the requested directory.
+It is function-scoped because a module- or session-scoped fixture is set up before the function-scoped autouse guards, so `_no_real_network` would not cover the build; a swallowed `socket.create_connection` in `build()` errors both tests at teardown.
+The inode check exists because an in-place rebuild of a CURRENT fixture changes no digest and leaves `git status` clean, while every content assertion still passes; the path check exists because a build that reports the committed directory turns both tests into a comparison of the fixture with itself.
+Two tests then compare file by file:
+
+- `test_every_committed_artifact_holds_what_the_builder_writes_today` compares the listings and every file's DECOMPRESSED content, with no file excluded, and fails with the first lines of a unified diff per file and the regenerate-commit-rerun remedy.
+- `test_every_committed_artifact_is_the_builder_s_bytes` compares the raw gzip bytes, so a fixture regenerated with the right content but another deflate (a zlib-ng interpreter, a changed `_normalize_for_commit` level) is named `deflate_only` rather than churning on the next regeneration.
+  It is skipped by name on a zlib-ng interpreter locally and FAILS by name on one under CI (`CI` set): a skip line among thousands of dots would let the raw pin vanish unread when a runner image moves, and the message says no writer changed.
+
+The pure helpers are parametrized: `_zlib_is_zlib_ng` on both signals (a `ZLIBNG_VERSION` attribute, `zlib-ng` in the runtime version), `_classify` on identical, edited, level-6 re-gzipped and truncated bytes (the last `unreadable`, named rather than raised), and `_raw_pin_gate` on six cases (vanilla with `CI` unset and `true`; zlib-ng with `CI` unset, `true`, `false` and `0`), with `CI` set or cleared by `monkeypatch` so the cases behave the same locally and on the runner; a falsy `CI` is not CI.
+That test catches the gate's outcome and compares it rather than using `pytest.raises(pytest.fail.Exception)`, which lets a `Skipped` through: a gate that lost its fail-under-CI branch then marked the test skipped, the very silence the branch exists to prevent.
+Review fixes added three more: the fixture asserts the module's `FIXTURE_DIR` is the committed path again after the build, and a test makes `_build` raise and checks it is restored on that path too; a payload that differs only in line endings or a final newline (a line diff of it is empty, and pandas writes `os.linesep`) is named with the byte offset where it parts; and test 1's zlib-ng caveat is asserted present on zlib-ng and absent otherwise.
+Mutations run against them and caught: a changed history row, a column added to `make_history_df`, a key added to the history summary, a committed file deleted, a stray one added, `today=FIXTURE_TODAY` dropped (`driving_plan.json.gz` named), `_normalize_for_commit()` skipped, the network attempt above, `build()` ignoring `out_dir`, `build()` returning the committed directory, and `cities.json.gz` re-gzipped at level 6 (the raw test only, as `deflate_only`).
+Each of the three setup assertions was removed in turn against the mutation only it catches at setup: a build that writes the committed directory and then copies it out (the inode check), one that returns the committed directory (the path check), and one that re-gzips a committed file in place with its inode and mtime kept (the digest check).
+The first two then passed outright; the third was still caught on vanilla zlib, but by the raw test as a misleading `deflate_only`, and passed outright with the raw test skipped as it is on zlib-ng.
+Two limits:
+
+- **`data_file.size_bytes` is a fixture-only artifact.**
+  It records the data file as its writer first wrote it, FNAME header included, before `_normalize_for_commit` re-gzips it (304 recorded against a 209-byte committed history CSV), so it is not the committed file's size.
+  Production never re-gzips after summarizing, so there the two agree.
+  It also means the content compare is not strictly zlib-independent: a zlib that sized that first write differently would move it.
+- **zlib-ng is not covered.**
+  The zlib-ng library reproduces 25 of the 27 committed deflate streams (all nine CSVs, but not `cities.json.gz` or `driving_plan.json.gz`), which is why the raw test is gated on it ([`docs/experiments/e2e-fixture-determinism.md`](experiments/e2e-fixture-determinism.md)).
+
 **The Mapillary builder was on the bare nine columns.**
 `make_kartaview_city_df` and `make_panoramax_city_df` are written against `KARTAVIEW_METADATA_DTYPES` and `PANORAMAX_METADATA_DTYPES`, and the comment above them said so — "a fixture cannot disagree with a real run file about the column set" — while `make_mapillary_city_df`, in the same file, carried the shared core and none of `MAPILLARY_EXTRA_DTYPES`.
 Nothing in `www/` reads any of those seven columns, which is how it survived three providers' worth of edits to that file; it is on `MAPILLARY_COLUMNS` now, so the claim and the code agree.
