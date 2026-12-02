@@ -14,16 +14,19 @@ The walks are real artifacts built by the collector's own functions
 from __future__ import annotations
 
 import csv
+import dataclasses
 import gzip
 import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import stat
 import zlib
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -33,7 +36,8 @@ from streetscape_metadata_tracker.naming import (
     generate_streetwalk_filename,
     streetwalk_coverage_filename,
 )
-from tests.test_best_area import block_grid, collected_for, walk
+from streetscape_street_analyzer import best_area
+from tests.test_best_area import _fresh_or_old, block_grid, cell_features, collected_for, grid, walk
 
 LAT, LON = 47.60, -122.33
 
@@ -55,10 +59,23 @@ def _register_city(conn, name, lon):
 
 
 def _add_walk(
-    conn, data_dir, city_id, run_date, provider, built, *, write_csv=True, write_artifact=True
+    conn,
+    data_dir,
+    city_id,
+    run_date,
+    provider,
+    built,
+    *,
+    write_csv=True,
+    write_artifact=True,
+    spacing=50.0,
+    match=25.0,
+    network_type="drive",
 ):
     features, collected = built
-    base = generate_streetwalk_filename(city_id, 2000, 2000, 20, 50, run_date, provider=provider)
+    base = generate_streetwalk_filename(
+        city_id, 2000, 2000, 20, spacing, run_date, provider=provider, network_type=network_type
+    )
     csv_name = base + ".csv.gz"
     coverage_name = streetwalk_coverage_filename(csv_name)
     if write_csv:
@@ -78,16 +95,29 @@ def _add_walk(
         csv_filename=csv_name,
         provider=provider,
         coverage_filename=coverage_name,
-        spacing_m=50.0,
-        match_dist_m=25.0,
+        network_type=network_type,
+        spacing_m=spacing,
+        match_dist_m=match,
     )
 
 
-def _eighty_five(samples):
+def _eighty_five(samples, provider="mapillary"):
     """Sample 0 of every edge covered, sample 1 of 70% of them: ~85%."""
     return collected_for(
-        samples, covered=lambda s: s.sample_idx == 0 or zlib.crc32(s.edge_id.encode()) % 10 < 7
+        samples,
+        covered=lambda s: s.sample_idx == 0 or zlib.crc32(s.edge_id.encode()) % 10 < 7,
+        provider=provider,
     )
+
+
+def _stale(built):
+    """The walk with one covered sample removed from the artifact, as if the
+    artifact were written under an older definition than the CSV's."""
+    features, collected = built
+    features = json.loads(json.dumps(features))
+    edge = next(f for f in features if f["properties"]["covered_samples"] > 0)
+    edge["properties"]["covered_samples"] -= 1
+    return features, collected
 
 
 def _stamp_previous_version(db_path):
@@ -103,7 +133,19 @@ def _stamp_previous_version(db_path):
 
 @pytest.fixture
 def catalog(tmp_path):
-    """A read-only data dir holding a v(N-1) catalog and five walks' files."""
+    """A read-only data dir holding a v(N-1) catalog and these walks' files:
+
+    - Alpha, a 2 km grid of 100 m blocks fully covered: mapillary (an older
+      walk with no CSV, and the latest, found at side 2) and gsv (stale and
+      found: refused);
+    - Bravo, a 2 km grid of 250 m blocks: mapillary (no_urban_area) and gsv
+      (no artifact: refused);
+    - Charlie, ~85% covered: mapillary (below_threshold; a LATER all_public
+      walk, fully covered, must not replace it) and gsv (stale and NOT found:
+      refused only because the frame check covers every status);
+    - Delta, a 2.5 km grid of 100 m blocks fully covered at spacing 30 m and
+      match 40 m: mapillary, found at side 3 (side 2 on the ladder (2, 4, 6)).
+    """
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     db_path = str(data_dir / "streetscape_tracker.db")
@@ -119,6 +161,45 @@ def catalog(tmp_path):
     charlie = _register_city(conn, "Charlie", LON + 0.2)
     eighty_five = walk(block_grid(LON + 0.2, LAT, 2000, 100), _eighty_five)
     _add_walk(conn, str(data_dir), charlie, date(2026, 7, 8), "mapillary", eighty_five)
+    _add_walk(
+        conn,
+        str(data_dir),
+        charlie,
+        date(2026, 8, 1),
+        "mapillary",
+        walk(block_grid(LON + 0.2, LAT, 2000, 100), lambda s: collected_for(s)),
+        network_type="all_public",
+    )
+    _add_walk(
+        conn,
+        str(data_dir),
+        charlie,
+        date(2026, 7, 8),
+        "gsv",
+        _stale(
+            walk(
+                block_grid(LON + 0.2, LAT, 2000, 100),
+                lambda s: _eighty_five(s, provider="gsv"),
+                provider="gsv",
+            )
+        ),
+    )
+    delta = _register_city(conn, "Delta", LON + 0.3)
+    _add_walk(
+        conn,
+        str(data_dir),
+        delta,
+        date(2026, 7, 8),
+        "mapillary",
+        walk(
+            block_grid(LON + 0.3, LAT, 2500, 100),
+            lambda s: collected_for(s),
+            spacing=30,
+            match=40.0,
+        ),
+        spacing=30.0,
+        match=40.0,
+    )
     stale_features, stale_csv = walk(
         grid100, lambda s: collected_for(s, provider="gsv"), provider="gsv"
     )
@@ -135,6 +216,7 @@ def catalog(tmp_path):
     os.chmod(data_dir, 0o555)
     yield data_dir, db_path
     os.chmod(data_dir, 0o755)
+    os.chmod(db_path, 0o644)
 
 
 def _sha(path):
@@ -170,8 +252,11 @@ def test_the_catalog_is_read_never_written(catalog, tmp_path, immutable):
     out = tmp_path / "out"
     _run(data_dir, db_path, out, *(["--immutable"] if immutable else []))
     assert _sha(db_path) == before
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION - 1
+    conn = sqlite3.connect(Path(db_path).as_uri() + "?mode=ro", uri=True)
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION - 1
+    finally:
+        conn.close()
     assert sorted(os.listdir(data_dir)) == sorted(
         n for n in os.listdir(data_dir) if not n.endswith(("-wal", "-shm", "-journal"))
     )
@@ -209,18 +294,38 @@ def test_latest_walks_statuses_and_refusals(catalog, tmp_path):
     metrics = _metrics(out)
     mapillary = metrics["by_provider"]["mapillary"]
     # The latest Alpha walk (its CSV exists), not the older one (it does not).
-    assert mapillary["n"] == 3
+    assert mapillary["n"] == 4
     assert mapillary["refused"] == {}
-    assert mapillary["status"] == {"found": 1, "below_threshold": 1, "no_urban_area": 1}
+    assert mapillary["status"] == {"found": 2, "below_threshold": 1, "no_urban_area": 1}
     gsv = metrics["by_provider"]["gsv"]
-    assert gsv["refused"] == {"covered count mismatch": 1, "missing artifact": 1}
+    # Charlie's stale gsv walk is below threshold: refused only under "all".
+    assert gsv["refused"] == {"covered count mismatch": 2, "missing artifact": 1}
     assert gsv["status"] == {"found": 0, "below_threshold": 0, "no_urban_area": 0}
-    rows = list(csv.DictReader(open(out / analyze.WALKS_NAME)))
-    assert len(rows) == 5
-    alpha = next(
-        r for r in rows if r["provider"] == "mapillary" and r["city_id"].startswith("alpha")
+    with open(out / analyze.WALKS_NAME, newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    assert len(rows) == 7
+
+    def row(city, provider="mapillary"):
+        return next(r for r in rows if r["provider"] == provider and r["city_id"].startswith(city))
+
+    assert (row("alpha")["run_date"], row("alpha")["status"], row("alpha")["side_km"]) == (
+        "2026-07-08",
+        "found",
+        "2",
     )
-    assert (alpha["run_date"], alpha["status"], alpha["side_km"]) == ("2026-07-08", "found", "2")
+    # The 1 km square, not the walk's best square (84 km of street).
+    assert float(row("alpha")["one_km_length_km"]) < 40
+    # The drive walk, not the later all_public one (kills a dropped network filter).
+    assert (row("charlie")["network_type"], row("charlie")["status"]) == (
+        "drive",
+        "below_threshold",
+    )
+    # Scored at the walk's own 30 m / 40 m (kills hard-coded 50 / 25 in the script).
+    assert (row("delta")["refusal"], row("delta")["status"], row("delta")["side_km"]) == (
+        "",
+        "found",
+        "3",
+    )
     assert metrics["_about"]["best_area_module"] == "streetscape_street_analyzer/best_area.py"
     assert metrics["_about"]["catalog"]["user_version"] == db.SCHEMA_VERSION - 1
 
@@ -246,8 +351,33 @@ def test_the_sensitivity_grid_passes_its_parameters_through(catalog, tmp_path):
     assert entry(80, 10)["status"] != entry(90, 10)["status"]
     assert entry(90, 5)["status"] != entry(90, 15)["status"]
     assert entry(90, 10)["status"] == _metrics(out)["by_provider"]["mapillary"]["status"]
-    entry(90, 10, (1, 2, 3, 4, 5, 6))
-    entry(90, 10, (2, 4, 6))
+    # Delta is side 3 on the committed ladder and side 2 on (2, 4, 6), and
+    # Bravo's 250 m grid is exactly 10 km/km^2 in a 1 km square: kills a
+    # script that drops the ladder.
+    assert entry(90, 10, (1, 2, 3, 4, 5, 6))["side_km"] == {
+        "1": 1,
+        "2": 1,
+        "3": 1,
+        "4": 0,
+        "5": 0,
+        "6": 0,
+    }
+    assert entry(90, 10, (2, 4, 6))["side_km"] == {"2": 2, "4": 0, "6": 0}
+
+
+def test_the_pilot_table_asks_one_side_at_a_time(catalog, tmp_path):
+    """At 3 km only Delta (130 km of street) is dense; Alpha (84 km, 100%
+    covered) is not, so it is neither found at 3 km nor a qualifying densest
+    window. Kills the pilot asking the default ladder (Alpha found at side 2)
+    and a densest test that skips the density floor."""
+    data_dir, db_path = catalog
+    out = tmp_path / "out"
+    _run(data_dir, db_path, out)
+    pilot = _metrics(out)["pilot"]
+    assert pilot["n"] == 4
+    assert pilot["rows"]["3km"]["ge_90"] == 1
+    assert pilot["rows"]["3km"]["densest_ge_90"] == 1
+    assert pilot["rows"]["2km"]["ge_90"] == 2
 
 
 def test_provider_and_limit_filters(catalog, tmp_path):
@@ -257,6 +387,12 @@ def test_provider_and_limit_filters(catalog, tmp_path):
     metrics = _metrics(out)
     assert set(metrics["by_provider"]) == {"gsv"}
     assert metrics["by_provider"]["gsv"]["n"] == 1
+    # Alpha's gsv walk sorts first, so the filter has to be tested on mapillary.
+    out = tmp_path / "out2"
+    _run(data_dir, db_path, out, "--provider", "mapillary")
+    metrics = _metrics(out)
+    assert set(metrics["by_provider"]) == {"mapillary"}
+    assert metrics["by_provider"]["mapillary"]["n"] == 4
 
 
 # ── The committed production record (docs/experiments/street-best-area*) ────
@@ -322,8 +458,9 @@ def test_an_empty_status_is_always_a_named_refusal():
 
 
 def test_the_refusals_are_confined_to_walks_before_2026_10_15():
-    """The writeup's diagnosis: 50 of 1,007 census walks through 2026-10-14
-    refused, 0 of 770 after it."""
+    """The writeup's diagnosis: 50 of the 1,007 Mapillary and Panoramax walks
+    through 2026-10-14 refused, 0 of the 770 after it; no GSV or KartaView
+    walk refused."""
     _, walks = _record()
     census = [w for w in walks if w["provider"] in ("mapillary", "panoramax")]
     early = [w for w in census if w["run_date"] <= "2026-10-14"]
@@ -332,3 +469,194 @@ def test_the_refusals_are_confined_to_walks_before_2026_10_15():
     assert sum(1 for w in early if w["refusal"]) == 50
     assert sum(1 for w in late if w["refusal"]) == 0
     assert not any(w["refusal"] for w in walks if w["provider"] in ("gsv", "kartaview"))
+
+
+# ── Unit tests of the script's own diagnostics ──────────────────────────────
+
+
+def test_meets_is_inclusive():
+    """10 dm at exactly 90%: covered = 90 * 10 * 10,000 / 100. Kills `>`."""
+    assert analyze._meets(90_000, 10, 90)
+    assert not analyze._meets(89_999, 10, 90)
+    assert not analyze._meets(0, 0, 0)
+
+
+def test_the_densest_window_is_found_off_the_origin():
+    """Columns 4-11 carry twice the street: the densest 2 km window starts at
+    column 4. Kills reading the first window."""
+    cells = {(r, c): [(300.0 if c < 4 else 600.0, 1.0)] for r in range(8) for c in range(12)}
+    lattice = best_area.build_lattice(cell_features(cells))
+    r, c, length_dm, covered = analyze.densest_window(lattice, 2)
+    assert (r, c, length_dm) == (0, 4, 64 * 6000)
+    assert covered == length_dm * 10_000
+
+
+def _row(**extra):
+    return {
+        "run_date": "2026-07-08",
+        "provider": "mapillary",
+        "spacing_m": 50.0,
+        "match_dist_m": 25.0,
+        **extra,
+    }
+
+
+def test_the_pilot_fresh_test_is_inclusive_at_50():
+    """Each 100 m edge has one 2025 and one 2019 sample: every square is
+    exactly 50.0% fresh, which counts. Kills `>`."""
+    features, collected = walk(
+        block_grid(-122.33, 47.60, 2000, 100), lambda s: collected_for(s, date_for=_fresh_or_old)
+    )
+    lattice = best_area.build_lattice(features)
+    pilot = analyze.pilot_walk(_row(), features, collected, lattice)
+    assert pilot[1]["found"] and pilot[1]["fresh_ge_50"]
+    assert pilot[2]["found"] and pilot[2]["fresh_ge_50"]
+    assert pilot["rescored"]
+
+
+def test_a_walk_with_no_lattice_is_a_pilot_row_of_misses():
+    pilot = analyze.pilot_walk(_row(), [], None, None)
+    assert pilot["whole_city_ge_90"] is False and pilot["rescored"] is False
+    assert all(not any(pilot[side].values()) for side in analyze.PILOT_SIDES)
+
+
+def _summary_walk(status, **extra):
+    w = dict.fromkeys(analyze.WALK_COLUMNS)
+    w.update(refusal=None, status=status, capped=False)
+    sq = best_area.find_best_square([])
+    w["_square"] = dataclasses.replace(sq, status=status, side_km=2 if status == "found" else None)
+    w.update(extra)
+    return w
+
+
+def test_one_km_counts_only_the_walks_it_gains():
+    one = best_area.find_best_square(cell_features(grid(4, 4, 700.0, 1.0)), sides_km=(1,))
+    walks = [
+        _summary_walk("found", _one_km=one),
+        _summary_walk("below_threshold", _one_km=one),
+    ]
+    summary = analyze.one_km(walks)
+    assert (summary["n_with_1km_square"], summary["n_gained_by_1km_only"]) == (2, 1)
+
+
+def test_under_50_is_counted_on_the_exact_figure():
+    """49.96% prints as 50.0 and is under 50; exactly 50% is not."""
+    walks = [
+        _summary_walk("found", city_coverage_pct=50.0, _city_under_50=True),
+        _summary_walk("found", city_coverage_pct=50.0, _city_under_50=False),
+    ]
+    assert analyze.provider_summary(walks)["found"]["under_50pct_city_wide"] == 1
+
+
+def test_densest_qualifies_on_the_exact_figure():
+    """89.96% prints as 90.0 and does not qualify."""
+    walks = [
+        _summary_walk(
+            "found",
+            densest_coverage_pct=90.0,
+            _densest_qualifies=False,
+            best_is_densest=True,
+            _offset_km=0.0,
+        )
+    ]
+    assert analyze.best_vs_densest(walks)["densest_qualifies"] == 0
+
+
+def test_found_only_cost_times_the_search_alone_for_unfound_walks():
+    walks = [
+        _summary_walk("found", t_find_s=1.0, t_block_s=2.0),
+        _summary_walk("below_threshold", t_find_s=0.5, t_block_s=3.0),
+    ]
+    cost = analyze.cost(walks)
+    assert (cost["total_verify_all_s"], cost["total_verify_found_only_s"]) == (5.0, 2.5)
+
+
+def test_is_wal_reads_either_version_byte(tmp_path):
+    path = tmp_path / "h.db"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE t (x)")
+    conn.commit()
+    conn.close()
+    header = bytearray(path.read_bytes())
+    assert not analyze.is_wal(str(path))
+    header[18], header[19] = 1, 2
+    path.write_bytes(bytes(header))
+    assert analyze.is_wal(str(path))
+
+
+def test_a_path_with_a_hash_opens_the_named_file_read_only(tmp_path):
+    """Unescaped, "a#b/cat.db" opens (and creates) "a" read-write."""
+    folder = tmp_path / "a#b"
+    folder.mkdir()
+    path = folder / "cat.db"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE marker (x)")
+    conn.commit()
+    conn.close()
+    conn = analyze.open_catalog(str(path), immutable=False)
+    try:
+        names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master")]
+        with pytest.raises(sqlite3.OperationalError):
+            conn.execute("CREATE TABLE y (z)")
+    finally:
+        conn.close()
+    assert names == ["marker"]
+    assert sorted(os.listdir(tmp_path)) == ["a#b"]
+
+
+def test_a_zero_limit_is_zero_walks(catalog):
+    _, db_path = catalog
+    conn = analyze.open_catalog(db_path, immutable=True)
+    try:
+        assert analyze.latest_walks(conn, "drive", [], 0) == []
+        assert len(analyze.latest_walks(conn, "drive", [], None)) == 7
+    finally:
+        conn.close()
+
+
+def _artifact_row(tmp_path, payload: bytes, csv_filename="x.csv.gz"):
+    (tmp_path / "cov.geojson.gz").write_bytes(payload)
+    return {
+        "spacing_m": 50.0,
+        "match_dist_m": 25.0,
+        "coverage_filename": "cov.geojson.gz",
+        "csv_filename": csv_filename,
+    }
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        gzip.compress(b'{"features": []}' * 50)[:40],  # cut mid-stream
+        gzip.compress(b"[1, 2]"),  # a JSON list, not a FeatureCollection
+        gzip.compress(b"not json"),
+    ],
+)
+def test_an_unreadable_artifact_is_a_named_refusal(tmp_path, payload):
+    with pytest.raises(analyze.Refused) as err:
+        analyze._load(_artifact_row(tmp_path, payload), str(tmp_path))
+    assert err.value.reason == analyze.UNREADABLE_ARTIFACT
+
+
+def test_a_null_csv_filename_is_a_missing_csv(tmp_path):
+    row = _artifact_row(tmp_path, gzip.compress(b'{"features": []}'), csv_filename=None)
+    with pytest.raises(analyze.Refused) as err:
+        analyze._load(row, str(tmp_path))
+    assert err.value.reason == analyze.MISSING_CSV
+
+
+def test_a_label_with_spaces_round_trips_through_generated_by(catalog, tmp_path):
+    data_dir, db_path = catalog
+    out = tmp_path / "out"
+    _run(data_dir, db_path, out, "--catalog-label", "backup copy.db", "--provider", "gsv")
+    command = re.sub(r"<[^>]+>", "PATH", _metrics(out)["_about"]["generated_by"])
+    args = analyze.build_parser().parse_args(shlex.split(command)[2:])
+    assert args.catalog_label == "backup copy.db"
+
+
+def test_the_module_path_survives_another_drive(monkeypatch):
+    def other_drive(path, start=None):
+        raise ValueError("path is on mount 'D:', start on mount 'C:'")
+
+    monkeypatch.setattr(analyze.os.path, "relpath", other_drive)
+    assert analyze._module_path() == "streetscape_street_analyzer/best_area.py"

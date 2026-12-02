@@ -22,6 +22,7 @@ Each test names the mutation it kills.
 
 from __future__ import annotations
 
+import gzip
 import json
 import math
 from datetime import date, timedelta
@@ -168,6 +169,8 @@ def test_motorways_are_excluded_both_ways():
 
     assert ba.find_best_square(city("motorway")).status == ba.BELOW_THRESHOLD
     assert ba.find_best_square(city("primary")).status == ba.FOUND
+    # Only motorway is excluded: a trunk road counts (kills a wider exclusion).
+    assert ba.find_best_square(city("trunk")).status == ba.FOUND
 
 
 def test_an_edge_bins_by_its_true_midpoint_not_its_end_vertex():
@@ -198,6 +201,11 @@ def test_tie_breaks():
         cells[(r, 8)] = [(700.0, 1.0)]
     square = ba.find_best_square(cell_features(cells))
     assert (square.side_km, square.row, square.col) == (2, 0, 1)
+
+    # Identical windows in one row at columns 0 and 1: west wins (kills east
+    # first).
+    square = ba.find_best_square(cell_features(grid(8, 9, 650.0, 1.0)))
+    assert (square.side_km, square.row, square.col) == (2, 0, 0)
 
     # Identical windows at (row 0, col 1) and (row 1, col 0): south wins before
     # west. (0, 0) and (1, 1) each hold an uncovered corner and lose.
@@ -285,11 +293,36 @@ def test_non_default_parameters_reach_the_search():
     assert ba.find_best_square(cell_features(grid(32, 32, 700.0, 1.0)), min_density=15).status == (
         ba.NO_URBAN_AREA
     )
-    # A 4.5 km town: side 4 on the default ladder, 4 on (2, 4, 6), 2 on (2, 3).
+    # A 4.5 km town: side 4 on the default ladder, 3 on (2, 3), 2 on (2,).
+    # `capped` is against the ladder passed: side 3 is the top of (2, 3)
+    # (kills a cap read from the default ladder).
     town = cell_features(grid(18, 18, 700.0, 1.0))
     assert ba.find_best_square(town).side_km == 4
-    assert ba.find_best_square(town, sides_km=(2, 3)).side_km == 3
+    assert ba.find_best_square(town).capped is False
+    on_two_three = ba.find_best_square(town, sides_km=(2, 3))
+    assert (on_two_three.side_km, on_two_three.capped) == (3, True)
     assert ba.find_best_square(town, sides_km=(2,)).side_km == 2
+    with pytest.raises(ValueError, match="empty"):
+        ba.find_best_square(town, sides_km=())
+    with pytest.raises(ValueError, match="empty"):
+        ba.find_best_square([], sides_km=())
+
+
+def test_a_decimal_density_is_compared_exactly():
+    """22.8 km of street in a 2 km window is exactly 5.7 km/km^2, which
+    qualifies; in binary floats 5.7 * 4 * 10,000 is 228,000.00000000003 and it
+    would not. Kills a float comparison of a non-integer parameter."""
+    cells = {(r, c): [(356.2, 1.0)] for r in range(8) for c in range(8)}
+    cells[(7, 7)] = [(359.4, 1.0)]  # 63 x 356.2 + 359.4 = 22,800.0 m
+    features = cell_features(cells)
+    assert ba.build_lattice(features).total_length_dm == 228_000
+    square = ba.find_best_square(features, sides_km=(2,), min_density=5.7)
+    assert square.status == ba.FOUND
+    assert ba.find_best_square(features, sides_km=(2,), min_density=5.7001).status == (
+        ba.NO_URBAN_AREA
+    )
+    with pytest.raises(ValueError, match="decimal places"):
+        ba.find_best_square(features, min_density=5.70001)
 
 
 def test_a_prebuilt_lattice_must_match_the_cell_size():
@@ -671,5 +704,175 @@ def test_compute_streetwalk_coverage_is_unchanged_by_the_extraction():
 
 
 def test_the_scorer_is_shared_not_copied():
-    """compute_best_area's covered test is the collector's own function."""
+    """A tripwire, not a behaviour test: best_area imports the collector's
+    scorer rather than defining its own. A later copy would break this."""
     assert ba.score_walk_samples is sc.score_walk_samples
+
+
+# ── Review round 1 (PR #494): inputs the first suite did not reach ──────────
+
+
+def _raw_features(edges):
+    """GeoJSON features from ``(edge_id, [(lon, lat), ...], length_m, cov)``."""
+    return [
+        {
+            "type": "Feature",
+            "geometry": {"type": "LineString", "coordinates": [list(c) for c in coords]},
+            "properties": {
+                "edge_id": edge_id,
+                "highway": "residential",
+                "length_m": length,
+                "coverage_fraction": cov,
+            },
+        }
+        for edge_id, coords, length, cov in edges
+    ]
+
+
+def test_the_lattice_reads_coverage_fraction_not_the_any_imagery_share():
+    """A dense grid with no 360-degree coverage but full any-imagery coverage
+    is below threshold. Kills reading ``coverage_fraction_any``."""
+    features = cell_features(grid(8, 8, 700.0, 0.0))
+    for f in features:
+        f["properties"]["coverage_fraction_any"] = 1.0
+    assert ba.find_best_square(features).status == ba.BELOW_THRESHOLD
+
+
+def test_a_bent_edge_bins_at_half_its_length_along_the_line():
+    """An L-shaped edge (0,0) -> (600,0) -> (600,1400) m is 2,000 m long; half
+    of it is 400 m up the second leg, at (600, 400): row 1, column 2. The
+    chord midpoint and the bbox centre are (300, 700), row 2 column 1; a
+    lost ``before`` offset gives (600, 1000), row 4; ``t = 0.5`` gives
+    (600, 700), row 2. Kills each of those four midpoint rules."""
+    lonlat = _project([((0.0, 0.0), (0.0, 1400.0))])
+    coords = [lonlat(0.0, 0.0), lonlat(600.0, 0.0), lonlat(600.0, 1400.0)]
+    lattice = ba.build_lattice(_raw_features([("bent", coords, 2000.0, 1.0)]))
+    assert (lattice.edge_row[0], lattice.edge_col[0]) == (1, 2)
+
+
+def test_the_projection_constants_at_60_north():
+    """The lattice's own scale, pinned with literal coordinates. The lattice
+    spans 60.0-60.5 N, so its mid-latitude is 60.25 and a degree of longitude
+    is 111,320 * cos(60.25) = 55,239 m: 0.045077 deg east is 2,490 m, column 9
+    (the south edge's 55,660 m would make it 2,509 m, column 10). A degree of
+    latitude is 110,540 m: 0.022526 deg north is 2,490 m, row 9 (111,320 m
+    would make it 2,508 m, row 10). Kills ``lat_mid = lat0`` and a wrong
+    latitude scale."""
+    d = 0.000005
+
+    def tick(lon, lat):
+        return [(lon - d, lat - d), (lon + d, lat + d)]
+
+    features = _raw_features(
+        [
+            ("origin", [(10.0, 60.0), (10.0 + 2 * d, 60.0 + 2 * d)], 1.0, 1.0),
+            ("north", tick(10.0001, 60.5 - d), 1.0, 1.0),
+            ("east", tick(10.0 + d + 0.045077, 60.0001), 1.0, 1.0),
+            ("up", tick(10.0001, 60.0 + d + 0.022526), 1.0, 1.0),
+        ]
+    )
+    lattice = ba.build_lattice(features)
+    east = lattice.edge_ids.index("east")
+    up = lattice.edge_ids.index("up")
+    assert lattice.edge_col[east] == 9
+    assert lattice.edge_row[up] == 9
+
+
+def test_coverage_ties_are_broken_on_the_exact_fraction():
+    """A 5e11 m edge fully covered, alone in window A, against the same edge
+    plus 0.1 m at 99.99% in window B. B's coverage is short of A's by 2e-17
+    of itself -- under half a float ULP (and B's covered sum, 5e16 + 9,999,
+    is not even a double), so in floats the two tie and B, with more street,
+    wins. Exactly, A's 100% wins. The sums stay inside int64 (100 x 5e16).
+    Kills a float key."""
+    giant = (5.0e11, 1.0, "residential")
+    cells = {(0, 1): [giant], (0, 0): [(0.1, 0.9999)], (0, 8): [(0.0, 0.0)]}
+    square = ba.find_best_square(cell_features(cells), sides_km=(2,))
+    assert (square.status, square.col, square.coverage_pct) == (ba.FOUND, 1, 100.0)
+
+
+def test_compute_best_area_uses_the_committed_threshold():
+    """An 89.5%-covered dense grid is below threshold; nothing is scored, so
+    no CSV is needed. Kills a compute_best_area that passes its own
+    parameters to the search."""
+    block = ba.compute_best_area(
+        cell_features(grid(8, 8, 700.0, 0.895)),
+        None,
+        run_date="2026-07-08",
+        provider="mapillary",
+        spacing_m=50,
+        match_dist_m=25.0,
+    )
+    assert block == {"definition": ba.DEFINITION, "status": ba.BELOW_THRESHOLD}
+
+
+def test_compute_best_area_passes_the_walks_own_parameters_to_the_scorer():
+    """A GSV walk at spacing 30 m and match 40 m, run 2027-07-08: one sample's
+    pano is 30 m off (covered at 40 m, not at 25 m) and one is third-party
+    (not covered for gsv, covered for any other provider). The frame check
+    passes only if the seam regenerates at 30 m, matches at 40 m and scores
+    as gsv; the 2025-06-01 captures are 2.1 years old on the walk's own run
+    date (stale) and 1.1 on 2026-07-08 (fresh). Kills hard-coded spacing,
+    match distance, provider and run date in score_walk."""
+    run_date = "2027-07-08"
+    edges = block_grid(LON0, LAT0, 2000, 100)
+
+    def collected_fn(samples):
+        frame = collected_for(samples, date_for=lambda s: "2025-06-01", provider="gsv")
+        frame.loc[0, "pano_lat"] = frame.loc[0, "query_lat"] + 30 / 110_540
+        frame.loc[1, "copyright_info"] = "© A Photographer"
+        return frame
+
+    features, collected = walk(
+        edges, collected_fn, run_date=run_date, provider="gsv", spacing=30, match=40.0
+    )
+    total = sum(f["properties"]["total_samples"] for f in features)
+    covered = sum(f["properties"]["covered_samples"] for f in features)
+    assert covered == total - 1  # the 30 m pano counts, the third-party one does not
+    block = ba.compute_best_area(
+        features,
+        collected,
+        run_date=run_date,
+        provider="gsv",
+        spacing_m=30,
+        match_dist_m=40.0,
+        verify_frame="all",
+    )
+    assert block["status"] == ba.FOUND
+    assert block["fresh_pct"] == 0.0
+    assert block["median_age_years"] == pytest.approx(2.1, abs=0.01)
+
+
+def test_the_median_survives_a_float_sum_landing_one_ulp_short():
+    """Weights 0.3, 0.1 and 0.2: half the total is exactly the first weight,
+    but in floats 0.3 + 0.1 + 0.2 halves to 0.30000000000000004, one ULP past
+    0.3. The lower median is the youngest sample. Kills dropping the epsilon."""
+    figures = ba.age_figures(
+        _scored([("a", True, "2027-03-01"), ("b", True, "2026-03-01"), ("c", True, "2025-03-01")]),
+        _features({"a": (0.3, 1), "b": (0.1, 1), "c": (0.2, 1)}),
+        {"a", "b", "c"},
+        RUN_LEAP,
+    )
+    young = (pd.Timestamp(RUN_LEAP) - pd.Timestamp("2027-03-01")).total_seconds() / (
+        365.25 * 24 * 3600
+    )
+    assert figures["median_age_years"] == round(young, 2)
+
+
+def test_a_dated_sample_with_no_street_gives_no_median():
+    """Only a zero-length edge is dated: the median has no weight to stand on."""
+    figures = ba.age_figures(
+        _scored([("a", True, None), ("b", True, "2027-03-01")]),
+        _features({"a": (100.0, 1), "b": (0.0, 1)}),
+        {"a", "b"},
+        RUN_LEAP,
+    )
+    assert figures == {"median_age_years": None, "fresh_pct": 0.0, "dated_pct": 0.0}
+
+
+def test_load_features_refuses_a_non_object_root(tmp_path):
+    path = tmp_path / "list.json.gz"
+    with gzip.open(path, "wt") as fh:
+        json.dump([1, 2], fh)
+    with pytest.raises(ValueError, match="not a GeoJSON object"):
+        ba.load_features(str(path))

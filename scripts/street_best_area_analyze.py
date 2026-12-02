@@ -54,12 +54,15 @@ import dataclasses
 import json
 import math
 import os
+import shlex
 import sqlite3
 import subprocess
 import sys
 import time
+import zlib
 from collections import Counter
 from datetime import UTC, datetime
+from pathlib import Path
 
 import numpy as np
 
@@ -129,15 +132,20 @@ WALK_COLUMNS = (
 
 
 def is_wal(db_path: str) -> bool:
-    """Whether the file's header says WAL (read/write versions 2), read raw."""
+    """Whether the file's header says WAL (either of the read/write version
+    bytes is 2; SQLite writes both together), read raw."""
     with open(db_path, "rb") as fh:
         header = fh.read(20)
-    return len(header) == 20 and header[:16] == b"SQLite format 3\x00" and header[18] == 2
+    return len(header) == 20 and header[:16] == b"SQLite format 3\x00" and 2 in header[18:20]
 
 
 def open_catalog(db_path: str, immutable: bool) -> sqlite3.Connection:
-    """The catalog through a ``mode=ro`` URI, never `db.connect`."""
-    uri = f"file:{os.path.abspath(db_path)}?mode=ro" + ("&immutable=1" if immutable else "")
+    """The catalog through a ``mode=ro`` URI, never `db.connect`. The path is
+    percent-encoded (`Path.as_uri`): a raw ``#`` or ``?`` in it would end the
+    path early and open, or create, a different file read-write."""
+    uri = (
+        Path(os.path.abspath(db_path)).as_uri() + "?mode=ro" + ("&immutable=1" if immutable else "")
+    )
     conn = sqlite3.connect(uri, uri=True)
     conn.row_factory = sqlite3.Row
     return conn
@@ -161,7 +169,7 @@ def latest_walks(conn, network_type: str, providers: list[str], limit: int | Non
         if key not in seen:
             seen.add(key)
             out.append(row)
-    return out[:limit] if limit else out
+    return out[:limit] if limit is not None else out
 
 
 # ── Per walk ────────────────────────────────────────────────────────────────
@@ -202,8 +210,10 @@ def _load(row, data_dir: str):
         raise Refused(MISSING_ARTIFACT)
     try:
         features = best_area.load_features(artifact)
-    except (OSError, EOFError, ValueError):
+    except (OSError, EOFError, ValueError, zlib.error):
         raise Refused(UNREADABLE_ARTIFACT) from None
+    if not row["csv_filename"]:
+        raise Refused(MISSING_CSV)
     csv_path = os.path.join(data_dir, row["csv_filename"])
     if not os.path.isfile(csv_path):
         raise Refused(MISSING_CSV)
@@ -225,7 +235,20 @@ def _small(square):
 
 def pilot_walk(row, features, collected, lattice) -> dict:
     """One walk's row of the issue's pilot table, with committed code: whole
-    city and 1/2/3 km windows at >= 90%, fresh share of each, the densest."""
+    city and 1/2/3 km windows at >= 90%, fresh share of each, the densest.
+    A walk with nothing to bin (no lattice) is a row of misses, so the table's
+    n stays the verified count.
+
+    The fresh column is the share of the TIE-BROKEN best window at that side,
+    not of any qualifying window."""
+    if lattice is None:
+        miss = {"found": False, "fresh_ge_50": False, "densest_ge_90": False}
+        return {
+            "whole_city_ge_90": False,
+            "city_under_50": False,
+            **{side: dict(miss) for side in PILOT_SIDES},
+            "rescored": False,
+        }
     out = {
         "whole_city_ge_90": _meets(lattice.total_covered, lattice.total_length_dm, 90),
         "city_under_50": not _meets(lattice.total_covered, lattice.total_length_dm, 50),
@@ -311,16 +334,18 @@ def analyze_walk(row, data_dir: str) -> dict:
     if lattice is not None:
         out["city_length_km"] = round(lattice.total_length_dm / 10_000, 3)
         out["city_coverage_pct"] = _exact_pct(lattice.total_covered, lattice.total_length_dm)
+        out["_city_under_50"] = not _meets(lattice.total_covered, lattice.total_length_dm, 50)
         one = best_area.find_best_square(lattice, sides_km=(1,))
         out["one_km_length_km"] = one.length_km
         out["_one_km"] = _small(one)
-        if row["provider"] == PILOT_PROVIDER:
-            t3 = time.perf_counter()
-            out["_pilot"] = pilot_walk(row, features, collected, lattice)
-            out["_pilot"]["s"] = time.perf_counter() - t3
+    if row["provider"] == PILOT_PROVIDER:
+        t3 = time.perf_counter()
+        out["_pilot"] = pilot_walk(row, features, collected, lattice)
+        out["_pilot"]["s"] = time.perf_counter() - t3
     if square.status == best_area.FOUND:
         r, c, length_dm, covered = densest_window(lattice, square.side_km)
         out["densest_coverage_pct"] = _exact_pct(covered, length_dm)
+        out["_densest_qualifies"] = _meets(covered, length_dm, best_area.THRESHOLD_PCT)
         out["best_is_densest"] = (r, c) == (square.row, square.col)
         out["_offset_km"] = math.hypot(c - square.col, r - square.row) * lattice.cell_m / 1000
     return out
@@ -362,11 +387,8 @@ def provider_summary(walks: list) -> dict:
             "fresh_pct": dist("fresh_pct", 1),
             "dated_pct": dist("dated_pct", 1),
             "city_coverage_pct": dist("city_coverage_pct", 1),
-            "under_50pct_city_wide": sum(
-                1
-                for w in found
-                if w["city_coverage_pct"] is not None and w["city_coverage_pct"] < 50
-            ),
+            # Exact, as the pilot's city_under_50 is (never the 1-dp figure).
+            "under_50pct_city_wide": sum(1 for w in found if w.get("_city_under_50")),
         },
     }
 
@@ -397,9 +419,7 @@ def best_vs_densest(walks: list) -> dict:
     return {
         "n_found": len(found),
         "best_is_densest": sum(1 for w in found if w["best_is_densest"]),
-        "densest_qualifies": sum(
-            1 for w in found if (w["densest_coverage_pct"] or 0) >= best_area.THRESHOLD_PCT
-        ),
+        "densest_qualifies": sum(1 for w in found if w.get("_densest_qualifies")),
         "densest_coverage_pct": describe([w["densest_coverage_pct"] for w in found], 1),
         "centre_offset_km": describe(distances, 3),
     }
@@ -458,6 +478,15 @@ def cost(walks: list) -> dict:
 
 
 # ── Main ────────────────────────────────────────────────────────────────────
+
+
+def _module_path() -> str:
+    """The seam that ran, relative to the repo root (no machine path); on
+    another drive (Windows), its path from the package directory."""
+    try:
+        return Path(os.path.relpath(best_area.__file__, REPO_ROOT)).as_posix()
+    except ValueError:
+        return "streetscape_street_analyzer/" + os.path.basename(best_area.__file__)
 
 
 def _code_commit(given: str | None) -> str | None:
@@ -561,9 +590,9 @@ def main(argv: list[str] | None = None) -> int:
                 + (" --immutable" if args.immutable else "")
                 + "".join(f" --provider {p}" for p in providers)
                 + (f" --limit {args.limit}" if args.limit else "")
-                + f" --catalog-label {args.catalog_label}"
+                + f" --catalog-label {shlex.quote(args.catalog_label)}"
             ),
-            "best_area_module": os.path.relpath(best_area.__file__, REPO_ROOT),
+            "best_area_module": _module_path(),
             "code_commit": _code_commit(args.code_commit),
             "run_at_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "catalog": {

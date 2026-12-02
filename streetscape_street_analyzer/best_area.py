@@ -31,7 +31,8 @@ The definition, in the order the code applies it:
 4. **Exact sums.** Per cell, ``L`` is the edges' ``length_m`` in decimetres and
    ``C`` is the sum of ``L_edge * coverage_fraction * 10^4``. Both inputs are
    pre-rounded in the artifact (0.1 m and 4 dp), so both sums are exact
-   integers and every comparison below is exact.
+   integers and every comparison below is exact (a non-integer density or
+   threshold is read as the decimal it prints as, at most 4 places).
 5. **Windows.** A window of side ``s`` km spans ``k = 1000 s / CELL_M`` cells and
    never overhangs the lattice, except when the lattice is narrower than the
    window on an axis: then the window holds the whole axis (one position) and
@@ -45,6 +46,22 @@ The definition, in the order the code applies it:
 8. **Status.** ``found``; ``below_threshold`` (some window at some ladder side
    is dense, none is dense and covered); ``no_urban_area`` (no window at any
    ladder side is dense).
+
+Edge behaviour a caller should know (none of it arises from the artifacts the
+collector writes today):
+
+- A NaN ``length_m`` or ``coverage_fraction`` raises ``ValueError``; the
+  artifact never writes one.
+- The projection is local, so a walk straddling the +/-180 meridian spans the
+  globe in longitude and builds an enormous lattice.
+- The square is nominal: the equirectangular scale is exact only at the
+  lattice's mid-latitude, so a "6 km" square is about 6,011 x 6,035 m at
+  47.6 N (area +0.8%, +1.2% at 70 N) and the effective floor is about
+  9.9 km/km^2.
+- The age figures inherit the scorer's dates: a capture dated after the run
+  date counts as fresh with a negative age, and ``collected`` must be read by
+  `fileutils.load_city_csv_file` (a raw string frame mixing month and day
+  precision would read some dates as undated).
 
 Example:
     >>> features = []  # an empty walk
@@ -340,6 +357,16 @@ def _square_at(lattice: Lattice, windows: Windows, side_km: int, capped: bool, r
     )
 
 
+def _exact_decimal(value: float, name: str) -> Fraction:
+    """A parameter as the exact decimal it prints as, so ``>=`` stays exact in
+    integers (``5.7`` is 57/10, not the binary float nearest it). At most 4
+    decimal places, which keeps every product inside int64."""
+    exact = Fraction(str(value))
+    if exact.denominator > 10_000:
+        raise ValueError(f"{name}={value!r} has more than 4 decimal places")
+    return exact
+
+
 def find_best_square(
     features: list[dict] | Lattice | None,
     *,
@@ -361,6 +388,8 @@ def find_best_square(
         >>> find_best_square([]).status
         'no_urban_area'
     """
+    if not sides_km:
+        raise ValueError("sides_km is empty")
     if isinstance(features, Lattice):
         if features.cell_m != cell_m:
             raise ValueError(f"lattice built at {features.cell_m} m, asked for {cell_m} m")
@@ -374,17 +403,24 @@ def find_best_square(
 
     ladder = sorted(set(sides_km), reverse=True)
     largest = max(ladder)
+    density = _exact_decimal(min_density, "min_density")
+    threshold = _exact_decimal(threshold_pct, "threshold_pct")
     any_dense = False
     for side in ladder:
         windows = window_sums(lattice, cells_per_side(side, cell_m))
         # The density floor is over the full s^2 even when the window holds a
         # narrower lattice whole: a town smaller than the square does not get
         # a smaller bar.
-        dense = (windows.L >= min_density * side * side * _DM_PER_KM) & (windows.L > 0)
+        dense = (
+            windows.L * density.denominator >= density.numerator * side * side * _DM_PER_KM
+        ) & (windows.L > 0)
         if not dense.any():
             continue
         any_dense = True
-        covered = 100 * windows.C >= threshold_pct * windows.L * _FRACTION_UNITS
+        covered = (
+            100 * windows.C * threshold.denominator
+            >= threshold.numerator * windows.L * _FRACTION_UNITS
+        )
         rows, cols = np.nonzero(dense & covered)
         if len(rows) == 0:
             continue
@@ -541,7 +577,9 @@ def age_figures(
     fresh = (capture.notna() & (capture >= cutoff)).to_numpy()
     ages = pd.to_numeric(sub["age_years"], errors="coerce").to_numpy(dtype=float)
     dated = ~np.isnan(ages)
-    median = round(_lower_weighted_median(ages[dated], weight[dated]), 2) if dated.any() else None
+    # No median from samples that carry no street (a zero-length dated edge).
+    has_dated = dated.any() and float(weight[dated].sum()) > 0
+    median = round(_lower_weighted_median(ages[dated], weight[dated]), 2) if has_dated else None
     return {
         "median_age_years": median,
         "fresh_pct": round(100.0 * float(weight[fresh].sum()) / total, 1),
@@ -615,4 +653,7 @@ def compute_best_area(
 def load_features(path: str) -> list[dict]:
     """A coverage artifact's features, read off disk (gzipped GeoJSON)."""
     with gzip.open(path, "rt", encoding="utf-8") as fh:
-        return json.load(fh).get("features") or []
+        document = json.load(fh)
+    if not isinstance(document, dict):
+        raise ValueError(f"{path}: not a GeoJSON object")
+    return document.get("features") or []
