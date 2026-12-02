@@ -391,6 +391,101 @@ def build_streets_geojson(
 # qualifying nearby pano.
 
 
+def score_walk_samples(
+    samples: pd.DataFrame,
+    collected: pd.DataFrame,
+    provider: str,
+    match_dist_m: float,
+    metric_crs: Any,
+    run_ts: pd.Timestamp,
+) -> pd.DataFrame:
+    """
+    Score every road-walk sample against its collected row: the per-sample
+    covered test, in one place.
+
+    `compute_streetwalk_coverage` aggregates this per edge, and
+    `best_area.score_walk` re-scores a walk's samples from its artifact for
+    the best-area age figures (issue #493), so the two can never disagree
+    about what "covered" means.
+
+    Args:
+        samples: ``road_sampling.generate_samples`` output.
+        collected: the collector's csv.gz rows (see
+            `compute_streetwalk_coverage`).
+        provider: imagery provider (governs the official-pano filter).
+        match_dist_m: max sample-to-pano distance in metres.
+        metric_crs: the metric CRS the distances are measured in -- the one
+            the WHOLE walk's edge frame estimates, as the collector uses.
+        run_ts: the walk's run date; ages are pinned to it.
+
+    Returns:
+        ``samples`` merged with their collected row (left join on the
+        9-decimal coordinate key ``_key``), plus ``covered_sample``,
+        ``covered_sample_any`` (bool) and ``age_years`` (NaN if undated).
+    """
+    # Match each sample to its single collected row via the quantized-coord key.
+    # Since #425 the loader reads the CSV text exactly, so a loaded frame keys
+    # identically either way; the 9-decimal key tolerates a frame read by any
+    # other path (e.g. a default-parsed read, as the GSV resume file still is),
+    # whose one-ULP noise sits below the round -- except within one ULP of a
+    # half-way point, which is why the loader itself must read round-trip.
+    coll = collected.copy()
+    coll["_key"] = [
+        quantize_coord(la, lo) for la, lo in zip(coll["query_lat"], coll["query_lon"], strict=True)
+    ]
+    coll = coll.drop_duplicates("_key", keep="first")
+    samp = samples.copy()
+    samp["_key"] = [quantize_coord(la, lo) for la, lo in zip(samp["lat"], samp["lon"], strict=True)]
+    m = samp.merge(
+        coll[["_key", "status", "copyright_info", "capture_date", "pano_lat", "pano_lon"]],
+        on="_key",
+        how="left",
+    )
+
+    # Per-sample covered test: a PRESENT pano + official + within the threshold.
+    # PRESENT is OK *or* NO_DATE, the grid's presence vocabulary: a pano whose
+    # capture date is unusable is still imagery within reach of the street, so
+    # it covers and simply contributes no age. This path filtered on == "OK"
+    # until #257, long after `select_pano_points` (the grid-attribution path)
+    # was corrected, so the two halves of the package disagreed and the walk
+    # under-counted by its whole NO_DATE population.
+    ok = m["status"].isin(PRESENT_STATUSES)
+    if provider == "gsv":
+        official = (
+            is_google_copyright(m["copyright_info"])
+            if "copyright_info" in m.columns
+            else pd.Series(False, index=m.index)
+        )
+    else:
+        official = pd.Series(True, index=m.index)
+    has_pano = m["pano_lat"].notna() & m["pano_lon"].notna()
+
+    sample_pts = gpd.GeoSeries(gpd.points_from_xy(m["lon"], m["lat"]), crs=WGS84).to_crs(metric_crs)
+    pano_pts = gpd.GeoSeries(
+        gpd.points_from_xy(
+            pd.to_numeric(m["pano_lon"], errors="coerce"),
+            pd.to_numeric(m["pano_lat"], errors="coerce"),
+        ),
+        crs=WGS84,
+    ).to_crs(metric_crs)
+    # distance() yields NaN where the pano point is missing; NaN <= x is False.
+    within = sample_pts.distance(pano_pts) <= match_dist_m
+    m["covered_sample"] = ok & official & has_pano & within.to_numpy()
+
+    # Any-imagery coverage (issue #116's vocabulary, applied to streets): a
+    # sample whose only nearby imagery is flat/perspective carries a FLAT_ONLY
+    # row — imagery of the street, but not a 360° pano, and with no capture
+    # date. It counts toward `*_any` only, never toward the 360° numbers or any
+    # dated statistic. GSV emits no FLAT_ONLY rows, so for GSV the any-value is
+    # identical to the 360° one by construction.
+    flat_only = (m["status"] == FLAT_ONLY) & has_pano & within.to_numpy()
+    m["covered_sample_any"] = m["covered_sample"] | flat_only
+
+    cap = pd.to_datetime(m["capture_date"], errors="coerce")
+    m["age_years"] = (run_ts - cap).dt.total_seconds() / _YEAR_SECONDS
+    return m
+
+
 def compute_streetwalk_coverage(
     edges: gpd.GeoDataFrame,
     samples: pd.DataFrame,
@@ -483,66 +578,7 @@ def compute_streetwalk_coverage(
     else:
         out["length_m"] = edges_m.length
 
-    # Match each sample to its single collected row via the quantized-coord key.
-    # Since #425 the loader reads the CSV text exactly, so a loaded frame keys
-    # identically either way; the 9-decimal key tolerates a frame read by any
-    # other path (e.g. a default-parsed read, as the GSV resume file still is),
-    # whose one-ULP noise sits below the round -- except within one ULP of a
-    # half-way point, which is why the loader itself must read round-trip.
-    coll = collected.copy()
-    coll["_key"] = [
-        quantize_coord(la, lo) for la, lo in zip(coll["query_lat"], coll["query_lon"], strict=True)
-    ]
-    coll = coll.drop_duplicates("_key", keep="first")
-    samp = samples.copy()
-    samp["_key"] = [quantize_coord(la, lo) for la, lo in zip(samp["lat"], samp["lon"], strict=True)]
-    m = samp.merge(
-        coll[["_key", "status", "copyright_info", "capture_date", "pano_lat", "pano_lon"]],
-        on="_key",
-        how="left",
-    )
-
-    # Per-sample covered test: a PRESENT pano + official + within the threshold.
-    # PRESENT is OK *or* NO_DATE, the grid's presence vocabulary: a pano whose
-    # capture date is unusable is still imagery within reach of the street, so
-    # it covers and simply contributes no age. This path filtered on == "OK"
-    # until #257, long after `select_pano_points` (the grid-attribution path)
-    # was corrected, so the two halves of the package disagreed and the walk
-    # under-counted by its whole NO_DATE population.
-    ok = m["status"].isin(PRESENT_STATUSES)
-    if provider == "gsv":
-        official = (
-            is_google_copyright(m["copyright_info"])
-            if "copyright_info" in m.columns
-            else pd.Series(False, index=m.index)
-        )
-    else:
-        official = pd.Series(True, index=m.index)
-    has_pano = m["pano_lat"].notna() & m["pano_lon"].notna()
-
-    sample_pts = gpd.GeoSeries(gpd.points_from_xy(m["lon"], m["lat"]), crs=WGS84).to_crs(metric_crs)
-    pano_pts = gpd.GeoSeries(
-        gpd.points_from_xy(
-            pd.to_numeric(m["pano_lon"], errors="coerce"),
-            pd.to_numeric(m["pano_lat"], errors="coerce"),
-        ),
-        crs=WGS84,
-    ).to_crs(metric_crs)
-    # distance() yields NaN where the pano point is missing; NaN <= x is False.
-    within = sample_pts.distance(pano_pts) <= match_dist_m
-    m["covered_sample"] = ok & official & has_pano & within.to_numpy()
-
-    # Any-imagery coverage (issue #116's vocabulary, applied to streets): a
-    # sample whose only nearby imagery is flat/perspective carries a FLAT_ONLY
-    # row — imagery of the street, but not a 360° pano, and with no capture
-    # date. It counts toward `*_any` only, never toward the 360° numbers or any
-    # dated statistic. GSV emits no FLAT_ONLY rows, so for GSV the any-value is
-    # identical to the 360° one by construction.
-    flat_only = (m["status"] == FLAT_ONLY) & has_pano & within.to_numpy()
-    m["covered_sample_any"] = m["covered_sample"] | flat_only
-
-    cap = pd.to_datetime(m["capture_date"], errors="coerce")
-    m["age_years"] = (run_ts - cap).dt.total_seconds() / _YEAR_SECONDS
+    m = score_walk_samples(samples, collected, provider, match_dist_m, metric_crs, run_ts)
 
     # Aggregate to per-edge fractions. Edges with no samples (empty/zero-length
     # geometry) never appear in `samples`; they default to 0 coverage below.
