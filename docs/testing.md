@@ -989,6 +989,7 @@ Each test names the mutation it kills:
 Its catalog is stamped `SCHEMA_VERSION − 1` with that version's shape (asserted: a `db.connect` on a copy migrates it, so the fixture can fail), mode 0444 in a read-only data directory; after a run, plain and `--immutable`, the file's bytes and `user_version` are unchanged and no sidecar exists.
 An `--out-dir` inside `--data-dir` exits 2; a WAL-mode catalog is refused without `--immutable` and read with it, leaving no `-shm`.
 The latest walk per (city, provider) is the one read (an older walk with no CSV would be refused), frame refusals and a missing artifact are counted by reason, and the sensitivity entries for 80% versus 90% and for density 5 versus 15 differ on cities built for it (a script that loops over the grid but calls the seam with defaults).
+The same file pins the committed production record, `docs/experiments/street-best-area_metrics.json` and `_walks.csv`: its `generated_by` parses under the script's own parser (placeholders substituted for the paths it never records); the CSV has one row per (city, provider) and recomputes every per-provider status, side, refusal and under-50% count in the JSON; an empty `status` occurs exactly on the rows with a named `refusal`; and the writeup's refusal diagnosis holds (50 of 1,007 census walks through 2026-10-14, 0 of 770 after, none for GSV or KartaView).
 
 ## The census seam
 

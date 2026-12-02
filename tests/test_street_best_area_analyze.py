@@ -18,6 +18,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import stat
@@ -256,3 +257,78 @@ def test_provider_and_limit_filters(catalog, tmp_path):
     metrics = _metrics(out)
     assert set(metrics["by_provider"]) == {"gsv"}
     assert metrics["by_provider"]["gsv"]["n"] == 1
+
+
+# ── The committed production record (docs/experiments/street-best-area*) ────
+
+RECORD_DIR = os.path.join(os.path.dirname(__file__), "..", "docs", "experiments")
+
+
+def _record():
+    with open(os.path.join(RECORD_DIR, analyze.METRICS_NAME)) as fh:
+        metrics = json.load(fh)
+    with open(os.path.join(RECORD_DIR, analyze.WALKS_NAME), newline="") as fh:
+        walks = list(csv.DictReader(fh))
+    return metrics, walks
+
+
+def test_the_committed_generated_by_parses_under_the_script():
+    metrics, _ = _record()
+    # The placeholders stand for machine paths, which the record never holds.
+    command = re.sub(r"<[^>]+>", "PATH", metrics["_about"]["generated_by"]).split()
+    assert "PATH" in command
+    assert command[:2] == ["python", "scripts/street_best_area_analyze.py"]
+    args = analyze.build_parser().parse_args(command[2:])
+    assert args.immutable
+    assert args.catalog_label == metrics["_about"]["catalog"]["label"]
+    assert args.network_type == metrics["_about"]["network_type"] == "drive"
+
+
+def test_the_committed_walks_reproduce_the_committed_counts():
+    """The per-walk CSV and the metrics JSON describe the same run: every
+    per-provider status, side and refusal count, and the under-50% count the
+    writeup leads with, recomputed from the CSV."""
+    metrics, walks = _record()
+    assert len({(w["city_id"], w["provider"]) for w in walks}) == len(walks)
+    assert metrics["all_providers"]["n"] == len(walks)
+    for provider, summary in metrics["by_provider"].items():
+        rows = [w for w in walks if w["provider"] == provider]
+        verified = [w for w in rows if not w["refusal"]]
+        found = [w for w in verified if w["status"] == "found"]
+        assert summary["n"] == len(rows)
+        assert summary["verified"] == len(verified)
+        assert summary["status"] == {
+            s: sum(1 for w in verified if w["status"] == s) for s in summary["status"]
+        }
+        assert summary["side_km"] == {
+            k: sum(1 for w in found if w["side_km"] == k) for k in summary["side_km"]
+        }
+        refused = {}
+        for w in rows:
+            if w["refusal"]:
+                refused[w["refusal"]] = refused.get(w["refusal"], 0) + 1
+        assert summary["refused"] == refused
+        assert summary["found"]["under_50pct_city_wide"] == sum(
+            1 for w in found if float(w["city_coverage_pct"]) < 50
+        )
+
+
+def test_an_empty_status_is_always_a_named_refusal():
+    """A refused walk carries no status, and never an unexplained one: an
+    empty status is not a NULL result (the writeup's refusal section)."""
+    _, walks = _record()
+    assert [w for w in walks if not w["status"]] == [w for w in walks if w["refusal"]]
+    assert all(not w["side_km"] for w in walks if w["refusal"])
+
+
+def test_the_refusals_are_confined_to_walks_before_2026_10_15():
+    """The writeup's diagnosis: 50 of 1,007 census walks through 2026-10-14
+    refused, 0 of 770 after it."""
+    _, walks = _record()
+    census = [w for w in walks if w["provider"] in ("mapillary", "panoramax")]
+    early = [w for w in census if w["run_date"] <= "2026-10-14"]
+    late = [w for w in census if w["run_date"] > "2026-10-14"]
+    assert (len(early), len(late)) == (1007, 770)
+    assert sum(1 for w in early if w["refusal"]) == 50
+    assert sum(1 for w in late if w["refusal"]) == 0
+    assert not any(w["refusal"] for w in walks if w["provider"] in ("gsv", "kartaview"))

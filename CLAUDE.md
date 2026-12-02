@@ -406,6 +406,7 @@ Keep any list a doc enumerates **alphabetical**, so two branches adding an entry
   - `panoramax-feasibility.md`
   - `panoramax-world-screen.md`
   - `publish-duration.md`
+  - `street-best-area.md`
   - `undated-imagery-share.md`
 
 - Architecture decisions are recorded in `docs/adr/` — notably **ADR 0001: stay fully static, no backend**; large/dense-city rendering (#77, #58) is fixed with static artifacts (grid-binned overview → PMTiles), never a server.
