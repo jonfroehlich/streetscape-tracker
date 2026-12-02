@@ -963,6 +963,33 @@ and `hosts_unavailable` is anchored to the blocked-host note's own `; `-delimite
   the assembler merges the three raw JSON blocks into the committed record, copies the three tables byte for byte, computes every share, ratio and duration the writeup quotes under `derived`, stamps a runnable `generated_by` (with `generated_at` and `as_of`) at every level, and refuses raw outputs that disagree about their row counts, their `as_of`, or the totals block the scan embeds against the totals run's — each refusal pinned by a test that goes red when its check is deleted;
   and the committed metrics JSON is recomputed from the committed per-city and per-pair tables — every total, percentile and share the writeup quotes (the 65.7/29.4/4.9 split, the per-million rate, the dedup savings and their 2.65-point gap, the top-five and top-decile concentrations, the 6.6× edge-to-pano ratio, the 104/681/904-day durations at 60/min) — with every nested `generated_by` naming a script that exists and every block measured as of one catalog date.
 
+### The best-area square (issue #493)
+
+`tests/test_best_area.py` pins the one seam, `streetscape_street_analyzer/best_area.py`.
+Two fixture kinds: **lattice fixtures** put a short diagonal edge 100–150 m into chosen 250 m cells and set `length_m` and `coverage_fraction` directly, so a cell sum is exactly what the test writes and a boundary (exactly 90%, exactly 360 km) is hit to the decimetre, with every midpoint 25 m inside its cell so no float rounding moves it; **walk fixtures** are real road walks built by `generate_samples`, `compute_streetwalk_coverage` and `build_streetwalk_geojson` on a synthetic block grid with a synthetic CSV.
+Each test names the mutation it kills:
+
+- A covered 3 km block in an uncovered 8 km city is side 3, 100.0%, with bounds and centre exactly the block's cells (the ladder walked upward; a half-cell offset).
+- The same block thinned to 86.4 km is `below_threshold` in a dense city and `no_urban_area` in a sparse one (dropping the density test; collapsing the statuses).
+- A fully covered 8 km city is side 6 and capped, a 5 km town side 5 and not (`capped = True`; a ladder stopping at 5).
+- A covered motorway through an uncovered dense grid finds nothing, and the same edges retagged `primary` are found — both ways, so the grid alone cannot satisfy it (removing the exclusion).
+- A two-vertex edge whose midpoint is in column 6 and end vertex in column 8, laid out so only the column-6 binning makes a window qualify (the pilot's middle-vertex rule); the binning itself is asserted too.
+- Tie-breaks: more street wins between two 100% windows even to the east; of two identical windows at (row 0, col 1) and (row 1, col 0), south wins; a 100% window beats a 99.9% one with more street (float argmax; a swapped key order).
+- Exactly 90% at exactly the 40 km floor qualifies, one covered decimetre fewer does not (`>` for `>=` in either test).
+- A 23-cell town (the lattice size asserted, narrower than the 24-cell 6 km window) with 360 km is side 6, its square centred on the lattice and 6 km wide; at 359 km side 5 (scaling the density area to the extent; anchoring at the origin).
+- A motorway-only walk and an empty one are `no_urban_area` without raising.
+- Non-default `threshold_pct`, `min_density` and `sides_km` each change the result (a search ignoring its keywords); a prebuilt lattice at another cell size is refused.
+- The whole block for a found walk: its key set, and `fresh_pct`/`dated_pct`/`median_age_years` on a walk whose samples alternate fresh and old.
+- Regeneration keeps the collection's UTM zone: a grid just west of −120° with a motorway 40 km east, the two frames' zones asserted different first; the seam's samples equal the collector's bit for bit, and the subset's are asserted to differ, so the comparison can fail (estimating the zone from the lattice box or the members).
+- `verify_frame`: a stale `below_threshold` artifact raises under `"all"` and not under `"found"`, the two modes agree on a valid frame, and a found walk's stale edge OUTSIDE the square still raises (a members-only check); a missing CSV row and an altered total or covered count raise with their reasons.
+- Age figures: 2026-03-01 is fresh against 2028-03-01 and 2026-02-28 is not (the 365.25-day cutoff; `>`); a 10 m fresh edge beside a 1,000 m old one is 1.0% fresh (unweighted); undated coverage lowers `fresh_pct` and `dated_pct` and leaves the median; the median is the lower weighted one; only member edges and covered samples count; no dated coverage gives a NULL median, never 0.
+- The `score_walk_samples` extraction: `compute_streetwalk_coverage`'s per-edge frame equals a golden (`tests/fixtures/streetwalk_coverage_golden.json`) written by the code BEFORE the extraction, for a GSV and a Mapillary reading of one walk mixing dated, undated, flat-only, too-far, non-Google, duplicated and unanswered samples; regenerate it only for a deliberate definition change.
+
+`tests/test_street_best_area_analyze.py` pins the writeup script.
+Its catalog is stamped `SCHEMA_VERSION − 1` with that version's shape (asserted: a `db.connect` on a copy migrates it, so the fixture can fail), mode 0444 in a read-only data directory; after a run, plain and `--immutable`, the file's bytes and `user_version` are unchanged and no sidecar exists.
+An `--out-dir` inside `--data-dir` exits 2; a WAL-mode catalog is refused without `--immutable` and read with it, leaving no `-shm`.
+The latest walk per (city, provider) is the one read (an older walk with no CSV would be refused), frame refusals and a missing artifact are counted by reason, and the sensitivity entries for 80% versus 90% and for density 5 versus 15 differ on cities built for it (a script that loops over the grid but calls the seam with defaults).
+
 ## The census seam
 
 - Census grid-run tail (the three populations written in pano → FLAT_ONLY → empty order with the provider's own column order, a flat-only point's null capture date, a pano at a point outranking a flat there, the *first* flat at a point staying its representative
