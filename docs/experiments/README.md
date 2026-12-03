@@ -217,6 +217,15 @@ Its transferable lesson is that a log holds **three** populations that look alik
 — the exact `Published in N.N s` line, the pre-#229 `Publishing via` → next-line *upper bound*, and failures, whose 0.05–0.30 s values are not publish durations at all and halve p25 if pooled
 — plus a fourth thing that is not an observation: a healthy pre-#229 night logged nothing after `Publishing via`, so most nights are simply unmeasurable and are reported as an excluded count rather than dropped.
 
+### `street-best-area.md`
+
+Issue #493 — the largest square, 2 to 6 km, that is ≥ 90% covered by street-km and dense enough to be urban, per road walk, read over the latest `drive` walk of all 3,978 (city, provider) pairs before the statistic is cataloged.
+635 verified walks have one (GSV 541, Mapillary 90), 1,032 have a dense area but none at 90% — a third status, since a single NULL would call them "no urban area" — and 32 of Mapillary's 90 are under 50% covered city-wide, the case the statistic exists to show.
+Three things generalize.
+**(1) The parameter that matters is the one that defines the population**: the density floor moves GSV's found count 828 → 541 → 206 at 5/10/15 km/km² and decides which walks are urban at all, while the threshold moves it by a few percent per 5 points.
+**(2) A verification step that refuses is a finding, and its pattern is the diagnosis**: 50 walks refused on a covered-count mismatch, every one collected on or before 2026-10-14 and none of the 770 Mapillary and Panoramax walks after it, at a rate that rises with city size, which points at artifact vintage (the #425 loader fix is the documented candidate) rather than the code reading them, though the cause was not measured.
+**(3) Refusals are not a random sample**: they include the large Mapillary cities the pilot's hits came from, so the committed counts are a floor, and how much of the pilot's gap they account for (an estimated 8 or so, up to all 24, of the 24-walk gap at 2 km) is unresolved.
+
 ### `undated-imagery-share.md`
 
 Issue #257 — how much imagery carries no usable capture date, per provider, which is the number three prose claims in the road-walk fix rested on.
