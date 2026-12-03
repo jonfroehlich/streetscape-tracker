@@ -589,7 +589,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"--out-dir <out dir> --network-type {args.network_type}"
                 + (" --immutable" if args.immutable else "")
                 + "".join(f" --provider {p}" for p in providers)
-                + (f" --limit {args.limit}" if args.limit else "")
+                + (f" --limit {args.limit}" if args.limit is not None else "")
                 + f" --catalog-label {shlex.quote(args.catalog_label)}"
             ),
             "best_area_module": _module_path(),

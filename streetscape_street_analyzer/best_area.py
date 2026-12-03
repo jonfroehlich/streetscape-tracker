@@ -32,7 +32,8 @@ The definition, in the order the code applies it:
    ``C`` is the sum of ``L_edge * coverage_fraction * 10^4``. Both inputs are
    pre-rounded in the artifact (0.1 m and 4 dp), so both sums are exact
    integers and every comparison below is exact (a non-integer density or
-   threshold is read as the decimal it prints as, at most 4 places).
+   threshold is read as the decimal it prints as, at most 4 places; a walk
+   long enough to leave int64, about 9.2 million km, is refused).
 5. **Windows.** A window of side ``s`` km spans ``k = 1000 s / CELL_M`` cells and
    never overhangs the lattice, except when the lattice is narrower than the
    window on an axis: then the window holds the whole axis (one position) and
@@ -75,6 +76,7 @@ import gzip
 import json
 import math
 from dataclasses import dataclass, field
+from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
@@ -357,14 +359,38 @@ def _square_at(lattice: Lattice, windows: Windows, side_km: int, capped: bool, r
     )
 
 
+_INT64_MAX = int(np.iinfo(np.int64).max)
+
+
 def _exact_decimal(value: float, name: str) -> Fraction:
     """A parameter as the exact decimal it prints as, so ``>=`` stays exact in
     integers (``5.7`` is 57/10, not the binary float nearest it). At most 4
-    decimal places, which keeps every product inside int64."""
-    exact = Fraction(str(value))
-    if exact.denominator > 10_000:
+    decimal places, so the denominator divides 10,000; NaN and infinities
+    are refused."""
+    decimal = Decimal(str(value))
+    if not decimal.is_finite():
+        raise ValueError(f"{name}={value!r} is not a finite number")
+    if decimal.as_tuple().exponent < -4:
         raise ValueError(f"{name}={value!r} has more than 4 decimal places")
-    return exact
+    return Fraction(decimal)
+
+
+def _check_int64(lattice: Lattice, threshold: Fraction, density: Fraction, largest: int) -> None:
+    """Refuse a walk whose comparisons could leave int64, where numpy wraps
+    silently. A window's sums are at most the walk's totals (covered units at
+    most length x 10,000), so the bound is on the totals: about 9.2 million km
+    of street for a threshold with 4 decimal places."""
+    total = int(lattice.total_length_dm)
+    worst = max(
+        total * _FRACTION_UNITS * threshold.denominator,
+        total * threshold.numerator * (_FRACTION_UNITS // 100),
+        total * density.denominator,
+        density.numerator * largest * largest * _DM_PER_KM,
+    )
+    if worst > _INT64_MAX:
+        raise ValueError(
+            f"{total / 10_000:,.0f} km of street is too long for exact int64 comparison"
+        )
 
 
 def find_best_square(
@@ -390,6 +416,9 @@ def find_best_square(
     """
     if not sides_km:
         raise ValueError("sides_km is empty")
+    # Validated before anything else, so an empty walk refuses them too.
+    density = _exact_decimal(min_density, "min_density")
+    threshold = _exact_decimal(threshold_pct, "threshold_pct")
     if isinstance(features, Lattice):
         if features.cell_m != cell_m:
             raise ValueError(f"lattice built at {features.cell_m} m, asked for {cell_m} m")
@@ -403,8 +432,7 @@ def find_best_square(
 
     ladder = sorted(set(sides_km), reverse=True)
     largest = max(ladder)
-    density = _exact_decimal(min_density, "min_density")
-    threshold = _exact_decimal(threshold_pct, "threshold_pct")
+    _check_int64(lattice, threshold, density, largest)
     any_dense = False
     for side in ladder:
         windows = window_sums(lattice, cells_per_side(side, cell_m))
@@ -417,9 +445,9 @@ def find_best_square(
         if not dense.any():
             continue
         any_dense = True
-        covered = (
-            100 * windows.C * threshold.denominator
-            >= threshold.numerator * windows.L * _FRACTION_UNITS
+        # 100 * C * den >= num * L * 10,000, with the 100 cancelled.
+        covered = windows.C * threshold.denominator >= threshold.numerator * windows.L * (
+            _FRACTION_UNITS // 100
         )
         rows, cols = np.nonzero(dense & covered)
         if len(rows) == 0:
@@ -656,4 +684,9 @@ def load_features(path: str) -> list[dict]:
         document = json.load(fh)
     if not isinstance(document, dict):
         raise ValueError(f"{path}: not a GeoJSON object")
-    return document.get("features") or []
+    features = document.get("features")
+    if features is None:
+        return []
+    if not isinstance(features, list):
+        raise ValueError(f"{path}: features is not a list")
+    return features

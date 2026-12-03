@@ -17,7 +17,9 @@ import csv
 import dataclasses
 import gzip
 import hashlib
+import io
 import json
+import math
 import os
 import re
 import shlex
@@ -28,6 +30,8 @@ import zlib
 from datetime import date
 from pathlib import Path
 
+import geopandas as gpd
+import pandas as pd
 import pytest
 
 import scripts.street_best_area_analyze as analyze
@@ -110,6 +114,23 @@ def _eighty_five(samples, provider="mapillary"):
     )
 
 
+def _one_pano_30m_off(samples):
+    """Every sample covered on the spot, except the first, whose pano is 30 m
+    north: covered at a 40 m match distance, not at 25 m."""
+    frame = collected_for(samples)
+    frame.loc[0, "pano_lat"] = frame.loc[0, "query_lat"] + 30 / 110_540
+    return frame
+
+
+def _beside(covered_grid, size_m, block_m, lon):
+    """``covered_grid`` (2 km, at ``lon``) plus an uncovered grid of
+    ``size_m`` and ``block_m`` 100 m east of it, its edge ids prefixed "n"."""
+    kx = 111_320.0 * math.cos(math.radians(LAT))
+    other = block_grid(lon + 2100 / kx, LAT, size_m, block_m)
+    other["edge_id"] = "n" + other["edge_id"]
+    return gpd.GeoDataFrame(pd.concat([covered_grid, other], ignore_index=True), crs="EPSG:4326")
+
+
 def _stale(built):
     """The walk with one covered sample removed from the artifact, as if the
     artifact were written under an older definition than the CSV's."""
@@ -144,7 +165,14 @@ def catalog(tmp_path):
       walk, fully covered, must not replace it) and gsv (stale and NOT found:
       refused only because the frame check covers every status);
     - Delta, a 2.5 km grid of 100 m blocks fully covered at spacing 30 m and
-      match 40 m: mapillary, found at side 3 (side 2 on the ladder (2, 4, 6)).
+      match 40 m, one pano 30 m off its query point (covered at 40 m, not at
+      25 m): mapillary, found at side 3 (side 2 on the ladder (2, 4, 6));
+    - Echo, a covered 2 km grid of 100 m blocks beside an uncovered, denser
+      2 km grid of 50 m blocks: mapillary, found at side 2, 34% covered city
+      wide, and its densest 2 km window (the 50 m grid) does not qualify;
+    - Foxtrot, the same covered grid beside an uncovered 1 km grid of 100 m
+      blocks: mapillary, found at side 2, 79% covered city wide;
+    - Golf, a motorway-only grid: mapillary, no lattice at all.
     """
     data_dir = tmp_path / "data"
     data_dir.mkdir()
@@ -193,12 +221,39 @@ def catalog(tmp_path):
         "mapillary",
         walk(
             block_grid(LON + 0.3, LAT, 2500, 100),
-            lambda s: collected_for(s),
+            _one_pano_30m_off,
             spacing=30,
             match=40.0,
         ),
         spacing=30.0,
         match=40.0,
+    )
+    for name, lon, uncovered_size, uncovered_block in (
+        ("Echo", LON + 0.4, 2000, 50),
+        ("Foxtrot", LON + 0.5, 1000, 100),
+    ):
+        city = _register_city(conn, name, lon)
+        _add_walk(
+            conn,
+            str(data_dir),
+            city,
+            date(2026, 7, 8),
+            "mapillary",
+            walk(
+                _beside(block_grid(lon, LAT, 2000, 100), uncovered_size, uncovered_block, lon),
+                lambda s: collected_for(s, covered=lambda x: not x.edge_id.startswith("n")),
+            ),
+        )
+    golf = _register_city(conn, "Golf", LON + 0.6)
+    motorways = block_grid(LON + 0.6, LAT, 1000, 100)
+    motorways["highway"] = "motorway"
+    _add_walk(
+        conn,
+        str(data_dir),
+        golf,
+        date(2026, 7, 8),
+        "mapillary",
+        walk(motorways, lambda s: collected_for(s)),
     )
     stale_features, stale_csv = walk(
         grid100, lambda s: collected_for(s, provider="gsv"), provider="gsv"
@@ -294,16 +349,21 @@ def test_latest_walks_statuses_and_refusals(catalog, tmp_path):
     metrics = _metrics(out)
     mapillary = metrics["by_provider"]["mapillary"]
     # The latest Alpha walk (its CSV exists), not the older one (it does not).
-    assert mapillary["n"] == 4
+    assert mapillary["n"] == 7
     assert mapillary["refused"] == {}
-    assert mapillary["status"] == {"found": 2, "below_threshold": 1, "no_urban_area": 1}
+    assert mapillary["status"] == {"found": 4, "below_threshold": 1, "no_urban_area": 2}
+    # Set by analyze_walk from the walks' own sums, not hand-built: Echo is
+    # the one found walk under 50% city-wide (Foxtrot, at 79%, is not, and
+    # would be at 90), and the one whose densest window does not qualify.
+    assert mapillary["found"]["under_50pct_city_wide"] == 1
+    assert metrics["best_vs_densest"]["mapillary"]["densest_qualifies"] == 3
     gsv = metrics["by_provider"]["gsv"]
     # Charlie's stale gsv walk is below threshold: refused only under "all".
     assert gsv["refused"] == {"covered count mismatch": 2, "missing artifact": 1}
     assert gsv["status"] == {"found": 0, "below_threshold": 0, "no_urban_area": 0}
     with open(out / analyze.WALKS_NAME, newline="") as fh:
         rows = list(csv.DictReader(fh))
-    assert len(rows) == 7
+    assert len(rows) == 10
 
     def row(city, provider="mapillary"):
         return next(r for r in rows if r["provider"] == provider and r["city_id"].startswith(city))
@@ -320,7 +380,8 @@ def test_latest_walks_statuses_and_refusals(catalog, tmp_path):
         "drive",
         "below_threshold",
     )
-    # Scored at the walk's own 30 m / 40 m (kills hard-coded 50 / 25 in the script).
+    # Scored at the walk's own 30 m / 40 m: hard-coding either 50 m or 25 m
+    # in the script fails the frame check (one Delta pano is 30 m off).
     assert (row("delta")["refusal"], row("delta")["status"], row("delta")["side_km"]) == (
         "",
         "found",
@@ -356,13 +417,13 @@ def test_the_sensitivity_grid_passes_its_parameters_through(catalog, tmp_path):
     # script that drops the ladder.
     assert entry(90, 10, (1, 2, 3, 4, 5, 6))["side_km"] == {
         "1": 1,
-        "2": 1,
+        "2": 3,
         "3": 1,
         "4": 0,
         "5": 0,
         "6": 0,
     }
-    assert entry(90, 10, (2, 4, 6))["side_km"] == {"2": 2, "4": 0, "6": 0}
+    assert entry(90, 10, (2, 4, 6))["side_km"] == {"2": 4, "4": 0, "6": 0}
 
 
 def test_the_pilot_table_asks_one_side_at_a_time(catalog, tmp_path):
@@ -374,10 +435,12 @@ def test_the_pilot_table_asks_one_side_at_a_time(catalog, tmp_path):
     out = tmp_path / "out"
     _run(data_dir, db_path, out)
     pilot = _metrics(out)["pilot"]
-    assert pilot["n"] == 4
+    # Every verified Mapillary walk is a pilot row, Golf (no lattice) included.
+    assert pilot["n"] == 7
     assert pilot["rows"]["3km"]["ge_90"] == 1
     assert pilot["rows"]["3km"]["densest_ge_90"] == 1
-    assert pilot["rows"]["2km"]["ge_90"] == 2
+    assert pilot["rows"]["2km"]["ge_90"] == 4
+    assert pilot["rows"]["2km"]["ge_90_but_city_under_50"] == 1
 
 
 def test_provider_and_limit_filters(catalog, tmp_path):
@@ -392,7 +455,7 @@ def test_provider_and_limit_filters(catalog, tmp_path):
     _run(data_dir, db_path, out, "--provider", "mapillary")
     metrics = _metrics(out)
     assert set(metrics["by_provider"]) == {"mapillary"}
-    assert metrics["by_provider"]["mapillary"]["n"] == 4
+    assert metrics["by_provider"]["mapillary"]["n"] == 7
 
 
 # ── The committed production record (docs/experiments/street-best-area*) ────
@@ -517,6 +580,7 @@ def test_the_pilot_fresh_test_is_inclusive_at_50():
 def test_a_walk_with_no_lattice_is_a_pilot_row_of_misses():
     pilot = analyze.pilot_walk(_row(), [], None, None)
     assert pilot["whole_city_ge_90"] is False and pilot["rescored"] is False
+    assert pilot["city_under_50"] is False
     assert all(not any(pilot[side].values()) for side in analyze.PILOT_SIDES)
 
 
@@ -579,9 +643,10 @@ def test_is_wal_reads_either_version_byte(tmp_path):
     conn.close()
     header = bytearray(path.read_bytes())
     assert not analyze.is_wal(str(path))
-    header[18], header[19] = 1, 2
-    path.write_bytes(bytes(header))
-    assert analyze.is_wal(str(path))
+    for versions in ((1, 2), (2, 1)):
+        header[18], header[19] = versions
+        path.write_bytes(bytes(header))
+        assert analyze.is_wal(str(path)), versions
 
 
 def test_a_path_with_a_hash_opens_the_named_file_read_only(tmp_path):
@@ -609,7 +674,7 @@ def test_a_zero_limit_is_zero_walks(catalog):
     conn = analyze.open_catalog(db_path, immutable=True)
     try:
         assert analyze.latest_walks(conn, "drive", [], 0) == []
-        assert len(analyze.latest_walks(conn, "drive", [], None)) == 7
+        assert len(analyze.latest_walks(conn, "drive", [], None)) == 10
     finally:
         conn.close()
 
@@ -624,10 +689,27 @@ def _artifact_row(tmp_path, payload: bytes, csv_filename="x.csv.gz"):
     }
 
 
+def _corrupt_deflate():
+    """A gzip stream with one byte flipped inside its deflate data: reading it
+    raises zlib.error itself (asserted), not EOFError or BadGzipFile."""
+    raw = bytearray(gzip.compress(json.dumps({"features": list(range(2000))}).encode()))
+    raw[20] ^= 0xFF
+    with pytest.raises(zlib.error), gzip.open(io.BytesIO(bytes(raw)), "rt") as fh:
+        fh.read()
+    return bytes(raw)
+
+
+def test_a_corrupt_deflate_stream_is_an_unreadable_artifact(tmp_path):
+    with pytest.raises(analyze.Refused) as err:
+        analyze._load(_artifact_row(tmp_path, _corrupt_deflate()), str(tmp_path))
+    assert err.value.reason == analyze.UNREADABLE_ARTIFACT
+
+
 @pytest.mark.parametrize(
     "payload",
     [
-        gzip.compress(b'{"features": []}' * 50)[:40],  # cut mid-stream
+        gzip.compress(b'{"features": []}' * 50)[:40],  # cut mid-stream: EOFError
+        gzip.compress(b'{"features": 123}'),  # features not a list
         gzip.compress(b"[1, 2]"),  # a JSON list, not a FeatureCollection
         gzip.compress(b"not json"),
     ],
@@ -638,8 +720,9 @@ def test_an_unreadable_artifact_is_a_named_refusal(tmp_path, payload):
     assert err.value.reason == analyze.UNREADABLE_ARTIFACT
 
 
-def test_a_null_csv_filename_is_a_missing_csv(tmp_path):
-    row = _artifact_row(tmp_path, gzip.compress(b'{"features": []}'), csv_filename=None)
+@pytest.mark.parametrize("csv_filename", [None, ""])
+def test_a_null_csv_filename_is_a_missing_csv(tmp_path, csv_filename):
+    row = _artifact_row(tmp_path, gzip.compress(b'{"features": []}'), csv_filename=csv_filename)
     with pytest.raises(analyze.Refused) as err:
         analyze._load(row, str(tmp_path))
     assert err.value.reason == analyze.MISSING_CSV

@@ -323,6 +323,60 @@ def test_a_decimal_density_is_compared_exactly():
     )
     with pytest.raises(ValueError, match="decimal places"):
         ba.find_best_square(features, min_density=5.70001)
+    # The guard counts decimal places, not the reduced denominator: 5.00025
+    # is 20001/4000, which a denominator test would accept.
+    with pytest.raises(ValueError, match="decimal places"):
+        ba.find_best_square(features, min_density=5.00025)
+
+
+def test_a_decimal_threshold_is_compared_exactly():
+    """A 73 km window exactly 90.01% covered (65,707.3 m) qualifies at 90.01
+    and not at 90.0101; in binary floats 90.01 * 730,000 * 10,000 is
+    657,073,000,000.0001 and the window would not qualify. Kills the float
+    product, a dropped or misplaced denominator, and an unguarded threshold."""
+    cells = {(r, c): [(1140.6, 0.0)] for r in range(8) for c in range(8)}
+    keys = sorted(cells)
+    for rc in keys[:57]:
+        cells[rc] = [(1140.6, 1.0)]
+    cells[keys[57]] = [(693.1, 1.0), (447.5, 0.0)]
+    cells[keys[63]] = [(1142.2, 0.0)]  # 63 x 1,140.6 + 1,142.2 = 73,000.0 m
+    features = cell_features(cells)
+    lattice = ba.build_lattice(features)
+    assert (lattice.total_length_dm, lattice.total_covered) == (730_000, 657_073 * 10_000)
+    assert ba.find_best_square(features, sides_km=(2,), threshold_pct=90.01).status == ba.FOUND
+    assert ba.find_best_square(features, sides_km=(2,), threshold_pct=90.0101).status == (
+        ba.BELOW_THRESHOLD
+    )
+    with pytest.raises(ValueError, match="decimal places"):
+        ba.find_best_square(features, threshold_pct=90.00001)
+
+
+def test_parameters_are_validated_before_the_empty_walk_returns():
+    """An empty walk refuses a bad parameter exactly as a walk with edges does."""
+    for walk_features in ([], cell_features(grid(8, 8, 700.0, 1.0))):
+        with pytest.raises(ValueError, match="decimal places"):
+            ba.find_best_square(walk_features, min_density=5.00001)
+        with pytest.raises(ValueError, match="finite"):
+            ba.find_best_square(walk_features, threshold_pct=float("nan"))
+
+
+def test_a_walk_too_long_for_int64_is_refused():
+    """Past the bound numpy wraps silently, and a 100%-covered walk reads below
+    threshold. At 9.3 million km and a 4-place threshold the products leave
+    int64; the walk is refused instead."""
+    features = cell_features({(0, 0): [(9.3e10, 1.0)], (0, 8): [(0.0, 0.0)]})
+    with pytest.raises(ValueError, match="int64"):
+        ba.find_best_square(features, sides_km=(2,), threshold_pct=90.0001)
+    # The same walk at an integer threshold is inside the bound and is found.
+    assert ba.find_best_square(features, sides_km=(2,)).status == ba.FOUND
+
+
+def test_the_coverage_fraction_is_rounded_not_truncated():
+    """0.0003 x 10,000 is 2.9999999999999996 in floats: truncated it would be 2
+    units, rounded 3. Kills int() for round() on the fraction (573 of the
+    10,001 four-place fractions truncate)."""
+    lattice = ba.build_lattice(cell_features({(0, 0): [(100.0, 0.0003)]}))
+    assert lattice.total_covered == 1000 * 3
 
 
 def test_a_prebuilt_lattice_must_match_the_cell_size():
@@ -876,3 +930,20 @@ def test_load_features_refuses_a_non_object_root(tmp_path):
         json.dump([1, 2], fh)
     with pytest.raises(ValueError, match="not a GeoJSON object"):
         ba.load_features(str(path))
+
+
+@pytest.mark.parametrize("value", [123, 0, {}])
+def test_load_features_refuses_features_that_are_not_a_list(tmp_path, value):
+    """0 and {} would otherwise read as an empty walk, and 123 as a walk."""
+    path = tmp_path / "bad.json.gz"
+    with gzip.open(path, "wt") as fh:
+        json.dump({"features": value}, fh)
+    with pytest.raises(ValueError, match="not a list"):
+        ba.load_features(str(path))
+
+
+def test_load_features_reads_a_missing_features_key_as_no_features(tmp_path):
+    path = tmp_path / "none.json.gz"
+    with gzip.open(path, "wt") as fh:
+        json.dump({"type": "FeatureCollection"}, fh)
+    assert ba.load_features(str(path)) == []
