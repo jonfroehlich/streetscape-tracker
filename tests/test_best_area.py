@@ -309,16 +309,16 @@ def test_non_default_parameters_reach_the_search():
 
 
 def test_a_decimal_density_is_compared_exactly():
-    """22.8 km of street in a 2 km window is exactly 5.7 km/km^2, which
-    qualifies; in binary floats 5.7 * 4 * 10,000 is 228,000.00000000003 and it
-    would not. Kills a float comparison of a non-integer parameter."""
-    cells = {(r, c): [(356.2, 1.0)] for r in range(8) for c in range(8)}
-    cells[(7, 7)] = [(359.4, 1.0)]  # 63 x 356.2 + 359.4 = 22,800.0 m
+    """51.3 km of street in a 3 km window is exactly 5.7 km/km^2, which
+    qualifies; in binary floats 5.7 * 3 * 3 * 10,000 is 513,000.00000000006
+    and it would not. Kills a float comparison of a non-integer parameter."""
+    cells = {(r, c): [(356.2, 1.0)] for r in range(12) for c in range(12)}
+    cells[(11, 11)] = [(363.4, 1.0)]  # 143 x 356.2 + 363.4 = 51,300.0 m
     features = cell_features(cells)
-    assert ba.build_lattice(features).total_length_dm == 228_000
-    square = ba.find_best_square(features, sides_km=(2,), min_density=5.7)
+    assert ba.build_lattice(features).total_length_dm == 513_000
+    square = ba.find_best_square(features, sides_km=(3,), min_density=5.7)
     assert square.status == ba.FOUND
-    assert ba.find_best_square(features, sides_km=(2,), min_density=5.7001).status == (
+    assert ba.find_best_square(features, sides_km=(3,), min_density=5.7001).status == (
         ba.NO_URBAN_AREA
     )
     with pytest.raises(ValueError, match="decimal places"):

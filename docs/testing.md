@@ -988,7 +988,7 @@ Each test names the mutation it kills:
   - an L-shaped edge bins at half its length along the line, a cell no chord-midpoint, bbox-centre, lost-offset or `t = 0.5` rule reaches;
   - literal coordinates at 60–60.5° N land in cells 9, not 10, under the module's own latitude scale and mid-latitude;
   - a trunk road counts; identical windows in one row resolve west; `capped` is against the ladder passed; an empty ladder raises;
-  - a 5.7 km/km² density at exactly its floor qualifies (a float product would not), and a parameter with more than 4 decimal places is refused;
+  - a 5.7 km/km² density at exactly its 3 km floor qualifies (a float product would not), and a parameter with more than 4 decimal places is refused;
   - a coverage tie under half a float ULP is broken on the exact fraction; `compute_best_area` searches with the committed threshold;
   - a GSV walk at spacing 30 m and match 40 m, with a pano 30 m off, a third-party pano and a non-default run date, verifies and reports its own ages (hard-coded spacing, match, provider or run date in `score_walk`);
   - a float sum one ULP past half still gives the lower median; a dated sample with no street gives no median; a non-object GeoJSON root is a `ValueError`.
