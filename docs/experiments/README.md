@@ -224,7 +224,7 @@ Issue #493 — the largest square, 2 to 6 km, that is ≥ 90% covered by street-
 Three things generalize.
 **(1) The parameter that matters is the one that defines the population**: the density floor moves GSV's found count 828 → 541 → 206 at 5/10/15 km/km² and decides which walks are urban at all, while the threshold moves it by a few percent per 5 points.
 **(2) A verification step that refuses is a finding, and its pattern is the diagnosis**: 50 walks refused on a covered-count mismatch, every one collected on or before 2026-10-14 and none of the 770 Mapillary and Panoramax walks after it, at a rate that rises with city size, which points at artifact vintage (the #425 loader fix is the documented candidate) rather than the code reading them, though the cause was not measured.
-**(3) Refusals are not a random sample**: they include the large Mapillary cities the pilot's hits came from, so the committed counts are a floor, and how much of the pilot's gap they account for (about 8 to all 24 walks at 2 km) is unresolved.
+**(3) Refusals are not a random sample**: they include the large Mapillary cities the pilot's hits came from, so the committed counts are a floor, and how much of the pilot's gap they account for (an estimated 8 or so, up to all 24, of the 24-walk gap at 2 km) is unresolved.
 
 ### `undated-imagery-share.md`
 

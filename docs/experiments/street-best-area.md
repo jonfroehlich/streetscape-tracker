@@ -2,6 +2,8 @@
 
 Every number here is read from [`street-best-area_metrics.json`](street-best-area_metrics.json) or [`street-best-area_walks.csv`](street-best-area_walks.csv) beside this file.
 Both were written by `scripts/street_best_area_analyze.py` at commit `d7cdc163a745f72c9d0f658d3a50186269d7b115` (the file's `_about.code_commit`), whose `generated_by` line is in the metrics file.
+The seam and the script were hardened after that run, in #493's review rounds (path escaping, input validation, exact comparison of decimal parameters and of the under-50% and densest-window counts, refusal of a walk too long for int64), so re-running today's script is not re-running the code that produced these files.
+None of those changes moves a committed number, by argument and by the committed data: every parameter the run used is an integer, for which the exact comparison is the old one; the record holds no unreadable artifact or error; its longest walk, 26,936 km of street, is far inside the int64 bound; no found walk's rounded city coverage is exactly 50.0 or rounded densest-window coverage exactly 90.0; and the pilot's n equals the verified Mapillary count.
 The definition itself is `streetscape_street_analyzer/best_area.py`, described in [`docs/street-coverage.md`](../street-coverage.md#the-largest--90-covered-square-of-a-walk-issue-493).
 
 ## The question
@@ -225,9 +227,9 @@ What the timers cover, and what they leave out:
 - **The timer starts after the files are read.** `t_block_s` times `compute_best_area` from the loaded artifact and CSV, so neither total includes reading each walk's `_coverage.json.gz` and snapshot CSV.
   Found-only verification would also skip most CSV reads (only a found walk needs the CSV), so the true all-against-found-only ratio is **above** 2.4×.
 - **About 1,650 s of the loop is not attributed.** The loop's 8,089.5 s less `compute_best_area` (5,470.8 s), `find_best_square` (469.1 s) and the pilot re-derivation (499.9 s) leaves 1,649.7 s for reading files, the sensitivity grid and the other diagnostics, which the record does not separate.
-- **The backfill reads more walks than this run.** It covers every walk, about 5,400 by the review's count (not measured here), against the 3,928 verified here.
+- **The backfill reads more walks than this run.** It covers every walk, about 5,400 rows on production by issue #493's own count (not measured here), against the 3,928 verified here.
   At this run's mean of 1.39 s per walk for `compute_best_area` alone that is about 2.1 hours; at the whole loop's 2.03 s per walk, which includes the file reads and diagnostics a backfill would not run, about 3.1 hours.
-  Older walks of the same cities are about the size of their latest ones, but `all_public` walks are larger than `drive` ones, so the estimate is a floor for those.
+  The scaling assumes, without measuring it, that older walks of the same cities are about the size of their latest ones; `all_public` walks are larger than `drive` ones, so the estimate is a floor for those.
 
 So whole-catalog verification is a few hours at idle priority, run outside the nightly batch, and the plan's found-only fallback is not needed on cost grounds; the scaling is an estimate, not a measurement.
 
@@ -252,7 +254,7 @@ What the committed data can and cannot attribute:
 - **How much of the gap the refusals account for is unresolved.** For the 41 refused walks alone to close the 24-walk gap at 2 km, 24 of them (59%) would need a ≥ 90% 2 km square.
   Among verified Mapillary walks in the same street-km bins (the table above), the found rate is 10.5% to 23.9% in the bins the refused cities fall in, and weighting those rates by where the refused cities fall gives **about 8 of 41**.
   That estimate is biased low if #425 is the cause, because a misread key changes the covered count only where a sample has imagery, so such a refusal also selects for walks with more covered street.
-  So the refusals account for somewhere between about 8 and all 24 of the 2 km gap, and the rest, if any, is the definition's.
+  So the refusals account for an estimated 8 or so, and up to all 24, of the 2 km gap; the estimate is not a lower bound, and the rest, if any, is the definition's.
   An artifact-only figure for the 50 refused walks, explicitly unverified (`find_best_square` needs only the artifact), would apportion the gap; it needs a new read of the production files, so it is left as an open decision rather than run here.
 - **The definition differs from the pilot's in two ways that can move a count**, and their share is **unmeasured**: the pilot binned an edge by its middle vertex where the committed code uses the true along-line midpoint, and the pilot compared floats where the committed code compares exact integers (which can only matter for a window within rounding of 90% or of the floor).
   A third difference cannot move a count: for a walk narrower than the window, the pilot clamped the window to the extent and centred it, while the committed code keeps the full window and centres the reported square; both judge density over the full s², so only the reported centre differs.
@@ -262,7 +264,7 @@ What the committed data can and cannot attribute:
   Whole-city coverage depends on neither binning nor windows, and the issue's own city-wide figures show the pilot summed it differently.
   For the same cities' latest walks, the issue quotes Milan 35%, Boston 26%, Orlando 46% and Los Angeles 21%, where the committed `city_coverage_pct` is 37.0, 22.9, 48.9 and 21.2: differences of up to 3 points in both directions, too large for whole-percent rounding.
   The committed figure is over non-motorway edges; the issue does not record whether the pilot's included motorways, which is one likely reason, not a measured one.
-  So the +2 is a denominator difference, possibly with walks collected between the pilot's read and the backup, and **it is unexplained, not resolved.**
+  So the denominators differ, which could produce the +2, as could walks collected between the pilot's read and the backup; neither is shown to, and **the +2 is unexplained.**
 
 The pilot's qualitative findings all survive: a ≥ 90% 2 km area is far commoner than a ≥ 90% city (90 against 15), a third of those cities are under 50% city-wide, about half the squares are mostly fresh (44 of 90 at 2 km), and the densest window is the wrong place to look in half the found walks.
 
