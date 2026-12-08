@@ -415,6 +415,15 @@ Two things narrow how strong: the marker records the provider's commit-record fo
 It also **deletes nothing**, unlike the consumer-side loader: a planning caller holds no host lock, and deleting a refused entry is the job of the consumer that holds it, and of the tail prune.
 The tail prune (`prune_census_cache`) removes expired entries and the debris of a failed move (`<entry>.tmp`, a marker-less directory) once it has sat for a day — safe without a lock precisely because promotion is one rename of a stamped directory — and that is the only thing bounding the cache's size: an entry is written for every census a night fetches and is not overwritten until that city comes round again, ~80 days later.
 
+**Required-cache mode: a consumer that may only reuse (`CensusCache.required`, `collect --require-cached-census`, issue #496).**
+The scheduler's walk pull-in (`docs/scheduler.md`) launches a NOT-due walk on the strength of a marker probe, and pays nothing for it — so the child must never fall through to a fetch the scheduler did not price.
+A `CensusCache(required=True)` (refused at construction without `reuse`) makes each provider's fetch call `refuse_uncached` right after its reuse block and before its checkpoint is opened: Mapillary and Panoramax before the first tile, KartaView before calibration.
+It raises `CensusNotCachedError`, a `DownloadError` that is not a host refusal, and the collector exits **91** (`CENSUS_NOT_CACHED_EXIT_CODE`) at INFO, with zero requests made and no checkpoint directory created.
+`collect` also refuses with 91 BEFORE its budget pre-flight when no usable marker is on hand, because the pre-flight would otherwise turn "no census" into exit 1, a recorded failure, on a night the walk's budget was already spent.
+**The reason is that the marker is a hint and only the loader knows**: a torn part file, a format the probe accepted, or a newer checkpoint of the walk's own (`reconcile_cache_hit` resumes that instead) all pass the scheduler's probe and are refused here.
+`--require-cached-census` is a parser error with `--refetch-census` (a contradiction) and for a provider outside `CENSUS_PROVIDERS` (nothing to reuse).
+The scheduler amnesties 91 like the other amnestied families: no attempt, no failure, the walk keeps its clock.
+
 ## An opt-in scheduler channel (issue #248)
 
 **KartaView is a scheduler channel, and the only one whose membership is opt-in: `[providers.kartaview]` in `config/scheduler.toml` declares it, and its nightly queue is exactly the cities an operator enrolled with `scheduler enroll-city`.** Getting here took four fail-open arms plus dueness, and the reason each one looks as it does is that the token making the CLI work also made that config block *parse*.

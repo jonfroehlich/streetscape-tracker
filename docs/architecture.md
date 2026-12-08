@@ -44,7 +44,7 @@ It is **local-only and never rsynced** — it lives in exactly one place, which 
 | `street_networks` | UNIQUE(city_id, network_type) | Frozen OSM networks (#103); GraphML lives unpublished under `data/osm_cache/` |
 | `street_walks` | UNIQUE(city_id, provider, network_type, run_date) | Road-walk collection runs (#99) — a second modality with its own unit of observation |
 | `street_walk_diffs` | UNIQUE(from_walk_id, to_walk_id) | Walk-to-walk street-coverage diffs (#101) |
-| `early_refreshes` | PK(city_id, channel, run_date) | Collections `run-due`'s fill phase took before the channel's cycle wall (#404, v18): `channel` is a SCHEDULER channel (`gsv_streets`, not `gsv`), `network_type` is set for a walk only, with the prior success and the floor admitted under |
+| `early_refreshes` | PK(city_id, channel, run_date) | Collections `run-due` took before the channel's cycle wall (#404, v18): the fill's, and since #496 a census walk the due phase re-paired with its grid run (`floor_days` 1); `channel` is a SCHEDULER channel (`gsv_streets`, not `gsv`), `network_type` is set for a walk only, with the prior success and the floor admitted under |
 | `fill_attempts` | PK(city_id, run_date) | The nights the fill ATTEMPTED a city (#404, v18), written at admission: what finds an orphaned fill checkpoint whatever the city's channels then did |
 | `driving_plan_snapshots` | UNIQUE(fetch_date) | One row per fetch of Google's driving-plan feed (#176); the only family not city-keyed |
 | `driving_plan_entries` | FK → snapshot | The feed's rows, exploded per (record, district), stored verbatim |
@@ -76,6 +76,7 @@ The migration is named by content (`_migrate_add_query_radius_columns`) rather t
 It runs on the v16 → v17 rung, so a v15 catalog takes #385's v16 backfill first and then this step, and it is also called unconditionally at the end of `init_schema`: both changes stamped v16 while in flight, so a catalog touched by either branch alone can read v16 or later without the columns and still gains them.
 
 v18 added the `early_refreshes` table (#404): one row per (city, channel, run date) that `run-due`'s fill phase collected before the channel's cycle wall, with the channel's prior success and the `fill_min_days` it was admitted under.
+Since #496 the due phase's walk pull-in writes rows to it too, for a census walk re-paired with its grid run, with `floor_days` = 1 (`WALK_PULL_IN_MIN_AGE_DAYS`); no schema change, so a row's floor, not its table, says which path took it.
 Its column is `channel`, not `provider`, because it holds scheduler channel names — everywhere else in the catalog `provider` names an imagery provider — and it carries the walk's `network_type` (NULL for a grid channel), so a later join onto `street_walks` on (city, provider, network type, run date) needs no migration.
 It is purely additive (no migration function), so pre-#404 code reads a v18 catalog once `user_version` is set back to 17, ignoring the table.
 The aggregate surfaces it as `"early_refresh": true` on a GRID run's `runs[]` entry only, **present only when true**, so every other record is byte-identical and `cities.json.gz` stays schema v4; walk channels are recorded in the table but not yet published.

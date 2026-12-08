@@ -732,6 +732,38 @@ Added in the #456 third round (the same loss through the fill's backlog hold):
 
 **The equivalent mutant**: dropping `CHANNEL_METERED_HOST.get(channel) is None` from the resume's free extras (the reviewers' M21) changes nothing, because the coverage gate admits extras only when every usable metered member channel is already in the resume — so no metered channel is left for the extras loop to add. The check stays as the statement of intent.
 
+## The walk pull-in (issue #496)
+
+`tests/test_walk_pull_in.py` drives `cmd_run_due` with a fake `_run_one_city`, modelled on `tests/test_fill_underfull_nights.py`: on a census grid success it stamps the cache marker the real promoter would (`census_cache_marker` at `census_cache_path_for(provider, city, frozen_bbox(city))`), and a walk launched with `require_cached_census` records no spend.
+That "spends nothing" is the fake's, so the scheduler tests pin only the gates; the child's guarantee is pinned in the child suites below.
+The tests were committed failing first (on 70078e3, 47 failed in six of the files and the pairing-report file failed to import); those that passed there are absence checks, and each was killed by a named mutation instead.
+Every "killed by" below was run on the finished branch: the mutation was applied and the test went red.
+
+- `test_a_due_grid_pulls_its_not_due_walk_into_the_same_night` — order, `required=True`, `est == 0`, today's `last_success_at`, and exactly one walk `early_refreshes` row with the seeded prior, `network_type` drive and `floor_days == 1`; killed by dropping the `floor_days` override (the NOT NULL column refuses the fill's None) and by always passing the flag.
+- `test_a_due_walk_is_not_launched_in_required_mode` — killed by always passing the flag.
+- `test_the_pulled_walk_runs_right_after_its_grid` — canonical rank at one lane, with kartaview also due.
+- `test_the_pairs_are_derived_not_spelled` — a tripwire: `CENSUS_WALK_OF` equals the pairs derived from `STREET_CHANNELS` and `CENSUS_PROVIDERS`; killed by dropping the `CENSUS_PROVIDERS` filter, which lets gsv pull its walk (`test_gsv_never_pulls_its_walk` survives that mutation, because the marker check also stops a gsv walk: gsv promotes no census).
+- `test_every_census_pair_pulls_and_respects_the_walks_own_membership` — all three pairs, the walk enrolled or not; killed by ignoring membership.
+- `test_nothing_is_pulled_when` — one case per decline, each asserting its exact `re-pair(s) not taken (...)` token or none, and no STRANDED, budget or deadline-deferral clause: grid exit 83 (killed by pulling on 83), no marker (killed by skipping the marker check), the walk's own entry with holes, unfrozen network, not a member, failing (killed by dropping the failure check), succeeded today (killed by a `< 0` comparator), a filtered run (killed by ignoring the channel set), and 300 s left.
+- `test_a_walk_that_succeeded_yesterday_is_pulled` — the other side of the comparator: UTC dates, not 24 hours.
+- `test_a_big_kartaview_city_is_still_pulled_early_in_the_night` — a 50,000-request prior with hours left; killed by gating on the cache-blind need instead of the flat 600 s floor.
+- `test_exit_91_is_refused_not_failed` — no attempt or success stamp moves, `consecutive_failures` stays 0, the run count excludes it, `census unusable at launch 1`, healthy exit.
+- `test_a_pulled_walk_launches_though_the_pool_and_its_budget_are_spent` — the grid drains the tile CDN's pool during its crawl and the walk's daily budget was spent before the night; neither defers a 0-request walk.
+- `test_a_failed_or_busy_pulled_walk_is_never_stranded` — a failure is recorded (`1 re-pair(s) failed`), a busy host strands nothing; killed (the busy case) by dropping the stranding exclusion.
+- `test_the_pull_in_runs_through_two_lanes` — no host overlap, walk after grid, required, one early row.
+- `test_other_callers_never_pull` — `_run_city_channels` called directly without `pull_in`; killed by defaulting `pull_in` to an object.
+- `test_a_pulled_walk_takes_no_city_slot`, `test_the_fill_does_not_rerun_a_pulled_walk`, `test_the_unpaired_count_falls_after_a_night` (`walk_clock_unpaired` 1 → 0), and `test_the_dry_run_names_the_walks_it_would_re_pair` (named, and never for an unfrozen city).
+- `test_the_real_run_one_city_puts_the_flag_in_argv`, `test_the_walk_argv_carries_the_flag_only_when_asked` — the middle argv hop, through the real `_run_one_city` with the subprocess stubbed.
+
+Child side:
+
+- `tests/test_census_cache.py` — `CensusCache(required=True)` without `reuse` is refused; `crawl_store_for` forwards `required` (killed by not forwarding it); and, through each provider's REAL fetch with the in-memory primitive, no entry raises `CensusNotCachedError` with zero requests and no checkpoint directory, a valid entry is reused for 0, and a marker-only entry is refused; killed for Panoramax by deleting its `refuse_uncached` call.
+- `tests/test_streetwalk_mapillary.py` — `collect` exits 91 with no census even with the budget already exceeded (killed by dropping the early check, which turns it into the budget's exit 1); 91 when the loader refuses a marker the probe accepts, and when a newer own checkpoint outranks the entry, each asserting the log line of the path it took (both killed by not forwarding `required`); reuse writes the walk for 0; the two parser contradictions exit 2 naming both flags.
+- `tests/test_host_lock.py` — 91 collides with no exit family or other code (83, 2, 64, 0, 1, 86, 88), and `CensusNotCachedError` is a `DownloadError` and not a host refusal.
+- `tests/test_failure_quarantine.py` — 91 is amnestied, on a grid channel, so the amnesty is keyed on the code.
+
+Scripts: `tests/test_mapillary_night_report.py` parses the `re-paired` clause (Mapillary channels only, absent reads 0) and renders the column; `tests/test_walk_pairing_report.py` pins the exact gap buckets and newer split, every census pair, the as-of reading from the dated series (a later success moves no earlier reading), baseline and `all_public` exclusion, the price from the run that paid, both GSV-alignment counts, the `schedule_state` cross-check only for today, and the byte-identical read-only open and schema refusal.
+
 ## The failure quarantine, made visible (issues #421 and #424)
 
 `tests/test_failure_quarantine.py` drives one real `cmd_run_due` per night with a fake `_run_one_city`, gsv + mapillary enabled, and `failure_threshold = 99`, so a plain failed collection sends nothing and any email a test sees came from a condition that alerts on its own.

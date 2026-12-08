@@ -985,6 +985,51 @@ Success is read off `schedule_state.last_success_at` having moved since admissio
 Not done here: an operator-facing `status` view of fill eligibility, publishing the mark for walks, and any change to Panoramax pacing (#405).
 The provider forums were not re-read for this change: it raises no rate, no budget and no ceiling, and its one new per-IP number (2,260) is a figure this project already measured clean — but it DOES call KartaView and Panoramax more often for their enrolled cities (inside their unchanged daily budgets), which CLAUDE.md's READ THIS FIRST rule asks to be checked against those providers' forums before deploying.
 
+## Walk pull-in: re-pairing a census walk with its grid run (issue #496, added 2026-12-08)
+
+**A census provider's grid run and road walk read the same census of the same frozen bbox, so on a night both run the second reuses the first's from `census_cache/` for 0 requests (#290).**
+Once the two clocks drift apart — a rest night, a pool deferral that lands on one channel, a stranded walk, a hand-run catch-up — each falls due about 80 days after its own success, long after the other's 7-day cache entry has gone, and each pays a census of its own.
+Before #496 only the fill healed that, and the fill has been held behind the due backlog on almost every night since 2026-11-09.
+
+**The rule.**
+When a census GRID channel (`mapillary`, `kartaview`, `panoramax`; `CENSUS_WALK_OF`, derived from `STREET_CHANNELS` and `CENSUS_PROVIDERS`, never spelled) succeeds for a city in `run-due`'s due phase, `_pull_in_candidate` may add that city's walk to the same city's night.
+It is pulled only when the walk is in the run's channel set (a filtered `run-due --provider mapillary` never pulls the unnamed walk), not already on tonight's list, an effective member (an opt-in walk needs its own enrolment), has succeeded before but not on today's UTC date (`WALK_PULL_IN_MIN_AGE_DAYS = 1`, provisional), has no standing failure, and has a frozen network (so it never contacts Overpass).
+The last two are counted as `failing` and `network not frozen` when they decline; the rest are silent.
+`assess-city`, the end-of-night stranded-walk retry and the fill never pull: only `cmd_run_due` builds a `WalkPullIns`, and every other caller of `_run_city_channels` passes None.
+
+**The launch.**
+The walk is inserted into `pending` at its canonical `CHANNEL_RANK`, which at one lane is right after its grid, so the entry it reuses is minutes old.
+It then takes every normal launch gate unchanged — the host breaker, the holds, the single-street-child affinity deferral, the launch plan — plus three of its own, at the point where everyone else's price is read:
+
+1. a cache marker must be on hand (`census not cached` otherwise: the grid succeeded without promoting, or the entry aged out);
+2. the marker must not be this walk's OWN crawl with failed tiles (`own census has holes`: the child's reconcile would hand it back to the walk's checkpoint and re-probe them);
+3. more than `_MIN_PACED_LAUNCH_S` (600 s) must be left before the batch deadline (`deadline`).
+
+The marker is probed once and its answer handed to `_channel_estimate(..., cached=True)`, so the walk is priced at 0 and no pool or daily-budget gate can defer it.
+**The deadline floor is flat on purpose**: the cache-blind need prices the census the walk will not fetch, and for a big KartaView city it would rule out the pull-in on every night; what has to fit is the walk's local join.
+The child is launched with `--require-cached-census` (`docs/census.md`), so a census the launch saw but the child's loader refuses ends in exit 91 having asked the provider nothing.
+
+**The accounting.**
+
+- **Exit 91** is neither an attempt nor a failure: no `record_attempt`, the walk keeps its clock, and it is counted `census unusable at launch`. It is amnestied by code for any channel, like the other amnestied families; only a pulled walk passes the flag.
+- **A success** is recorded as any success is, then marked in `early_refreshes` from the prior it was pulled from, with `floor_days = 1` (the fill writes `fill_min_days`; the column is NOT NULL and `fill_min_days` is None whenever the fill is off).
+- **A failure** is recorded as the walk's failure, as any launch is. The `consecutive_failures == 0` gate bounds that to one before the walk stops being pulled, and the fill's existing rule then skips the city until the walk next succeeds.
+- **A pulled walk is never STRANDED.** It was not due, so losing it to a refused, throttled, moved or busy host leaves the city exactly as far from its next walk as before the night; the `lost_to_host` loop skips it. The deadline stranding loop needs no exclusion, because only the non-resumable deadline gate fills it and every census walk is resumable.
+- **On a stop** (SIGTERM, the deadline between channels), a pulled walk still pending is counted `stopped`, not named among the declined due channels.
+- **It takes no city slot**: the city is already on the slate.
+
+**The `Done:` line** gains up to three clauses, before the fill's, and none of them is unhealthy alone:
+`; 3 walk(s) re-paired with their grid run for 0 requests (mapillary_streets 3); 1 re-pair(s) failed; 2 re-pair(s) not taken (deadline 1, network not frozen 1)`.
+`scripts/mapillary_night_report.py` parses the Mapillary share into its `re-paired` column.
+`run-due --dry-run` prints one `re-pair with <grid> if its census lands` line per candidate from the static half of the rule (`_pull_in_static`), with no spend: a preview cannot know whether the grid's census will land.
+
+**Measuring it.**
+`walk_clock_unpaired` in the night report should fall night over night while served requests stay at the pool.
+`scripts/walk_pairing_report.py` reads the dated series (`runs`, `street_walks`) as of a date, so the baseline stays readable after the pull-in lands: per census pair, the un-paired count, its gap buckets, its GSV alignment and the duplicate price from the run that paid (`docs/experiments/walk-grid-unpairing.md`).
+
+Not done here, by decision (provisional): the other direction (pulling a not-due grid into a walk-only night, which pairs the provider on a date unrelated to GSV), any pull-in that costs requests, and a config switch.
+Known costs: a 0-request walk still takes its census host's lock for the length of its local join, and a very large walk's join late in the night can outlast a clamped timeout and be SIGKILLed, which records one failure.
+
 ## The failure quarantine, made visible (issue #421, added 2026-10-02, revised 2026-10-05 for #424)
 
 **A (city, channel) at `[schedule].max_consecutive_failures` (5 on prod) is dropped from `get_due_cities`, and nothing but a success lifts it.**
