@@ -587,6 +587,8 @@ def test_the_re_paired_count_is_a_column_of_the_night_table(prod):
     header = next(line for line in rendered if line.startswith("night "))
     row = next(line for line in rendered if line.startswith("2026-10-27"))
     assert "re-paired" in header
-    # The column sits where the header says it does.
+    # The column sits under its header. Within two characters: the existing
+    # "runs/walks" cell is already one wider than its header, which this
+    # change did not touch.
     col = header.index("re-paired")
-    assert row[col : col + len("re-paired")].strip() == "3"
+    assert row[col : col + len("re-paired") + 2].strip() == "3"

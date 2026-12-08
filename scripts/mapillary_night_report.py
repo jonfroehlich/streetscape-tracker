@@ -159,6 +159,10 @@ _HOST_RUN_RE = re.compile(
 )
 _SKIPPED_RE = re.compile(r"(\d+) launch\(es\) skipped while latched")
 _DEADLINE_RE = re.compile(r"\d+ channel\(s\) deferred for the deadline \((?P<by>[^)]*)\)")
+# scheduler.WalkPullIns.summary_clause (issue #496).
+_REPAIRED_RE = re.compile(
+    r"\d+ walk\(s\) re-paired with their grid run for 0 requests \((?P<by>[^)]*)\)"
+)
 _STOPPED_RE = re.compile(r"; stopped early \((?P<why>[^)]*)\)")
 _FILL_RE = re.compile(r"fill \(early refresh, >= \d+ d\): (?P<cities>\d+) cities")
 _FILL_ENDED_RE = re.compile(r"; ended by (?P<why>[^;]+)")
@@ -214,6 +218,8 @@ class LogRun:
     presence_h: float | None = None
     gap_h: float | None = None
     deadline_deferred: int = 0
+    # Mapillary walks the pull-in re-paired with their grid run (issue #496).
+    repaired: int = 0
     stopped: str | None = None
     fill: str | None = None
     fill_cities: int | None = None
@@ -264,6 +270,11 @@ def parse_done_rest(run: LogRun, rest: str) -> None:
             channel, _, n = part.strip().rpartition(" ")
             if channel in MAPILLARY_CHANNELS:
                 run.deadline_deferred += int(n)
+    if m := _REPAIRED_RE.search(rest):
+        for part in m.group("by").split(","):
+            channel, _, n = part.strip().rpartition(" ")
+            if channel in MAPILLARY_CHANNELS:
+                run.repaired += int(n)
     if m := _STOPPED_RE.search(rest):
         run.stopped = m.group("why")
     if "fill not reached" in rest:
@@ -642,7 +653,7 @@ def render(report: dict) -> str:
         "",
     ]
     header = (
-        "night       served  runs/walks  sweep_tot  pool_def  hold/refusal                "
+        "night       served  runs/walks  sweep_tot  pool_def  re-paired  hold/refusal                "
         "presence(gap)      tiles 200/429/5xx/3xx (crawls/logs)  fill                       "
         "room first->last  stranded  ended by"
     )
@@ -676,6 +687,7 @@ def render(report: dict) -> str:
         out.append(
             f"{n['date']}  {_fmt(n['served'], 6)}  {n['grid_runs']:>4} / {n['walks']:<4}"
             f"  {_fmt(n['sweep_total'], 9)}  {_fmt(r.get('pool_deferred'), 8)}"
+            f"  {_fmt(r.get('repaired'), 9)}"
             f"  {hold[:26]:<26}  {presence:<17}  {tiles:<35}  {(r.get('fill') or 'n/a')[:25]:<25}"
             f"  {_fmt(n['fill_room_first']) + '->' + _fmt(n['fill_room_last']):<16}"
             f"  {stranded:>8}  {n['ended_by'] or 'no Done line'}"
