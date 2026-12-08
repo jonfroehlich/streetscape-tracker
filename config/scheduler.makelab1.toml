@@ -612,11 +612,11 @@ spacing_m = 15
 # splits, as of the 2026-09-05 re-size (#286): [providers.mapillary] is 3,500
 # and this channel is 1,750. It was 1,750 + 1,750 = 3,500, split evenly, from
 # 2026-08-22 until then; see the issue #241 and #286 notes in
-# [providers.mapillary]. Since 2026-10-17 (#444) [providers.mapillary] is 1,500
-# and BOTH are bounded by the 1,200 rolling-24h [hosts.mapillary_tiles] pool,
-# which is now the number that binds; this line is left at 1,750 because the
-# pool, not the split, is the guard (1,500 since #444's volume step 1, still
-# under this line, which therefore did not move). The even split bought lockstep depletion, which #290
+# [providers.mapillary]. Since 2026-10-17 (#444) [providers.mapillary] was 1,500
+# (1,750 since #444's volume step 1) and BOTH are bounded by the rolling-24h
+# [hosts.mapillary_tiles] pool (1,200, then 1,500 at volume step 1), which is
+# the number that binds; this line is left at 1,750 because the pool, not the
+# split, is the guard, and 1,500 is still under it, so it did not move. The even split bought lockstep depletion, which #290
 # had already ended: a road walk reads the identical tile census as the grid
 # run, but now reuses it rather than re-reading it. Since #290 it REUSES that census
 # rather than re-reading it, so on a paired night this channel spends nothing

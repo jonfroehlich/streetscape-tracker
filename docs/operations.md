@@ -118,7 +118,7 @@ The snippet prints both paces from the deployed config, so use its numbers, not 
   The paths that get one: a hand `run-due` (`--provider kartaview`, `--limit N`, `--city`), the 08:30 watchdog's `Persistent` catch-up night after a reboot, a re-run after a crashed night, and each pasted STRANDED recovery command (`run-due --provider <walks> --city ...`).
   None of them raises KartaView's pace, but each can add a second window of KartaView launches to the day once the key is set, so count them against the day yourself; `--ignore-host-holds` lifts the allowance for one invocation, logged at WARNING.
   It lifts every hold, so pass it only as `run-due --provider kartaview,kartaview_streets --ignore-host-holds`, never on a full run, which would also launch on the tile CDN on its rest night or inside its refusal cooldown.
-  **Before any Mapillary `--limit` catch-up, read the Mapillary-only-due population** (the last block of `scripts/mapillary_night_report.py`, below): it is the backlog a catch-up would drain, its priced total is what the catch-up asks of the 1,200 rolling pool the night also draws on, and since #444 the standing advice is to let the night's bounded hoist drain it rather than add a second daily presence window.
+  **Before any Mapillary `--limit` catch-up, read the Mapillary-only-due population** (the last block of `scripts/mapillary_night_report.py`, below): it is the backlog a catch-up would drain, its priced total is what the catch-up asks of the rolling pool the night also draws on (1,500 since #444's volume step 1), and since #444 the standing advice is to let the night's bounded hoist drain it rather than add a second daily presence window.
 - **Never start a catch-up while a deploy or a repair script is running.** A deploy changes the code the next child runs and a repair script rewrites the catalog a run writes into, so the snippet's "deploys, repair scripts" list must be empty; if another session might be deploying, ask the operator first.
 
 ### 5. Afterwards
@@ -979,7 +979,7 @@ Never enable for a night whose UTC snapshot date is a Mapillary rest day (`[host
 
 **6. Pricing, and the nights.**
 With the fits, one collection of all 25 is 1,951,348 GSV grid points and 368 Mapillary z14 tiles; the Mapillary walks are free on a paired night (#290).
-Mapillary is priced against the **1,500-tile rolling-24 h pool** (`[hosts.mapillary_tiles]`, 1,200 at #444 Stage 1, 1,500 since its volume step 1), which also has to hold that night's due Mapillary demand (a mean of about 570 over the five active nights after Stage 1 deployed, `provider-access.md`).
+Mapillary is priced against the **1,200-tile rolling-24 h pool** (`[hosts.mapillary_tiles]`, #444 Stage 1; 1,500 since its volume step 1), which also has to hold that night's due Mapillary demand (a mean of about 570 over the five active nights after Stage 1 deployed, `provider-access.md`).
 The whole tranche would fit one night; it is split in two, alternating in GSV order, so a block lands on half of it:
 
 | Night | Cities | GSV points (h at 48k/min) | Mapillary tiles | KartaView requests (h at 16/min) | Panoramax tiles (min at 60/min) |
