@@ -272,6 +272,26 @@ def test_the_rolling_window_counts_a_row_at_exactly_24_hours():
     assert ledger.used(utc("2026-12-04 11:00:00")) == 11
 
 
+def test_each_row_is_released_one_second_past_its_own_24_hours():
+    """Each release is ITS OWN row's recorded_at + 24 h + 1 s, inside (after,
+    until], and a row stamped past the cutoff (the fill's, or later) never
+    releases inside the replay."""
+    ledger = replay.Ledger(LEDGER_ROWS)
+    cutoff = utc("2026-12-04 10:45:00")
+    assert ledger.releases(utc("2026-12-03 23:00:00"), utc("2026-12-04 12:00:01"), cutoff) == [
+        utc("2026-12-04 10:00:01"),
+        utc("2026-12-04 10:30:01"),
+        utc("2026-12-04 11:00:01"),
+        utc("2026-12-04 12:00:01"),
+    ]
+    assert ledger.releases(utc("2026-12-04 10:30:01"), utc("2026-12-04 12:00:00"), cutoff) == [
+        utc("2026-12-04 11:00:01")
+    ]
+    later = (utc("2026-12-04 12:00:01"), utc("2026-12-06 00:00:00"))
+    assert ledger.releases(*later, utc("2026-12-04 10:04:59")) == []
+    assert ledger.releases(*later, utc("2026-12-04 10:05:00")) == [utc("2026-12-05 10:05:01")]
+
+
 def test_a_row_at_exactly_24_hours_still_holds_the_room_in_a_replay():
     """Room 100 - 96 = 4, under the floor of 5: nothing is served. Counting the
     window exclusively would free the row and serve the whole 10."""
