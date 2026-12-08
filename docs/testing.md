@@ -1475,6 +1475,17 @@ Through `main()`, against a catalog, a log and a TOML:
 - `test_a_night_the_tile_cdn_refused_is_left_out_of_the_totals`, `test_retention_is_checked_and_the_ledger_pruning_is_stated`, `test_the_caveats_are_printed_with_the_figures`, `test_help_shows_the_summary_paragraph`, `test_the_default_log_zone_is_recorded_by_name` — the latch, retention, S3's note, `--help` and the recorded zone; the last two killed by `[1]` of the docstring and by recording `"local"`.
 - `test_the_catalog_is_opened_read_only_and_an_older_schema_is_refused`, `test_a_current_catalog_is_read_and_left_byte_identical`, `test_it_never_lists_the_data_directory` — the night report's three posture tests, repeated.
 
+Review 2 (each fails on `e3c796f`, or kills the named mutation):
+
+- `test_the_fills_backlog_line_bounds_the_retry_and_is_never_its_last_line`, `test_the_fills_backlog_line_leaves_wait_0_at_its_lower_end_unserved` — `_fill_backlog`'s `due and not attempted` line is a marker, never the retry's last line; killed by reading it as a city line.
+- `test_the_pass_end_never_moves_backwards` — now expects sequential spending (11:01:29); killed by timing the second sweep from the wake.
+- `test_a_night_hands_its_own_deadline_to_the_pass` — `max_batch_hours = 0.75` end to end; killed by `deadline = None` and by twice the hours.
+- `test_every_loop_stop_that_ends_the_night_blocks_the_pass`, `test_a_sigterm_the_fill_took_does_not_block_the_pass` — the deadline, `_STOP_REASON_SIGTERM`, `_STOP_REASON_ERROR` and a combined cap-then-retry-deadline reason, read from the `Stopped early:` line; killed by dropping either constant, by reading the `Done:` copy only, and by ignoring `fill_ran`.
+- `test_the_two_pool_share_denominators_differ`, `test_the_replays_lower_end_is_the_logs_lower_stamp` — killed by one denominator, and by dropping the log's stamp from the lower end.
+- `test_the_first_sweep_stops_where_the_loop_stops_starting_cities` (now also 43 at 665 s left), `test_a_wake_whose_sweep_launches_nothing_is_no_wake`, `test_a_small_non_resumable_entry_launches_on_a_wake_under_the_floor`, `test_a_throttled_tile_cdn_latches_the_night_too`, `test_the_fills_own_retry_is_not_the_due_phases`, `test_a_ledger_holding_less_or_more_than_quoted_is_a_mismatch`, `test_the_tz_variable_names_the_local_zone`, `test_cap_night_figures_are_labelled_as_cap_nights` — each killed by its own mutation (the clock cap dropped, the wake kept, a floor on the non-resumable arm, `throttled` dropped, the fill-retry guard dropped, `<` for `!=`, `TZ` ignored, the cap label reused); `test_a_wrong_log_zone_leaves_every_night_out_and_exits_1` now counts the fill's deferral too.
+
+Two mutations of the first-sweep deadline return (dropped, or strict) are equivalent while `_MIN_PACED_LAUNCH_S` equals `_CRAWL_CLOCK_MARGIN_S`: the clock cap already gives 0 there.
+
 One mutation survives and is equivalent: making the tile clause optional on a Mapillary-channel `: deferred — ` line changes nothing, because the scheduler writes no such line without it.
 
 ## The same-day partner path (issue #215)
