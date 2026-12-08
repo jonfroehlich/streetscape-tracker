@@ -169,14 +169,15 @@ def _cfg(data_dir, channels=("gsv", "mapillary", "mapillary_streets"), **overrid
     )
 
 
-def _write_marker(city, provider, *, fetched_by=None, failed=()):
+def _write_marker(city, provider, *, fetched_by=None, failed=(), variant=None):
     path = census_cache_path_for(provider, city.city_id, frozen_bbox(city))
     os.makedirs(path, exist_ok=True)
     marker = census_cache_marker(
         provider,
         fetched_by=fetched_by or provider,
         # A walk's own crawl carries its network type, as the promoter writes it.
-        fetched_variant="drive" if sched.is_street_channel(fetched_by or provider) else None,
+        fetched_variant=variant
+        or ("drive" if sched.is_street_channel(fetched_by or provider) else None),
         crawl_started_at=clock.utc_now_iso(),
         api_requests_total=5,
         failed=list(failed),
@@ -192,6 +193,7 @@ def _install(
     outcome=None,
     stamp=True,
     stamp_by=None,
+    stamp_variant=None,
     failed=(),
     record_usage=True,
     during=None,
@@ -227,7 +229,7 @@ def _install(
                 spend = min(spend, request_cap)
             db.add_api_usage(conn, run_today, spend, provider)
         if bool(result) and stamp and provider in CENSUS_PROVIDERS:
-            _write_marker(city, provider, fetched_by=stamp_by, failed=failed)
+            _write_marker(city, provider, fetched_by=stamp_by, failed=failed, variant=stamp_variant)
         return result
 
     monkeypatch.setattr(sched, "_run_one_city", fake_run)
@@ -365,9 +367,12 @@ def test_every_census_pair_pulls_and_respects_the_walks_own_membership(
         assert _order(ran) == ["gsv", grid]
 
 
-def test_gsv_never_pulls_its_walk(conn, monkeypatch, data_dir):
+def test_gsv_never_pulls_its_walk(conn, monkeypatch, data_dir, caplog):
     """gsv queries per point and promotes no census, so a not-due gsv_streets
-    is never pulled -- it would pay its full sample count."""
+    is never pulled -- it would pay its full sample count. The Done: line is
+    asserted too: with gsv in the pull-in's table the marker check would still
+    stop the launch, but count a "census not cached" decline (review 1 nit)."""
+    caplog.set_level("INFO")
     cid = _register(conn, "Google")
     _seed(conn, cid, "gsv", DUE)
     _seed(conn, cid, "gsv_streets", NOT_DUE)
@@ -377,6 +382,15 @@ def test_gsv_never_pulls_its_walk(conn, monkeypatch, data_dir):
     _night(monkeypatch, conn, _cfg(data_dir, ("gsv", "gsv_streets")))
 
     assert _order(ran) == ["gsv"]
+    assert "re-pair" not in _done_line(caplog)
+
+
+def test_every_census_walk_is_resumable():
+    """TRIPWIRE: the deadline stranding loop needs no pulled-walk exclusion
+    only because `lost_to_deadline` is filled by the NON-resumable deadline
+    gate, and every census walk is resumable. A census walk that stopped being
+    resumable would make that comment false (review 1 nit)."""
+    assert all(sched.is_resumable_channel(w) for w in sched.CENSUS_WALK_OF.values())
 
 
 # ---------------------------------------------------------------------------
@@ -454,6 +468,37 @@ def test_nothing_is_pulled_when(conn, monkeypatch, data_dir, caplog, case, token
     assert "STRANDED" not in done
     assert "deferred for budget" not in done
     assert "deferred for the deadline" not in done
+
+
+@pytest.mark.parametrize(
+    "stamp_by, variant, failed",
+    [
+        # The GRID's entry with failed tiles inside its tolerance: the walk
+        # inherits them as a cross-channel reuser. Kills skipping on any marker
+        # with failed work, which would stop every such city's re-pair.
+        pytest.param(None, None, [[2620, 5850]], id="grid-entry-with-holes"),
+        # The walk's own entry, clean: the child reuses it as-is. Kills
+        # skipping on any own entry.
+        pytest.param("mapillary_streets", "drive", [], id="own-entry-clean"),
+        # The same CHANNEL's entry under another network type, with holes: not
+        # this crawl (same_crawl compares channel AND variant), so it is reused
+        # like a sibling's. Kills comparing fetched_by alone.
+        pytest.param("mapillary_streets", "all_public", [[2620, 5850]], id="other-variant-holes"),
+    ],
+)
+def test_a_marker_that_is_not_the_walks_own_holes_still_pulls(
+    conn, monkeypatch, data_dir, caplog, stamp_by, variant, failed
+):
+    """S2 of review 1: positive controls for the own-holes check, which must
+    decline ONLY this walk's own crawl with failed work."""
+    caplog.set_level("INFO")
+    _pair_city(conn, data_dir)
+    ran = _install(monkeypatch, conn, stamp_by=stamp_by, stamp_variant=variant, failed=failed)
+
+    _night(monkeypatch, conn, _cfg(data_dir))
+
+    assert _order(ran) == ["gsv", "mapillary", "mapillary_streets"]
+    assert "1 walk(s) re-paired" in _done_line(caplog)
 
 
 def test_a_walk_that_succeeded_yesterday_is_pulled(conn, monkeypatch, data_dir):
@@ -637,6 +682,148 @@ def test_the_pull_in_runs_through_two_lanes(conn, monkeypatch, data_dir):
     assert [r[1] for r in _early_rows(conn)] == ["mapillary_streets"]
 
 
+def test_a_pulled_walk_waits_for_a_street_child_in_flight(conn, monkeypatch, data_dir):
+    """S3 of review 1: the pulled walk takes the affinity deferral like any
+    channel. gsv_streets (Overpass) is held in flight past the moment the grid
+    completes and pulls the walk, which also needs Overpass: the walk must wait
+    for it. Kills exempting pulled walks from the affinity gate -- the walk
+    would launch beside gsv_streets inside the hold window."""
+    cid = _register(conn, "Affinity")
+    for channel in ("gsv", "gsv_streets", "mapillary"):
+        _seed(conn, cid, channel, DUE)
+    _seed(conn, cid, "mapillary_streets", NOT_DUE)
+    _freeze_network(data_dir, cid)
+    live: set[str] = set()
+    lock = threading.Lock()
+    overlaps = []
+    grid_done = threading.Event()
+    walk_started = threading.Event()
+
+    def during(city, provider):
+        with lock:
+            for other in live:
+                if set(sched.CHANNEL_HOSTS[provider]) & set(sched.CHANNEL_HOSTS[other]):
+                    overlaps.append((provider, other))
+            live.add(provider)
+        if provider == "mapillary_streets":
+            walk_started.set()
+        if provider == "gsv_streets":
+            # Still talking to Overpass when the grid lands and the walk is
+            # pulled; released early only if the walk (wrongly) starts.
+            grid_done.wait(timeout=5.0)
+            walk_started.wait(timeout=0.5)
+        with lock:
+            live.discard(provider)
+        if provider == "mapillary":
+            grid_done.set()
+
+    ran = _install(monkeypatch, conn, record_usage=False, during=during)
+    cfg = _cfg(
+        data_dir,
+        ("gsv", "gsv_streets", "mapillary", "mapillary_streets"),
+        max_concurrent_channels=2,
+    )
+
+    assert _night(monkeypatch, conn, cfg) == 0
+
+    assert sorted(_order(ran)) == ["gsv", "gsv_streets", "mapillary", "mapillary_streets"]
+    assert grid_done.is_set(), "the grid never completed while gsv_streets was in flight"
+    assert overlaps == []
+
+
+def _direct(cfg, conn, city, providers, **kwargs):
+    kwargs.setdefault("blocked_hosts", sched.HostBreaker())
+    return sched._run_city_channels(
+        cfg,
+        conn,
+        city,
+        TODAY,
+        providers,
+        busy_hosts=sched.Counter(),
+        deferred_channels=sched.Counter(),
+        deferred_host_budget=sched.Counter(),
+        rejected_argv=sched.ArgvRejections(),
+        deadline_deferred=sched.Counter(),
+        ceiling_skipped=sched.Counter(),
+        batch_deadline=None,
+        **kwargs,
+    )
+
+
+def test_a_stop_after_the_grid_counts_the_pulled_walk_and_names_it_nowhere(
+    conn, monkeypatch, data_dir, caplog
+):
+    """S4 of review 1: a stop requested while the grid runs leaves the pulled
+    walk un-launched. It was never owed tonight, so it is counted `stopped`
+    and logged on its own line -- never named among the declined DUE channels.
+    Kills deleting the block that drops pulled walks from `pending`."""
+    caplog.set_level("INFO")
+    cid = _pair_city(conn, data_dir)
+    city = db.resolve_city(conn, cid)
+    stop = threading.Event()
+    ran = _install(monkeypatch, conn, during=lambda c, p: stop.set() if p == "mapillary" else None)
+    pull_in = sched.WalkPullIns(channels=frozenset(("gsv", "mapillary", "mapillary_streets")))
+
+    _direct(_cfg(data_dir), conn, city, ["gsv", "mapillary"], stop_requested=stop, pull_in=pull_in)
+
+    assert _order(ran) == ["gsv", "mapillary"]
+    assert pull_in.missed == {"stopped": 1}
+    declined = [r.message for r in caplog.records if "stop requested" in r.message]
+    assert not any("mapillary_streets" in m for m in declined)
+    assert any("mapillary_streets" in r.message and "stop" in r.message for r in caplog.records), (
+        "the un-launched pulled walk gets a line of its own"
+    )
+
+
+def test_a_pulled_walk_skipped_by_the_breaker_is_counted(conn, monkeypatch, data_dir):
+    """Review 1 nit: a pulled walk the launch skips for its host (here the
+    tile CDN, latched while the grid ran) is counted, not silently dropped."""
+    cid = _pair_city(conn, data_dir)
+    city = db.resolve_city(conn, cid)
+    breaker = sched.HostBreaker()
+    ran = _install(
+        monkeypatch,
+        conn,
+        during=lambda c, p: breaker.add(HOST_MAPILLARY_TILES) if p == "mapillary" else None,
+    )
+    pull_in = sched.WalkPullIns(channels=frozenset(("gsv", "mapillary", "mapillary_streets")))
+
+    _direct(
+        _cfg(data_dir),
+        conn,
+        city,
+        ["gsv", "mapillary"],
+        blocked_hosts=breaker,
+        stop_requested=None,
+        pull_in=pull_in,
+    )
+
+    assert _order(ran) == ["gsv", "mapillary"]
+    assert sum(pull_in.missed.values()) == 1, "the skipped pulled walk was not counted"
+    assert pull_in.missed == {sched.PULL_IN_MISSED_SKIPPED: 1}
+    assert pull_in.repaired == {} and pull_in.failed == 0
+
+
+def test_exit_91_from_a_channel_that_was_not_pulled_is_an_error(
+    conn, monkeypatch, data_dir, caplog
+):
+    """Review 1 nit: only a pulled walk passes the flag, so a 91 from anything
+    else is a leak. Still amnestied (keyed on the code), but logged at ERROR."""
+    cid = _pair_city(conn, data_dir, walk_days=DUE)
+
+    def outcome(city, provider):
+        if provider == "mapillary_streets":
+            return CollectionOutcome(False, "not cached", exit_code=NOT_CACHED_EXIT)
+        return True
+
+    _install(monkeypatch, conn, outcome=outcome)
+    _night(monkeypatch, conn, _cfg(data_dir))
+
+    assert _state(conn, cid, "mapillary_streets")["consecutive_failures"] == 0
+    errors = [r for r in caplog.records if r.levelname == "ERROR" and "91" in r.message]
+    assert any("mapillary_streets" in r.message for r in errors)
+
+
 def test_other_callers_never_pull(conn, monkeypatch, data_dir):
     """`assess-city`, the stranded-walk retry and the fill call
     `_run_city_channels` without a pull-in; nothing beyond their list runs."""
@@ -721,6 +908,39 @@ def test_the_dry_run_names_the_walks_it_would_re_pair(conn, monkeypatch, data_di
     assert any(cid in ln and "mapillary_streets" in ln for ln in repair)
     assert not any(other in ln for ln in repair), "an unfrozen network is never pulled"
     assert _early_rows(conn) == []
+
+
+def test_the_dry_run_names_no_walk_outside_the_runs_channel_set(
+    conn, monkeypatch, data_dir, capsys
+):
+    """S5 of review 1: a filtered preview (`--provider gsv,mapillary`) names no
+    re-pair, as the night it previews pulls none. Kills passing every channel
+    to `_pull_in_static` in the preview."""
+    _pair_city(conn, data_dir)
+    _patch_night(monkeypatch, conn)
+
+    sched.cmd_run_due(
+        _cfg(data_dir), dry_run=True, today=TODAY, requested_providers=["gsv", "mapillary"]
+    )
+
+    assert not [ln for ln in capsys.readouterr().out.splitlines() if "re-pair" in ln.lower()]
+
+
+def test_the_dry_run_names_no_re_pair_for_a_grid_it_shows_will_not_finish(
+    conn, monkeypatch, data_dir, capsys
+):
+    """S6 of review 1: the grid's channel budget is already spent, so the
+    preview shows it skipped -- no census lands, and no walk can be re-paired
+    with it. Naming one anyway contradicts the preview's own line above."""
+    cid = _pair_city(conn, data_dir)
+    db.add_api_usage(conn, TODAY, BUDGETS["mapillary"], "mapillary")
+    _patch_night(monkeypatch, conn)
+
+    sched.cmd_run_due(_cfg(data_dir), dry_run=True, today=TODAY)
+
+    lines = capsys.readouterr().out.splitlines()
+    assert any(cid in ln and " mapillary " in ln for ln in lines), "the grid row is shown"
+    assert not [ln for ln in lines if "re-pair" in ln.lower()]
 
 
 # ---------------------------------------------------------------------------

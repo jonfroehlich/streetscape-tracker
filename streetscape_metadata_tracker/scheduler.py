@@ -11339,6 +11339,10 @@ def cmd_run_due(
                 previewed += 1
             # The channels the fallthrough below holds after all (issue #477).
             fell_held: set[str] = set()
+            # Channels this preview runs IN FULL (launched, not capped, not
+            # held): only those promote a census, so only they can pull a walk
+            # (issue #496; review 1 S6).
+            preview_full: set[str] = set()
             for provider in city_channels:
                 held_by = _held_by(provider, city)
                 if held_by:
@@ -11456,6 +11460,8 @@ def cmd_run_due(
                     fell_held.add(provider)
                     continue
                 print(f"  {city.city_id:60s} {provider:16s} ~{est:>9,} req  {fits}")
+                if launches and spend >= est:
+                    preview_full.add(provider)
                 # The night allowance (issue #464), charged the preview's way.
                 _charge_preview_allowance(cfg, city, provider, spend, holds)
                 budget_left[provider] -= spend
@@ -11475,8 +11481,11 @@ def cmd_run_due(
             # The walk pull-in (issue #496), from the static half of its rule:
             # a walk a due census grid would pull in IF its census lands. A
             # preview cannot know that, so it names the candidates and adds no
-            # spend -- a pulled walk launches only at 0 requests.
+            # spend -- a pulled walk launches only at 0 requests. A grid this
+            # preview held, deferred, skipped or capped lands no census.
             for grid in city_channels:
+                if grid not in preview_full:
+                    continue
                 walk, prior, reason = _pull_in_static(
                     cfg, conn, city, today, grid, frozenset(providers), city_channels
                 )
@@ -11967,6 +11976,12 @@ PULL_IN_MISSED_OWN_HOLES = "own census has holes"
 PULL_IN_MISSED_DEADLINE = "deadline"
 PULL_IN_MISSED_UNUSABLE = "census unusable at launch"
 PULL_IN_MISSED_STOPPED = "stopped"
+# A pulled walk the launch skipped for its host (a standing hold, the night's
+# breaker) or whose child came back with a host or argv condition (busy,
+# refused, throttled, moved, rejected) -- every way a pulled walk can end the
+# city neither re-paired, failed nor counted above. Each of those paths logs
+# its own line already.
+PULL_IN_MISSED_SKIPPED = "skipped by its host or launch"
 
 
 @dataclass
@@ -12380,6 +12395,10 @@ def _run_city_channels(
     # Pulled walks -> the `last_success_at` they were pulled from, which is the
     # prior their early-refresh row records.
     pulled: dict[str, str] = {}
+    # Pulled walks already counted in `pull_in` (re-paired, failed or a named
+    # decline). Whatever is pulled and not in it after the drain is counted
+    # PULL_IN_MISSED_SKIPPED, so every pulled walk lands in exactly one tally.
+    pulled_counted: set[str] = set()
     in_flight: dict[concurrent.futures.Future, str] = {}
     worker_error: BaseException | None = None
     stopped = False
@@ -12627,6 +12646,7 @@ def _run_city_channels(
                                 pulled_reason = PULL_IN_MISSED_DEADLINE
                             if pulled_reason is not None:
                                 pull_in.missed[pulled_reason] += 1
+                                pulled_counted.add(provider)
                                 logger.info(
                                     f"{city.city_id} [{provider}]: not re-pairing with "
                                     f"{STREET_CHANNELS[provider]} tonight -- {pulled_reason}. "
@@ -13271,14 +13291,25 @@ def _run_city_channels(
                         # walk was not due, and it keeps its clock. Keyed on the
                         # code rather than on `pulled`, like the other amnestied
                         # families -- nothing else passes the flag.
-                        if pull_in is not None and provider in pulled:
+                        if provider in pulled:
                             pull_in.missed[PULL_IN_MISSED_UNUSABLE] += 1
-                        logger.warning(
-                            f"{city.city_id} [{provider}]: the cached census was refused "
-                            f"at launch and this walk may only reuse one -- not re-paired, "
-                            f"asked the provider nothing, not counted as a failure. "
-                            f"({reason})"
-                        )
+                            pulled_counted.add(provider)
+                            logger.warning(
+                                f"{city.city_id} [{provider}]: the cached census was refused "
+                                f"at launch and this walk may only reuse one -- not re-paired, "
+                                f"asked the provider nothing, not counted as a failure. "
+                                f"({reason})"
+                            )
+                        else:
+                            # Only a pulled walk passes --require-cached-census,
+                            # so this is a leak somewhere upstream. Still
+                            # amnestied -- nothing was asked of the provider --
+                            # but loud, so it is found rather than absorbed.
+                            logger.error(
+                                f"{city.city_id} [{provider}]: exited 91 (census not "
+                                f"cached) but was not launched as a pulled walk -- "
+                                f"unexpected; not counted as a failure. ({reason})"
+                            )
                         continue
 
                     if exit_code == SWEEP_INCOMPLETE_EXIT_CODE:
@@ -13404,6 +13435,7 @@ def _run_city_channels(
                                 floor_days=WALK_PULL_IN_MIN_AGE_DAYS,
                             )
                             pull_in.repaired[provider] += 1
+                            pulled_counted.add(provider)
                         elif pull_in is not None:
                             candidate = _pull_in_candidate(
                                 cfg, conn, city, today, provider, pull_in, order
@@ -13426,12 +13458,13 @@ def _run_city_channels(
                                 pending.insert(at, walk)
                                 logger.info(
                                     f"{city.city_id} [{walk}]: re-pairing with {provider} -- "
-                                    f"not due (last succeeded {prior_success[:10]}), launching "
-                                    f"in required-cache mode for 0 requests (issue #496)."
+                                    f"not due (last succeeded {prior_success[:10]}), queued to "
+                                    f"launch in required-cache mode for 0 requests (issue #496)."
                                 )
                     else:
                         if provider in pulled:
                             pull_in.failed += 1
+                            pulled_counted.add(provider)
                         if record_failures:
                             db.record_attempt(
                                 conn,
@@ -13458,6 +13491,18 @@ def _run_city_channels(
     for provider in [p for p in pending if p in pulled]:
         pending.remove(provider)
         pull_in.missed[PULL_IN_MISSED_STOPPED] += 1
+        pulled_counted.add(provider)
+        logger.info(
+            f"{city.city_id} [{provider}]: not re-paired -- the run is stopping, so the "
+            f"queued walk was not launched. Not due, so nothing is recorded."
+        )
+    # Every other way a pulled walk ended without a tally: skipped at launch
+    # by a hold or the breaker, or its child came back busy, refused,
+    # throttled, moved or argv-rejected. Each of those already logged its own
+    # line; this only keeps the Done: counts complete.
+    for provider in pulled:
+        if provider not in pulled_counted:
+            pull_in.missed[PULL_IN_MISSED_SKIPPED] += 1
     # Whatever is still pending was never asked of any provider: the wind-down
     # declined it. Silent when there is nothing left, and deliberately the ONLY
     # call site — see _log_stop_declined on why the wording lives in one place.

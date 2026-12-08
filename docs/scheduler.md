@@ -989,7 +989,7 @@ The provider forums were not re-read for this change: it raises no rate, no budg
 
 **A census provider's grid run and road walk read the same census of the same frozen bbox, so on a night both run the second reuses the first's from `census_cache/` for 0 requests (#290).**
 Once the two clocks drift apart — a rest night, a pool deferral that lands on one channel, a stranded walk, a hand-run catch-up — each falls due about 80 days after its own success, long after the other's 7-day cache entry has gone, and each pays a census of its own.
-Before #496 only the fill healed that, and the fill has been held behind the due backlog on almost every night since 2026-11-09.
+Before #496 only the fill healed that, and the fill runs only behind a due loop that ended on its own, so a backlogged night never reaches it (the issue reports it held on most nights since 2026-11-09; not measured here).
 
 **The rule.**
 When a census GRID channel (`mapillary`, `kartaview`, `panoramax`; `CENSUS_WALK_OF`, derived from `STREET_CHANNELS` and `CENSUS_PROVIDERS`, never spelled) succeeds for a city in `run-due`'s due phase, `_pull_in_candidate` may add that city's walk to the same city's night.
@@ -1015,13 +1015,14 @@ The child is launched with `--require-cached-census` (`docs/census.md`), so a ce
 - **A success** is recorded as any success is, then marked in `early_refreshes` from the prior it was pulled from, with `floor_days = 1` (the fill writes `fill_min_days`; the column is NOT NULL and `fill_min_days` is None whenever the fill is off).
 - **A failure** is recorded as the walk's failure, as any launch is. The `consecutive_failures == 0` gate bounds that to one before the walk stops being pulled, and the fill's existing rule then skips the city until the walk next succeeds.
 - **A pulled walk is never STRANDED.** It was not due, so losing it to a refused, throttled, moved or busy host leaves the city exactly as far from its next walk as before the night; the `lost_to_host` loop skips it. The deadline stranding loop needs no exclusion, because only the non-resumable deadline gate fills it and every census walk is resumable.
-- **On a stop** (SIGTERM, the deadline between channels), a pulled walk still pending is counted `stopped`, not named among the declined due channels.
+- **On a stop** (a requested wind-down, SIGTERM), a pulled walk still pending is counted `stopped` and logged on its own line, not named among the declined due channels.
+- **Any other end** — skipped at launch by a standing hold or the night's breaker, or a child that came back busy, refused, throttled, moved or argv-rejected — is counted `skipped by its host or launch`, so every pulled walk lands in exactly one of re-paired, failed or not taken. Each of those paths logs its own line already.
 - **It takes no city slot**: the city is already on the slate.
 
 **The `Done:` line** gains up to three clauses, before the fill's, and none of them is unhealthy alone:
 `; 3 walk(s) re-paired with their grid run for 0 requests (mapillary_streets 3); 1 re-pair(s) failed; 2 re-pair(s) not taken (deadline 1, network not frozen 1)`.
 `scripts/mapillary_night_report.py` parses the Mapillary share into its `re-paired` column.
-`run-due --dry-run` prints one `re-pair with <grid> if its census lands` line per candidate from the static half of the rule (`_pull_in_static`), with no spend: a preview cannot know whether the grid's census will land.
+`run-due --dry-run` prints one `re-pair with <grid> if its census lands` line per candidate from the static half of the rule (`_pull_in_static`), with no spend, and only for a grid the preview itself runs in full (a held, deferred, skipped or capped grid promotes no census): a preview still cannot know whether that census will land.
 
 **Measuring it.**
 `walk_clock_unpaired` in the night report should fall night over night while served requests stay at the pool.
