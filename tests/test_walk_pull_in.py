@@ -175,7 +175,8 @@ def _write_marker(city, provider, *, fetched_by=None, failed=()):
     marker = census_cache_marker(
         provider,
         fetched_by=fetched_by or provider,
-        fetched_variant=None,
+        # A walk's own crawl carries its network type, as the promoter writes it.
+        fetched_variant="drive" if sched.is_street_channel(fetched_by or provider) else None,
         crawl_started_at=clock.utc_now_iso(),
         api_requests_total=5,
         failed=list(failed),
@@ -541,14 +542,18 @@ def test_a_pulled_walk_launches_though_the_pool_and_its_budget_are_spent(
     walk that spends nothing. Scoped to the gates: that it really spends
     nothing is the child's guarantee, pinned there."""
     caplog.set_level("INFO")
-    cid = _pair_city(conn, data_dir)
-    city = db.resolve_city(conn, cid)
-    tiles = sched.estimate_requests(city, "mapillary")
-    db.add_api_usage(conn, TODAY, BUDGETS["mapillary_streets"] + 10, "mapillary_streets")
-    cfg = _cfg(
-        data_dir, host_budgets={HOST_MAPILLARY_TILES: tiles + BUDGETS["mapillary_streets"] + 10}
-    )
-    ran = _install(monkeypatch, conn)
+    _pair_city(conn, data_dir)
+    spent_before = BUDGETS["mapillary_streets"] + 10
+    db.add_api_usage(conn, TODAY, spent_before, "mapillary_streets")
+    pool = spent_before + 1_000
+    cfg = _cfg(data_dir, host_budgets={HOST_MAPILLARY_TILES: pool})
+
+    def drain_the_pool(city, provider):
+        if provider == "mapillary":
+            # The grid's crawl takes whatever the pool has left.
+            db.add_api_usage(conn, TODAY, 1_000, "mapillary")
+
+    ran = _install(monkeypatch, conn, during=drain_the_pool, record_usage=False)
 
     _night(monkeypatch, conn, cfg)
 
@@ -584,7 +589,7 @@ def test_a_failed_or_busy_pulled_walk_is_never_stranded(conn, monkeypatch, data_
     assert "STRANDED" not in done
     if how == "failed":
         assert _state(conn, cid, "mapillary_streets")["consecutive_failures"] == 1
-        assert "1 re-paired walk(s) failed" in done
+        assert "1 re-pair(s) failed" in done
     else:
         assert _state(conn, cid, "mapillary_streets")["consecutive_failures"] == 0
 

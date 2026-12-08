@@ -3218,6 +3218,19 @@ def reset_consecutive_failures(conn: sqlite3.Connection, city_id: str, provider:
     return row["consecutive_failures"]
 
 
+def get_schedule_state(conn: sqlite3.Connection, city_id: str, provider: str) -> sqlite3.Row | None:
+    """This (city, channel) pair's ``schedule_state`` row, or None if it has none.
+
+    The whole row, for a caller that reads several of its columns together and
+    must read them from ONE snapshot -- the walk pull-in (issue #496) asks
+    ``last_success_at`` and ``consecutive_failures`` of the same pair.
+    """
+    return conn.execute(
+        "SELECT * FROM schedule_state WHERE city_id = ? AND provider = ?",
+        (city_id, provider),
+    ).fetchone()
+
+
 def get_channel_membership(conn: sqlite3.Connection, city_id: str, provider: str) -> int | None:
     """This pair's explicit ``schedule_state.member``, or None.
 
