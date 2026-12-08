@@ -30,8 +30,11 @@ They are quoted only as reported in #496, superseded by the JSON.
 - **Un-paired** means the two clocks are on different dates; split by which is newer and bucketed by gap: 1–6, 7–29, 30–59 and ≥ 60 days.
 - **GSV alignment.** Of the un-paired, how many have the grid on the city's latest gsv run date, and how many have the walk on the city's latest gsv walk date.
   The pull-in moves the walk to the grid's date, so the second count is the GSV walk alignment it can cost (decision 3 in the plan).
-- **Duplicate price.** For the un-paired with a gap of 7 days or more (a smaller gap is probably re-paired next cycle by the cache window), each city's latest grid run that fetched its census itself (`census_fetched_by IS NULL`).
-  A run that reused a sibling's census records 0 requests, and pricing from it would make the duplicate look free.
+- **Duplicate price.** For the un-paired with a gap of 7 days or more (a smaller gap is probably re-paired next cycle by the cache window), each city's latest grid run on or before `--as-of` that fetched its census itself.
+  A paying run names its OWN channel in `census_fetched_by` (each provider's fetch returns `checkpoint_channel` there, and `cli.py` writes it); a run that reused a sibling's census records 0 requests and names the sibling, and pricing from it would make the duplicate look free.
+  **A NULL with a request count also prices, by choice**: the column arrived with the cache in v14, and before v14 no run could reuse a census, so such a row paid for itself.
+  `api_requests IS NOT NULL` is what keeps out the legacy importers' rows (baseline, no count); the one other way a NULL with a count reaches the catalog is `import-bundle` copying a pre-v14 row from an older laptop catalog, the same case.
+  How many prices rest on that choice is reported as `priced_from_unmeasured`.
   For KartaView `api_requests` holds the sweep's cumulative total, which is the census price.
   Reported as n, total, mean, median, p90 and the min/p25/.../max distribution (`scripts/experiment_stats.py`).
 
@@ -48,11 +51,11 @@ The script opens the catalog read-only and refuses any schema version but its ow
 | kartaview | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
 | panoramax | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
 
-| Pair | Priced n (gap ≥ 7 d) | Total | Mean | Median | p90 | No paid run |
-|---|---|---|---|---|---|---|
-| mapillary | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
-| kartaview | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
-| panoramax | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
+| Pair | Priced n (gap ≥ 7 d) | Of which pre-v14 rows | Total | Mean | Median | p90 | No paid run |
+|---|---|---|---|---|---|---|---|
+| mapillary | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
+| kartaview | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
+| panoramax | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
 
 `schedule_state` cross-check: `TODO(prod-run)` (only if `--as-of` was the run's UTC date).
 

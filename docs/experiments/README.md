@@ -245,7 +245,7 @@ Issue #496 — how many enabled cities' census grid run and road walk last ran o
 **Its numbers are a pre-merge gate**: the writeup commits the method and caveats, and one read-only production run of `scripts/walk_pairing_report.py` supplies `walk-grid-unpairing_metrics.json`.
 Two method points generalize.
 **(1) A baseline that must be read again after the change cannot come from a newest-only table**: `schedule_state` keeps one stamp per channel, so the script reads the dated `runs` and `street_walks` series as of a date.
-**(2) Price a duplicate from the run that paid**: a run that reused a sibling's census records 0 requests, so pricing from the latest run makes the duplicate look free.
+**(2) Price a duplicate from the run that paid, and read the provenance column the writer actually writes**: a run that reused a sibling's census records 0 requests, so pricing from the latest run makes the duplicate look free — and a paying run names its own channel in `census_fetched_by`, never NULL, which the agreed plan got wrong and review caught (a fixture inserting rows by hand had written a NULL no writer produces).
 
 The generating code is `scripts/{topic}_{collect,analyze,common}.py` (kept so the result can be reproduced, not because it runs routinely) and its test pins the sampling invariant.
 What is genuinely identical across studies lives in one place instead: `scripts/experiment_style.py` for the figure palette, `scripts/experiment_stats.py` for the percentile/`describe` summary every writeup quotes.

@@ -14,6 +14,7 @@ read-only open and the schema refusal.
 
 import json
 import sqlite3
+from datetime import date
 
 import pytest
 
@@ -43,11 +44,31 @@ def _register(conn, name, *, enabled=True):
     return cid
 
 
-def _run(conn, cid, provider, day, *, requests=None, fetched_by=None, baseline=0):
-    conn.execute(
-        "INSERT INTO runs (city_id, provider, run_date, csv_filename, api_requests, "
-        "census_fetched_by, is_baseline) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (cid, provider, day, f"{cid}_{provider}_{day}.csv.gz", requests, fetched_by, baseline),
+PAID = object()  # default: the shape a paying fetch writes (see _run)
+
+
+def _run(conn, cid, provider, day, *, requests=None, fetched_by=PAID, baseline=0):
+    """Register a grid run through ``db.register_run``, as cli.py does.
+
+    By default in the shape a PAYING census fetch produces: each provider's
+    fetch returns ``census_fetched_by = checkpoint_channel``, its own channel,
+    and cli.py writes it to the row (gsv has no census: NULL). Pass
+    ``fetched_by="mapillary_streets"`` with ``requests=0`` for a sibling reuse,
+    and ``fetched_by=None`` for a pre-v14 row (the column did not exist) or a
+    baseline import.
+    """
+    if fetched_by is PAID:
+        fetched_by = None if provider == "gsv" else provider
+    db.register_run(
+        conn,
+        city_id=cid,
+        provider=provider,
+        run_date=date.fromisoformat(day),
+        csv_filename=f"{cid}_{provider}_{day}.csv.gz",
+        api_requests=requests,
+        census_fetched_by=fetched_by,
+        census_fetched_at=f"{day}T09:00:00+00:00" if fetched_by else None,
+        is_baseline=bool(baseline),
     )
 
 
@@ -184,6 +205,77 @@ def test_the_duplicate_is_priced_from_the_run_that_paid(prod):
     assert price["mean"] == pytest.approx(300.0)
     assert price["median"] == pytest.approx(300.0)
     assert price["p90"] == pytest.approx(460.0)
+
+
+def test_a_paying_run_is_one_that_names_its_own_channel(prod):
+    """B1 of review 1: a run that paid for its census records ITS OWN channel
+    in ``census_fetched_by``, never NULL. Seeded through ``register_run`` in
+    the fetch's shape; pricing on ``IS NULL`` finds nothing here."""
+    conn = prod["conn"]
+    cid = _register(conn, "Paid")
+    _run(conn, cid, "mapillary", "2026-12-01", requests=70)
+    _walk(conn, cid, "mapillary", "2026-10-01")
+    conn.commit()
+    assert conn.execute("SELECT census_fetched_by FROM runs").fetchone()[0] == "mapillary"
+
+    price = report.build_report(conn, AS_OF)["pairs"]["mapillary"]["duplicate_price"]
+
+    assert (price["n"], price["total"], price["unpriced"]) == (1, 70, 0)
+    assert price["priced_from_unmeasured"] == 0
+
+
+def test_the_price_is_the_newest_paying_run_on_or_before_the_as_of_date(prod):
+    """Ordering and the as-of bound in one test (S1): a newer sibling reuse
+    (0 requests) does not beat an older paying run, a paying run dated AFTER
+    --as-of does not price, and a newer paying run beats an older pre-v14 row."""
+    conn = prod["conn"]
+    a = _register(conn, "ReuseIsNewer")
+    _run(conn, a, "mapillary", "2026-09-01", requests=111)
+    _run(conn, a, "mapillary", "2026-11-01", requests=0, fetched_by="mapillary_streets")
+    _walk(conn, a, "mapillary", "2026-10-01")
+    b = _register(conn, "PaidAfterAsOf")
+    _run(conn, b, "mapillary", "2026-09-02", requests=222)
+    _run(conn, b, "mapillary", "2026-11-02", requests=9_999)
+    _walk(conn, b, "mapillary", "2026-10-02")
+    c = _register(conn, "PaidBeatsPreV14")
+    _run(conn, c, "mapillary", "2026-06-01", requests=5_000, fetched_by=None)
+    _run(conn, c, "mapillary", "2026-09-03", requests=333)
+    _walk(conn, c, "mapillary", "2026-10-03")
+    conn.commit()
+
+    pair = report.build_report(conn, "2026-11-01")["pairs"]["mapillary"]
+
+    # As of 11-01, b's grid clock is 09-02 (walk newer): its 11-02 run is not
+    # the clock either. a's grid clock is its 11-01 reuse (grid newer).
+    assert pair["unpaired"] == 3
+    assert (pair["grid_newer"], pair["walk_newer"]) == (1, 2)
+    price = pair["duplicate_price"]
+    assert price["n"] == 3
+    assert price["total"] == 111 + 222 + 333
+    assert price["priced_from_unmeasured"] == 0
+
+
+def test_a_pre_v14_row_with_a_count_prices_and_is_reported_apart(prod, tmp_path, capsys):
+    """The deliberate choice for NULL rows: before v14 no run could reuse a
+    census, so a NULL row WITH a request count paid for itself and prices.
+    ``api_requests IS NOT NULL`` is what keeps out the legacy importers' rows
+    (baseline, no count) -- and a NULL with no count prices nothing. How many
+    prices rest on that choice is reported, in the JSON and the text."""
+    conn = prod["conn"]
+    old = _register(conn, "PreV14")
+    _run(conn, old, "mapillary", "2026-07-01", requests=400, fetched_by=None)
+    _walk(conn, old, "mapillary", "2026-09-01")
+    nocount = _register(conn, "NoCount")
+    _run(conn, nocount, "mapillary", "2026-07-02", requests=None, fetched_by=None)
+    _walk(conn, nocount, "mapillary", "2026-09-02")
+    conn.commit()
+
+    price = report.build_report(conn, AS_OF)["pairs"]["mapillary"]["duplicate_price"]
+
+    assert (price["n"], price["total"], price["unpriced"]) == (1, 400, 1)
+    assert price["priced_from_unmeasured"] == 1
+    _main(prod, tmp_path, "--as-of", AS_OF)
+    assert "1 from pre-v14 rows" in capsys.readouterr().out
 
 
 def test_gsv_alignment_is_reported_for_both_halves(prod):
