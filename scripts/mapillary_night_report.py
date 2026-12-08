@@ -219,7 +219,9 @@ class LogRun:
     gap_h: float | None = None
     deadline_deferred: int = 0
     # Mapillary walks the pull-in re-paired with their grid run (issue #496).
-    repaired: int = 0
+    # None until a Done: line is parsed: a run in flight or crashed has not
+    # re-paired zero walks, it is unknown (renders n/a).
+    repaired: int | None = None
     stopped: str | None = None
     fill: str | None = None
     fill_cities: int | None = None
@@ -270,6 +272,7 @@ def parse_done_rest(run: LogRun, rest: str) -> None:
             channel, _, n = part.strip().rpartition(" ")
             if channel in MAPILLARY_CHANNELS:
                 run.deadline_deferred += int(n)
+    run.repaired = 0
     if m := _REPAIRED_RE.search(rest):
         for part in m.group("by").split(","):
             channel, _, n = part.strip().rpartition(" ")

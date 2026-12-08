@@ -579,6 +579,22 @@ def test_a_done_line_without_the_clause_reads_zero_re_paired():
     assert run.repaired == 0
 
 
+def test_a_night_with_no_done_line_reads_na_re_paired_not_zero(prod):
+    """S7 of review 1: the count comes off the Done: line, so a run with no
+    Done: line (in flight, or crashed) has NOT re-paired zero walks -- it is
+    unknown, and renders n/a as docs/operations.md promises."""
+    (run,) = report.parse_scheduler_log([_start("2026-10-27")])
+    assert run.done is False
+    assert run.repaired is None
+    (prod["log_dir"] / "streetscape_scheduler.log").write_text(_start("2026-10-27") + "\n")
+    result = _run_report(prod)
+    rendered = report.render(result).splitlines()
+    header = next(line for line in rendered if line.startswith("night "))
+    row = next(line for line in rendered if line.startswith("2026-10-27"))
+    col = header.index("re-paired")
+    assert row[col : col + len("re-paired") + 2].strip() == "n/a"
+
+
 def test_the_re_paired_count_is_a_column_of_the_night_table(prod):
     (prod["log_dir"] / "streetscape_scheduler.log").write_text(REPAIRED_1027 + "\n")
     result = _run_report(prod)
