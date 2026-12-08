@@ -46,6 +46,7 @@ from streetscape_metadata_tracker.checkpointing import (
 )
 from streetscape_metadata_tracker.download_common import (
     HOST_BUSY_EXIT_CODES,
+    HOST_KARTAVIEW,
     HOST_MAPILLARY_TILES,
     SWEEP_INCOMPLETE_EXIT_CODE,
 )
@@ -136,9 +137,11 @@ def _freeze_network(data_dir, city_id, network_type="drive"):
         fh.write("<graphml/>")
 
 
-def _pair_city(conn, data_dir, name="Pair", *, grid="mapillary", walk_days=NOT_DUE, freeze=True):
+def _pair_city(
+    conn, data_dir, name="Pair", *, grid="mapillary", walk_days=NOT_DUE, freeze=True, size=1000
+):
     """A city due on gsv and on ``grid``, with ``grid``'s walk NOT due."""
-    cid = _register(conn, name)
+    cid = _register(conn, name, size)
     walk = PAIRS[grid]
     for channel in (grid, walk):
         if sched.is_opt_in_channel(channel):
@@ -501,9 +504,12 @@ def test_a_marker_that_is_not_the_walks_own_holes_still_pulls(
     assert "1 walk(s) re-paired" in _done_line(caplog)
 
 
-def test_a_walk_that_succeeded_yesterday_is_pulled(conn, monkeypatch, data_dir):
+def test_a_walk_that_succeeded_yesterday_is_pulled(conn, monkeypatch, data_dir, caplog):
     """The other side of the "succeeded today" case: the floor is ONE day,
-    compared by UTC date, so yesterday evening's walk is pulled this morning."""
+    compared by UTC date, so yesterday evening's walk is pulled this morning.
+    The Done: line counts it ONCE, as re-paired and in no other tally (review
+    2, S-A)."""
+    caplog.set_level("INFO")
     cid = _pair_city(conn, data_dir)
     yesterday_evening = (MIDNIGHT - timedelta(hours=3)).isoformat()
     conn.execute(
@@ -516,6 +522,9 @@ def test_a_walk_that_succeeded_yesterday_is_pulled(conn, monkeypatch, data_dir):
     _night(monkeypatch, conn, _cfg(data_dir))
 
     assert _order(ran) == ["gsv", "mapillary", "mapillary_streets"]
+    done = _done_line(caplog)
+    assert "1 walk(s) re-paired" in done
+    assert "not taken" not in done and "re-pair(s) failed" not in done
 
 
 def test_a_big_kartaview_city_is_still_pulled_early_in_the_night(conn, monkeypatch, data_dir):
@@ -635,8 +644,11 @@ def test_a_failed_or_busy_pulled_walk_is_never_stranded(conn, monkeypatch, data_
     if how == "failed":
         assert _state(conn, cid, "mapillary_streets")["consecutive_failures"] == 1
         assert "1 re-pair(s) failed" in done
+        # Counted ONCE (review 2, S-A): a failure is not also "not taken".
+        assert "not taken" not in done
     else:
         assert _state(conn, cid, "mapillary_streets")["consecutive_failures"] == 0
+        assert f"1 re-pair(s) not taken ({sched.PULL_IN_MISSED_SKIPPED} 1)" in done
 
 
 def test_the_pull_in_runs_through_two_lanes(conn, monkeypatch, data_dir):
@@ -682,7 +694,7 @@ def test_the_pull_in_runs_through_two_lanes(conn, monkeypatch, data_dir):
     assert [r[1] for r in _early_rows(conn)] == ["mapillary_streets"]
 
 
-def test_a_pulled_walk_waits_for_a_street_child_in_flight(conn, monkeypatch, data_dir):
+def test_a_pulled_walk_waits_for_a_street_child_in_flight(conn, monkeypatch, data_dir, caplog):
     """S3 of review 1: the pulled walk takes the affinity deferral like any
     channel. gsv_streets (Overpass) is held in flight past the moment the grid
     completes and pulls the walk, which also needs Overpass: the walk must wait
@@ -698,6 +710,8 @@ def test_a_pulled_walk_waits_for_a_street_child_in_flight(conn, monkeypatch, dat
     overlaps = []
     grid_done = threading.Event()
     walk_started = threading.Event()
+    queued_in_flight = threading.Event()
+    caplog.set_level("INFO")
 
     def during(city, provider):
         with lock:
@@ -709,8 +723,17 @@ def test_a_pulled_walk_waits_for_a_street_child_in_flight(conn, monkeypatch, dat
             walk_started.set()
         if provider == "gsv_streets":
             # Still talking to Overpass when the grid lands and the walk is
-            # pulled; released early only if the walk (wrongly) starts.
+            # pulled; released early only if the walk (wrongly) starts. Wait
+            # for the pull itself (its "queued" line), so a slow machine cannot
+            # let the window expire before the walk is even queued -- which
+            # would pass vacuously (review 2, Gemini 2).
             grid_done.wait(timeout=5.0)
+            gate = threading.Event()
+            for _ in range(500):
+                if any("queued to launch" in r.getMessage() for r in list(caplog.records)):
+                    queued_in_flight.set()
+                    break
+                gate.wait(0.01)
             walk_started.wait(timeout=0.5)
         with lock:
             live.discard(provider)
@@ -728,6 +751,7 @@ def test_a_pulled_walk_waits_for_a_street_child_in_flight(conn, monkeypatch, dat
 
     assert sorted(_order(ran)) == ["gsv", "gsv_streets", "mapillary", "mapillary_streets"]
     assert grid_done.is_set(), "the grid never completed while gsv_streets was in flight"
+    assert queued_in_flight.is_set(), "the walk was not pulled while gsv_streets was in flight"
     assert overlaps == []
 
 
@@ -926,21 +950,60 @@ def test_the_dry_run_names_no_walk_outside_the_runs_channel_set(
     assert not [ln for ln in capsys.readouterr().out.splitlines() if "re-pair" in ln.lower()]
 
 
+@pytest.mark.parametrize(
+    "arm, shown",
+    [
+        # The channel budget is spent: the grid is deferred under the launch floor.
+        ("spent", "deferred"),
+        # The tile CDN rests today (TODAY is a Thursday): the grid is held.
+        ("rest", "HELD"),
+        # A 40 km grid with 10 requests of budget left: launched CAPPED, so its
+        # crawl pauses and no census is promoted tonight.
+        ("capped", "capped"),
+        # KartaView's night allowance is spent by an earlier city: the grid is
+        # HELD at the hold check, with the first city as the positive control.
+        # The post-plan fallthrough HELD (#477) needs a dead checkpoint, and is
+        # pinned in tests/test_kartaview_night_allowance.py.
+        ("allowance", "HELD (night allowance spent)"),
+    ],
+)
 def test_the_dry_run_names_no_re_pair_for_a_grid_it_shows_will_not_finish(
-    conn, monkeypatch, data_dir, capsys
+    conn, monkeypatch, data_dir, capsys, arm, shown
 ):
-    """S6 of review 1: the grid's channel budget is already spent, so the
-    preview shows it skipped -- no census lands, and no walk can be re-paired
-    with it. Naming one anyway contradicts the preview's own line above."""
-    cid = _pair_city(conn, data_dir)
-    db.add_api_usage(conn, TODAY, BUDGETS["mapillary"], "mapillary")
+    """S6 of review 1, on all three arms (review 2, S-B): a grid the preview
+    shows as skipped, held or capped lands no census, so no walk can be
+    re-paired with it. Naming one anyway contradicts the preview's own line."""
+    overrides = {}
+    if arm == "allowance":
+        first = _pair_city(conn, data_dir, "First", grid="kartaview")
+        cid = _pair_city(conn, data_dir, "Second", grid="kartaview")
+        overrides["host_night_minutes"] = {HOST_KARTAVIEW: 0.01}
+        channels = ("gsv", "kartaview", "kartaview_streets")
+    else:
+        cid = _pair_city(conn, data_dir, size=40_000 if arm == "capped" else 1000)
+        channels = ("gsv", "mapillary", "mapillary_streets")
+    grid_name = channels[1]
+    if arm == "spent":
+        db.add_api_usage(conn, TODAY, BUDGETS["mapillary"], "mapillary")
+    elif arm == "capped":
+        db.add_api_usage(conn, TODAY, BUDGETS["mapillary"] - 10, "mapillary")
+    elif arm == "rest":
+        assert TODAY.strftime("%a") == "Thu"
+        overrides["host_rest_weekdays"] = {HOST_MAPILLARY_TILES: ("Thu",)}
     _patch_night(monkeypatch, conn)
 
-    sched.cmd_run_due(_cfg(data_dir), dry_run=True, today=TODAY)
+    sched.cmd_run_due(_cfg(data_dir, channels, **overrides), dry_run=True, today=TODAY)
 
     lines = capsys.readouterr().out.splitlines()
-    assert any(cid in ln and " mapillary " in ln for ln in lines), "the grid row is shown"
-    assert not [ln for ln in lines if "re-pair" in ln.lower()]
+    grid = [ln for ln in lines if cid in ln and f" {grid_name} " in ln]
+    assert grid and shown in grid[0], f"the grid row shows the {arm} arm: {grid}"
+    repair = [ln for ln in lines if "re-pair" in ln.lower()]
+    if arm == "allowance":
+        # The positive control on the same night: the first city's grid runs
+        # in full, so its walk IS named.
+        assert [first in ln for ln in repair] == [True], repair
+    else:
+        assert not repair
 
 
 # ---------------------------------------------------------------------------

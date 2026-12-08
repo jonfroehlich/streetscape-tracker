@@ -11976,12 +11976,13 @@ PULL_IN_MISSED_OWN_HOLES = "own census has holes"
 PULL_IN_MISSED_DEADLINE = "deadline"
 PULL_IN_MISSED_UNUSABLE = "census unusable at launch"
 PULL_IN_MISSED_STOPPED = "stopped"
-# A pulled walk the launch skipped for its host (a standing hold, the night's
-# breaker) or whose child came back with a host or argv condition (busy,
-# refused, throttled, moved, rejected) -- every way a pulled walk can end the
-# city neither re-paired, failed nor counted above. Each of those paths logs
-# its own line already.
-PULL_IN_MISSED_SKIPPED = "skipped by its host or launch"
+# The catch-all: every way a pulled walk can end the city neither re-paired,
+# failed nor counted above. SKIPPED: the launch passed it over for its host (a
+# standing hold, the night's breaker) or its child came back busy, refused or
+# argv-rejected without running. CUT SHORT: its child ran and stopped without a
+# result -- throttled, endpoint moved, paused at its cap (exit 83), or killed
+# by a stop while in flight. Each of those paths logs its own line already.
+PULL_IN_MISSED_SKIPPED = "skipped or cut short"
 
 
 @dataclass

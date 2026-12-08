@@ -1383,3 +1383,42 @@ def test_ignore_host_holds_lifts_the_night_allowance(conn, monkeypatch, tmp_path
     # Review round 3, finding 2: the WARNING names the narrow form, since a full
     # run also lifts the tile CDN's rest night and refusal cooldown.
     assert "run only `--provider kartaview,kartaview_streets`, never a full run" in warning[0]
+
+
+def test_the_dry_run_names_no_re_pair_for_a_grid_held_at_the_fallthrough(
+    conn, monkeypatch, tmp_path, capsys
+):
+    """Issue #496, review 2 (S-B): the walk pull-in's preview names a re-pair
+    only for a grid it runs in full. Eugene's dead checkpoint lets its grid
+    through the launch plan and the spent allowance then holds it (#477's
+    fallthrough), so no census lands and its walk is not named; Albany's
+    fresh grid runs in full and its walk is, on the same night. Mutation: add
+    the channel to the preview's full-run set above the fallthrough HELD."""
+    cfg = _cfg(tmp_path, 20, channels=KV_PAIR)
+    a = _kv_only(conn, cfg, "Albany")
+    e = _kv_only(conn, cfg, "Eugene")
+    walked = (THURSDAY - timedelta(days=40)).isoformat() + "T09:00:00+00:00"
+    for cid in (a, e):
+        db.set_channel_membership(conn, cid, "kartaview_streets", True, cycle_days=cfg.cycle_days)
+        conn.execute(
+            "UPDATE schedule_state SET last_attempt_at = ?, last_success_at = ? "
+            "WHERE city_id = ? AND provider = 'kartaview_streets'",
+            (walked, walked, cid),
+        )
+        path = sched.network_cache_path(cid, cfg.data_dir, "drive")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write("<graphml/>")
+    conn.commit()
+    _aged(monkeypatch, {e: DEAD_AGE_S})
+    _cached(monkeypatch, set())
+    _kv_estimates(monkeypatch, {}, 30)
+
+    rc, launches, _ = _night(monkeypatch, conn, cfg, dry_run=True)
+
+    out = capsys.readouterr().out
+    assert rc == 0 and launches == []
+    rows = [ln for ln in out.splitlines() if ln.startswith(f"  {e}") and " kartaview " in ln]
+    assert rows and "HELD (night allowance spent)" in rows[0], out
+    repair = [ln for ln in out.splitlines() if "re-pair" in ln.lower()]
+    assert [ln.split()[0] for ln in repair] == [a], out

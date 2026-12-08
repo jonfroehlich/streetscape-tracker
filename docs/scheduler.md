@@ -1016,7 +1016,10 @@ The child is launched with `--require-cached-census` (`docs/census.md`), so a ce
 - **A failure** is recorded as the walk's failure, as any launch is. The `consecutive_failures == 0` gate bounds that to one before the walk stops being pulled, and the fill's existing rule then skips the city until the walk next succeeds.
 - **A pulled walk is never STRANDED.** It was not due, so losing it to a refused, throttled, moved or busy host leaves the city exactly as far from its next walk as before the night; the `lost_to_host` loop skips it. The deadline stranding loop needs no exclusion, because only the non-resumable deadline gate fills it and every census walk is resumable.
 - **On a stop** (a requested wind-down, SIGTERM), a pulled walk still pending is counted `stopped` and logged on its own line, not named among the declined due channels.
-- **Any other end** — skipped at launch by a standing hold or the night's breaker, or a child that came back busy, refused, throttled, moved or argv-rejected — is counted `skipped by its host or launch`, so every pulled walk lands in exactly one of re-paired, failed or not taken. Each of those paths logs its own line already.
+- **Any other end** is counted `skipped or cut short`, so every pulled walk lands in exactly one of re-paired, failed or not taken.
+  Skipped: passed over at launch by a standing hold or the night's breaker, or a child that came back busy, refused or argv-rejected without running.
+  Cut short: a child that ran and stopped without a result — throttled, endpoint moved, paused at its cap (exit 83), or killed by a stop while in flight.
+  Each of those paths logs its own line already.
 - **It takes no city slot**: the city is already on the slate.
 
 **The `Done:` line** gains up to three clauses, before the fill's, and none of them is unhealthy alone:
