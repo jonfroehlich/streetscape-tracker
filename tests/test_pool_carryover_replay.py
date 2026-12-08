@@ -514,12 +514,18 @@ def test_main_replays_a_room_bound_night_to_the_hand_computed_totals(prod, capsy
     # no-wait pass at 10:45 spends 42 at 40/min and ends 10:46:03.
     assert night["replay"]["0"]["at_upper_bound"]["extra_presence_min"] == pytest.approx(41.05)
     assert not night["ended_on_cap"]
+    # Step B's test ledger: every row from the first deferral's window start
+    # (12-03 10:10:00.123) to the bound -- r2, r3, r4 and t1, never r1.
+    assert night["ledger_rows"] == [[at.isoformat(), n, "mapillary"] for at, n in LEDGER_ROWS[1:]]
 
     cap_night = next(n for n in report["nights"] if n["date"] == "2026-12-05")
     assert cap_night["ended_on_cap"]
     assert report["summary"]["nights_ended_on_cap"] == 1
     assert report["summary"]["waits"]["0"]["served_at_upper_bound"] == 42
     assert report["summary"]["waits"]["0"]["served_at_lower_bound"] == 0
+    # 42 over the two active nights' pool (200), and over the one deferral night's (100).
+    assert report["summary"]["waits"]["0"]["share_of_pool_upper_bound"] == 0.21
+    assert report["summary"]["waits"]["0"]["share_of_pool_upper_bound_deferral_nights"] == 0.42
 
     assert "upper bound" in report["bounds_note"] and "not stamps" in report["bounds_note"]
     text = capsys.readouterr().out
