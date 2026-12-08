@@ -1022,3 +1022,186 @@ def test_the_suite_never_writes_into_the_working_tree(tmp_path):
     """
     assert cp.census_cache_dir().startswith(os.path.realpath(str(tmp_path)))
     shutil.rmtree(cp.census_cache_dir(), ignore_errors=True)
+
+
+# ── Required mode: reuse the census or ask the provider nothing (#496) ─────
+#
+# The scheduler pulls a not-due road walk into its grid run's night only when
+# the grid's census is cached, and prices it at 0 from the MARKER -- a strong
+# hint, not a promise. The provider's loader can still refuse the entry (a torn
+# part, a newer own checkpoint, a KartaView ipp/radius mismatch), and without
+# required mode the walk would then crawl up to the pool remainder on a channel
+# that was not due. These pin the child's half: through each provider's REAL
+# fetch, with only the in-memory request primitive substituted, a required
+# consumer either reuses the entry for zero requests or raises before its first
+# request and before its checkpoint directory exists.
+
+
+def _required_fetch(provider, monkeypatch, tmp_path, *, channel, cache, required, variant=None):
+    """One census fetch through ``provider``'s real entry point.
+
+    Returns ``(outcome, served)``: the fetch result or the exception it raised,
+    and the list of requests the in-memory primitive was asked for.
+    """
+    import asyncio
+
+    checkpoint = str(tmp_path / f"cp-{provider}-{channel}")
+    common = dict(
+        checkpoint_path=checkpoint,
+        checkpoint_channel=channel,
+        checkpoint_variant=variant,
+        census_cache=cp.CensusCache(cache, required=required),
+    )
+    if provider == "mapillary":
+        from streetscape_metadata_tracker import download_mapillary as dm
+        from tests.test_mapillary_resume import SEATTLE, _golden_tiles, _serve
+
+        fx, fy = dm.lonlat_to_tile_frac(SEATTLE[1], SEATTLE[0], 14)
+        lon, _ = dm.tile_frac_to_lonlat(int(fx), fy, 14)
+        _tiles, payloads = _golden_tiles(SEATTLE[0], lon)
+        served = _serve(monkeypatch, payloads)
+        coro = dm.fetch_city_images_async(
+            "Test City",
+            dm.grid_bbox(SEATTLE[0], lon, 200, 200, 20),
+            "MLY|test|token",
+            connection_limit=1,
+            **common,
+        )
+    elif provider == "panoramax":
+        from streetscape_metadata_tracker import download_panoramax as dp
+        from streetscape_metadata_tracker.download_common import (
+            lonlat_to_tile_frac,
+            tile_frac_to_lonlat,
+        )
+        from tests.test_panoramax_collector import SEATTLE, _payloads, _stub
+
+        fx, fy = lonlat_to_tile_frac(SEATTLE[1], SEATTLE[0], dp.TILE_ZOOM)
+        lon, _ = tile_frac_to_lonlat(int(fx), fy, dp.TILE_ZOOM)
+        served = []
+        _stub(monkeypatch, _payloads(SEATTLE[0], lon), record=served)
+        coro = dp.fetch_city_images_async(
+            "Test City", dp.grid_bbox(SEATTLE[0], lon, 100, 100, 20), connection_limit=1, **common
+        )
+    else:
+        assert provider == "kartaview"
+        from streetscape_metadata_tracker import download_kartaview as kv
+        from tests.test_kartaview_collector import BBOX as KV_BBOX
+        from tests.test_kartaview_collector import _install, _photos
+
+        served = _install(monkeypatch, _photos)
+        coro = kv.fetch_city_images_async(
+            "Testville",
+            KV_BBOX,
+            "tok",
+            max_requests_per_minute=0,
+            radius_m=1000,
+            retries=0,
+            **common,
+        )
+    try:
+        return asyncio.run(coro), served
+    except Exception as e:  # noqa: BLE001 - the test inspects which one
+        return e, served
+
+
+def _walk_of(provider):
+    return f"{provider}_streets"
+
+
+def test_a_required_cache_cannot_also_refetch(tmp_path):
+    """`--require-cached-census` with `--refetch-census` is a contradiction:
+    refused at construction rather than resolved silently either way."""
+    with pytest.raises(ValueError, match="required"):
+        cp.CensusCache(str(tmp_path / "entry"), reuse=False, required=True)
+    assert cp.CensusCache(str(tmp_path / "entry")).required is False
+
+
+def test_crawl_store_for_forwards_required():
+    city = SimpleNamespace(
+        city_id=CITY,
+        center_lat=44.05,
+        center_lon=-121.30,
+        grid_width_m=200,
+        grid_height_m=200,
+        step_m=20,
+    )
+    _cp, plain = cp.crawl_store_for("mapillary", city, "mapillary_streets", variant="drive")
+    _cp, asked = cp.crawl_store_for(
+        "mapillary", city, "mapillary_streets", variant="drive", required=True
+    )
+    assert plain.required is False
+    assert asked.required is True
+    assert cp.crawl_store_for("gsv", city, "gsv_streets", required=True) == (None, None)
+
+
+@pytest.mark.parametrize("provider", sorted(cp.CENSUS_PROVIDERS))
+def test_required_mode_with_no_entry_refuses_before_any_request(provider, monkeypatch, tmp_path):
+    """No entry at all: the error, zero requests, and no checkpoint directory
+    (the refusal sits BEFORE the checkpoint is opened, so a refused launch
+    leaves nothing a later night would mistake for progress). Kills deleting
+    any one provider's `refuse_uncached` call."""
+    from streetscape_metadata_tracker.download_common import CensusNotCachedError
+
+    cache = str(tmp_path / "cache" / provider)
+    outcome, served = _required_fetch(
+        provider,
+        monkeypatch,
+        tmp_path,
+        channel=_walk_of(provider),
+        variant="drive",
+        cache=cache,
+        required=True,
+    )
+
+    assert isinstance(outcome, CensusNotCachedError), outcome
+    assert served == []
+    assert not os.path.exists(tmp_path / f"cp-{provider}-{_walk_of(provider)}")
+
+
+@pytest.mark.parametrize("provider", sorted(cp.CENSUS_PROVIDERS))
+def test_required_mode_reuses_a_valid_entry_for_zero_requests(provider, monkeypatch, tmp_path):
+    """The positive control: the grid run promotes, the required walk reuses."""
+    cache = str(tmp_path / "cache" / provider)
+    grid, grid_served = _required_fetch(
+        provider, monkeypatch, tmp_path, channel=provider, cache=cache, required=False
+    )
+    assert not isinstance(grid, Exception), grid
+    assert grid_served, "the grid run must really crawl, or the reuse below proves nothing"
+    assert cp.load_census_cache_marker(cache) is not None
+
+    walk, served = _required_fetch(
+        provider,
+        monkeypatch,
+        tmp_path,
+        channel=_walk_of(provider),
+        variant="drive",
+        cache=cache,
+        required=True,
+    )
+
+    assert not isinstance(walk, Exception), walk
+    assert served == []
+    assert walk["api_requests"] == 0
+
+
+@pytest.mark.parametrize("provider", sorted(cp.CENSUS_PROVIDERS))
+def test_required_mode_refuses_a_marker_the_loader_refuses(provider, monkeypatch, tmp_path):
+    """A marker with no store behind it -- what the scheduler's probe accepts
+    and the provider's loader does not. Zero requests, no checkpoint."""
+    from streetscape_metadata_tracker.download_common import CensusNotCachedError
+
+    cache = str(tmp_path / "cache" / provider)
+    stamp_census_cache(cache, provider, fetched_by=provider)
+    outcome, served = _required_fetch(
+        provider,
+        monkeypatch,
+        tmp_path,
+        channel=_walk_of(provider),
+        variant="drive",
+        cache=cache,
+        required=True,
+    )
+
+    assert isinstance(outcome, CensusNotCachedError), outcome
+    assert served == []
+    assert not os.path.exists(tmp_path / f"cp-{provider}-{_walk_of(provider)}")

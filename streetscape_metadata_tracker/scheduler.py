@@ -76,6 +76,7 @@ from .checkpointing import (
     checkpoint_path_for,
     frozen_bbox,
     prune_census_cache,
+    same_crawl,
     sweep_progress,
 )
 from .city_registration import (
@@ -86,6 +87,7 @@ from .city_registration import (
 )
 from .download_common import (
     ARGV_REJECTED_EXIT_CODE,
+    CENSUS_NOT_CACHED_EXIT_CODE,
     CHANNEL_METERED_HOST,
     HOST_BY_BUSY_EXIT_CODE,
     HOST_BY_ENDPOINT_MOVED_EXIT_CODE,
@@ -166,6 +168,24 @@ STREET_CHANNELS = {
 def is_street_channel(name: str) -> bool:
     """True for a road-walk collection channel (vs. a grid run provider)."""
     return name in STREET_CHANNELS
+
+
+# Each CENSUS grid channel's road walk: the pairs whose two channels read one
+# census of one frozen bbox, so the second of the two to run on a night reuses
+# the first one's from the cache for 0 requests (#290). The walk pull-in (issue
+# #496) launches a not-due walk right after its grid run exactly when that is
+# free. DERIVED rather than spelled, so a provider added to CENSUS_PROVIDERS
+# with a walk channel arrives here without an edit; gsv is absent because it
+# queries per point and promotes no census.
+CENSUS_WALK_OF: dict[str, str] = {
+    grid: walk for walk, grid in STREET_CHANNELS.items() if grid in CENSUS_PROVIDERS
+}
+# The pulled walk must not have succeeded on tonight's UTC date already
+# (issue #496, provisional decision 1): a floor of ONE day. Compared by UTC
+# calendar date, the date `last_success_at` and the run date share. Also the
+# `floor_days` its `early_refreshes` row records, where the fill records its
+# own `fill_min_days`.
+WALK_PULL_IN_MIN_AGE_DAYS = 1
 
 
 # Which per-IP third-party hosts each channel depends on (issue #208). When one
@@ -8867,8 +8887,13 @@ def _street_collect_cmd(
     request_cap: int | None = None,
     child_timeout_s: int | None = None,
     max_seconds: int | None = None,
+    require_cached_census: bool = False,
 ) -> list[str]:
     """Argv for a road-walk collection of one (city, street channel).
+
+    ``require_cached_census`` adds ``--require-cached-census`` (issue #496):
+    set only for a walk the scheduler PULLED into its grid run's night, which
+    must reuse the grid's census or exit 91 having asked the provider nothing.
 
     No ``--min-days-since-last-run`` equivalent is needed (or exists): the
     scheduler owns cadence through ``schedule_state``, and the collector's only
@@ -9080,6 +9105,8 @@ def _street_collect_cmd(
         # child reaches first pauses it with exit 83, so a slow crawl stops
         # itself before the SIGKILL rather than being killed.
         cmd += _crawl_clock_args("--panoramax-max-seconds", max_seconds)
+    if require_cached_census:
+        cmd += ["--require-cached-census"]
     # '--' so a display name can never be parsed as a flag
     cmd += ["--", city.display_name]
     return cmd
@@ -9277,6 +9304,7 @@ def _run_one_city(
     estimated_requests: int | None = None,
     request_cap: int | None = None,
     max_seconds: int | None = None,
+    require_cached_census: bool = False,
 ) -> CollectionOutcome:
     """Collect one (city, channel) in a subprocess.
 
@@ -9306,6 +9334,9 @@ def _run_one_city(
     ``max_seconds`` is the resumable child's wall-clock stop (issue #344), passed
     by the caller from ``SweepLaunchPlan.max_seconds`` under the same rule as
     ``request_cap``: resumable channels only, ``None`` omits the flag.
+
+    ``require_cached_census`` is forwarded to ``_street_collect_cmd`` for a
+    pulled walk (issue #496); street channels only.
 
     ``timeout_s`` and ``estimated_requests`` let the CALLER precompute the two
     values this function would otherwise derive here, and exist so this body can
@@ -9339,6 +9370,7 @@ def _run_one_city(
             request_cap,
             child_timeout_s=child_timeout_s,
             max_seconds=max_seconds,
+            require_cached_census=require_cached_census,
         )
         estimated = (
             _channel_estimate(cfg, city, provider, conn)
@@ -11307,6 +11339,10 @@ def cmd_run_due(
                 previewed += 1
             # The channels the fallthrough below holds after all (issue #477).
             fell_held: set[str] = set()
+            # Channels this preview runs IN FULL (launched, not capped, not
+            # held): only those promote a census, so only they can pull a walk
+            # (issue #496; review 1 S6).
+            preview_full: set[str] = set()
             for provider in city_channels:
                 held_by = _held_by(provider, city)
                 if held_by:
@@ -11424,6 +11460,8 @@ def cmd_run_due(
                     fell_held.add(provider)
                     continue
                 print(f"  {city.city_id:60s} {provider:16s} ~{est:>9,} req  {fits}")
+                if launches and spend >= est:
+                    preview_full.add(provider)
                 # The night allowance (issue #464), charged the preview's way.
                 _charge_preview_allowance(cfg, city, provider, spend, holds)
                 budget_left[provider] -= spend
@@ -11440,6 +11478,22 @@ def cmd_run_due(
                     # channel unfinished, which holds it in the fill (issue
                     # #404) -- unless no night could run it, the live rule.
                     preview_unfinished[provider] += 1
+            # The walk pull-in (issue #496), from the static half of its rule:
+            # a walk a due census grid would pull in IF its census lands. A
+            # preview cannot know that, so it names the candidates and adds no
+            # spend -- a pulled walk launches only at 0 requests. A grid this
+            # preview held, deferred, skipped or capped lands no census.
+            for grid in city_channels:
+                if grid not in preview_full:
+                    continue
+                walk, prior, reason = _pull_in_static(
+                    cfg, conn, city, today, grid, frozenset(providers), city_channels
+                )
+                if walk is not None and reason is None:
+                    print(
+                        f"  {city.city_id:60s} {walk:16s} {'~0 req':>14s}  re-pair with "
+                        f"{grid} if its census lands (not due; last {prior[:10]}; #496)"
+                    )
             if slot_channels and set(slot_channels) <= fell_held:
                 # Every channel that would have taken this city's slot was held
                 # at the fallthrough (issue #477): live, nothing is attempted,
@@ -11496,6 +11550,10 @@ def cmd_run_due(
     # make it report unhealthy, since a missed snapshot is unrecoverable.
     plan_error = _fetch_driving_plan_nightly(cfg, conn, today)
 
+    # The walk pull-in (issue #496): on for every run-due, scoped to the run's
+    # channel set, so a filtered run pulls only walks it names.
+    pull_in = WalkPullIns(channels=frozenset(providers))
+
     # The tail below (aggregate, manifest, backup, publish) is what makes a
     # night visible, and it only runs if the loop returns. Everything that can
     # end the loop early therefore lives inside _run_city_loop, which always
@@ -11525,6 +11583,7 @@ def cmd_run_due(
             max_cities=max_cities,
             holds=holds,
             run_channels=providers,
+            pull_in=pull_in,
         )
         # The fill (issue #404) runs only behind a due loop that ENDED ON ITS
         # OWN: a cap, deadline, SIGTERM or error stop means the night had no
@@ -11704,6 +11763,10 @@ def cmd_run_due(
             if rejected_argv
             else ""
         )
+        # Walks the due phase re-paired with their grid run for 0 requests,
+        # and those it could not (issue #496). Empty when both are; never
+        # unhealthy on its own.
+        + pull_in.summary_clause()
         + fill_note
         # The STANDING set, on every night it is nonempty (issue #421): each
         # failure streak alerts once, and this is what keeps the set from being
@@ -11901,6 +11964,169 @@ def _log_stop_declined(city_id: str, declined: list[str]) -> None:
 MAX_PER_CHILD_CONNECTION_LIMIT = 50
 
 
+# The `missed` reasons a walk pull-in counts (issue #496), each also an INFO or
+# WARNING line naming the city. A silent decline (not a member, already due,
+# succeeded today, the grid is not a census channel, a filtered run) is not
+# counted: nothing about it is news. Spelled once so the `Done:` clause, the
+# night report and the tests cannot drift.
+PULL_IN_MISSED_FAILING = "failing"
+PULL_IN_MISSED_NOT_FROZEN = "network not frozen"
+PULL_IN_MISSED_NOT_CACHED = "census not cached"
+PULL_IN_MISSED_OWN_HOLES = "own census has holes"
+PULL_IN_MISSED_DEADLINE = "deadline"
+PULL_IN_MISSED_UNUSABLE = "census unusable at launch"
+PULL_IN_MISSED_STOPPED = "stopped"
+# The catch-all: every way a pulled walk can end the city neither re-paired,
+# failed nor counted above. SKIPPED: the launch passed it over for its host (a
+# standing hold, the night's breaker) or its child came back busy, refused or
+# argv-rejected without running. CUT SHORT: its child ran and stopped without a
+# result -- throttled, endpoint moved, paused at its cap (exit 83), or killed
+# by a stop while in flight. Each of those paths logs its own line already.
+PULL_IN_MISSED_SKIPPED = "skipped or cut short"
+
+
+@dataclass
+class WalkPullIns:
+    """
+    The walk pull-in's switch and its tally for one ``run-due`` (issue #496).
+
+    When a census GRID channel succeeds for a city in the due phase, that
+    city's road walk -- a member, not due tonight, not failing, on a frozen
+    network -- is launched right after it in REQUIRED-cache mode: it reuses
+    the census the grid just promoted, for 0 requests, or exits 91 having
+    asked the provider nothing. Un-paired clocks (a grid and a walk that last
+    succeeded on different dates) otherwise pay one census each per cycle,
+    because each falls due ~80 days after its own success, long after the
+    7-day cache entry of the other has gone.
+
+    Built in ``cmd_run_due`` and passed down through ``_run_city_loop`` to
+    ``_run_city_channels``; None everywhere else, which is "off" --
+    ``assess-city``, the stranded-walk retry and the fill never pull.
+
+    Attributes:
+        channels: the run's channel set. A walk outside it (``run-due
+            --provider mapillary``) is never pulled: a filtered run collects
+            only what it names.
+        repaired: pulled walks that succeeded, by walk channel.
+        missed: pulled walks NOT taken, by reason (the ``PULL_IN_MISSED_*``
+            strings), counted where an operator could act on the reason.
+        failed: pulled walks launched that failed. Each is recorded as the
+            walk's failure, as any launch is; the ``consecutive_failures == 0``
+            gate bounds it to one before the walk stops being pulled.
+    """
+
+    channels: frozenset[str]
+    repaired: Counter[str] = field(default_factory=Counter)
+    missed: Counter[str] = field(default_factory=Counter)
+    failed: int = 0
+
+    def summary_clause(self) -> str:
+        """The ``Done:`` line's clauses, each led by "; ", or "" on a night
+        with nothing to say. Never unhealthy on its own: a re-pair not taken
+        costs nothing and leaves the walk on its own cadence.
+
+        Example::
+
+            ; 3 walk(s) re-paired with their grid run for 0 requests
+            (mapillary_streets 3); 2 re-pair(s) not taken (deadline 1, network
+            not frozen 1)
+        """
+        parts = []
+        if self.repaired:
+            by = ", ".join(f"{c} {n}" for c, n in sorted(self.repaired.items()))
+            parts.append(
+                f"{sum(self.repaired.values())} walk(s) re-paired with their grid run "
+                f"for 0 requests ({by})"
+            )
+        if self.failed:
+            parts.append(f"{self.failed} re-pair(s) failed")
+        if self.missed:
+            why = ", ".join(f"{r} {n}" for r, n in sorted(self.missed.items()))
+            parts.append(f"{sum(self.missed.values())} re-pair(s) not taken ({why})")
+        return "".join(f"; {p}" for p in parts)
+
+
+def _utc_date_of(stamp: str) -> date:
+    """The UTC calendar date of an ISO timestamp (naive reads as UTC)."""
+    parsed = datetime.fromisoformat(stamp)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC).date()
+
+
+def _pull_in_static(
+    cfg: SchedulerConfig,
+    conn,
+    city: db.CityRow,
+    today: date,
+    grid: str,
+    channels: AbstractSet[str],
+    order: Sequence[str],
+) -> tuple[str | None, str | None, str | None]:
+    """
+    The catalog half of the pull-in rule: ``(walk, prior_success_at, None)``
+    for a walk ``grid`` may pull, ``(walk, None, reason)`` for one it may not
+    and should say why, or ``(None, None, None)`` for a silent no.
+
+    No marker read, no clock read: shared by the launch path (which then asks
+    the cache and the deadline at the walk's own launch) and ``run-due
+    --dry-run``, which prints what the night WOULD re-pair if each grid's
+    census lands.
+    """
+    walk = CENSUS_WALK_OF.get(grid)
+    if walk is None or walk not in channels or walk in order:
+        return None, None, None
+    stored = db.get_channel_membership(conn, city.city_id, walk)
+    member = CHANNEL_DEFAULT_MEMBERSHIP[walk] if stored is None else bool(stored)
+    if not member:
+        return None, None, None
+    row = db.get_schedule_state(conn, city.city_id, walk)
+    if row is None or row["last_success_at"] is None:
+        # Never collected: a first walk is due, and a due walk is on the list.
+        return None, None, None
+    prior = row["last_success_at"]
+    if (today - _utc_date_of(prior)).days < WALK_PULL_IN_MIN_AGE_DAYS:
+        return None, None, None
+    if row["consecutive_failures"]:
+        return walk, None, PULL_IN_MISSED_FAILING
+    if not _walk_network_is_frozen(cfg, city, walk):
+        return walk, None, PULL_IN_MISSED_NOT_FROZEN
+    return walk, prior, None
+
+
+def _pull_in_candidate(
+    cfg: SchedulerConfig,
+    conn,
+    city: db.CityRow,
+    today: date,
+    grid: str,
+    pull_in: WalkPullIns,
+    order: Sequence[str],
+) -> tuple[str, str] | None:
+    """
+    ``(walk, prior_success_at)`` when ``grid``'s success tonight pulls its walk
+    into the night (issue #496), else None -- counting and logging a decline an
+    operator could act on. Called on the completion pass right after the grid's
+    ``record_attempt(success=True)``.
+    """
+    walk, prior, reason = _pull_in_static(cfg, conn, city, today, grid, pull_in.channels, order)
+    if reason is not None:
+        pull_in.missed[reason] += 1
+        logger.info(
+            f"{city.city_id} [{walk}]: not re-pairing with {grid} tonight -- {reason}"
+            + (
+                " (a pulled walk with a standing failure is left to its own due night)"
+                if reason == PULL_IN_MISSED_FAILING
+                else " (a pulled walk never contacts Overpass)"
+            )
+            + "."
+        )
+        return None
+    if walk is None:
+        return None
+    return walk, prior
+
+
 def _run_city_channels(
     cfg: SchedulerConfig,
     conn,
@@ -11920,6 +12146,7 @@ def _run_city_channels(
     record_failures: bool = True,
     fill: bool = False,
     fill_cap: Callable[[str], int | None] | None = None,
+    pull_in: WalkPullIns | None = None,
 ) -> tuple[int, int, int]:
     """
     Collect one city on each of ``providers`` with every guard the nightly batch
@@ -12051,6 +12278,22 @@ def _run_city_channels(
     it says this channel genuinely has today's data, which is what stops the
     next nightly batch from re-spending the same crawl hours later.
 
+    ``pull_in`` (issue #496; None is off, and only ``cmd_run_due``'s due phase
+    passes one) adds a channel BEYOND ``providers``: when a census grid channel
+    succeeds, ``_pull_in_candidate`` may pull its not-due walk into this city's
+    night. The walk is inserted into ``pending`` at its canonical rank (right
+    after the grid at one lane) and takes every normal launch gate unchanged,
+    host affinity included, plus three of its own where its estimate is read:
+    a cache marker must be on hand, not this walk's own entry with holes, and
+    more than ``_MIN_PACED_LAUNCH_S`` must be left before the deadline. It is
+    launched with ``require_cached_census``. ``providers`` keeps its meaning
+    -- the city's DUE channels -- for ``providers[0]``'s whole-city rule and
+    the sibling arm; the completion pass sorts on ``order``, which is
+    ``providers`` plus whatever was pulled. A pulled walk is never stranded
+    (it was not due, so the city is no further from its walk than before the
+    night), its exit 91 is "not taken" rather than an attempt, and its success
+    records an ``early_refreshes`` row with ``floor_days`` = 1.
+
     Returns ``(attempted, succeeded, skipped_budget)``. ``attempted == 0`` means
     every channel was skipped, which is what tells the batch loop this city
     should not count against the city cap or earn an inter-city sleep.
@@ -12145,6 +12388,18 @@ def _run_city_channels(
     # whatever remains at the end is exactly the set nothing was ever asked of —
     # which is what a wind-down has to name.
     pending: list[str] = list(providers)
+    # Every channel this call may launch, in the order the completion pass
+    # classifies them: `providers`, then each walk the pull-in adds (issue
+    # #496). Sorting on `providers.index` would raise ValueError for a pulled
+    # walk -- outside the per-future `try`, at one lane as well as several.
+    order: list[str] = list(providers)
+    # Pulled walks -> the `last_success_at` they were pulled from, which is the
+    # prior their early-refresh row records.
+    pulled: dict[str, str] = {}
+    # Pulled walks already counted in `pull_in` (re-paired, failed or a named
+    # decline). Whatever is pulled and not in it after the drain is counted
+    # PULL_IN_MISSED_SKIPPED, so every pulled walk lands in exactly one tally.
+    pulled_counted: set[str] = set()
     in_flight: dict[concurrent.futures.Future, str] = {}
     worker_error: BaseException | None = None
     stopped = False
@@ -12357,7 +12612,51 @@ def _run_city_channels(
                             continue
 
                         budget = cfg.providers[provider].daily_request_budget
-                        est = _channel_estimate(cfg, city, provider, conn)
+                        if provider in pulled:
+                            # A PULLED walk (issue #496): it launches only if it
+                            # is free, so its three checks sit where everyone
+                            # else's price is read. The marker is probed ONCE
+                            # and its answer handed to the estimate.
+                            marker = channel_census_cache_marker(
+                                city, provider, max_age_s=_census_reuse_window_s(cfg)
+                            )
+                            pulled_reason = None
+                            if marker is None:
+                                # The grid succeeded without promoting (or the
+                                # entry aged out): the walk would pay in full.
+                                pulled_reason = PULL_IN_MISSED_NOT_CACHED
+                            elif marker.get("failed") and same_crawl(
+                                marker,
+                                provider,
+                                (cfg.providers.get(provider) or ProviderConfig()).network_type,
+                            ):
+                                # This walk's OWN entry with failed tiles: the
+                                # child's reconcile would hand it back to the
+                                # walk's checkpoint and re-probe them -- a crawl,
+                                # or under required mode a stray checkpoint and
+                                # an exit 91. Left to the walk's own night.
+                                pulled_reason = PULL_IN_MISSED_OWN_HOLES
+                            elif (
+                                batch_deadline is not None
+                                and batch_deadline - time.monotonic() <= _MIN_PACED_LAUNCH_S
+                            ):
+                                # A FLAT floor, never the cache-blind need: that
+                                # prices the census the walk will not fetch, and
+                                # would defer a big KartaView city every night.
+                                # The walk's local join is what has to fit.
+                                pulled_reason = PULL_IN_MISSED_DEADLINE
+                            if pulled_reason is not None:
+                                pull_in.missed[pulled_reason] += 1
+                                pulled_counted.add(provider)
+                                logger.info(
+                                    f"{city.city_id} [{provider}]: not re-pairing with "
+                                    f"{STREET_CHANNELS[provider]} tonight -- {pulled_reason}. "
+                                    f"Not due, so nothing is recorded; it keeps its cadence."
+                                )
+                                continue
+                            est = _channel_estimate(cfg, city, provider, conn, cached=True)
+                        else:
+                            est = _channel_estimate(cfg, city, provider, conn)
                         # Read BEFORE the est > budget arm, not between the two arms
                         # as it used to be, because the resumable branch below needs
                         # the remainder to decide anything at all. It is a read on
@@ -12731,6 +13030,10 @@ def _run_city_channels(
                             # The wall-clock twin of the cap (issue #344): the
                             # child pauses on whichever it reaches first.
                             max_seconds=max_seconds,
+                            # A pulled walk reuses its grid's census or asks
+                            # nothing (issue #496). Passed only when set, so a
+                            # due channel's call is byte-identical to before.
+                            **({"require_cached_census": True} if provider in pulled else {}),
                         )
                         in_flight[future] = provider
                         hosts_in_flight.update(CHANNEL_HOSTS.get(provider, ()))
@@ -12764,7 +13067,7 @@ def _run_city_channels(
             )
             # Canonical order, so a night's log and its bookkeeping don't depend
             # on which lane happened to finish first within one wait().
-            for future in sorted(done, key=lambda f: providers.index(in_flight[f])):
+            for future in sorted(done, key=lambda f: order.index(in_flight[f])):
                 provider = in_flight.pop(future)
                 blocked_hosts.mark_present(CHANNEL_HOSTS.get(provider, ()), launched=False)
                 blocked_hosts.end_charge(provider)
@@ -12980,6 +13283,36 @@ def _run_city_channels(
                         )
                         continue
 
+                    if exit_code == CENSUS_NOT_CACHED_EXIT_CODE:
+                        # A required-cache walk found no USABLE census and asked
+                        # the provider nothing (issue #496): the marker the
+                        # launch read was a hint the child's loader refused (a
+                        # torn part, a newer checkpoint of the walk's own). Not
+                        # an attempt and not a failure: nothing was asked, the
+                        # walk was not due, and it keeps its clock. Keyed on the
+                        # code rather than on `pulled`, like the other amnestied
+                        # families -- nothing else passes the flag.
+                        if provider in pulled:
+                            pull_in.missed[PULL_IN_MISSED_UNUSABLE] += 1
+                            pulled_counted.add(provider)
+                            logger.warning(
+                                f"{city.city_id} [{provider}]: the cached census was refused "
+                                f"at launch and this walk may only reuse one -- not re-paired, "
+                                f"asked the provider nothing, not counted as a failure. "
+                                f"({reason})"
+                            )
+                        else:
+                            # Only a pulled walk passes --require-cached-census,
+                            # so this is a leak somewhere upstream. Still
+                            # amnestied -- nothing was asked of the provider --
+                            # but loud, so it is found rather than absorbed.
+                            logger.error(
+                                f"{city.city_id} [{provider}]: exited 91 (census not "
+                                f"cached) but was not launched as a pulled walk -- "
+                                f"unexpected; not counted as a failure. ({reason})"
+                            )
+                        continue
+
                     if exit_code == SWEEP_INCOMPLETE_EXIT_CODE:
                         # A sweep that stopped with roots unvisited and CHECKPOINTED
                         # them (issue #239). Progress, not breakage — the cli calls it
@@ -13089,7 +13422,50 @@ def _run_city_channels(
                         succeeded += 1
                         succeeded_channels.add(provider)
                         db.record_attempt(conn, city.city_id, success=True, provider=provider)
+                        if provider in pulled:
+                            # Marked from the prior it was pulled from, with
+                            # the pull-in's own floor (the fill's
+                            # `fill_min_days` is None whenever the fill is off,
+                            # and the column is NOT NULL).
+                            _record_early_refreshes(
+                                cfg,
+                                conn,
+                                city,
+                                today,
+                                {provider: pulled[provider]},
+                                floor_days=WALK_PULL_IN_MIN_AGE_DAYS,
+                            )
+                            pull_in.repaired[provider] += 1
+                            pulled_counted.add(provider)
+                        elif pull_in is not None:
+                            candidate = _pull_in_candidate(
+                                cfg, conn, city, today, provider, pull_in, order
+                            )
+                            if candidate is not None:
+                                walk, prior_success = candidate
+                                order.append(walk)
+                                pulled[walk] = prior_success
+                                # At its canonical rank: right after its grid,
+                                # ahead of any later provider still pending, so
+                                # the entry it reuses is minutes old.
+                                at = next(
+                                    (
+                                        i
+                                        for i, p in enumerate(pending)
+                                        if CHANNEL_RANK[p] > CHANNEL_RANK[walk]
+                                    ),
+                                    len(pending),
+                                )
+                                pending.insert(at, walk)
+                                logger.info(
+                                    f"{city.city_id} [{walk}]: re-pairing with {provider} -- "
+                                    f"not due (last succeeded {prior_success[:10]}), queued to "
+                                    f"launch in required-cache mode for 0 requests (issue #496)."
+                                )
                     else:
+                        if provider in pulled:
+                            pull_in.failed += 1
+                            pulled_counted.add(provider)
                         if record_failures:
                             db.record_attempt(
                                 conn,
@@ -13111,6 +13487,23 @@ def _run_city_channels(
     if worker_error is not None:
         raise worker_error
 
+    # A pulled walk a stop left un-launched is not a declined DUE channel: it
+    # was never owed tonight (issue #496), so it is counted, not named.
+    for provider in [p for p in pending if p in pulled]:
+        pending.remove(provider)
+        pull_in.missed[PULL_IN_MISSED_STOPPED] += 1
+        pulled_counted.add(provider)
+        logger.info(
+            f"{city.city_id} [{provider}]: not re-paired -- the run is stopping, so the "
+            f"queued walk was not launched. Not due, so nothing is recorded."
+        )
+    # Every other way a pulled walk ended without a tally: skipped at launch
+    # by a hold or the breaker, or its child came back busy, refused,
+    # throttled, moved or argv-rejected. Each of those already logged its own
+    # line; this only keeps the Done: counts complete.
+    for provider in pulled:
+        if provider not in pulled_counted:
+            pull_in.missed[PULL_IN_MISSED_SKIPPED] += 1
     # Whatever is still pending was never asked of any provider: the wind-down
     # declined it. Silent when there is nothing left, and deliberately the ONLY
     # call site — see _log_stop_declined on why the wording lives in one place.
@@ -13128,6 +13521,12 @@ def _run_city_channels(
     # the bounded opt-in reservation. Decided here, after the drain, so it is
     # correct whether the sibling finished before or after the skip.
     for provider in lost_to_host:
+        if provider in pulled:
+            # Never STRANDED (issue #496): the walk was not due, so losing it
+            # to a host leaves the city exactly as far from its next walk as
+            # it was before the night -- not a grid run newer than its walk by
+            # a whole cycle, which is what a stranding records.
+            continue
         sibling = STREET_CHANNELS.get(provider)
         if sibling is not None and sibling in succeeded_channels:
             blocked_hosts.strand(
@@ -13150,6 +13549,9 @@ def _run_city_channels(
     # city is left exactly as a host stranding leaves it, so it is named with
     # the same recovery command -- but marked, because the retry pass would
     # only meet the same deadline.
+    # No pulled-walk exclusion needed here: `lost_to_deadline` is filled only
+    # by the NON-resumable deadline gate, and every census walk is resumable
+    # (a pulled walk's own deadline check counts `missed`, not this list).
     for provider in lost_to_deadline:
         sibling = STREET_CHANNELS.get(provider)
         if sibling is not None and sibling in succeeded_channels:
@@ -13458,6 +13860,7 @@ def _run_city_loop(
     max_cities: int,
     holds: HostHolds | None = None,
     run_channels: Sequence[str] = (),
+    pull_in: WalkPullIns | None = None,
 ) -> tuple[
     int,
     int,
@@ -13476,6 +13879,11 @@ def _run_city_loop(
     ``sigterm_seen`` is both checked here (between cities) and forwarded to
     ``_run_city_channels`` as ``stop_requested`` (between a city's channels), so
     a stop cannot launch the rest of the in-flight city's work — issue #206.
+
+    ``pull_in`` is forwarded to every city's ``_run_city_channels`` (issue
+    #496), and tallies the walks the due phase re-paired. None is off. The
+    end-of-night stranded-walk retry below never gets it: it walks only what
+    was due and stranded.
 
     ``max_cities`` is ``cfg.max_cities_per_day`` on a nightly run, an explicit
     ``--limit`` on an on-demand catch-up (issue #214), or the number of cities a
@@ -13591,6 +13999,7 @@ def _run_city_loop(
                 ceiling_skipped=ceiling_skipped,
                 batch_deadline=batch_deadline,
                 stop_requested=sigterm_seen,
+                pull_in=pull_in,
             )
             attempted += city_attempted
             succeeded += city_succeeded
@@ -14836,8 +15245,14 @@ def _record_early_refreshes(
     city: db.CityRow,
     today: date,
     prior: dict[str, str | None],
+    *,
+    floor_days: int | None = None,
 ) -> int:
     """Mark each fill channel that succeeded tonight as an early refresh; return the count.
+
+    ``floor_days`` is what the row records as the floor the refresh cleared:
+    the fill's ``fill_min_days`` by default, and the walk pull-in's
+    ``WALK_PULL_IN_MIN_AGE_DAYS`` when it marks a pulled walk (issue #496).
 
     Success is read off ``schedule_state.last_success_at`` having MOVED from
     the value admission saw, which is the one thing a success writes and
@@ -14866,7 +15281,7 @@ def _record_early_refreshes(
                 channel,
                 today,
                 prior_success_at=prior_success,
-                floor_days=cfg.fill_min_days,
+                floor_days=cfg.fill_min_days if floor_days is None else floor_days,
                 network_type=network_type,
             )
             marked += 1

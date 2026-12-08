@@ -45,6 +45,18 @@ class DownloadError(Exception):
     pass
 
 
+class CensusNotCachedError(DownloadError):
+    """A required-cache consumer found no usable census entry (issue #496).
+
+    Raised before the first request and before the consumer's checkpoint is
+    opened, so it costs no request and creates no checkpoint (what the reuse
+    block already moved stays moved; see ``checkpointing.refuse_uncached``). The road-walk
+    collector maps it to :data:`CENSUS_NOT_CACHED_EXIT_CODE`. A DownloadError so
+    every generic handler of the family still catches it, but never a
+    ``HostUnavailableError``: nothing about the host is implied.
+    """
+
+
 # Third-party hosts that meter us by IP rather than by credential (issue #208).
 #
 # Deliberately NOT here: GSV metadata. Google meters the Street View Static API
@@ -653,9 +665,12 @@ class HostEndpointMovedError(HostUnavailableError):
 #     amnestied (no consecutive_failure, no city-cap slot) and writes no
 #     host_refusals row; unlike THROTTLED nothing clears it by waiting, so the
 #     alert tells the operator to pause the channels and re-probe from a
-#     laptop. 89/90 continue past the harvester's 88, so the next code here is
-#     91. Mapillary's tile CDN and Overpass get no entry: a Mapillary tile 404
-#     is a CLEARED answer (docs/scheduler.md), not a route signal.
+#     laptop. 89/90 continue past the harvester's 88. Mapillary's tile CDN and
+#     Overpass get no entry: a Mapillary tile 404 is a CLEARED answer
+#     (docs/scheduler.md), not a route signal.
+#
+# 91 is CENSUS_NOT_CACHED_EXIT_CODE (issue #496), defined below beside 83: not a
+# host family, so it is in none of these dicts. The next code here is 92.
 HOST_EXIT_CODES = {
     HOST_MAPILLARY_TILES: 75,
     HOST_OVERPASS: 76,
@@ -706,6 +721,21 @@ HOST_BY_ENDPOINT_MOVED_EXIT_CODE = {
 # whole cycle for making progress.
 SWEEP_INCOMPLETE_EXIT_CODE = 83
 
+# A walk launched with --require-cached-census found no USABLE census and asked
+# the provider nothing (issue #496). The scheduler sets that flag only on a walk
+# it PULLED into its grid run's night -- a walk that is not due -- after the
+# marker probe said the grid's census was cached. The marker is a strong hint,
+# not a promise: the provider's loader can still refuse the entry (a torn part
+# file, a newer checkpoint of the walk's own, a KartaView ipp/radius mismatch),
+# and without this refusal that walk would crawl up to the night's pool
+# remainder on a channel that was not due.
+#
+# Not a host condition and not a pause: nothing was asked, nothing is on disk
+# for tomorrow, and the walk's own due night will pay its census as usual. The
+# scheduler therefore reads it as "not taken" -- no attempt, no failure, no
+# breaker, no stranding. 91 continues past the endpoint-moved family's 90.
+CENSUS_NOT_CACHED_EXIT_CODE = 91
+
 # Our OWN CLI rejected the argv it was handed (issue #359). This is argparse's
 # number, inherited rather than allocated: every child parser exits it on any
 # rejection (parser.error, an ArgumentTypeError from positive_int or the jitter
@@ -724,7 +754,7 @@ SWEEP_INCOMPLETE_EXIT_CODE = 83
 #
 # The number carries a constraint the children must keep: nothing else in
 # cli.py or collect.py may exit 2. Both currently return only 0, 1, 83 and the
-# host codes otherwise.
+# host codes otherwise, plus collect.py's 91 (CENSUS_NOT_CACHED_EXIT_CODE).
 ARGV_REJECTED_EXIT_CODE = 2
 
 

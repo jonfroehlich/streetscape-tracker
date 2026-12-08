@@ -259,6 +259,7 @@ An `all_public` walk, previously a third identical census, is free.
 The saving is ~50% of Mapillary tile requests for the same slate, drawn directly out of the rolling window the blocks come from.
 It landed **inert** — both Mapillary channels were paused in production (#285/#286) when it shipped — and has been paying off since they were re-enabled on 2026-08-30 for #292's window: the ledger above shows `mapillary_streets` spending 0 on five of the six nights it covers.
 Mechanism, the completeness and promotion rules, and why an in-flight checkpoint is never a cache entry: [`docs/census.md`](census.md).
+Since #496 the due phase also re-pairs a not-due census walk with its grid run when the grid's census is on hand, launched in required-cache mode so it reuses or asks nothing: a census the child's loader refuses exits **91** with zero requests, amnestied like 83 and never a failure ([`docs/scheduler.md`](scheduler.md), "Walk pull-in").
 
 ## The supported way to run a bulk Mapillary catch-up
 
@@ -555,6 +556,7 @@ Each step is +25% and one knob at a time.
 **Open: the 0-walk nights** (answered in the 10-28..11-19 read-out below: un-paired clocks). 10-22..10-24 ran 40 Mapillary grid runs and **0** walks, while 10-26 paired 18 of 18.
 Either the September walk catch-ups un-paired the walk clocks (a walk due on a different night from its grid pays its own census or waits), or walks were deferred; the pull cannot tell.
 The read-out script answers it on the next read: `walk_clock_unpaired` counts cities whose two Mapillary clocks last succeeded on different dates, and the population block splits grid-due from walk-only-due cities.
+What re-pairs them since #496 is the walk pull-in ([`docs/scheduler.md`](scheduler.md)), and `scripts/walk_pairing_report.py` measures the gap per census pair as of a date ([`docs/experiments/walk-grid-unpairing.md`](experiments/walk-grid-unpairing.md)).
 
 ## Stage 1 read-out, 2026-10-28..11-19: clean at the pool, criterion not met, and the inflow is about to rise (issue #444)
 

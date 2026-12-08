@@ -163,6 +163,26 @@ How to read it:
   Until it is met, no volume knob moves.
 - **ended by** reads `crashed` for a run whose start line was followed by another run's before any `Done:` line; the first full run of a UTC date is the nightly, and any later one, or a bare `--limit` run, is counted as `[+N hand run(s)]`.
 - **#375** prints how many Mapillary channels the batch deadline deferred and a wind-down cut, the measurement that issue asks for.
+- **re-paired** is the number of Mapillary walks the due phase re-paired with their grid run for 0 requests that night (issue #496), parsed from the `Done:` line; `n/a` for a night with no `Done:` line, 0 for one that re-paired nothing.
+  Read it beside `walk_clock_unpaired` under the table, which should fall night over night while served stays at the pool.
+
+## How far apart are the census grid and walk clocks? `scripts/walk_pairing_report.py` (issue #496)
+
+A census grid run and its road walk read the same census, so they cost one census when they run on the same night and two when they do not.
+One read-only command reports, for every census pair, how many enabled cities' two clocks sit on different dates as of a date:
+
+```bash
+python scripts/walk_pairing_report.py --config config/scheduler.makelab1.toml --as-of 2026-12-08 \
+    --json logs/walk_pairing_2026-12-08.json   # logs/, never data/
+```
+
+It makes no provider request, never lists `data/`, writes nothing but `--json`, and opens the catalog read-only, refusing (exit 2) any schema version but this code's own.
+It reads the DATED series (`runs`, excluding baseline imports, and `drive` `street_walks`), never `schedule_state`, so a reading for a past date stays what it was after later nights land; when `--as-of` is today it also counts the dates that disagree with `schedule_state`.
+Per pair it prints the un-paired count split grid-newer / walk-newer, gap buckets (1-6, 7-29, 30-59, >= 60 days), and how many of the un-paired have the grid on the city's gsv date and the walk on its gsv walk date.
+Beside the un-paired count it prints how many have a walk the city is not a member of today, which the pull-in never pulls; that figure is never subtracted, because membership has no dated series.
+It also prints the duplicate price: for gaps of 7 days or more, each city's latest grid run that fetched its census itself — `census_fetched_by` naming the grid channel, or NULL with a request count (a pre-v14 row, from before any run could reuse; counted apart as `priced_from_unmeasured`) — as n, total, mean, median and p90.
+A run that reused a sibling's census names the sibling and records 0, and never prices.
+The baseline and the read after one cycle are written up in [`docs/experiments/walk-grid-unpairing.md`](experiments/walk-grid-unpairing.md).
 
 ## Answering a partner inquiry the same day: `scheduler assess-city "City, Region"` (issue #215)
 

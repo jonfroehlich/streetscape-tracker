@@ -97,6 +97,7 @@ from .checkpointing import (
     observation_timestamp,
     promote_checkpoint_to_cache,
     reconcile_cache_hit,
+    refuse_uncached,
     reused_census_provenance,
 )
 from .config import PANORAMAX_METADATA_DTYPES
@@ -1410,6 +1411,9 @@ async def _fetch_city_images(
             # Zero requests were spent, so there is nothing to stamp.
             _refuse_collapsed_census(city_name, reused["num_images"], refuse_empty_census)
             return reused
+    # A required-cache walk (issue #496) that got no usable entry above stops
+    # HERE: before the checkpoint is opened and before any tile is requested.
+    refuse_uncached(census_cache, city_name)
 
     checkpoint = _open_tile_checkpoint(
         checkpoint_path,

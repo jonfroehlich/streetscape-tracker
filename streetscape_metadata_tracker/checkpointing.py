@@ -45,7 +45,7 @@ from datetime import date, datetime
 from typing import Any, Protocol
 
 from .clock import utc_now, utc_now_iso
-from .download_common import grid_bbox
+from .download_common import CensusNotCachedError, grid_bbox
 from .paths import get_project_root
 
 logger = logging.getLogger(__name__)
@@ -447,13 +447,28 @@ class CensusCache:
             but a plain ``date`` is refused at construction: a str or a
             ``datetime`` would raise out of
             :func:`load_census_cache_marker`, which never raises.
+        required: True when this consumer may ONLY reuse (issue #496): with no
+            usable entry the fetch raises ``CensusNotCachedError`` before its
+            first request and before its checkpoint is opened, instead of
+            crawling. Set by the road walk's ``--require-cached-census``, which
+            the scheduler passes to a walk it pulled into its grid run's night.
+            The scheduler's probe reads the marker only, and the provider's
+            loader can still refuse the entry; this is what keeps that refusal
+            from becoming a crawl on a channel that was not due. Incompatible
+            with ``reuse=False`` (refused at construction).
     """
 
     path: str
     reuse: bool = True
     run_date: date | None = None
+    required: bool = False
 
     def __post_init__(self) -> None:
+        if self.required and not self.reuse:
+            raise ValueError(
+                "CensusCache.required needs reuse: a consumer that may only reuse the "
+                "cache cannot also refetch it (--require-cached-census with --refetch-census)"
+            )
         run_date = self.run_date
         if run_date is not None and (
             not isinstance(run_date, date) or isinstance(run_date, datetime)
@@ -518,6 +533,7 @@ def crawl_store_for(
     variant: str | None = None,
     reuse: bool = True,
     run_date: date | None = None,
+    required: bool = False,
 ) -> tuple[str | None, CensusCache | None]:
     """
     Where one collection checkpoints and which cache entry it shares: the
@@ -539,13 +555,40 @@ def crawl_store_for(
         variant: the walk's ``--network-type``; None for a grid run.
         reuse: ``not args.refetch_census``.
         run_date: the snapshot date being written; see :class:`CensusCache`.
+        required: reuse or ask nothing; see :class:`CensusCache` (issue #496).
     """
     if provider not in CENSUS_PROVIDERS:
         return None, None
     bbox = frozen_bbox(city)
     checkpoint_path = checkpoint_path_for(city.city_id, bbox, channel, variant)
-    entry = CensusCache(census_cache_path_for(provider, city.city_id, bbox), reuse, run_date)
+    entry = CensusCache(
+        census_cache_path_for(provider, city.city_id, bbox), reuse, run_date, required=required
+    )
     return checkpoint_path, entry
+
+
+def refuse_uncached(census_cache: CensusCache | None, city_name: str) -> None:
+    """
+    Raise ``CensusNotCachedError`` when ``census_cache`` is required (issue #496).
+
+    THE ONE CHECK every census fetch makes on the fall-through of its reuse
+    block -- reached only when the cache gave no usable entry (none, refused by
+    the loader, or yielded to a newer checkpoint of this crawl's own) -- and
+    before it opens its checkpoint, so a refusal costs zero requests and
+    CREATES no checkpoint directory. It does not undo what the reuse block
+    already did: a newer checkpoint of this crawl's own stays where it was, and
+    this crawl's own entry with failed work has already been handed back to the
+    checkpoint path by ``reconcile_cache_hit`` (the scheduler declines that
+    case before launch, as "own census has holes"). One
+    function rather than three inline raises so the three providers word the
+    refusal, and decide it, identically.
+    """
+    if census_cache is not None and census_cache.required:
+        raise CensusNotCachedError(
+            f"{city_name}: no usable cached census at {census_cache.path}, and this "
+            f"collection may only reuse one (--require-cached-census); asked the "
+            f"provider nothing"
+        )
 
 
 def _marker_path(cache_path: str) -> str:

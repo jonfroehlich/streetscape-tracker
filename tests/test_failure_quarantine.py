@@ -802,6 +802,12 @@ def _killed_by_the_stop():
             ),
             id="endpoint-moved",
         ),
+        # Issue #496: a required-cache walk that found no usable census asked
+        # the provider nothing. Keyed on the code, like the families above.
+        pytest.param(
+            CollectionOutcome(False, "not cached", exit_code=91),
+            id="census-not-cached",
+        ),
         # The #206 wind-down: the child fails BECAUSE the stop's SIGTERM reached
         # its cgroup, so the stop is credited rather than the city. A callable,
         # because the signal has to arrive while the child is in flight.

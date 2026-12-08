@@ -1498,3 +1498,229 @@ def test_the_wall_clock_budget_reaches_the_crawl_as_a_deadline_from_process_star
     data_dir3, calls3 = _setup(tmp_path / "c", monkeypatch, [_image("m1", 44.05, -121.30)])
     assert collect.run_collect(_args(data_dir3, **{"kartaview-max-seconds": 30})) == 0
     assert calls3["deadline_monotonic"] is None
+
+
+# --- Required-cache mode (#496) ----------------------------------------------
+#
+# The scheduler launches a PULLED walk (one not due tonight, pulled into its
+# grid run's night) with --require-cached-census: it must reuse the grid's
+# census or ask the provider nothing. These drive the real run_collect and the
+# real tile fetch, with only the tile primitive served from memory, so the
+# no-spend guarantee is pinned in the child rather than in a scheduler fake.
+
+NOT_CACHED_EXIT = 91
+
+
+def _recording_tiles(monkeypatch):
+    served = []
+
+    async def fake_fetch(session, url, timeout):
+        m = re.search(r"/2/14/(\d+)/(\d+)\?access_token=", url)
+        assert m, f"unexpected tile URL: {url}"
+        xy = (int(m.group(1)), int(m.group(2)))
+        served.append(xy)
+        return encode_tile([], *xy)
+
+    _stub_fetch_tile(monkeypatch, fake_fetch)
+    return served
+
+
+def _city_row(data_dir):
+    conn = db.connect(db.get_default_db_path(data_dir))
+    try:
+        return db.resolve_city(conn, CITY_ID)
+    finally:
+        conn.close()
+
+
+def _walk_spend(data_dir, day=RUN_DATE):
+    conn = db.connect(db.get_default_db_path(data_dir))
+    try:
+        return db.get_api_usage(conn, date.fromisoformat(day), "mapillary_streets")
+    finally:
+        conn.close()
+
+
+def _today():
+    """Today's UTC snapshot date. The tests below reuse an entry a real crawl
+    promoted moments ago, stamped from the real clock, and an entry observed
+    after the walk's run date is refused by the loader -- which would make a
+    refusal test pass for the wrong reason, and the reuse test fail."""
+    from streetscape_metadata_tracker import clock
+
+    return clock.snapshot_date_today().isoformat()
+
+
+def test_required_mode_exits_91_with_no_census_even_over_budget(tmp_path, monkeypatch):
+    """No marker at all, and the walk's daily budget already spent: the early
+    refusal answers 91 BEFORE the budget arithmetic, which would otherwise
+    turn "no census" into exit 1 -- a recorded consecutive_failure on a
+    channel that was not even due. Kills dropping the early 91 check."""
+    data_dir, _calls = _setup(tmp_path, monkeypatch, [], stub_fetch=False)
+    conn = db.connect(db.get_default_db_path(data_dir))
+    db.add_api_usage(conn, date.fromisoformat(RUN_DATE), 500, "mapillary_streets")
+    conn.close()
+    served = _recording_tiles(monkeypatch)
+
+    rc = collect.run_collect(
+        _args(data_dir, **{"require-cached-census": True, "daily-budget": 100})
+    )
+
+    assert rc == NOT_CACHED_EXIT
+    assert served == []
+    assert not os.path.exists(os.path.join(data_dir, _csv_name()))
+    assert _walk_spend(data_dir) == 500, "nothing charged beyond what was already there"
+
+
+def test_required_mode_with_no_census_asks_overpass_nothing_either(tmp_path, monkeypatch):
+    """A hand run of `--require-cached-census` on a COLD network: with no
+    census to reuse there is no walk to write, so the street network must not
+    be fetched either (Overpass meters by IP). The scheduler only pulls walks
+    on a frozen network; this pins the hand path (review 1 nit)."""
+    data_dir, _calls = _setup(tmp_path, monkeypatch, [], stub_fetch=False)
+    fetched = []
+    monkeypatch.setattr(collect, "fetch_street_edges", lambda *a, **k: fetched.append(a) or [])
+    served = _recording_tiles(monkeypatch)
+
+    rc = collect.run_collect(_args(data_dir, **{"require-cached-census": True}))
+
+    assert rc == NOT_CACHED_EXIT
+    assert fetched == [], "the network was fetched before the census check"
+    assert served == []
+
+
+def test_estimate_with_required_mode_still_reports(tmp_path, monkeypatch, capsys):
+    """`--estimate` is a report, never a refusal: the early 91 check skips it
+    (review 2 nit -- before the check moved this held by position alone)."""
+    data_dir, calls = _setup(tmp_path, monkeypatch, [])
+
+    rc = collect.run_collect(_args(data_dir, estimate=True, **{"require-cached-census": True}))
+
+    assert rc == 0
+    assert "Mapillary tile requests" in capsys.readouterr().out
+    assert calls["n"] == 0
+
+
+def test_required_mode_exits_91_when_the_loader_refuses_a_marker_the_probe_accepts(
+    tmp_path, monkeypatch, caplog
+):
+    """A marker with no store behind it (a missing part file): the collector's
+    probe accepts it, so only the in-fetch refusal stops the crawl -- which is
+    what pins `required` reaching `crawl_store_for`."""
+    data_dir, _calls = _setup(tmp_path, monkeypatch, [], stub_fetch=False)
+    city = _city_row(data_dir)
+    from streetscape_metadata_tracker.checkpointing import frozen_bbox
+
+    stamp_census_cache(
+        census_cache_path_for("mapillary", CITY_ID, frozen_bbox(city)), fetched_by="mapillary"
+    )
+    served = _recording_tiles(monkeypatch)
+    today = _today()
+
+    with caplog.at_level(logging.WARNING):
+        rc = collect.run_collect(
+            _args(data_dir, **{"require-cached-census": True, "run-date": today})
+        )
+
+    assert rc == NOT_CACHED_EXIT
+    assert served == []
+    assert not os.path.exists(os.path.join(data_dir, _csv_name(run_date=today)))
+    assert _walk_spend(data_dir, today) == 0
+    # Refused for the missing store, not for its date.
+    assert "after that date" not in caplog.text
+
+
+def test_required_mode_exits_91_when_a_newer_own_checkpoint_outranks_the_entry(
+    tmp_path, monkeypatch, caplog
+):
+    """A real promoted entry, and a walk checkpoint that started AFTER it: the
+    loader accepts the entry, `reconcile_cache_hit` prefers the newer crawl --
+    and required mode refuses that crawl rather than resuming it, leaving the
+    checkpoint where it was for the walk's own due night."""
+    from streetscape_metadata_tracker.checkpointing import crawl_store_for, frozen_bbox
+
+    data_dir, _calls = _setup(tmp_path, monkeypatch, [], stub_fetch=False)
+    city = _city_row(data_dir)
+    bbox = frozen_bbox(city)
+    served = _recording_tiles(monkeypatch)
+    _grid_cp, grid_cache = crawl_store_for("mapillary", city, "mapillary")
+    asyncio.run(
+        dm.fetch_city_images_async(
+            "Bend",
+            bbox,
+            "MLY|grid|token",
+            connection_limit=1,
+            checkpoint_path=_grid_cp,
+            checkpoint_channel="mapillary",
+            census_cache=grid_cache,
+        )
+    )
+    assert served, "the grid run must really crawl and promote"
+    assert os.path.exists(os.path.join(grid_cache.path, CENSUS_CACHE_MARKER))
+    walk_cp, _ = crawl_store_for("mapillary", city, "mapillary_streets", variant="drive")
+    os.makedirs(walk_cp, exist_ok=True)
+    with open(os.path.join(walk_cp, "state.json"), "w") as fh:
+        json.dump({"created_at": "2099-01-01T00:00:00+00:00"}, fh)
+    served.clear()
+    today = _today()
+
+    with caplog.at_level(logging.INFO):
+        rc = collect.run_collect(
+            _args(data_dir, **{"require-cached-census": True, "run-date": today})
+        )
+
+    assert rc == NOT_CACHED_EXIT
+    assert served == []
+    assert os.path.exists(os.path.join(walk_cp, "state.json")), "left for its own night"
+    assert _walk_spend(data_dir, today) == 0
+    # Not vacuous: the loader ACCEPTED the entry and the newer checkpoint won.
+    assert "it is the newer observation" in caplog.text
+
+
+def test_required_mode_reuses_a_cached_census_and_writes_the_walk(tmp_path, monkeypatch):
+    """The positive control through the same collector: with the grid's entry
+    in place the required walk lands, for zero requests."""
+    from streetscape_metadata_tracker.checkpointing import crawl_store_for, frozen_bbox
+
+    data_dir, _calls = _setup(tmp_path, monkeypatch, [], stub_fetch=False)
+    city = _city_row(data_dir)
+    served = _recording_tiles(monkeypatch)
+    grid_cp, grid_cache = crawl_store_for("mapillary", city, "mapillary")
+    asyncio.run(
+        dm.fetch_city_images_async(
+            "Bend",
+            frozen_bbox(city),
+            "MLY|grid|token",
+            connection_limit=1,
+            checkpoint_path=grid_cp,
+            checkpoint_channel="mapillary",
+            census_cache=grid_cache,
+        )
+    )
+    served.clear()
+    today = _today()
+
+    rc = collect.run_collect(_args(data_dir, **{"require-cached-census": True, "run-date": today}))
+
+    assert rc == 0
+    assert served == []
+    assert os.path.exists(os.path.join(data_dir, _csv_name(run_date=today)))
+    assert _walk_spend(data_dir, today) == 0
+
+
+@pytest.mark.parametrize(
+    "extra, names",
+    [
+        pytest.param(["--refetch-census"], "--refetch-census", id="with-refetch-census"),
+        pytest.param(["--provider", "gsv"], "gsv", id="with-provider-gsv"),
+    ],
+)
+def test_required_mode_refuses_contradictory_flags_at_parse(extra, names, capsys):
+    """Refused by name, not as an unknown flag: the error names both halves."""
+    argv = [CITY_QUERY, "--provider", "mapillary", "--require-cached-census", *extra]
+    with pytest.raises(SystemExit) as excinfo:
+        collect.main(argv)
+    err = capsys.readouterr().err
+    assert excinfo.value.code == 2
+    assert "unrecognized" not in err
+    assert "--require-cached-census" in err and names in err.split("error:", 1)[1]
