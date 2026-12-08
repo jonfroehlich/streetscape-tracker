@@ -38,8 +38,8 @@ rules.
   previous ``Done:`` line, so it begins with that run's tail (``_finish_batch``
   logs ``Regenerating aggregate cities.json.gz`` and more after ``Done:``) and
   the hoist's line; every start line resets the night. A segment with no start
-  line (rotated out) is read from its first line, and normally fails the count
-  check below.
+  line (rotated out) is read from its first line and LEFT OUT (``no start
+  line``).
 - **Pool deferrals**: every ``<city> [<channel>]: deferred — `` line carrying
   the tile CDN's ``rolling-24h budget of`` clause, from either deferral arm of
   ``_run_city_channels``. The sibling skip (``: deferring — <sibling> has an
@@ -50,16 +50,18 @@ rules.
   Each is taken as an UPPER BOUND from the first marker line written after it:
   the ``End-of-night retry of N stranded walk(s)`` start line for the loop
   (when the retry ran), then the first ``Fill:``, ``Stopped early:`` or
-  ``Done:`` line. ``Done:`` is a marker although #497's plan does not list it:
+  ``Done:`` line, or the fill's ``<city> [<channel>]: due and not attempted,
+  but ...`` line (``_fill_backlog``), which can be the fill's first line. ``Done:`` is a marker although #497's plan does not list it:
   it is logged before ``_finish_batch`` runs, so on a night with no fill and no
   stop it is the bound. The plan's ``Regenerating aggregate`` line is NOT one:
   it follows ``Done:``, so it is never inside a run's own segment.
   The LOWER stamp is the last line before the marker that only the loop (or
-  the retry) writes: a ``<city> [<channel>]`` line, the retry's start line, or
-  the start line. Lines of any other shape can sit between the loop's end and
+  the retry) writes: a ``<city> [<channel>]`` line other than the fill's
+  backlog line, the retry's start line, or the start line. Lines of any other shape can sit between the loop's end and
   the marker (the quarantine claim's lines precede ``Done:``), so they never
   count.
-- **The stop reason** from the ``Done:`` line. A night the city cap ended is
+- **The stop reason** from the ``Stopped early:`` line (the ``Done:`` line's
+  copy is cut at its first ``)`` by the night report's parser). A night the city cap ended is
   totalled APART: the pass skips an uncounted city once the cap is reached,
   and the log cannot say which deferred cities were counted, so its figures
   are an upper bound. A night whose due loop stopped on the deadline, a SIGTERM
@@ -93,13 +95,17 @@ THE MODEL (one pass, as #497's Step B specifies it)
   night. A non-resumable entry launches only when its whole need fits, as the
   loop's ``est > remaining`` arm demands.
 - No sweep starts within ``_MIN_PACED_LAUNCH_S`` of the batch deadline, where
-  the loop itself stops starting cities.
+  the loop itself stops starting cities, and the first sweep spends no more
+  than the configured pace affords before ``deadline - _CRAWL_CLOCK_MARGIN_S``
+  (the margin the wait uses too).
 - With a wait ``W`` > 0 and an entry left: need = max(floor, min(budget, the
   remaining needs)); ``latest`` = min(end + W, batch deadline -
   ``_CRAWL_CLOCK_MARGIN_S`` - the paced time to spend that need); the pass
   wakes at the first release by ``latest`` at which room covers the need, else
   at the last release by ``latest`` (none, or room still under the floor: no
-  second sweep), and sweeps once more. Never a second wait. The batch deadline
+  second sweep), and sweeps once more, starting when both the wake has come
+  and the first sweep's paced spend has ended. A wake whose sweep launches
+  nothing is reported as no wake. Never a second wait. The batch deadline
   is the start line's time plus the CURRENT config's ``max_batch_hours``.
 - Every figure is computed at BOTH ends of the interval the retry's end lies
   in. The lower end is the later of the lower stamp and the night's last
@@ -230,6 +236,10 @@ _SIBLING_RE = re.compile(
 )
 # A line only _run_city_channels (the loop, the retry, the fill) writes.
 _CITY_LINE_RE = re.compile(r"^\S+ \[[a-z_]+\]")
+# The fill's _fill_backlog line: city-shaped, but the fill's, and it can be
+# the fill's FIRST line, ahead of any ``Fill:`` line. A marker, never a
+# loop or retry line.
+_FILL_BACKLOG_RE = re.compile(r"^\S+ \[[a-z_]+\]: due and not attempted, but ")
 _RETRY_RE = re.compile(r"^End-of-night retry of (?P<n>\d+) stranded walk\(s\)")
 # Markers written AFTER the loop (and, but for the retry's own, after the retry).
 # Never the regenerate line: _finish_batch logs it after Done:.
@@ -240,11 +250,16 @@ _AFTER_RETRY_MARKERS = (
 )
 # A due loop that stopped on one of these never reached a pass (Step B runs it
 # inside the loop's `try`, and its sweep checks the stop flag and the deadline).
-_PASS_BLOCKING_STOPS = (
-    "batch deadline reached",
-    "received SIGTERM",
-    "unexpected error in the city loop",
-)
+_DEADLINE_STOP = "batch deadline reached"
+
+
+def _pass_blocking_stops() -> tuple[str, ...]:
+    from streetscape_metadata_tracker.scheduler import (
+        _STOP_REASON_ERROR,
+        _STOP_REASON_SIGTERM,
+    )
+
+    return (_DEADLINE_STOP, _STOP_REASON_SIGTERM, _STOP_REASON_ERROR)
 
 
 def _int(text: str) -> int:
@@ -357,6 +372,7 @@ class NightEvents:
     retry_walks: int = 0
     retry_end: Bound = field(default_factory=lambda: Bound(None, None, None))
     fill_ran: bool = False
+    stop_line: str | None = None  # the whole ``Stopped early:`` reason
     done_at: datetime | None = None
     done_line_pool_deferred: int | None = None
 
@@ -397,6 +413,11 @@ def night_events(lines: list[str], tz: tzinfo | None) -> NightEvents:
         elif s := parse_sibling_deferral(msg, at):
             if retry_marker is None:
                 ev.sibling_deferrals.append(s)
+        if _FILL_BACKLOG_RE.match(msg):
+            ev.fill_ran = True
+            loop_marker = loop_marker or (at, "Fill backlog", known)
+            retry_marker = retry_marker or (at, "Fill backlog", known)
+            continue
         if retry_marker is None and _CITY_LINE_RE.match(msg):
             known = at
             continue
@@ -412,6 +433,8 @@ def night_events(lines: list[str], tz: tzinfo | None) -> NightEvents:
             continue
         if label == "Fill:":
             ev.fill_ran = True
+        if label == "Stopped early:" and ev.stop_line is None:
+            ev.stop_line = msg.removeprefix("Stopped early: ")
         loop_marker = loop_marker or (at, label, known)
         retry_marker = retry_marker or (at, label, known)
         if label == "Done:" and (done := night_report._DONE_RE.match(raw)):
@@ -577,6 +600,9 @@ def replay_pass(
         # The loop stops starting cities here; so does the pass's sweep.
         return PassResult(0, 0, 0, end_at, None, None)
     room = budget - ledger.used(end_at, cutoff)
+    if deadline_at is not None:
+        clock_s = (deadline_at - end_at).total_seconds() - margin_s
+        room = min(room, int(max(0.0, clock_s) * pace_per_min / 60.0))
     first, stop = _sweep(room, entries, 0, floor)
     pass_end = end_at + timedelta(minutes=first / pace_per_min) if first else None
     wake = None
@@ -601,8 +627,12 @@ def replay_pass(
             else:
                 wake = None
         if second:
-            woke_end = wake + timedelta(minutes=second / pace_per_min)
-            pass_end = woke_end if pass_end is None else max(pass_end, woke_end)
+            # Spending is sequential: the second sweep starts when the wake has
+            # come AND the first sweep's paced spend has ended.
+            began = wake if pass_end is None else max(wake, pass_end)
+            pass_end = began + timedelta(minutes=second / pace_per_min)
+        else:
+            wake = None
     return PassResult(first + second, first, second, end_at, wake, pass_end)
 
 
@@ -713,9 +743,10 @@ def _blocked_side(end_at: datetime | None) -> dict:
 
 def _pass_blocked_by(run: night_report.LogRun, ev: NightEvents) -> str | None:
     """The due loop's own stop that a pass could not have run past, or None."""
-    if ev.fill_ran or not run.stopped:
+    stopped = ev.stop_line or run.stopped
+    if ev.fill_ran or not stopped:
         return None
-    return next((s for s in _PASS_BLOCKING_STOPS if s in run.stopped), None)
+    return next((s for s in _pass_blocking_stops() if s in stopped), None)
 
 
 def replay_night(
@@ -759,12 +790,14 @@ def replay_night(
         "retry_ran": ev.retry_ran,
         "retry_walks": ev.retry_walks,
         "retry_end": _bound_json(ev.retry_end),
-        "stop_reason": run.stopped,
+        "stop_reason": ev.stop_line or run.stopped,
         "ended_on_cap": bool(run.stopped and "city cap reached" in run.stopped),
         "pass_blocked_by": _pass_blocked_by(run, ev),
         "tile_cdn_latched": latched,
         "tile_cdn_held": run.held,
-        "clock_check_mismatches": sum(1 for d in deferrals if not clock_agrees(d)),
+        "clock_check_mismatches": sum(
+            1 for d in deferrals + ev.fill_pool_deferrals if not clock_agrees(d)
+        ),
         "ledger_check_mismatches": sum(1 for d in deferrals if ledger.used(d.at) != d.used),
         "ledger_complete": None,
         "ledger_pruned_from": None,
@@ -807,7 +840,7 @@ def replay_night(
     night_start = ev.start_at or window_start + WINDOW
     night_last = ledger.last_between(night_start, cutoff)
     # Every row stamped before the bound happened before the pass could start.
-    lower = max(t for t in (ev.retry_end.lower_at, night_last, deferrals[-1].at) if t)
+    lower = max(t for t in (ev.retry_end.lower_at, night_last) if t)
     last = deferrals[-1].at
     night["freed_since_last_deferral"] = {
         "at_lower_bound": ledger.freed(last, lower),
@@ -903,8 +936,8 @@ def _summary(nights: list[dict]) -> dict:
     totals = _wait_totals(main)
     return {
         "nights": len(nights),
-        "active_nights": totals["nights"],
-        "pool_summed_over_active_nights": totals["pool_summed"],
+        "active_nights_not_cap_ended": totals["nights"],
+        "pool_summed_over_active_nights_not_cap_ended": totals["pool_summed"],
         "nights_with_pool_deferrals": sum(1 for n in main if n["pool_deferrals"]),
         "nights_pass_blocked": [n["date"] for n in main if n["pass_blocked_by"]],
         "nights_ended_on_cap": len(cap),
@@ -924,8 +957,10 @@ def _resolved_zone(tz: tzinfo | None) -> str:
     if tz is not None:
         return getattr(tz, "key", None) or str(tz)
     local = datetime.now().astimezone()
-    target = os.path.realpath("/etc/localtime")
-    key = target.split("zoneinfo/", 1)[1] if "zoneinfo/" in target else None
+    key = os.environ.get("TZ", "").lstrip(":") or None
+    if key is None:
+        target = os.path.realpath("/etc/localtime")
+        key = target.split("zoneinfo/", 1)[1] if "zoneinfo/" in target else None
     return f"local ({key or local.tzname()}, UTC{local.strftime('%z')})"
 
 
@@ -1023,13 +1058,13 @@ def _row(night, pool, defs, last, loop, retry, cap, freed, waits, checks) -> str
     )
 
 
-def _wait_lines(totals: dict, waits_min) -> list[str]:
+def _wait_lines(totals: dict, waits_min, nights: str = "active nights") -> list[str]:
     out = []
     for w in waits_min:
         row = totals["waits"][str(w)]
         out.append(
             f"  wait {w:>3} min: served {row['served_at_lower_bound']:,} / "
-            f"{row['served_at_upper_bound']:,}; share of the pool over active nights "
+            f"{row['served_at_upper_bound']:,}; share of the pool over {nights} "
             f"{_fmt(row['share_of_pool_lower_bound'])} / {_fmt(row['share_of_pool_upper_bound'])}, "
             f"over deferral nights {_fmt(row['share_of_pool_lower_bound_deferral_nights'])} / "
             f"{_fmt(row['share_of_pool_upper_bound_deferral_nights'])}; extra presence median "
@@ -1099,8 +1134,8 @@ def render(report: dict) -> str:
     ret = report["retention"]
     out += [
         "",
-        f"{s['nights']} night(s), {s['active_nights']} active and not cap-ended (pool summed: "
-        f"{_fmt(s['pool_summed_over_active_nights'])}), {s['nights_with_pool_deferrals']} of "
+        f"{s['nights']} night(s), {s['active_nights_not_cap_ended']} active and not cap-ended "
+        f"(pool summed: {_fmt(s['pool_summed_over_active_nights_not_cap_ended'])}), {s['nights_with_pool_deferrals']} of "
         f"them with pool deferrals; pass blocked by the loop's own stop: "
         f"{s['nights_pass_blocked'] or 'none'}; latched, left out: "
         f"{s['nights_latched'] or 'none'}; held: {s['nights_held'] or 'none'}; LEFT OUT for a "
@@ -1109,7 +1144,11 @@ def render(report: dict) -> str:
         f"  {STEP_B_RULES}",
         f"City-cap nights ({s['nights_ended_on_cap']}: {s['nights_ended_on_cap_dates'] or 'none'}): "
         f"{CAP_NOTE}",
-        *(_wait_lines(s["cap_nights"], report["waits_min"]) if s["nights_ended_on_cap"] else []),
+        *(
+            _wait_lines(s["cap_nights"], report["waits_min"], "cap nights")
+            if s["nights_ended_on_cap"]
+            else []
+        ),
         "",
         f"Retention: log from {ret['log_earliest_line_at']} ({len(ret['log_files'])} file(s); "
         f"covers --since: {'yes' if ret['log_covers_since'] else 'NO'}); nights with no "

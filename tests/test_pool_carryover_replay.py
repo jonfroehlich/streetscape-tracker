@@ -23,7 +23,12 @@ import pytest
 from scripts import pool_carryover_replay as replay
 from streetscape_metadata_tracker import db
 from streetscape_metadata_tracker.download_common import HOST_MAPILLARY_TILES
-from streetscape_metadata_tracker.scheduler import HostWindow, estimate_requests
+from streetscape_metadata_tracker.scheduler import (
+    _STOP_REASON_ERROR,
+    _STOP_REASON_SIGTERM,
+    HostWindow,
+    estimate_requests,
+)
 
 LABEL = "Mapillary's tile CDN (tiles.mapillary.com)"
 PREFIX = " - streetscape_scheduler - INFO - "
@@ -572,7 +577,7 @@ def test_main_replays_a_room_bound_night_to_the_hand_computed_totals(prod, capsy
     assert summary["waits"]["0"]["served_at_lower_bound"] == 0
     # The cap night is totalled APART (S2), so 12-04 is the one night in both
     # denominators: 42 / 100.
-    assert summary["active_nights"] == 1
+    assert summary["active_nights_not_cap_ended"] == 1
     assert summary["waits"]["0"]["share_of_pool_upper_bound"] == 0.42
     assert summary["waits"]["0"]["share_of_pool_upper_bound_deferral_nights"] == 0.42
     assert summary["cap_nights"]["nights"] == 1 and summary["cap_nights"]["pool_summed"] == 100
@@ -717,7 +722,7 @@ def test_a_done_count_that_disagrees_with_the_parsed_lines_leaves_the_night_out(
     report = _run(prod, expect=1)
     night = _night(report, "2026-12-04")
     assert night["left_out_for"] == ["deferral count: 3 line(s) parsed, the Done: line says 4"]
-    assert report["summary"]["active_nights"] == 0
+    assert report["summary"]["active_nights_not_cap_ended"] == 0
     assert report["summary"]["waits"]["0"]["served_at_upper_bound"] == 0
     captured = capsys.readouterr()
     assert "LEFT OUT: deferral count" in captured.out
@@ -792,12 +797,18 @@ def test_a_fill_phase_sibling_skip_is_not_counted():
 
 
 def test_the_first_sweep_stops_where_the_loop_stops_starting_cities():
-    """S1: the loop starts nothing with <= _MIN_PACED_LAUNCH_S (600 s) left."""
+    """S1: the loop starts nothing with <= _MIN_PACED_LAUNCH_S (600 s) left,
+    and a launch spends only what the pace affords before deadline - 600 s.
+    Room is 100 - t1 = 72 (every 12-03 row has left); needs 30 + 25."""
     deadline = "2026-12-04 22:00:05"
     assert _pass("2026-12-04 21:50:05", 0, deadline=deadline).served == 0
     assert _pass("2026-12-04 21:55:00", 0, deadline=deadline).served == 0
-    # 601 s left: room is 100 - t1 = 72 (every 12-03 row has left), so 30 + 25.
-    assert _pass("2026-12-04 21:50:04", 0, deadline=deadline).served == 55
+    # 601 s left: 1 s of clock past the margin affords 0 requests at 40/min.
+    assert _pass("2026-12-04 21:50:04", 0, deadline=deadline).served == 0
+    # 665 s left: 65 s affords int(43.3) = 43, so A 30 and B capped at 13.
+    assert _pass("2026-12-04 21:49:00", 0, deadline=deadline).served == 43
+    # 785 s left: 185 s affords 123, more than the room: 30 + 25.
+    assert _pass("2026-12-04 21:47:00", 0, deadline=deadline).served == 55
 
 
 def test_a_night_whose_loop_stopped_on_the_deadline_serves_nothing(prod):
@@ -817,7 +828,7 @@ def test_a_night_whose_loop_stopped_on_the_deadline_serves_nothing(prod):
     assert night["pass_blocked_by"] == "batch deadline reached"
     assert all(side["served"] == 0 for r in night["replay"].values() for side in r.values())
     assert report["summary"]["nights_pass_blocked"] == ["2026-12-04"]
-    assert report["summary"]["active_nights"] == 1
+    assert report["summary"]["active_nights_not_cap_ended"] == 1
 
 
 def test_the_lower_end_moves_past_any_ledger_row_stamped_before_the_bound(prod):
@@ -842,9 +853,9 @@ def test_a_wrong_log_zone_leaves_every_night_out_and_exits_1(prod):
     """S5: read in Los Angeles time, a UTC log is 8 h off its own window starts."""
     report = _run(prod, "--log-tz", "America/Los_Angeles", expect=1)
     night = _night(report, "2026-12-04")
-    assert night["clock_check_mismatches"] == 2
-    assert night["left_out_for"][0].startswith("clock: 2 deferral(s)")
-    assert report["summary"]["clock_check_mismatches"] == 2
+    assert night["clock_check_mismatches"] == 3  # the fill's deferral too
+    assert night["left_out_for"][0].startswith("clock: 3 deferral(s)")
+    assert report["summary"]["clock_check_mismatches"] == 3
     assert report["summary"]["waits"]["0"]["served_at_upper_bound"] == 0
     assert report["log_tz"] == "America/Los_Angeles"
 
@@ -1019,7 +1030,8 @@ def test_a_need_under_the_floor_waits_for_a_launchable_room():
 
 def test_the_pass_end_never_moves_backwards():
     """First sweep at 10:59:59 spends 40 (1 min, to 11:00:59); r3 frees at
-    11:00:01 and B's 20 ends at 11:00:31. The pass ends at the later."""
+    11:00:01, while A is still spending, so B's 20 starts at 11:00:59 and the
+    pass ends 30 s later, at 11:01:29 (review 2, SF2)."""
     result = replay.replay_pass(
         replay.Ledger(LEDGER_ROWS),
         [replay.Entry("a", "mapillary", 40), replay.Entry("b", "mapillary", 20)],
@@ -1032,7 +1044,7 @@ def test_the_pass_end_never_moves_backwards():
         deadline_at=utc("2026-12-04 22:00:00"),
     )
     assert result.wake_at == utc("2026-12-04 11:00:01") and result.second_sweep == 20
-    assert result.pass_end_at == utc("2026-12-04 11:00:59")
+    assert result.pass_end_at == utc("2026-12-04 11:01:29")
 
 
 def test_a_non_resumable_entry_launches_only_when_its_whole_need_fits():
@@ -1078,7 +1090,8 @@ def test_held_and_cap_nights_are_counted_consistently():
             _summary_night("2026-12-04", served=50, ended_on_cap=True),
         ]
     )
-    assert s["active_nights"] == 2 and s["pool_summed_over_active_nights"] == 200
+    assert s["active_nights_not_cap_ended"] == 2
+    assert s["pool_summed_over_active_nights_not_cap_ended"] == 200
     assert s["waits"]["0"]["share_of_pool_upper_bound"] == 0.5
     assert s["nights_held"] == ["2026-12-02", "2026-12-03"]
     assert s["cap_nights"]["waits"]["0"]["served_at_upper_bound"] == 50
@@ -1127,3 +1140,168 @@ def test_an_assess_city_run_between_nights_is_not_tonights():
     ev = replay.night_events(seg, UTC)
     assert [d.city for d in ev.pool_deferrals] == ["city-a", "city-b"]
     assert ev.deferral_lines == ev.done_line_pool_deferred == 3
+
+
+# ── review 2 of PR #498 ─────────────────────────────────────────────────────
+
+FILL_BACKLOG = (
+    "city-k [mapillary]: due and not attempted, but its census needs ~900 requests and "
+    "the night's remainder affords 40; it does not hold the fill"
+)  # scheduler._fill_backlog's f-string
+
+
+def _with_fill_backlog(lines):
+    """``_fill_backlog``'s line at 10:44:59, ahead of the fixture's Fill: line:
+    with no reserve and no resumer it is the fill's first line."""
+    at = next(i for i, ln in enumerate(lines) if FILL in ln)
+    return [*lines[:at], line("2026-12-04 10:44:59,000", FILL_BACKLOG), *lines[at:]]
+
+
+def test_the_fills_backlog_line_bounds_the_retry_and_is_never_its_last_line():
+    """SF1: read as a retry line it was the lower stamp (10:44:59, after the
+    retry's real end); it is the fill's, so it is the upper bound instead."""
+    ev = replay.night_events(_with_fill_backlog(night_1204()), UTC)
+    assert ev.retry_end.lower_at == utc("2026-12-04 10:30:00")
+    assert ev.retry_end.upper_at == utc("2026-12-04 10:44:59")
+    assert ev.retry_end.upper_from == "Fill backlog"
+    assert ev.fill_ran
+
+
+def test_the_fills_backlog_line_leaves_wait_0_at_its_lower_end_unserved(prod):
+    """SF1 end to end: lower end 10:30 (room 2) serves 0 at no wait, the upper
+    bound 10:44:59 (r3 + r4 + t1 = 58, room 42) serves 42. It read 42 / 42."""
+    _write_log(prod, _with_fill_backlog(night_1203() + night_1204(prod["a"], prod["b"])))
+    night = _night(_run(prod), "2026-12-04")
+    wait0 = night["replay"]["0"]
+    assert (wait0["at_lower_bound"]["served"], wait0["at_upper_bound"]["served"]) == (0, 42)
+
+
+def test_a_night_hands_its_own_deadline_to_the_pass(prod):
+    """SF3: max_batch_hours 0.75 puts the deadline at 10:45:05. The upper end
+    (10:45) is inside the last 600 s: 0. The lower end (10:30) has room 2; a
+    wait's latest is 10:45:05 - 600 s - 100 / 40 min = 10:32:35, so it wakes at
+    r2 (10:30:01, room 42) and A takes 42."""
+    prod["cfg"].write_text(
+        prod["cfg"].read_text().replace("max_batch_hours = 12", "max_batch_hours = 0.75")
+    )
+    night = _night(_run(prod), "2026-12-04")
+    served = {
+        w: (r["at_lower_bound"]["served"], r["at_upper_bound"]["served"])
+        for w, r in night["replay"].items()
+    }
+    assert served == {"0": (0, 0), "60": (42, 0), "120": (42, 0), "240": (42, 0)}
+
+
+@pytest.mark.parametrize(
+    "stop",
+    [
+        "batch deadline reached (12 h); 40 due cities not attempted",
+        _STOP_REASON_SIGTERM,
+        _STOP_REASON_ERROR,
+        # Combined: the Done: line's copy is cut at the first ")" by the night
+        # report's parser, so only the Stopped early: line reads the second half.
+        "city cap reached (80); batch deadline reached (12 h) during the end-of-night retry; "
+        "1 stranded walk(s) not retried",
+    ],
+)
+def test_every_loop_stop_that_ends_the_night_blocks_the_pass(prod, stop):
+    """SF3: each stop the pass sits behind, read from the Stopped early: line."""
+    lines = [
+        ln
+        for ln in night_1204(prod["a"], prod["b"], stopped=f"; stopped early ({stop})")
+        if FILL not in ln and "city-f" not in ln
+    ]
+    lines = [ln.replace("; 3 deferred for", "; 2 deferred for") for ln in lines]
+    lines.insert(-1, line("2026-12-04 10:59:00,000", f"Stopped early: {stop}"))
+    _write_log(prod, lines)
+    night = _night(_run(prod, "--until", "2026-12-04"), "2026-12-04")
+    assert night["pass_blocked_by"] is not None
+    assert night["stop_reason"] == stop
+    assert all(side["served"] == 0 for r in night["replay"].values() for side in r.values())
+
+
+def test_a_sigterm_the_fill_took_does_not_block_the_pass(prod):
+    """The fill runs only behind a loop that ended on its own; a SIGTERM it took
+    later stopped nothing the pass sat behind."""
+    stop = _STOP_REASON_SIGTERM
+    lines = night_1204(prod["a"], prod["b"], stopped=f"; stopped early ({stop})")
+    lines.insert(-1, line("2026-12-04 10:59:00,000", f"Stopped early: {stop}"))
+    _write_log(prod, lines)
+    night = _night(_run(prod, "--until", "2026-12-04"), "2026-12-04")
+    assert night["pass_blocked_by"] is None
+    assert night["replay"]["0"]["at_upper_bound"]["served"] == 42
+
+
+def test_the_two_pool_share_denominators_differ():
+    """SF4: one night served 10 of 100 with deferrals, one deferred nothing:
+    10 / 200 over active nights, 10 / 100 over deferral nights."""
+    s = replay._summary(
+        [_summary_night("2026-12-01"), _summary_night("2026-12-02", deferred=False)]
+    )
+    row = s["waits"]["0"]
+    assert row["share_of_pool_upper_bound"] == 0.05
+    assert row["share_of_pool_upper_bound_deferral_nights"] == 0.1
+
+
+def test_the_replays_lower_end_is_the_logs_lower_stamp(prod):
+    """SF4: the ledger's last row tonight is t1 at 10:05, earlier than city-e's
+    10:30 line, so the lower end is the log's stamp."""
+    night = _night(_run(prod), "2026-12-04")
+    assert night["replay"]["0"]["at_lower_bound"]["end_at"] == "2026-12-04T10:30:00+00:00"
+
+
+def test_a_throttled_tile_cdn_latches_the_night_too(prod):
+    path = prod["log_dir"] / "streetscape_scheduler.log"
+    path.write_text(
+        path.read_text().replace(
+            f"; 3 deferred for the rolling-24h budget of {LABEL}",
+            f"; 3 deferred for the rolling-24h budget of {LABEL}; {LABEL} THROTTLED",
+        )
+    )
+    report = _run(prod)
+    assert _night(report, "2026-12-04")["tile_cdn_latched"] is True
+    assert report["summary"]["nights_latched"] == ["2026-12-04"]
+
+
+def test_the_fills_own_retry_is_not_the_due_phases():
+    """The fill logs the same retry start line after its Fill: line."""
+    lines = night_1204()
+    lines.insert(-1, line("2026-12-04 10:55:00,000", RETRY.replace("of 1 ", "of 4 ")))
+    ev = replay.night_events(lines, UTC)
+    assert ev.retry_walks == 1
+    assert ev.loop_end.upper_at == utc("2026-12-04 10:25:00")
+
+
+@pytest.mark.parametrize("held", [27, 29])
+def test_a_ledger_holding_less_or_more_than_quoted_is_a_mismatch(prod, held):
+    prod["conn"].execute("UPDATE host_usage SET requests = ? WHERE requests = 28", (held,))
+    prod["conn"].commit()
+    assert _night(_run(prod, expect=1), "2026-12-04")["ledger_check_mismatches"] == 2
+
+
+def test_a_wake_whose_sweep_launches_nothing_is_no_wake():
+    """A 30-minute wait reaches only r2 (10:30:01, room 42 >= the floor), and a
+    non-resumable 50 does not fit it: nothing launched, so no wait is reported."""
+    entry = replay.Entry("a", "mapillary_streets", 50, resumable=False)
+    result = _pass("2026-12-04 10:25:00", 30, entries=[entry])
+    assert (result.served, result.wake_at, result.waited_min) == (0, None, None)
+
+
+def test_the_tz_variable_names_the_local_zone(monkeypatch):
+    import time
+
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    try:
+        assert replay._resolved_zone(None) == "local (UTC, UTC+0000)"
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_cap_night_figures_are_labelled_as_cap_nights(prod, capsys):
+    _run(prod)
+    out = capsys.readouterr().out
+    cap_part = out.split("City-cap nights (1:")[1]
+    assert "share of the pool over cap nights" in cap_part
+    assert "over active nights" not in cap_part.split("Retention:")[0]
