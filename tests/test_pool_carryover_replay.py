@@ -1111,3 +1111,19 @@ def test_the_caveats_are_printed_with_the_figures(prod, capsys):
     assert "under-state the wait" in report["independence_note"]
     out = capsys.readouterr().out
     assert report["independence_note"] in out and replay.CAP_NOTE in out
+
+
+def test_an_assess_city_run_between_nights_is_not_tonights():
+    """Every subcommand logs to the scheduler log (``main`` calls
+    ``setup_logging``), and ``assess-city`` launches through
+    ``_run_city_channels`` with no ``cities due on`` line: its pool deferral
+    lands in the NEXT nightly's segment, ahead of its start line."""
+    hand = line(
+        "2026-12-03 20:00:00,000",
+        resumable_deferral("city-q", "mapillary", 3, 97, 100, "2026-12-02 20:00"),
+    )
+    _, seg = replay.nightly_segments([*night_1203(), hand, *night_1204()])["2026-12-04"]
+    assert hand in seg, "the fixture no longer puts the hand run inside 12-04's segment"
+    ev = replay.night_events(seg, UTC)
+    assert [d.city for d in ev.pool_deferrals] == ["city-a", "city-b"]
+    assert ev.deferral_lines == ev.done_line_pool_deferred == 3
