@@ -198,7 +198,8 @@ timer_watchdog_max_age_h = 48
 #   2. Issue #256 landed — resume for the Mapillary tile census — so a stop that
 #      kills N children no longer re-spends a whole census into the per-IP
 #      ceiling (3,500/day paired, 5,250 un-paired from 2026-09-05; since
-#      2026-10-17 the 1,200 rolling-24h host pool binds first, #444).
+#      2026-10-17 the rolling-24h host pool binds first: 1,200, 1,500 since
+#      #444's volume step 1).
 #
 # 2 AND NOT 3 -- a STAGING decision, not a claim that 3 is unusable.
 #
@@ -480,7 +481,8 @@ enabled = true
 # continue at <= 1,200/night with the two rest nights a week -> volume and
 # daily presence are not the inputs. Clean for 3 weeks -> step up <= 25%/week,
 # one knob at a time. Since #444's step 3 there is ONE rest night (Sun), so a
-# Mapillary night needs ~800 x 7/6 = ~930, 78% of the pool -- against
+# Mapillary night needs ~800 x 7/6 = ~930, 78% of the then-1,200 pool (62% of
+# 1,500 since volume step 1) -- against
 # #385's steady state; the backlog is above it now (docs/provider-access.md,
 # "Step 3 first").
 # 1,500 -> 1,750 with #444's volume step 1 (host pool 1,200 -> 1,500). It must
@@ -616,7 +618,7 @@ spacing_m = 15
 # (1,750 since #444's volume step 1) and BOTH are bounded by the rolling-24h
 # [hosts.mapillary_tiles] pool (1,200, then 1,500 at volume step 1), which is
 # the number that binds; this line is left at 1,750 because the pool, not the
-# split, is the guard, and 1,500 is still under it, so it did not move. The even split bought lockstep depletion, which #290
+# split, is the guard, and the 1,500 pool is still under this line's 1,750. The even split bought lockstep depletion, which #290
 # had already ended: a road walk reads the identical tile census as the grid
 # run, but now reuses it rather than re-reading it. Since #290 it REUSES that census
 # rather than re-reading it, so on a paired night this channel spends nothing
@@ -913,7 +915,8 @@ network_type = "drive"
 # It DOES lengthen the longest run of consecutive Mapillary nights from 3
 # (Thu-Sat) to 6 (Mon-Sat), the count at which October's blocks began (H1);
 # a refusal on a Fri/Sat is that signature. Revert to ["Wed", "Sun"] on the
-# first tile-CDN `refused` row.
+# first tile-CDN `refused` row WHILE step 3 is the newest step; once volume
+# step 1 (below) is deployed, a refusal reverts step 1 alone.
 #
 # 1,200 -> 1,500: #444's volume step 1 (docs/provider-access.md, "Volume
 # step 1"), +25% and one knob, with the fill ceiling 600 -> 750 and
@@ -923,7 +926,8 @@ network_type = "drive"
 # the Sunday rest and the 36 h cooldown are unchanged, so each night is longer
 # on the host, by ~7.5 min of fetching at the full pool. At one rest night
 # the ~930/night #385 steady state is 62% of this pool, leaving ~570 a night
-# for the backlog. Revert to 1,200 on the first tile-CDN `refused` row, and
+# for the backlog. Revert this step ALONE (it is the newest; step 3's rest
+# schedule stays) to 1,200 on the first tile-CDN `refused` row, and
 # record 1,500 as the ceiling; any 429/5xx in a week holds step 2 (1,875) a
 # further 15 nights.
 [hosts.mapillary_tiles]

@@ -87,7 +87,7 @@ The status call keeps `Error` and `Traceback` lines, because a filter for the bu
   The scheduler log's `Collecting <city> [<channel>]` and `Collecting streets for <city> [<channel>]` lines name the channel of each launch, and each child writes its full output to `logs/collect_<city_id>_<channel>_<UTC date>.log`.
 - **Can that GSV channel still spend tonight?** `scheduler status` prints `<channel> budget today: <used> / <budget> requests used.` per enabled channel, keyed by UTC date; a GSV channel at its budget launches nothing more tonight.
   On prod both GSV budgets are 35,000,000, sized so that `max_batch_hours`, not the budget, ends the night, so in practice treat any in-flight unfiltered `run-due` as able to collect both GSV keys until it exits.
-- **Per-IP pools:** the same output prints `mapillary_tiles rolling 24 h: <used> / 3,000 requests used.` (`[hosts.mapillary_tiles]`, #385), the pool both Mapillary channels draw from on every scheduler path; read [`provider-access.md`](provider-access.md) before sizing a Mapillary step.
+- **Per-IP pools:** the same output prints `mapillary_tiles rolling 24 h: <used> / <pool> requests used.` (`[hosts.mapillary_tiles]`, #385; 1,500 on prod since #444's volume step 1), the pool both Mapillary channels draw from on every scheduler path; read [`provider-access.md`](provider-access.md) before sizing a Mapillary step.
 
 ### 3. The GSV keys
 

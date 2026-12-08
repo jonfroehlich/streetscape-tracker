@@ -128,7 +128,7 @@ The *combined* per-IP load has therefore been running at 755–2,260/day (six-ni
 That is accepted rather than overlooked, on the ground that block 3 (1,938/day, against 3,190 and 3,292 spent clean on 08-23 and 08-24) falsified daily volume and every accumulation window from 1 to 8 days (#286).
 It is **not** accepted on the ground that volume is safe — nothing about this host's behaviour is known safe, and the even split #241 chose still matters on exactly the nights that reach 5,250.
 The structurally correct fix is a single per-IP pool both channels draw from, which is a scheduler change rather than a config edit and is deliberately not attempted here; until it exists, the sum above is the number to quote, never the grid channel's 3,500 alone.
-**#385 has since built that pool** (after block 4, below): both channels now also draw from one rolling-24h tile-CDN budget, so the un-paired 5,250 is no longer reachable inside 24 h while it is set at 3,000.
+**#385 has since built that pool** (after block 4, below): both channels now also draw from one rolling-24h tile-CDN budget, so the un-paired 5,250 was no longer reachable inside 24 h while it was set at 3,000 (then).
 
 **Deliberately timed after the jitter window closed.** The #292 restart is a pre-registered test whose read-out condition is "clean through ~2026-09-09", and raising volume inside that window would have handed a fourth block two candidate causes where the design went to real trouble to leave exactly one.
 The cost of waiting was the two skipped cities above.
@@ -788,7 +788,7 @@ On 2026-11-26 the report read 13 of 13 active nights at the design point, 0 refu
 **Deploy only once `scripts/mapillary_night_report.py --since 2026-11-09` reads `criterion met: yes`**, which it did after the 11-28 night.
 **Deployed 2026-11-30 at about 12:30 PST**, after that day's `run-due` had finished: prod fast-forwarded from `7730a5e` to `87d7aed`, which also carried [#479](https://github.com/jonfroehlich/streetscape-tracker/pull/479), [#480](https://github.com/jonfroehlich/streetscape-tracker/pull/480) and [#481](https://github.com/jonfroehlich/streetscape-tracker/pull/481), and a `run-due --dry-run` afterwards exited 0 (20:30 UTC, so a read-out whose window includes 11-30 will list it as a hand run).
 The 11-30 night ran under the old config, but Monday was never a rest night, so step 3 changes nothing about it; it was an active Mapillary night (tile CDN 10:09–11:42 UTC in its `Done:` line).
-**Step 3's first night is 2026-12-01**, the first nightly `run-due` under the new config, so volume step 1's 15 design nights are read with `--since 2026-12-01`, as long as the pool still binds; if step 3's first nights serve below the design volume, the choice reverts to the Maintainer, as on 11-29.
+**Step 3's first night is 2026-12-01**, the first nightly `run-due` under the new config, so volume step 1's gate (at least 15 active nights, at least 4 of every 5 at the design point) is read with `--since 2026-12-01`, as long as the pool still binds; if step 3's first nights serve below the design volume, the choice reverts to the Maintainer, as on 11-29.
 The first un-rested Wednesday is 2026-12-02, and Mon 11-30..Sat 12-05 is the first six-night run step 3 allows, so **Fri 12-04 and Sat 12-05 are the first nights the H1 signature can appear on**.
 Because `config/scheduler.makelab1.toml` is tracked, a config change reaches prod with whatever deploy comes next, so #485 was merged on 2026-11-29, only after the criterion was met.
 
@@ -801,8 +801,8 @@ No forum thread between 10-27 and 11-26 is about tile limits, IP blocks or login
 "Inconsistent API error states" (10-28) is about the Graph API's `ids=` batching, and the "Maps 2.0" thread is about map layers, not the tile API.
 
 **Revert triggers:** the first two above are unchanged; the third is spent by this step, and the falsifier below replaces it.
-A tile-CDN `refused` row puts `rest_weekdays` back to `["Wed", "Sun"]` in the next PR, and six consecutive active nights become the recorded ceiling.
-Volume steps 1 and 2 stay where they were: step 1 needs 15 design nights after this step, and step 2 needs 15 after step 1, and they never share a step with it.
+A tile-CDN `refused` row puts `rest_weekdays` back to `["Wed", "Sun"]` in the next PR, and six consecutive active nights become the recorded ceiling, **while this is the newest step**; once volume step 1 is deployed, a refusal reverts that step alone (the staged schedule's "revert the newest step", and "Volume step 1" below).
+Volume steps 1 and 2 stay where they were: step 1 needs the criterion (at least 15 active nights, at least 4 of every 5 at the design point) over the nights after this step, and step 2 the same after step 1, and they never share a step with it.
 **Falsifier for this step:** if the weekly mean of the per-night pool deferrals keeps rising across three weeks at six nights, the extra night was not enough, and the next move is step 1.
 Compare weekly means, not first and last nights: dropping the Wednesday rest removes one post-rest night a week, the highest-deferral kind (11-26 read 273), so a single night can fall mechanically.
 Enrolments will not stand still in that window either: Duluth and the 25-place European tranche are registered disabled and are expected to be enabled night by night.
@@ -863,13 +863,17 @@ Until it is fixed, the criterion still counts such a night as off the design poi
 - The forum's latest threads, back to 2026-11-23 by last activity, carry nothing about tile limits, IP blocks, login redirects or 429s.
   Two concern the Graph API for new apps (10767, 10866), not the tile API.
 
+**Deploying it.**
+As with step 3, fast-forward prod only after that day's `run-due` has finished, never mid-night, so no night runs under two pools, then run `run-due --dry-run` and check that it prints `mapillary_tiles rolling 24 h: <used> / 1,500`.
+
 **Reading the step.**
 Record step 1's first night here when it is deployed, and read step 2's gate (at least 15 active nights, at least 4 of every 5 at the design point) with `--since` that date.
 The script takes the pool from the config it is given, so a window that spans the deploy would judge nights served under 1,200 against a 1,125 design point.
 
 **Revert triggers** (unchanged in kind from the staged schedule above):
 
-- a tile-CDN `refused` row → revert the whole step (pool 1,200, fill ceiling 600, `[providers.mapillary]` 1,500) in the next PR, and record 1,500 here as the ceiling;
+- a tile-CDN `refused` row → revert the whole step (pool 1,200, fill ceiling 600, `[providers.mapillary]` 1,500) in the next PR, and record 1,500 here as the ceiling.
+  Once this step is deployed it is the newest step, so it reverts **alone**, per the staged schedule's "revert the newest step": step 3's own trigger (`rest_weekdays` back to `["Wed", "Sun"]`) no longer fires on the same row;
 - any 429 or 5xx in a week's summed tile statuses → hold step 2 a further 15 nights.
 
 Step 2 (pool 1,875, fill ceiling 940) needs the same criterion over the nights since this step's first, and it moves both channel budgets, since 1,875 exceeds the walk channel's 1,750.
