@@ -1572,6 +1572,23 @@ def test_required_mode_exits_91_with_no_census_even_over_budget(tmp_path, monkey
     assert _walk_spend(data_dir) == 500, "nothing charged beyond what was already there"
 
 
+def test_required_mode_with_no_census_asks_overpass_nothing_either(tmp_path, monkeypatch):
+    """A hand run of `--require-cached-census` on a COLD network: with no
+    census to reuse there is no walk to write, so the street network must not
+    be fetched either (Overpass meters by IP). The scheduler only pulls walks
+    on a frozen network; this pins the hand path (review 1 nit)."""
+    data_dir, _calls = _setup(tmp_path, monkeypatch, [], stub_fetch=False)
+    fetched = []
+    monkeypatch.setattr(collect, "fetch_street_edges", lambda *a, **k: fetched.append(a) or [])
+    served = _recording_tiles(monkeypatch)
+
+    rc = collect.run_collect(_args(data_dir, **{"require-cached-census": True}))
+
+    assert rc == NOT_CACHED_EXIT
+    assert fetched == [], "the network was fetched before the census check"
+    assert served == []
+
+
 def test_required_mode_exits_91_when_the_loader_refuses_a_marker_the_probe_accepts(
     tmp_path, monkeypatch, caplog
 ):

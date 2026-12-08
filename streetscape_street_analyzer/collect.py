@@ -380,6 +380,30 @@ def run_collect(args: argparse.Namespace) -> int:
             date.fromisoformat(args.run_date) if args.run_date else clock.snapshot_date_today()
         )
 
+        # The cheap half of required mode (issue #496), and deliberately BEFORE
+        # both the network fetch and the budget pre-flight below. Before the
+        # fetch, because with no census there is no walk to write, so a cold
+        # network must not cost an Overpass query either (a hand run; the
+        # scheduler pulls walks only on a frozen network). Before the
+        # pre-flight, because a pulled walk's channel has often spent its daily
+        # budget already, and with no census that arithmetic would price the
+        # fetch at full and refuse it with exit 1 -- a recorded
+        # consecutive_failure on a channel that was not even due. No marker
+        # means nothing to reuse, so answer 91 here, having asked nothing.
+        # --estimate is left to report as it always has.
+        if (
+            args.require_cached_census
+            and not args.estimate
+            and _cached_census_marker(city, provider, args) is None
+        ):
+            logger.info(
+                "%s: no cached %s census for this city and bbox, and "
+                "--require-cached-census forbids fetching one; asked the provider nothing",
+                city.display_name,
+                provider,
+            )
+            return CENSUS_NOT_CACHED_EXIT_CODE
+
         # Frozen network → edges (registers the #103 network row via conn).
         # A cached network costs nothing; a cold one goes to Overpass, which
         # meters by IP — so a busy or blocked host exits with that host's code
@@ -507,21 +531,6 @@ def run_collect(args: argparse.Namespace) -> int:
             # end in 91 rather than a crawl.
             required=args.require_cached_census,
         )
-        # The cheap half of required mode (issue #496), and deliberately BEFORE
-        # the budget pre-flight below: a pulled walk's channel has often spent
-        # its daily budget already, and with no census that arithmetic would
-        # price the fetch at full and refuse it with exit 1 -- a recorded
-        # consecutive_failure on a channel that was not even due. No marker
-        # means nothing to reuse, so answer 91 here, having asked nothing.
-        if args.require_cached_census and _cached_census_marker(city, provider, args) is None:
-            logger.info(
-                "%s: no cached %s census for this city and bbox, and "
-                "--require-cached-census forbids fetching one; asked the provider nothing",
-                city.display_name,
-                provider,
-            )
-            return CENSUS_NOT_CACHED_EXIT_CODE
-
         # The provider and network-type tokens are what keep same-night walks
         # apart. EVERY provider walks the same deterministic sample points and
         # the scheduler runs them on one run_date -- there are four of them now,

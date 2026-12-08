@@ -49,7 +49,8 @@ class CensusNotCachedError(DownloadError):
     """A required-cache consumer found no usable census entry (issue #496).
 
     Raised before the first request and before the consumer's checkpoint is
-    opened, so it costs nothing and leaves nothing behind. The road-walk
+    opened, so it costs no request and creates no checkpoint (what the reuse
+    block already moved stays moved; see ``checkpointing.refuse_uncached``). The road-walk
     collector maps it to :data:`CENSUS_NOT_CACHED_EXIT_CODE`. A DownloadError so
     every generic handler of the family still catches it, but never a
     ``HostUnavailableError``: nothing about the host is implied.

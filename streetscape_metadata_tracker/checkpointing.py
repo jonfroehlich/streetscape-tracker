@@ -574,8 +574,12 @@ def refuse_uncached(census_cache: CensusCache | None, city_name: str) -> None:
     THE ONE CHECK every census fetch makes on the fall-through of its reuse
     block -- reached only when the cache gave no usable entry (none, refused by
     the loader, or yielded to a newer checkpoint of this crawl's own) -- and
-    before it opens its checkpoint, so a refusal costs zero requests and leaves
-    no checkpoint directory a later night would mistake for progress. One
+    before it opens its checkpoint, so a refusal costs zero requests and
+    CREATES no checkpoint directory. It does not undo what the reuse block
+    already did: a newer checkpoint of this crawl's own stays where it was, and
+    this crawl's own entry with failed work has already been handed back to the
+    checkpoint path by ``reconcile_cache_hit`` (the scheduler declines that
+    case before launch, as "own census has holes"). One
     function rather than three inline raises so the three providers word the
     refusal, and decide it, identically.
     """
