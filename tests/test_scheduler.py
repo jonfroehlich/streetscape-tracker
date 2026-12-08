@@ -1364,9 +1364,10 @@ def test_makelab1_production_config_is_wired():
     # loosely: this is the sort of number that drifts upwards one "just a bit
     # more" at a time, and the whole point is that a change to it is a
     # decision someone made on purpose. Both exact pins live once, earlier
-    # in this test (3,500 -> 1,500 on 2026-10-17, #444 Stage 1; 1,500 -> 1,750
-    # at #444's volume step 1, to stay strictly above the pool); this block
-    # reads the same values and pins what they must satisfy together.
+    # in this test (the grid channel: 3,500 -> 1,500 on 2026-10-17, #444
+    # Stage 1, then 1,500 -> 1,750 at #444's volume step 1, to stay strictly
+    # above the pool; the walk channel has stayed at 1,750); this block reads
+    # the same values and pins what they must satisfy together.
     mly = cfg.providers["mapillary"].daily_request_budget
     mly_streets = cfg.providers["mapillary_streets"].daily_request_budget
     # The sum is still the figure that matters, because the block is per IP and
