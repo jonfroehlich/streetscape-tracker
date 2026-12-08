@@ -35,6 +35,11 @@ PER PAIR (every census grid channel and its walk, from the scheduler's
 
 - ``unpaired``: grid and walk on different dates; split ``grid_newer`` /
   ``walk_newer`` and bucketed by gap (1-6, 7-29, 30-59, >= 60 days).
+- ``unpaired_walk_not_member_now``: of the un-paired, how many have a walk
+  channel the city is NOT a member of today (``schedule_state.member``, or the
+  channel default). The pull-in never pulls those, so they stay un-paired.
+  Reported beside the count, never subtracted from it: membership has no
+  dated series, so filtering on it would move a past reading.
 - ``grid_on_gsv_date`` / ``walk_on_gsv_streets_date``: of the un-paired, how
   many have the grid on the city's latest gsv run date, and the walk on its
   latest gsv walk date. The pull-in moves the walk to the grid's date, so the
@@ -130,6 +135,21 @@ def _paid_prices(conn, provider: str, as_of: str) -> dict[str, tuple[int, bool]]
     return prices
 
 
+def _not_members_now(conn, walk: str) -> set[str]:
+    """Cities whose effective membership of ``walk`` is False today."""
+    from streetscape_metadata_tracker.scheduler import CHANNEL_DEFAULT_MEMBERSHIP
+
+    default = CHANNEL_DEFAULT_MEMBERSHIP[walk]
+    explicit = dict(
+        conn.execute(
+            "SELECT city_id, member FROM schedule_state WHERE provider = ? AND member IS NOT NULL",
+            (walk,),
+        ).fetchall()
+    )
+    cities = [r[0] for r in conn.execute("SELECT city_id FROM cities WHERE enabled = 1")]
+    return {c for c in cities if not (bool(explicit[c]) if c in explicit else default)}
+
+
 def _stats(values: list[int]) -> dict:
     """n, total, mean, median and p90 (the shared linear-interpolation
     percentile, ``scripts/experiment_stats.py``), plus the full ``describe``
@@ -197,9 +217,10 @@ def pair_report(
     walk_d = _latest_walks(conn, grid, as_of)
     both = sorted(set(grid_d) & set(walk_d))
     prices = _paid_prices(conn, grid, as_of)
+    not_members = _not_members_now(conn, walk)
 
     buckets = {label: 0 for label, _lo, _hi in GAP_BUCKETS}
-    unpaired = grid_newer = walk_newer = on_gsv = on_gsv_streets = 0
+    unpaired = grid_newer = walk_newer = on_gsv = on_gsv_streets = not_member = 0
     priced: list[int] = []
     unpriced = unmeasured = 0
     for city_id in both:
@@ -207,6 +228,7 @@ def pair_report(
         if g == w:
             continue
         unpaired += 1
+        not_member += city_id in not_members
         if g > w:
             grid_newer += 1
         else:
@@ -236,6 +258,7 @@ def pair_report(
         "unpaired": unpaired,
         "grid_newer": grid_newer,
         "walk_newer": walk_newer,
+        "unpaired_walk_not_member_now": not_member,
         "gap_days": buckets,
         "grid_on_gsv_date": on_gsv,
         "walk_on_gsv_streets_date": on_gsv_streets,
@@ -284,7 +307,8 @@ def render(report: dict) -> str:
         out += [
             "",
             f"{grid} / {p['walk_channel']}: {p['unpaired']:,} of {p['cities_with_both']:,} "
-            f"cities un-paired ({p['grid_newer']:,} grid newer, {p['walk_newer']:,} walk newer)",
+            f"cities un-paired ({p['grid_newer']:,} grid newer, {p['walk_newer']:,} walk newer; "
+            f"{p['unpaired_walk_not_member_now']:,} whose walk is not a member today)",
             f"  gaps: {buckets}",
             f"  of the un-paired: grid on the gsv date {p['grid_on_gsv_date']:,}, walk on the "
             f"gsv walk date {p['walk_on_gsv_streets_date']:,}",

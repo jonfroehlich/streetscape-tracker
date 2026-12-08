@@ -278,6 +278,27 @@ def test_a_pre_v14_row_with_a_count_prices_and_is_reported_apart(prod, tmp_path,
     assert "1 from pre-v14 rows" in capsys.readouterr().out
 
 
+def test_un_paired_cities_whose_walk_is_no_longer_a_member_are_counted_apart(prod):
+    """Review 1 nit: the pull-in never pulls a walk that is not a member, so
+    such a city stays un-paired for good. Membership is CURRENT state (no dated
+    series), so it is reported beside the count rather than filtering it -- a
+    past --as-of reading must not move when membership changes."""
+    conn = prod["conn"]
+    a = _register(conn, "Removed")
+    _run(conn, a, "mapillary", "2026-12-01", requests=10)
+    _walk(conn, a, "mapillary", "2026-10-01")
+    db.set_channel_membership(conn, a, "mapillary_streets", False, cycle_days=90)
+    b = _register(conn, "Member")
+    _run(conn, b, "mapillary", "2026-12-01", requests=10)
+    _walk(conn, b, "mapillary", "2026-10-01")
+    conn.commit()
+
+    pair = report.build_report(conn, AS_OF)["pairs"]["mapillary"]
+
+    assert pair["unpaired"] == 2
+    assert pair["unpaired_walk_not_member_now"] == 1
+
+
 def test_gsv_alignment_is_reported_for_both_halves(prod):
     """Among un-paired cities: how many have the grid on the city's gsv date,
     and how many have the walk on its gsv_streets date (decision 3)."""

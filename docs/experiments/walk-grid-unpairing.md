@@ -45,11 +45,11 @@ The script opens the catalog read-only and refuses any schema version but its ow
 
 ## Results
 
-| Pair | Cities with both | Un-paired | Grid newer / walk newer | 1–6 / 7–29 / 30–59 / ≥ 60 d | Grid on gsv date | Walk on gsv walk date |
-|---|---|---|---|---|---|---|
-| mapillary | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
-| kartaview | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
-| panoramax | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
+| Pair | Cities with both | Un-paired | Of which walk not a member now | Grid newer / walk newer | 1–6 / 7–29 / 30–59 / ≥ 60 d | Grid on gsv date | Walk on gsv walk date |
+|---|---|---|---|---|---|---|---|
+| mapillary | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
+| kartaview | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
+| panoramax | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
 
 | Pair | Priced n (gap ≥ 7 d) | Of which pre-v14 rows | Total | Mean | Median | p90 | No paid run |
 |---|---|---|---|---|---|---|---|
@@ -70,7 +70,8 @@ The walk pull-in (#496) re-pairs a not-due census walk with its grid run on the 
 - **The price is the last census paid, not the next one.** A city's imagery, grid and pacing can change by its next cycle.
 - **The price undercounts a city that never paid**: one whose every grid run reused its walk's census has no paid run and is counted under "No paid run", not priced.
 - **Per cycle, not per night.** A duplicate is paid once per cycle per city, when the later clock falls due.
-- **Membership is not read.** A city counts when both clocks exist, so an opt-in walk never enrolled is absent, while one enrolled once and removed since still counts, though the pull-in will never pull it.
+- **Membership does not filter the counts.** A city counts when both clocks exist, so an opt-in walk never enrolled is absent, while one enrolled once and removed since still counts, though the pull-in will never pull it.
+  Those are reported beside the count as `unpaired_walk_not_member_now`, never subtracted: membership is current state with no dated series, so filtering on it would move a past reading.
 
 ## Re-running it
 
