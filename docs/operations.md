@@ -979,7 +979,7 @@ Never enable for a night whose UTC snapshot date is a Mapillary rest day (`[host
 
 **6. Pricing, and the nights.**
 With the fits, one collection of all 25 is 1,951,348 GSV grid points and 368 Mapillary z14 tiles; the Mapillary walks are free on a paired night (#290).
-Mapillary is priced against the **1,200-tile rolling-24 h pool** (`[hosts.mapillary_tiles]`, #444 Stage 1), which also has to hold that night's due Mapillary demand (a mean of about 570 over the five active nights after Stage 1 deployed, `provider-access.md`).
+Mapillary is priced against the **1,500-tile rolling-24 h pool** (`[hosts.mapillary_tiles]`, 1,200 at #444 Stage 1, 1,500 since its volume step 1), which also has to hold that night's due Mapillary demand (a mean of about 570 over the five active nights after Stage 1 deployed, `provider-access.md`).
 The whole tranche would fit one night; it is split in two, alternating in GSV order, so a block lands on half of it:
 
 | Night | Cities | GSV points (h at 48k/min) | Mapillary tiles | KartaView requests (h at 16/min) | Panoramax tiles (min at 60/min) |

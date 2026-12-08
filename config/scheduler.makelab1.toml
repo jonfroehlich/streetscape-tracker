@@ -150,7 +150,10 @@ fill_min_days = 30
 # due night leaves, and mostly stops on this host. The other channels' fill is
 # unchanged; a fill city is admitted whole or not at all, so a Mapillary-member
 # city that does not fit this room is declined, not run without Mapillary.
-fill_host_ceilings = { mapillary_tiles = 600 }
+# 600 -> 750 with the host budget 1,200 -> 1,500 (#444's volume step 1, one
+# number's two faces, docs/provider-access.md "Volume step 1"): the fill keeps
+# half the pool, as at Stage 1.
+fill_host_ceilings = { mapillary_tiles = 750 }
 # The cron timer-watchdog (issue #369) writes logs/timer_watchdog_status.json on
 # every run; backup-status goes unhealthy (and its noon timer alerts) when that
 # heartbeat is missing or older than this. The two watchdogs cover each other:
@@ -480,7 +483,12 @@ enabled = true
 # Mapillary night needs ~800 x 7/6 = ~930, 78% of the pool -- against
 # #385's steady state; the backlog is above it now (docs/provider-access.md,
 # "Step 3 first").
-daily_request_budget = 1500
+# 1,500 -> 1,750 with #444's volume step 1 (host pool 1,200 -> 1,500). It must
+# sit STRICTLY above the pool, not at it: on a tie `_combine_remainder` names
+# this channel budget as the governing term rather than the pool, and the pool
+# is the guard. 1,750 matches [providers.mapillary_streets], so an un-paired
+# night's channel sum is 3,500, both above a pool that binds first.
+daily_request_budget = 1750
 # Client-side tile pacing (issue #198). Shared per-IP with mapillary_streets
 # below and with any manual run on this host — the host lock (#208) is what
 # makes this figure the real one rather than a per-process wish.
@@ -607,7 +615,8 @@ spacing_m = 15
 # [providers.mapillary]. Since 2026-10-17 (#444) [providers.mapillary] is 1,500
 # and BOTH are bounded by the 1,200 rolling-24h [hosts.mapillary_tiles] pool,
 # which is now the number that binds; this line is left at 1,750 because the
-# pool, not the split, is the guard. The even split bought lockstep depletion, which #290
+# pool, not the split, is the guard (1,500 since #444's volume step 1, still
+# under this line, which therefore did not move). The even split bought lockstep depletion, which #290
 # had already ended: a road walk reads the identical tile census as the grid
 # run, but now reuses it rather than re-reading it. Since #290 it REUSES that census
 # rather than re-reading it, so on a paired night this channel spends nothing
@@ -905,8 +914,20 @@ network_type = "drive"
 # (Thu-Sat) to 6 (Mon-Sat), the count at which October's blocks began (H1);
 # a refusal on a Fri/Sat is that signature. Revert to ["Wed", "Sun"] on the
 # first tile-CDN `refused` row.
+#
+# 1,200 -> 1,500: #444's volume step 1 (docs/provider-access.md, "Volume
+# step 1"), +25% and one knob, with the fill ceiling 600 -> 750 and
+# [providers.mapillary] 1,500 -> 1,750 so this pool stays the binding term.
+# Taken only once `scripts/mapillary_night_report.py --since 2026-12-01`
+# (step 3's first night) read `criterion met: yes`. Pace (40/min at CV 0.6),
+# the Sunday rest and the 36 h cooldown are unchanged, so each night is longer
+# on the host, by ~7.5 min of fetching at the full pool. At one rest night
+# the ~930/night #385 steady state is 62% of this pool, leaving ~570 a night
+# for the backlog. Revert to 1,200 on the first tile-CDN `refused` row, and
+# record 1,500 as the ceiling; any 429/5xx in a week holds step 2 (1,875) a
+# further 15 nights.
 [hosts.mapillary_tiles]
-rolling_24h_request_budget = 1200
+rolling_24h_request_budget = 1500
 rest_weekdays = ["Sun"]
 refusal_cooldown_h = 36
 

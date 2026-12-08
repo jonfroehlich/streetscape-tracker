@@ -541,6 +541,7 @@ Mapillary's API documentation and forum were re-read for this stage on 2026-10-2
 **The staged schedule after that**, each step its own config PR, never applied by an implementer, and taken only once the criterion above holds for the 15 nights since the previous step:
 
 1. pool 1,200 → 1,500 and the fill ceiling 600 → 750 together (one number's two faces), with the daily budgets scaled so the pool stays the binding term;
+   see "Volume step 1" below;
 2. pool 1,875, fill ceiling 940;
 3. only then the rest schedule (drop Wednesday, keep Sunday), because that tests a different axis (presence days) and must not share a step with volume.
    **Taken first, decided 2026-11-26**, under the third revert trigger below; see "Step 3 first", which records its deploy on 2026-11-30.
@@ -807,6 +808,66 @@ Compare weekly means, not first and last nights: dropping the Wednesday rest rem
 Enrolments will not stand still in that window either: Duluth and the 25-place European tranche are registered disabled and are expected to be enabled night by night.
 So read the deferrals beside the enabling dates, and count only a rise across a week in which nothing new was enabled.
 If the three weeks contain no such week, extend the window until they hold two, rather than reading the falsifier on confounded weeks.
+
+## Volume step 1: the pool 1,200 → 1,500 (issue #444)
+
+**What changes, in `config/scheduler.makelab1.toml`:**
+
+- `[hosts.mapillary_tiles].rolling_24h_request_budget` 1,200 → **1,500**;
+- `[schedule].fill_host_ceilings.mapillary_tiles` 600 → **750**, the same number's other face;
+- `[providers.mapillary].daily_request_budget` 1,500 → **1,750**, so that the pool stays the binding term.
+  It has to sit strictly above the pool, because on a tie `_combine_remainder` names the channel budget as the governing term (see "What the next step was" above).
+  1,750 matches `[providers.mapillary_streets]`, which does not move at this step.
+
+The pace (40/min at CV 0.6), the Sunday rest and the 36 h refusal cooldown are unchanged.
+This is +25% on one knob, the first volume step of the staged schedule above.
+At the full pool it adds about 7.5 minutes of fetching to a night: 300 requests at 40/min.
+
+**The gate.**
+Merge only once `scripts/mapillary_night_report.py --config config/scheduler.makelab1.toml --since 2026-12-01` reads `criterion met: yes`; 2026-12-01 is step 3's first night.
+Read on 2026-12-08 after that night finished: 5 of 7 active nights at the design point, 0 refusals, 0 429/5xx, 0 3xx, `criterion met: no`.
+At least 15 active nights are needed, with at least 4 of every 5 at the design point, so the earliest night it can read `yes` is **2026-12-17**, and only if at most one more night runs short.
+`config/scheduler.makelab1.toml` is tracked, so any deploy applies this step: do not merge it before then.
+
+**Why this step, and why now.**
+On 2026-12-08 the Mapillary-only-due population was 268 cities (197 grid-due, 71 walk-only), priced at up to 16,193 requests.
+The pool deferrals for 12-01..12-07 were 367 / 369 / 398 / 404 / 393 / 441, with Sunday 12-06 rested: a weekly mean of about 395, against 61 / 106 / 197 for the three weeks to 11-26.
+That week is confounded, since the European tranche was enabled through 12-02, so it does not by itself fire step 3's falsifier.
+The case is the inflow projection in the 10-28..11-19 read-out: about 9,300 requests a week of Mapillary work comes due through the week of 2027-01-04 (an upper bound, inferred).
+At six nights a week the 1,200 pool serves at most 7,200; 1,500 serves 9,000.
+Read against #385's steady state of ~800/day, a night needs ~930 at one rest night, 62% of the new pool, which leaves ~570 a night for the backlog.
+
+**Two short nights, and why they say nothing about the host.**
+12-04 served 622 and 12-05 served 800, the only active nights since 12-01 below the design point.
+Neither was a refusal or a throttle: every tile in both nights' status lines answered 200.
+They are a property of the rolling window and of our own launch order.
+12-03 served its 1,200 between 13:39 and 17:54 UTC.
+The 12-04 run started at 10:12 UTC, so every Mapillary launch the slate reached before that spend began to age out found 0 room ("1,200 of 1,200 used since 2026-12-03 10:12 UTC") and was deferred; the deferral line says "resumes tomorrow", and nothing revisits it later the same night.
+Room reopened from about 13:39 UTC, and the Mapillary cities left in the slate after that served 622 between 14:45 and 16:18 UTC.
+12-05 then started with that spend still inside its window.
+So a night whose Mapillary spend runs late leaves the next one short, at any pool size.
+At this step the design point becomes 1,125 (75% of 1,500), and a short night after a late one is expected and is not evidence about the CDN.
+Fixing the carry-over is a scheduler change, out of scope for this step.
+
+**Documentation and forum, re-read 2026-12-08** through a web fetcher, never from a collecting host:
+
+- The API documentation's rate-limits section came back only as the fetcher's summary, not verbatim: tiles are limited to 50,000 a day per app, and excess gets "status code 4xx".
+  It says nothing about 429, `Retry-After`, `User-Agent` or per-IP limits.
+  The changelog's 2026-12-04 entry corrects the `/images` and `/map_features` limits and the radius-search maximum; nothing in it touches the tile API's limits.
+- Thread 10644 still ends at this project's 2026-08-28 question, with no reply.
+- The forum's latest threads, back to 2026-11-23 by last activity, carry nothing about tile limits, IP blocks, login redirects or 429s.
+  Two concern the Graph API for new apps (10767, 10866), not the tile API.
+
+**Reading the step.**
+Record step 1's first night here when it is deployed, and read its 15 design nights with `--since` that date.
+The script takes the pool from the config it is given, so a window that spans the deploy would judge nights served under 1,200 against a 1,125 design point.
+
+**Revert triggers** (unchanged in kind from the staged schedule above):
+
+- a tile-CDN `refused` row → revert the whole step (pool 1,200, fill ceiling 600, `[providers.mapillary]` 1,500) in the next PR, and record 1,500 here as the ceiling;
+- any 429 or 5xx in a week's summed tile statuses → hold step 2 a further 15 nights.
+
+Step 2 (pool 1,875, fill ceiling 940) needs 15 design nights after this one, and it moves both channel budgets, since 1,875 exceeds the walk channel's 1,750.
 
 ## Per-IP hosts and the cross-process host lock (issue #208)
 
