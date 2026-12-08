@@ -1435,6 +1435,30 @@ Every "killed by" below was run: the mutation was applied to the script and the 
 - `test_the_stage1_clock_counts_nights_at_the_pool_share_and_reports_presence` — a night needs ≥ 75% of the pool and nothing about presence, which is reported as a range; 15 full-pool nights at 10-22's 1.1 h meet the criterion, and one `refused` row or one 429 un-meets it; killed by any presence floor above 1.1 h, and by dropping the pool share.
 - `test_the_stage1_clock_never_starts_on_missing_tile_status_evidence`, `test_the_summary_says_unknown_when_a_night_has_no_status_line` — 15 nights with no status line, or 14 clean ones and one without, leave the 429/5xx count `None` and the criterion unmet, the summary says `UNKNOWN`, and a night with nothing served needs no evidence; killed by summing an empty set as 0, and by judging only the nights that have a line.
 
+## The pool carry-over replay (issue #497)
+
+`tests/test_pool_carryover_replay.py` pins `scripts/pool_carryover_replay.py`, #497's read-only Step A replay.
+No production log has been pulled for it, so every log line is written in the scheduler's own format (each fixture names its f-string), and `test_the_fixture_deferral_line_is_what_the_scheduler_writes` rebuilds the host clause through `HostWindow.clause`, so a reworded clause breaks the fixture rather than leaving the parser matching nothing on prod.
+Every replay total is computed by hand in its test's docstring, never by calling the replay twice.
+Every "killed by" below was run: the mutation was applied to the script and the test went red.
+
+- `test_a_resumable_pool_deferral_parses_with_its_logged_window`, `test_a_non_resumable_pool_deferral_parses_with_its_estimate` — both deferral arms of `_run_city_channels`, with the cap, `used`, budget, window start and (non-resumable) estimate.
+- `test_a_sibling_skip_a_deadline_skip_and_another_hosts_deferral_are_not_pool_deferrals` — the `deferring — <sibling> has an in-flight checkpoint` skip is counted apart, and the #373 deadline skip and a Panoramax deferral are not pool deferrals; killed by loosening the regex to `deferr(ed|ing)` with the tile clause optional, and (with the night test below) by appending a sibling skip to the pool deferrals.
+- `test_log_times_are_converted_from_the_hosts_zone_and_checked_against_the_window` — 02:10 PST is 10:10 UTC, 24 h after the line's own window start, and the same line read as UTC fails the clock check.
+- `test_the_loop_end_and_the_retry_end_are_upper_bounds_from_the_next_line` — the loop's end is bounded by the retry's start line and the retry's end by the first `Fill:` line, each with its lower stamp; a fill-phase deferral after the bound is the fill's; killed by setting either lower stamp to its upper bound, by counting the fill's deferral as the due phase's, and by dropping `Done:` from the markers.
+- `test_without_a_retry_the_first_fill_stopped_or_done_line_bounds_both_ends` — `Fill:`, `Stopped early:` and `Done:` each bound both ends when no retry ran (`Done:` precedes the regenerate line, so it is the tighter bound); the `Done:` arm is killed by dropping it from the markers.
+- `test_the_rolling_window_counts_a_row_at_exactly_24_hours`, `test_a_row_at_exactly_24_hours_still_holds_the_room_in_a_replay` — the window is inclusive at `now - 24 h`, as `db.get_host_usage` is, and a row past the cutoff has not happened yet; killed by `bisect_right` at the window start, and by starting the window one row late.
+- `test_each_row_is_released_one_second_past_its_own_24_hours` — the exact release list, its `(after, until]` range and the inclusive cutoff; killed by timing each release from the next row's stamp, and by dropping the first row.
+- `test_the_replay_serves_the_hand_computed_totals_at_each_end_of_the_bound` — a demand-bound night: 0 / 42 at no wait, 55 / 42 with any wait, a wake at 11:00:01 (the first release covering the need, not the last); killed by ignoring the launch floor, by waking at the last release, and by starting the window one row late.
+- `test_a_wait_is_cut_by_the_deadline_less_the_crawl_margin_and_the_paced_spend` — a deadline that leaves no release in reach serves nothing; killed by ignoring the deadline.
+- `test_a_walk_deferred_beside_its_grid_prices_zero_and_a_retry_repeat_is_offered_once` — cities in first-deferred order with the grid first, a walk beside its grid at 0, a retry's repeat offered once, a city with no catalog row priced at the pool and flagged; killed by pricing the walk at its own estimate.
+- `test_main_replays_a_room_bound_night_to_the_hand_computed_totals` — through `main()` against a catalog, a log and a TOML: a room-bound night reads 0 / 42, 62, 72 and 72 per wait, freed 0 / 40, the bounds and their sources, `ledger_rows`, the cap night, and both pool shares; killed by evaluating the replay at the upper bound only, and by `freed()` counting one row too many.
+- `test_retention_is_checked_and_the_ledger_pruning_is_stated`, `test_a_window_start_before_the_earliest_ledger_row_is_flagged` — the earliest log line, the nights missing from it, the 30-day `host_usage` prune and each night's `ledger_pruned_from`, and an incomplete ledger flagged.
+- `test_a_night_the_tile_cdn_refused_is_left_out_of_the_totals` — a latched night is flagged and summed as nothing.
+- `test_the_catalog_is_opened_read_only_and_an_older_schema_is_refused`, `test_a_current_catalog_is_read_and_left_byte_identical`, `test_it_never_lists_the_data_directory` — the night report's three posture tests, repeated for this script.
+
+One mutation survives and is equivalent: making the tile clause optional on a Mapillary-channel `: deferred — ` line changes nothing, because the scheduler writes no such line without it.
+
 ## The same-day partner path (issue #215)
 
 `tests/test_assess_city.py`: the channel set collected in `enabled_providers()` order and **never** including the GSV grid run;

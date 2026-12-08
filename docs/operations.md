@@ -164,6 +164,27 @@ How to read it:
 - **ended by** reads `crashed` for a run whose start line was followed by another run's before any `Done:` line; the first full run of a UTC date is the nightly, and any later one, or a bare `--limit` run, is counted as `[+N hand run(s)]`.
 - **#375** prints how many Mapillary channels the batch deadline deferred and a wind-down cut, the measurement that issue asks for.
 
+## The pool carry-over replay: `scripts/pool_carryover_replay.py` (issue #497)
+
+Step A of #497: before a late pass over the night's pool deferrals is built (Step B), this replay reads what one would have served on past nights.
+It has the night report's posture (read-only catalog refused at any other schema version, no provider request, never lists `data/`), on the catalog host:
+
+```bash
+python scripts/pool_carryover_replay.py --config config/scheduler.makelab1.toml --since 2026-12-01
+# add --json logs/pool_carryover_<date>.json to keep the record (logs/, never data/)
+```
+
+- **Run it while the nights are still on record.**
+  `host_usage` is pruned at 30 days, so a night can be replayed only until its `ledger_pruned_from` date (the week of 12-01 by about 2026-12-31), and the scheduler log keeps 30 rotated files.
+  Read the `Retention:` line first: `covers --since: NO`, or a night listed as missing, means the log no longer holds it.
+- **The loop's end and the #380 retry's end are bounds, not stamps.**
+  No line marks either, so each is the first marker line written after it (an upper bound) and the last line known to precede it (a lower stamp), and every served figure is printed as `lower / upper`.
+- **`CLOCK` in the checks column means `--log-tz` is wrong.**
+  Each deferral line quotes its own window start in UTC, and the converted log time must sit 24 h after it; the default is this machine's zone, which is right on the host that wrote the log.
+- Demand is the cache-blind estimate, so an upper bound; nights the tile CDN refused or throttled are left out of the totals, and nights the city cap ended are counted, since their tail was never asked.
+- The pool share is printed over active nights and over nights with deferrals, because #497's "over the replayed nights" does not say which.
+- Its JSON belongs in `docs/experiments/pool-carryover.md` with the writeup, and each night's `ledger_rows` seed Step B's deterministic test.
+
 ## Answering a partner inquiry the same day: `scheduler assess-city "City, Region"` (issue #215)
 
 **Answering a partner inquiry the same day: `scheduler assess-city "City, Region"` (issue #215).** A Project Sidewalk deployment inquiry arrives by email about a city we don't track, and the useful reply happens *that day*.
