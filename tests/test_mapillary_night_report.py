@@ -553,3 +553,40 @@ def test_the_summary_says_unknown_when_a_night_has_no_status_line(prod):
     line = next(x for x in rendered.splitlines() if x.startswith("Stage 1 clock"))
     assert "429/5xx n/a (UNKNOWN: 1 active night(s) with no status line" in line
     assert "criterion met: no" in line
+
+
+# The walk pull-in's clauses (#496), in scheduler.WalkPullIns.summary_clause's
+# format. NOT from the pull: the clause is new.
+REPAIRED_1027 = (
+    "2026-10-27 04:00:00,000 - streetscape_scheduler - INFO - Done: run-due 2026-10-27: "
+    "13/13 runs succeeded across 5 cities in 1.00 h; 4 walk(s) re-paired with their grid run "
+    "for 0 requests (kartaview_streets 1, mapillary_streets 3); 2 re-pair(s) not taken "
+    "(deadline 1, network not frozen 1); fill not reached (the due slate ended the night)"
+)
+
+
+def test_the_re_paired_clause_counts_only_mapillary_walks():
+    """The Mapillary walks re-paired that night: KartaView's are not this
+    report's. Kills: summing every channel in the clause, or reading the
+    not-taken counts as re-paired."""
+    (run,) = report.parse_scheduler_log([REPAIRED_1027])
+    assert run.repaired == 3
+    assert run.fill == "not reached", "the clauses after it still parse"
+
+
+def test_a_done_line_without_the_clause_reads_zero_re_paired():
+    (run,) = report.parse_scheduler_log([_done("2026-10-27", 5)])
+    assert run.repaired == 0
+
+
+def test_the_re_paired_count_is_a_column_of_the_night_table(prod):
+    (prod["log_dir"] / "streetscape_scheduler.log").write_text(REPAIRED_1027 + "\n")
+    result = _run_report(prod)
+    assert _night(result, "2026-10-27")["nightly_run"]["repaired"] == 3
+    rendered = report.render(result).splitlines()
+    header = next(line for line in rendered if line.startswith("night "))
+    row = next(line for line in rendered if line.startswith("2026-10-27"))
+    assert "re-paired" in header
+    # The column sits where the header says it does.
+    col = header.index("re-paired")
+    assert row[col : col + len("re-paired")].strip() == "3"
