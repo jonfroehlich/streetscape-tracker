@@ -597,7 +597,10 @@ def replay_pass(
         margin_s = default_margin if margin_s is None else margin_s
         min_launch_s = default_min if min_launch_s is None else min_launch_s
     if deadline_at is not None and (deadline_at - end_at).total_seconds() <= min_launch_s:
-        # The loop stops starting cities here; so does the pass's sweep.
+        # The loop stops starting cities here; so does the pass's sweep. While
+        # _MIN_PACED_LAUNCH_S equals _CRAWL_CLOCK_MARGIN_S (both 600 s) the
+        # clock cap below already gives 0 here; this keeps the loop's own rule
+        # if the two ever part.
         return PassResult(0, 0, 0, end_at, None, None)
     room = budget - ledger.used(end_at, cutoff)
     if deadline_at is not None:
@@ -621,11 +624,9 @@ def replay_pass(
             if budget - ledger.used(release, cutoff) - first >= need:
                 break
         if wake is not None:
-            room = budget - ledger.used(wake, cutoff) - first
-            if room >= floor:
-                second, _ = _sweep(room, entries, stop, floor)
-            else:
-                wake = None
+            # The sweep applies the floor (resumable) or the whole need
+            # (non-resumable) itself, as the loop's two arms do.
+            second, _ = _sweep(budget - ledger.used(wake, cutoff) - first, entries, stop, floor)
         if second:
             # Spending is sequential: the second sweep starts when the wake has
             # come AND the first sweep's paced spend has ended.

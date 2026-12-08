@@ -1305,3 +1305,26 @@ def test_cap_night_figures_are_labelled_as_cap_nights(prod, capsys):
     cap_part = out.split("City-cap nights (1:")[1]
     assert "share of the pool over cap nights" in cap_part
     assert "over active nights" not in cap_part.split("Retention:")[0]
+
+
+def test_a_small_non_resumable_entry_launches_on_a_wake_under_the_floor():
+    """The loop's non-resumable arm asks only `est > remaining`, never the
+    floor: a 30-minute wait reaches 10:30:01 (room 4, under the floor of 5),
+    and a non-resumable 3 fits it."""
+    rows = [
+        (utc("2026-12-03 10:30:00"), 2),
+        (utc("2026-12-03 11:00:00"), 5),
+        (utc("2026-12-04 10:05:00"), 91),
+    ]
+    result = replay.replay_pass(
+        replay.Ledger(rows),
+        [replay.Entry("a", "mapillary_streets", 3, resumable=False)],
+        end_at=utc("2026-12-04 10:25:00"),
+        cutoff=utc("2026-12-04 10:45:00"),
+        wait_min=30,
+        budget=100,
+        floor=5,
+        pace_per_min=40,
+        deadline_at=utc("2026-12-04 22:00:00"),
+    )
+    assert (result.served, result.wake_at) == (3, utc("2026-12-04 10:30:01"))
