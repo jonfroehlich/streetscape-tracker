@@ -278,7 +278,7 @@ They do not clear the burst shape, because the window contained no burst — its
 So the pause is lifted because the staging rule below keeps a catch-up close to that measured cadence, **not** because a multi-night burst was tested and survived: the one direct datapoint on a burst is still block 1 (~370 req/min, 10,659 in a day), and it produced a block.
 They resume **staged, never at the ceiling**: the highest combined night the ledger records is **2,260** (2026-09-03), and five of the eleven nights have no walk figure at all, so a catch-up that fills the budget on night one is a volume step no measurement covers.
 **Quote the per-IP figure when sizing one, never a channel budget alone — and since #385 that figure is the `[hosts.mapillary_tiles]` rolling-24 h pool** both channels draw from: 3,000 then, 1,200 from #444 Stage 1, 1,500 since its volume step 1.
-A `--limit` catch-up is single-channel and therefore un-paired by construction — `mapillary_streets` gets no #290 census-cache hit from it — and the two daily budgets' sum (5,250 then, 3,500 since #444's volume step 1) is no longer reachable, because the pool binds first.
+A `--limit` catch-up is single-channel and therefore un-paired by construction — `mapillary_streets` gets no #290 census-cache hit from it — and the two daily budgets' sum (5,250 then, 3,250 from #444 Stage 1, 3,500 since its volume step 1) is no longer reachable, because the pool binds first.
 **Size the step in cities, because `--limit N` is a city count and not a spend knob**: per-city cost is median **9**, p90 **81**, max **870**, so an N is a distribution rather than a number and the spend is discovered afterwards.
 Start at `--limit 5` on cities that already have a Mapillary run (~45 requests each on the per-city mean), read the ledger each morning, and widen only after a night lands where you expected.
 **Never-collected cities are the expensive tail, not the cheap start**: the 85 enabled cities with no Mapillary run average a **728.6 km²** frozen grid against 131.6 km² for the 1,132 that have one, so a `--limit 10` drawn from them can cost 2,500–3,500 in one night.
@@ -831,6 +831,14 @@ Read on 2026-12-08 after that night finished: 5 of 7 active nights at the design
 At least 15 active nights are needed, with at least 4 of every 5 at the design point, so the earliest night it can read `yes` is **2026-12-17**, and only if at most one more night runs short.
 `config/scheduler.makelab1.toml` is tracked, so any deploy applies this step: do not merge it before then.
 
+Two things are done in this PR before it merges, so the merged record shows what the step was taken on:
+
+- **The passing read is recorded here** (as "Step 3 first" records its 11-28 read): the date it was read, N of M active nights at the design point, refusals, 429/5xx, 3xx, and `criterion met: yes`.
+  TODO before merge: add that read; until it is here, this section says only that the gate was not met.
+- **Mapillary's API documentation (the rate-limits section and the changelog) and the forum are re-read on the merge day**, and the dated re-read below is updated to that date.
+  The 12-08 re-read will be at least 9 days old at the earliest merge, and the 11-19 read-out places that re-read at deploy time.
+  TODO before merge: re-read and update the date.
+
 **Why this step, and why now.**
 On 2026-12-08 the Mapillary-only-due population was 268 cities (197 grid-due, 71 walk-only), priced at up to 16,193 requests.
 The pool deferrals for 12-01..12-07 were 367 / 369 / 398 / 404 / 393 / 441, with Sunday 12-06 rested: a weekly mean of about 395, against 61 / 106 / 197 for the three weeks to 11-26.
@@ -846,7 +854,8 @@ The two models disagree because the projection prices December's bunched due dat
 Neither was a refusal or a throttle: every tile in both nights' status lines answered 200.
 They are a property of the rolling window and of our own launch order.
 12-03 served its 1,200 between 13:39 and 17:54 UTC.
-The 12-04 run started at 10:12 UTC, so every Mapillary launch the slate reached before that spend began to age out found 0 room ("1,200 of 1,200 used since 2026-12-03 10:12 UTC") and was deferred; the deferral line says "resumes tomorrow", and nothing revisits it later the same night.
+The 12-04 run had started by 10:12 UTC: a deferral line reads "1,200 of 1,200 used since 2026-12-03 10:12 UTC", and the window it names opens 24 h before the launch check, so that check ran at 10:12 UTC on 12-04 (the run's own start time was not read).
+Every Mapillary launch the slate reached before 12-03's spend began to age out found 0 room in the same way and was deferred; the deferral line says "resumes tomorrow", and nothing revisits it later the same night.
 Room reopened from about 13:39 UTC, and the Mapillary cities left in the slate after that served 622 between 14:45 and 16:18 UTC.
 12-05 then started with that spend still inside its window.
 So a night whose Mapillary spend runs late leaves the next one short, at any pool size.
@@ -854,7 +863,7 @@ At this step the design point becomes 1,125 (75% of 1,500), and a short night af
 Fixing the carry-over is a scheduler change, out of scope for this step.
 Until it is fixed, the criterion still counts such a night as off the design point, so expect step 2's gate to slip by the short nights a late night causes.
 
-**Documentation and forum, re-read 2026-12-08** through a web fetcher, never from a collecting host:
+**Documentation and forum, re-read 2026-12-08** through a web fetcher, never from a collecting host (to be re-read on the merge day, per "The gate" above):
 
 - The API documentation's rate-limits section came back only as the fetcher's summary, not verbatim: tiles are limited to 50,000 a day per app, and excess gets "status code 4xx".
   It says nothing about 429, `Retry-After`, `User-Agent` or per-IP limits.
