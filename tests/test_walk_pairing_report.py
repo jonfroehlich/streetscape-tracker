@@ -291,12 +291,25 @@ def test_un_paired_cities_whose_walk_is_no_longer_a_member_are_counted_apart(pro
     b = _register(conn, "Member")
     _run(conn, b, "mapillary", "2026-12-01", requests=10)
     _walk(conn, b, "mapillary", "2026-10-01")
+    # PAIRED and not a member: counts in neither figure (review 2 nit).
+    c = _register(conn, "PairedRemoved")
+    _run(conn, c, "mapillary", "2026-12-01", requests=10)
+    _walk(conn, c, "mapillary", "2026-12-01")
+    db.set_channel_membership(conn, c, "mapillary_streets", False, cycle_days=90)
+    # An OPT-IN walk channel with no membership row reads its default, which
+    # is not a member (review 2 nit: the default was untested).
+    d = _register(conn, "NeverEnrolled")
+    _run(conn, d, "kartaview", "2026-12-01", requests=10)
+    _walk(conn, d, "kartaview", "2026-10-01")
     conn.commit()
 
-    pair = report.build_report(conn, AS_OF)["pairs"]["mapillary"]
+    built = report.build_report(conn, AS_OF)
+    pair = built["pairs"]["mapillary"]
 
     assert pair["unpaired"] == 2
     assert pair["unpaired_walk_not_member_now"] == 1
+    assert built["pairs"]["kartaview"]["unpaired_walk_not_member_now"] == 1
+    assert "1 whose walk is not a member today" in report.render(built)
 
 
 def test_gsv_alignment_is_reported_for_both_halves(prod):
@@ -330,6 +343,17 @@ def test_today_is_cross_checked_against_schedule_state(prod):
             "VALUES (?, ?, 0, ?)",
             (cid, channel, f"{day}T09:00:00+00:00"),
         )
+    # A row with no success stamp is not checked, never counted a disagreement
+    # (review 2 nit).
+    never = _register(conn, "NeverSucceeded")
+    _run(conn, never, "mapillary", AS_OF, requests=5)
+    _walk(conn, never, "mapillary", "2026-12-01")
+    for channel in ("mapillary", "mapillary_streets"):
+        conn.execute(
+            "INSERT INTO schedule_state (city_id, provider, day_of_cycle, last_success_at) "
+            "VALUES (?, ?, 0, NULL)",
+            (never, channel),
+        )
     conn.commit()
     check = report.build_report(conn, AS_OF, today=AS_OF)["pairs"]["mapillary"][
         "schedule_state_check"
@@ -337,6 +361,27 @@ def test_today_is_cross_checked_against_schedule_state(prod):
     assert check == {"checked": 2, "disagree": 1}
     past = report.build_report(conn, AS_OF, today="2026-12-09")["pairs"]["mapillary"]
     assert past["schedule_state_check"] is None, "only today's reading can be cross-checked"
+
+
+def test_main_reads_the_utc_date_once(prod, tmp_path, monkeypatch):
+    """Gemini 5 of review 1: `main` hands its one reading of the date to
+    `build_report`, so a run that straddles UTC midnight still cross-checks the
+    date it reports. The clock here ticks over between its first and second
+    reading; read twice, the cross-check would vanish."""
+    _seed_buckets(prod["conn"])
+    readings = iter(["2026-12-08T23:59:59+00:00", "2026-12-09T00:00:01+00:00"])
+
+    class _Ticking(report.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return report.datetime.fromisoformat(next(readings))
+
+    monkeypatch.setattr(report, "datetime", _Ticking)
+
+    result = _main(prod, tmp_path)
+
+    assert result["as_of"] == AS_OF
+    assert result["pairs"]["mapillary"]["schedule_state_check"] is not None
 
 
 def test_the_cli_writes_json_and_leaves_the_catalog_byte_identical(prod, tmp_path, capsys):

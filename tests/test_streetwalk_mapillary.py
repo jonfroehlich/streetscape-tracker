@@ -1589,6 +1589,18 @@ def test_required_mode_with_no_census_asks_overpass_nothing_either(tmp_path, mon
     assert served == []
 
 
+def test_estimate_with_required_mode_still_reports(tmp_path, monkeypatch, capsys):
+    """`--estimate` is a report, never a refusal: the early 91 check skips it
+    (review 2 nit -- before the check moved this held by position alone)."""
+    data_dir, calls = _setup(tmp_path, monkeypatch, [])
+
+    rc = collect.run_collect(_args(data_dir, estimate=True, **{"require-cached-census": True}))
+
+    assert rc == 0
+    assert "Mapillary tile requests" in capsys.readouterr().out
+    assert calls["n"] == 0
+
+
 def test_required_mode_exits_91_when_the_loader_refuses_a_marker_the_probe_accepts(
     tmp_path, monkeypatch, caplog
 ):
