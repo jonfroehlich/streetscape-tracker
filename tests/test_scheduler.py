@@ -1363,13 +1363,12 @@ def test_makelab1_production_config_is_wired():
     # paired night, and 2026-09-05 made the split 2:1. Pinned exactly, not bounded
     # loosely: this is the sort of number that drifts upwards one "just a bit
     # more" at a time, and the whole point is that a change to it is a
-    # decision someone made on purpose.
+    # decision someone made on purpose. Both exact pins live once, earlier
+    # in this test (3,500 -> 1,500 on 2026-10-17, #444 Stage 1; 1,500 -> 1,750
+    # at #444's volume step 1, to stay strictly above the pool); this block
+    # reads the same values and pins what they must satisfy together.
     mly = cfg.providers["mapillary"].daily_request_budget
     mly_streets = cfg.providers["mapillary_streets"].daily_request_budget
-    # 3,500 -> 1,500 on 2026-10-17 (#444 Stage 1), with the host pool below;
-    # 1,500 -> 1,750 at #444's volume step 1, to stay strictly above the pool.
-    assert mly == 1_750
-    assert mly_streets == 1_750
     # The sum is still the figure that matters, because the block is per IP and
     # these are two tokens at one address. What changed on 2026-09-05 is the
     # BASIS for it, not the fact that it binds. #241 sized 1,750 + 1,750 so any
@@ -1380,9 +1379,9 @@ def test_makelab1_production_config_is_wired():
     # assertion: the un-paired sum is the only one of the two that this line
     # can actually constrain, because the paired figure IS the grid channel's
     # own budget (mly_streets prices at 0 under #290's census reuse) and is
-    # already pinned at mly == 1_750 above. A second `assert mly == 1_750`
-    # here would restate that line while touching nothing about mly_streets,
-    # so it is deliberately not written.
+    # already pinned at 1_750 earlier in this test. A second exact pin here
+    # would restate that line while touching nothing about mly_streets, so it
+    # is deliberately not written.
     #
     # Since #385 neither sum is what binds: both channels also draw on the
     # rolling-24h [hosts.mapillary_tiles] pool, 1,500 since #444's volume
@@ -1398,7 +1397,9 @@ def test_makelab1_production_config_is_wired():
     )
     assert cfg.host_budgets["mapillary_tiles"] < min(mly, mly_streets), (
         "the rolling-24h host pool is the guard that binds (#385, #444); a "
-        "channel budget under it would bind first and the pool would stop being the guard"
+        "channel budget under it would bind first, and one AT it would be named "
+        "the governing term on the tie (_combine_remainder), so either way the "
+        "pool would stop being the guard"
     )
     # The per-minute pace is still pinned — an unpaced burst (~370/min) is
     # confirmed harmful — but per #241 it is NOT sufficient on its own, and per

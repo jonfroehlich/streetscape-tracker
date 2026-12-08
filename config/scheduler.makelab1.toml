@@ -476,8 +476,10 @@ enabled = true
 # cooldown, and fill refreshes effectively stop on this host. Falsifier for the
 # sizing: watch the Mapillary due backlog over the 3-week Stage 1 window; if it
 # grows week over week, the pool is too small for the rest schedule. The
-# host budget, not this line, is what binds; this one keeps the grid channel
-# from claiming the whole pool when the walk is un-paired. Falsifier: blocks
+# host budget, not this line, is what binds. This line has sat ABOVE the pool
+# since Stage 1 (1,500 over 1,200, then 1,750 over 1,500), so it does not keep
+# the grid channel from claiming the whole pool on an un-paired night: the
+# pool alone bounds the pair. Falsifier: blocks
 # continue at <= 1,200/night with the two rest nights a week -> volume and
 # daily presence are not the inputs. Clean for 3 weeks -> step up <= 25%/week,
 # one knob at a time. Since #444's step 3 there is ONE rest night (Sun), so a
@@ -926,10 +928,16 @@ network_type = "drive"
 # the Sunday rest and the 36 h cooldown are unchanged, so each night is longer
 # on the host, by ~7.5 min of fetching at the full pool. At one rest night
 # the ~930/night #385 steady state is 62% of this pool, leaving ~570 a night
-# for the backlog. Revert this step ALONE (it is the newest; step 3's rest
-# schedule stays) to 1,200 on the first tile-CDN `refused` row, and
-# record 1,500 as the ceiling; any 429/5xx in a week holds step 2 (1,875) a
-# further 15 nights.
+# for the backlog; but against the ~9,300/week of Mapillary work the 11-19
+# inflow projection puts due through early January, six nights at 1,500
+# serve 9,000, so the backlog still GROWS at this step, more slowly (the doc's
+# conclusion). Revert this step ALONE (it is the newest; step 3's rest
+# schedule stays) on the first tile-CDN `refused` row, and revert all three of
+# its values together: this pool to 1,200, `fill_host_ceilings.mapillary_tiles`
+# to 600 and [providers.mapillary].daily_request_budget to 1,500 (the suite
+# passes a pool-only revert, so nothing else catches a partial one). Record
+# 1,500 as the ceiling; any 429/5xx in a week holds step 2 (1,875) a further
+# 15 nights.
 [hosts.mapillary_tiles]
 rolling_24h_request_budget = 1500
 rest_weekdays = ["Sun"]
