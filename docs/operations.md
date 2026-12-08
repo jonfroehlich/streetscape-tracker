@@ -177,11 +177,15 @@ python scripts/pool_carryover_replay.py --config config/scheduler.makelab1.toml 
 - **Run it while the nights are still on record.**
   `host_usage` is pruned at 30 days, so a night can be replayed only until its `ledger_pruned_from` date (the week of 12-01 by about 2026-12-31), and the scheduler log keeps 30 rotated files.
   Read the `Retention:` line first: `covers --since: NO`, or a night listed as missing, means the log no longer holds it.
+- **A night that fails a check is LEFT OUT of every total, and the exit status is 1.**
+  The table and the JSON are still written, and the night's row and `left_out_for` say why.
+  The checks: the `Done:` line's pool-deferral count must equal the deferral lines parsed (it counts the due phase, the #380 retry and the fill alike); each deferral's quoted window start must sit 24 h before its converted log time (`clock`: a wrong `--log-tz`, whose default, this machine's zone, is right on the host that wrote the log); each deferral's quoted `used` must match the ledger; the run's start line must be in the log; and the ledger must reach back to the first deferral's window start.
 - **The loop's end and the #380 retry's end are bounds, not stamps.**
-  No line marks either, so each is the first marker line written after it (an upper bound) and the last line known to precede it (a lower stamp), and every served figure is printed as `lower / upper`.
-- **`CLOCK` in the checks column means `--log-tz` is wrong.**
-  Each deferral line quotes its own window start in UTC, and the converted log time must sit 24 h after it; the default is this machine's zone, which is right on the host that wrote the log.
-- Demand is the cache-blind estimate, so an upper bound; nights the tile CDN refused or throttled are left out of the totals, and nights the city cap ended are counted, since their tail was never asked.
+  No line marks either, so each is the first marker line written after it (an upper bound) and the last line only the loop or the retry writes before it (a lower stamp), moved past any ledger row stamped before the bound; every served figure is printed as `lower / upper`.
+- **Nights are replayed independently, against the ledger as it was.**
+  A real pass stamps its spend late and so occupies the next night's window; the totals do not carry that, so they under-state the wait a sustained pass needs.
+- A night whose due loop stopped on the deadline, a SIGTERM or an error serves nothing (the pass sits behind the same stop); nights the tile CDN refused or throttled are left out; nights the city cap ended are totalled apart as an upper bound, since the pass skips an uncounted city once the cap is reached and the log cannot say which deferred cities were counted.
+- Demand is the cache-blind estimate, so an upper bound. `freed_since_last_deferral` is gross; the wait-0 column is the net "no-wait recovers" figure.
 - The pool share is printed over active nights and over nights with deferrals, because #497's "over the replayed nights" does not say which.
 - Its JSON belongs in `docs/experiments/pool-carryover.md` with the writeup, and each night's `ledger_rows` seed Step B's deterministic test.
 

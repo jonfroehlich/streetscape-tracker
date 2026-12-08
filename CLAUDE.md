@@ -108,7 +108,7 @@ A pair moves together in one transaction, `--no-opt-in` skips it all, an explici
 
 ### One-time and repair scripts (`scripts/`)
 
-Every script in this table is catalog/disk-only (no API calls), dry-run by default, and takes `--execute`, with six exceptions.
+Every script in this table is catalog/disk-only (no API calls), dry-run by default, and takes `--execute`, with five exceptions.
 `mapillary_night_report.py` and `pool_carryover_replay.py` write nothing but their optional `--json`, so neither has `--execute`.
 `prefreeze_street_networks.py` queries Overpass on purpose.
 `spot_check_gsv_history.py` makes DOCUMENTED Street View metadata requests on the streets key from the catalog host (never from the credential-free crawler host) and spends by default (`--dry-run` samples only).
