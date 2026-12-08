@@ -99,6 +99,7 @@ from .checkpointing import (
     observation_timestamp,
     promote_checkpoint_to_cache,
     reconcile_cache_hit,
+    refuse_uncached,
     reused_census_provenance,
 )
 from .config import MAPILLARY_METADATA_DTYPES
@@ -1887,6 +1888,9 @@ async def _fetch_city_images(
                 checkpoint_channel=checkpoint_channel,
                 checkpoint_variant=checkpoint_variant,
             )
+    # A required-cache walk (issue #496) that got no usable entry above stops
+    # HERE: before the checkpoint is opened and before any tile is requested.
+    refuse_uncached(census_cache, city_name)
 
     checkpoint = _open_tile_checkpoint(
         checkpoint_path,

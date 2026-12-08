@@ -1533,12 +1533,22 @@ def _city_row(data_dir):
         conn.close()
 
 
-def _walk_spend(data_dir):
+def _walk_spend(data_dir, day=RUN_DATE):
     conn = db.connect(db.get_default_db_path(data_dir))
     try:
-        return db.get_api_usage(conn, date.fromisoformat(RUN_DATE), "mapillary_streets")
+        return db.get_api_usage(conn, date.fromisoformat(day), "mapillary_streets")
     finally:
         conn.close()
+
+
+def _today():
+    """Today's UTC snapshot date. The tests below reuse an entry a real crawl
+    promoted moments ago, stamped from the real clock, and an entry observed
+    after the walk's run date is refused by the loader -- which would make a
+    refusal test pass for the wrong reason, and the reuse test fail."""
+    from streetscape_metadata_tracker import clock
+
+    return clock.snapshot_date_today().isoformat()
 
 
 def test_required_mode_exits_91_with_no_census_even_over_budget(tmp_path, monkeypatch):
@@ -1563,7 +1573,7 @@ def test_required_mode_exits_91_with_no_census_even_over_budget(tmp_path, monkey
 
 
 def test_required_mode_exits_91_when_the_loader_refuses_a_marker_the_probe_accepts(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, caplog
 ):
     """A marker with no store behind it (a missing part file): the collector's
     probe accepts it, so only the in-fetch refusal stops the crawl -- which is
@@ -1576,17 +1586,23 @@ def test_required_mode_exits_91_when_the_loader_refuses_a_marker_the_probe_accep
         census_cache_path_for("mapillary", CITY_ID, frozen_bbox(city)), fetched_by="mapillary"
     )
     served = _recording_tiles(monkeypatch)
+    today = _today()
 
-    rc = collect.run_collect(_args(data_dir, **{"require-cached-census": True}))
+    with caplog.at_level(logging.WARNING):
+        rc = collect.run_collect(
+            _args(data_dir, **{"require-cached-census": True, "run-date": today})
+        )
 
     assert rc == NOT_CACHED_EXIT
     assert served == []
-    assert not os.path.exists(os.path.join(data_dir, _csv_name()))
-    assert _walk_spend(data_dir) == 0
+    assert not os.path.exists(os.path.join(data_dir, _csv_name(run_date=today)))
+    assert _walk_spend(data_dir, today) == 0
+    # Refused for the missing store, not for its date.
+    assert "after that date" not in caplog.text
 
 
 def test_required_mode_exits_91_when_a_newer_own_checkpoint_outranks_the_entry(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, caplog
 ):
     """A real promoted entry, and a walk checkpoint that started AFTER it: the
     loader accepts the entry, `reconcile_cache_hit` prefers the newer crawl --
@@ -1617,13 +1633,19 @@ def test_required_mode_exits_91_when_a_newer_own_checkpoint_outranks_the_entry(
     with open(os.path.join(walk_cp, "state.json"), "w") as fh:
         json.dump({"created_at": "2099-01-01T00:00:00+00:00"}, fh)
     served.clear()
+    today = _today()
 
-    rc = collect.run_collect(_args(data_dir, **{"require-cached-census": True}))
+    with caplog.at_level(logging.INFO):
+        rc = collect.run_collect(
+            _args(data_dir, **{"require-cached-census": True, "run-date": today})
+        )
 
     assert rc == NOT_CACHED_EXIT
     assert served == []
     assert os.path.exists(os.path.join(walk_cp, "state.json")), "left for its own night"
-    assert _walk_spend(data_dir) == 0
+    assert _walk_spend(data_dir, today) == 0
+    # Not vacuous: the loader ACCEPTED the entry and the newer checkpoint won.
+    assert "it is the newer observation" in caplog.text
 
 
 def test_required_mode_reuses_a_cached_census_and_writes_the_walk(tmp_path, monkeypatch):
@@ -1647,13 +1669,14 @@ def test_required_mode_reuses_a_cached_census_and_writes_the_walk(tmp_path, monk
         )
     )
     served.clear()
+    today = _today()
 
-    rc = collect.run_collect(_args(data_dir, **{"require-cached-census": True}))
+    rc = collect.run_collect(_args(data_dir, **{"require-cached-census": True, "run-date": today}))
 
     assert rc == 0
     assert served == []
-    assert os.path.exists(os.path.join(data_dir, _csv_name()))
-    assert _walk_spend(data_dir) == 0
+    assert os.path.exists(os.path.join(data_dir, _csv_name(run_date=today)))
+    assert _walk_spend(data_dir, today) == 0
 
 
 @pytest.mark.parametrize(

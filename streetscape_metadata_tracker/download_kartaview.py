@@ -147,6 +147,7 @@ from .checkpointing import (
     observation_timestamp,
     promote_checkpoint_to_cache,
     reconcile_cache_hit,
+    refuse_uncached,
     reused_census_provenance,
 )
 from .checkpointing import (
@@ -2680,6 +2681,11 @@ async def _fetch_city_images(
                 checkpoint_channel=checkpoint_channel,
                 checkpoint_variant=checkpoint_variant,
             )
+    # A required-cache walk (issue #496) that got no usable entry above stops
+    # HERE: before the checkpoint directory is created and before calibration.
+    # No enclosing try re-raises it through spent(), and it would not matter if
+    # one did: at this point the sweep has issued zero requests.
+    refuse_uncached(census_cache, city_name)
 
     resumed: SweepCheckpoint | None = None
     cp: SweepCheckpoint | None = None
