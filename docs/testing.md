@@ -764,6 +764,19 @@ Child side:
 
 Scripts: `tests/test_mapillary_night_report.py` parses the `re-paired` clause (Mapillary channels only, absent reads 0) and renders the column; `tests/test_walk_pairing_report.py` pins the exact gap buckets and newer split, every census pair, the as-of reading from the dated series (a later success moves no earlier reading), baseline and `all_public` exclusion, the price from the run that paid, both GSV-alignment counts, the `schedule_state` cross-check only for today, and the byte-identical read-only open and schema refusal.
 
+Added after review 1 (each mutation named was run and went red):
+
+- `test_a_marker_that_is_not_the_walks_own_holes_still_pulls` — positive controls for the own-holes check: the grid's entry with holes, the walk's own clean entry, and the walk channel's entry under another network type with holes all still pull; killed by skipping on any marker with failed work, by skipping on any own entry, and by comparing `fetched_by` alone.
+- `test_a_pulled_walk_waits_for_a_street_child_in_flight` — gsv_streets holds Overpass past the moment the grid lands and pulls the walk, which must wait; killed by exempting pulled walks from the affinity gate. (`test_the_pull_in_runs_through_two_lanes` cannot reach that state: nothing is in flight when its walk launches.)
+- `test_a_stop_after_the_grid_counts_the_pulled_walk_and_names_it_nowhere` — counted `stopped`, its own log line, never among the declined due channels; killed by deleting the block that drops pulled walks from `pending`.
+- `test_a_pulled_walk_skipped_by_the_breaker_is_counted` — every pulled walk lands in one tally; killed by dropping the catch-all `skipped by its host or launch` count.
+- `test_exit_91_from_a_channel_that_was_not_pulled_is_an_error` — amnestied, logged at ERROR; killed by logging it at WARNING.
+- `test_the_dry_run_names_no_walk_outside_the_runs_channel_set`, `test_the_dry_run_names_no_re_pair_for_a_grid_it_shows_will_not_finish` — killed by passing every channel to `_pull_in_static` in the preview, and by naming a re-pair for a grid the preview skipped.
+- `test_gsv_never_pulls_its_walk` now also asserts the `Done:` line has no re-pair clause, so letting gsv pull its walk kills it too; `test_every_census_walk_is_resumable` is the tripwire behind the deadline-stranding comment.
+- `test_required_mode_with_no_census_asks_overpass_nothing_either` (`tests/test_streetwalk_mapillary.py`) — the early 91 check runs before the network fetch.
+- `test_a_night_with_no_done_line_reads_na_re_paired_not_zero` (`tests/test_mapillary_night_report.py`) — killed by defaulting `repaired` to 0.
+- `tests/test_walk_pairing_report.py` now registers runs through `db.register_run` in the shape the fetch writes (a paying run names its own channel): `test_a_paying_run_is_one_that_names_its_own_channel`; `test_the_price_is_the_newest_paying_run_on_or_before_the_as_of_date`, killed by dropping either `run_date <= ?` and by flipping the price ordering; `test_a_pre_v14_row_with_a_count_prices_and_is_reported_apart`, killed by refusing NULL rows. Pricing on `IS NULL` again fails three of them.
+
 ## The failure quarantine, made visible (issues #421 and #424)
 
 `tests/test_failure_quarantine.py` drives one real `cmd_run_due` per night with a fake `_run_one_city`, gsv + mapillary enabled, and `failure_threshold = 99`, so a plain failed collection sends nothing and any email a test sees came from a condition that alerts on its own.
