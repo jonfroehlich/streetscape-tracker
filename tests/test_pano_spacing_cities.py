@@ -422,33 +422,35 @@ def _utm_to_latlon(xs, ys, epsg=32610):
 
 def test_analyze_city_builds_passes_from_contributor_and_date(tmp_path):
     """
-    The pass rule at its construction site, end to end: three sequences in one
-    10 m cell, two of them one contributor's re-upload on one day, the third the
-    same contributor a month later. That is two passes, not three (sequences)
-    and not one (contributors); the re-upload's three panos are the only
-    same-pass duplicates.
+    The pass rule at its construction site, end to end: four sequences in one
+    10 m cell. s1 and s2 are one contributor's re-upload on one day, s3 the same
+    contributor a month later, s4 another contributor that day at s1's exact
+    positions. That is three passes, not four (sequences) and not two
+    (contributors); only the re-upload's three panos are same-pass duplicates,
+    though s4's share their positions too.
     """
     xs, ys = 550005.0 + np.array([-2.0, 0.0, 2.0]), np.full(3, 5270005.0)
     lat, lon = _utm_to_latlon(xs, ys)
     lat2, lon2 = _utm_to_latlon(xs + 0.5, ys + 1.0)
     rows = []
-    for k, (seq, day, la, lo) in enumerate(
-        [("s1", "2024-01-01", lat, lon), ("s2", "2024-01-01", lat, lon), ("s3", "2024-02-01", lat2, lon2)]
+    for k, (seq, day, la, lo, creator) in enumerate(
+        [("s1", "2024-01-01", lat, lon, "c1"), ("s2", "2024-01-01", lat, lon, "c1"),
+         ("s3", "2024-02-01", lat2, lon2, "c1"), ("s4", "2024-01-01", lat, lon, "c2")]
     ):  # fmt: skip
         for m in range(3):
             rows.append(
-                (1, 1, la[m], lo[m], str(10 * k + m), day, "OK", "c1", None, seq, True, False)
+                (1, 1, la[m], lo[m], str(10 * k + m), day, "OK", creator, None, seq, True, False)
             )
     p = tmp_path / "city.csv.gz"
     _census_csv(p, rows)
     row, _, _ = ana.analyze_city(str(p), "x--y")
     cells = row["pooled_cells"]
     assert cells["n_cells"] == 1
-    assert cells["passes_per_cell"]["p50"] == 2.0
-    assert cells["sequences_per_cell"]["p50"] == 3.0
-    assert row["same_pass_duplicates_pct"] == round(100.0 * 3 / 9, 2)
-    assert row["exact_position_shared_pct"] == round(100.0 * 6 / 9, 2)
-    assert row["pooled_sample_collapsed"]["n_population"] == 6
+    assert cells["passes_per_cell"]["p50"] == 3.0
+    assert cells["sequences_per_cell"]["p50"] == 4.0
+    assert row["same_pass_duplicates_pct"] == round(100.0 * 3 / 12, 2)
+    assert row["exact_position_shared_pct"] == round(100.0 * 9 / 12, 2)
+    assert row["pooled_sample_collapsed"]["n_population"] == 9
 
 
 def test_hist_summary_counts_cells_at_or_above_each_threshold():
@@ -522,7 +524,7 @@ def _sweep_csv(path, rows):
 
 
 def test_derive_publishes_no_pano_id_drops_third_party_and_flags_the_10m_sublattice(tmp_path):
-    nodes = {(0, 0): None, (1, 0): None, (1, 1): None, (2, 0): None, (2, 2): None, (3, 3): None}
+    nodes = {(0, 0): 0, (1, 0): 0, (2, 1): 0, (1, 2): 0, (2, 0): 0, (2, 2): 0, (3, 3): 0}
     lat, lon = _utm_to_latlon(
         [550000 + 5 * i for i, _ in nodes], [5270000 + 5 * j for _, j in nodes]
     )
@@ -537,7 +539,9 @@ def test_derive_publishes_no_pano_id_drops_third_party_and_flags_the_10m_sublatt
         [
             r((0, 0), "A", "© Google"),  # official, on the 10 m sub-lattice
             r((1, 0), "A", "© Google"),  # the same pano again from a 5 m node
-            r((1, 1), "B", "© 2026 Google", where=(47.7, -122.3)),  # official, 5 m nodes only
+            # Official, found only at nodes with ONE odd index (on a 10 m line, not a node).
+            r((2, 1), "B", "© 2026 Google", where=(47.7, -122.3)),
+            r((1, 2), "B", "© 2026 Google", where=(47.7, -122.3)),
             r((2, 0), "C", "© A Photographer", where=(47.8, -122.3)),  # third party
             (*q[(2, 2)], ts, None, None, None, None, None, "ZERO_RESULTS"),
             (*q[(3, 3)], ts, None, None, None, None, None, "UNKNOWN_ERROR"),  # failed
@@ -552,12 +556,12 @@ def test_derive_publishes_no_pano_id_drops_third_party_and_flags_the_10m_sublatt
 
     (tmp_path / "collect_log.json").write_text(
         json.dumps({"tiles": {"x--y": {"started_at": ts, "finished_at": ts,
-                                        "max_requests_per_minute": 100, "api_requests": 7, "points": 6}}})
+                                        "max_requests_per_minute": 100, "api_requests": 8, "points": 7}}})
     )  # fmt: skip
     sw = gsv.derive_sweeps([TILE], str(tmp_path)).iloc[0]
-    assert (sw["failed_points"], sw["present_answers"], sw["official_answers"]) == (1, 4, 3)
+    assert (sw["failed_points"], sw["present_answers"], sw["official_answers"]) == (1, 5, 4)
     assert (sw["third_party_answers"], sw["official_panos"]) == (1, 2)
-    assert sw["official_panos_on_10m_sublattice"] == 1 and sw["api_requests"] == 7
+    assert sw["official_panos_on_10m_sublattice"] == 1 and sw["api_requests"] == 8
 
 
 def test_committed_gsv_pano_table_carries_no_pano_id():

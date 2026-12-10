@@ -1651,10 +1651,10 @@ Every distance and threshold is asserted at a LITERAL value placed on both sides
 Each test was checked by mutating the code it names and watching it fail.
 
 - The estimators: a two-sided gap only where the two nearest neighbours are more than 120 degrees apart (110 has none, 130 has one), never at an endpoint or a stationary pair; one-sequence distances never read across sequences; a distinct pano at the identical position is a neighbour at 0 m; `query_mask` limits what is sampled, never the neighbours; each neighbour cell is read once.
-- The pass: one contributor on one capture date, pinned in `pass_codes` and at its construction site in `analyze_city` (three sequences, one a same-day re-upload, are two passes), with the re-upload's panos the only same-pass duplicates.
+- The pass: one contributor on one capture date, pinned in `pass_codes` and at its construction site in `analyze_city` (four sequences, one a same-day re-upload and one another contributor at the same positions, are three passes), with only the re-upload's panos counted as same-pass duplicates.
 - The aggregate: a city whose images a larger city holds is left out of every all-pano sum, a sequence two cities share is counted once, the headline length floor applies, `hist_summary` counts cells at or above each threshold, and the pooled zero share and gap scaling are pano-weighted.
 - Selection and collection: the catalog is opened read-only and a wrong path is never created; the city draw and tile cells are deterministic and stratified, each cell floor exercised alone; the collector sends nothing without `--confirm-checklist` and writes no name the run-file parser accepts.
-- The GSV record: `derive_panos` publishes no `pano_id`, drops third-party panos and flags the 10 m sub-lattice; the committed pano table has no id column; and `--gsv-only` re-derives every committed GSV figure, the sweep accounting and the sub-lattice check from the committed tables alone.
+- The GSV record: `derive_panos` publishes no `pano_id`, drops third-party panos and flags the 10 m sub-lattice (a node needs both indices even); the committed pano table has no id column; and `--gsv-only` re-derives every committed GSV figure, the sweep accounting and the sub-lattice check from the committed tables alone.
 
 ## Frontend node tests
 
