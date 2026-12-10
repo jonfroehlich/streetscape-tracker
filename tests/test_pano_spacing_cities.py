@@ -137,8 +137,21 @@ def test_weighted_quantile_and_creator_bootstrap_are_deterministic():
     v = np.array([1.0, 2.0, 3.0, 4.0])
     assert ana.weighted_quantile(v, np.ones(4), 0.5) == 2.0
     assert ana.weighted_quantile(v, np.array([1.0, 1.0, 1.0, 10.0]), 0.5) == 4.0
-    cl = np.array(["a", "a", "b", "c"], dtype=object)
-    assert ana.clustered_ci(v, np.ones(4), cl) == ana.clustered_ci(v, np.ones(4), cl)
+    # 200 distinct values in 200 clusters: the interval's endpoints move with the
+    # RNG draw, so an unseeded bootstrap would not return one answer 20 times.
+    v = np.arange(1.0, 201.0)
+    cl = np.array([f"c{i}" for i in range(200)], dtype=object)
+    cis = {tuple(ana.clustered_ci(v, np.ones(200), cl)) for _ in range(20)}
+    assert len(cis) == 1
+
+
+def test_creator_bootstrap_resamples_whole_creators_not_sequences():
+    # Every sequence from ONE contributor: each replicate redraws that contributor
+    # whole, so the interval collapses onto the median. Resampling sequences
+    # instead would give a wide interval around it.
+    v = np.arange(1.0, 201.0)
+    one = np.array(["c"] * 200, dtype=object)
+    assert ana.clustered_ci(v, np.ones(200), one) == [100.0, 100.0]
 
 
 def _catalog(path):
@@ -180,13 +193,23 @@ def test_select_opens_the_catalog_read_only(tmp_path):
     assert not os.path.exists(db + "-wal")
 
 
+def test_select_never_creates_a_catalog(tmp_path):
+    # A read-write open of a wrong path creates an empty database there; read-only refuses.
+    db = str(tmp_path / "typo.db")
+    with pytest.raises(sqlite3.OperationalError, match="unable to open"):
+        sel.select_rows(db, sel.DEFAULT_SINCE, 1)
+    assert not os.path.exists(db)
+
+
 def test_files_from_adds_gsv_runs_only_for_named_cities():
     m = [
         {"city_id": "a", "mapillary_csv": "am", "gsv_csv": "ag"},
         {"city_id": "b", "mapillary_csv": "bm", "gsv_csv": "bg"},
+        {"city_id": "c", "mapillary_csv": "cm", "gsv_csv": ""},  # no GSV run in the catalog
     ]
-    assert sel.files_from(m) == ["am", "bm"]
-    assert sel.files_from(m, {"b"}) == ["am", "bm", "bg"]
+    assert sel.files_from(m) == ["am", "bm", "cm"]
+    # A city without a GSV run adds no blank line to the rsync --files-from list.
+    assert sel.files_from(m, {"b", "c"}) == ["am", "bm", "cm", "bg"]
 
 
 def _manifest(n_us=30, countries=("DE", "FR", "CA", "MX", "BR", "IT", "ES", "NL", "BE", "CH", "AT", "SE",
@@ -219,20 +242,24 @@ def test_pick_cities_is_stratified_and_independent_of_manifest_order():
 
 
 def test_eligible_cells_requires_both_providers_and_a_whole_cell():
-    # Cell (0,0): full 20 m grid, all covered, 600 Mapillary panos -> eligible.
     g = np.arange(10.0, 1000.0, 20.0)
     gx, gy = [a.ravel() for a in np.meshgrid(g, g)]
+    full = len(gx)
+    # Cell (0,0): full 20 m grid, all covered, 600 Mapillary panos -> eligible.
     # Cell (1,0): only a strip of grid points (the grid edge) -> not eligible.
-    gx2, gy2 = np.full(50, 1010.0), g
-    mx = np.concatenate([np.full(600, 500.0), np.full(600, 1500.0)])
-    my = np.full(1200, 500.0)
-    out = tiles.eligible_cells(
-        mx,
-        my,
-        np.concatenate([gx, gx2]),
-        np.concatenate([gy, gy2]),
-        np.ones(len(gx) + 50, dtype=bool),
+    # Cell (0,1): full grid, all covered, but 400 Mapillary panos -> not eligible.
+    # Cell (1,1): full grid, 600 Mapillary panos, but 20% GSV coverage -> not eligible.
+    grid_x = np.concatenate([gx, np.full(50, 1010.0), gx, gx + 1000.0])
+    grid_y = np.concatenate([gy, g, gy + 1000.0, gy + 1000.0])
+    present = np.concatenate(
+        [np.ones(full + 50 + full, dtype=bool), np.arange(full) % 5 == 0]  # 1 in 5 covered
     )
+    # Mapillary panos at each cell's centre, in the same cell order.
+    counts = (600, 600, 400, 600)
+    centres = ((500.0, 500.0), (1500.0, 500.0), (500.0, 1500.0), (1500.0, 1500.0))
+    mx = np.concatenate([np.full(n, c[0]) for n, c in zip(counts, centres, strict=True)])
+    my = np.concatenate([np.full(n, c[1]) for n, c in zip(counts, centres, strict=True)])
+    out = tiles.eligible_cells(mx, my, grid_x, grid_y, present)
     assert out[["cx", "cy"]].values.tolist() == [[0, 0]]
 
 
@@ -305,6 +332,9 @@ def test_gsv_tile_measures_only_the_interior_but_uses_outside_panos_as_neighbour
     assert out["n_panos_measured"] == int(((xs >= 550060) & (xs <= 550940)).sum())
     assert out["pooled_nn_m"]["p50"] == 10.0 and out["pooled_gap_m"]["p50"] == 10.0
     assert out["pooled_shares"]["band_9_11_pct"] == 100.0
+    # The first and last measured panos have their outer neighbour beyond the
+    # guard line; only if outside panos count as neighbours is their gap defined.
+    assert out["pooled_gap_m"]["n"] == out["n_panos_measured"]
 
 
 def test_gsv_one_pass_separates_two_drives_from_different_months():
