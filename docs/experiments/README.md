@@ -156,6 +156,16 @@ Three things generalize.
 **(2) The UTC date filed both older batches a day late**, because an American evening is the next UTC day; grouping by mean solar day (UTC + lon/15 h) is free and puts them back — though whether those captures really were evening or a local clock stored as UTC, `captured_at` cannot say.
 **(3) "Captured before our run" is not "seen by our run"**: the August batch predates the September run by 18 days and was still absent, so `scripts/mapillary_user_activity.py` flags `after_last_run` and `newer_than_seen` separately.
 
+### `pano-spacing-cities.md`
+
+The many-city follow-up to `pano-spacing.md`: Mapillary 360° spacing over all 317 catalog cities with at least 10,000 360° panos (46 countries, 74.9 M panos), and a dedicated 5 m GSV sweep of one random 1 km tile in each of 20 cities (808,054 requests).
+GSV is about 10 m in 18 of 20 tiles (median tile 9.86 m); Mapillary is 4–5 m within one sequence, and pooled over every contributor 1.39 m for the typical pano and 2.85 m for the typical city.
+Three things generalize.
+**(1) Pooled spacing is a real quantity, and it needs its own unit.** Per pano it is size-biased toward re-driven cities; per city it is not; passes per location (75.4% of imaged 10 m cells saw one pass) answers "how many independent views", which neither distance does.
+**(2) A grid run cannot measure what it samples.** GSV spacing needed its own 5 m sweep, on tiles drawn at random where both providers have imagery, never the densest block.
+**(3) GSV's sub-5 m mode (#223) is official, local and not drive overlap**: three tiles carry it (Sydney 59%), and restricting to one capture month does not remove it.
+The sweep cannot be repeated, so its reduction (positions and capture months, no pano ids) is committed and the analysis re-runs from git.
+
 ### `pano-spacing.md`
 
 GSV vs Mapillary capture interval — Mapillary samples 1.4–3.5× finer, and **any per-pano analysis must group by `sequence_id` first**: pooling across contributors collapses the measured interval by 2–8× because the nearest image is usually someone else's drive.

@@ -396,6 +396,7 @@ Keep any list a doc enumerates **alphabetical**, so two branches adding an entry
   - `mapillary-discovery-screen.md`
   - `mapillary-image-quality.md`
   - `mapillary-user-activity.md`
+  - `pano-spacing-cities.md`
   - `pano-spacing.md`
   - `panoramax-feasibility.md`
   - `panoramax-world-screen.md`

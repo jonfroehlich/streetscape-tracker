@@ -1,0 +1,362 @@
+"""
+Many-city pano spacing study (scripts/pano_spacing_cities_*.py). Network-free.
+
+What these pin, and why each would otherwise fail silently:
+
+- The one-sequence estimators never read across sequences, and the two-sided
+  gap is taken only where the two nearest neighbours are on opposite sides.
+- The pooled measure counts per LOCATION and per PASS: two sequences one
+  contributor uploaded on one day are one view, not two.
+- A distinct pano at an identical position counts as a neighbour at 0 m (the
+  earlier study's pooled estimator silently skipped those).
+- City selection, the city draw and the tile lattice are deterministic, so the
+  committed manifests replicate.
+- The GSV collector sends nothing without the checklist flag, and its output
+  can never be parsed as a production run file.
+"""
+
+import importlib.util
+import os
+import sqlite3
+import sys
+
+import numpy as np
+import pandas as pd
+import pytest
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts"))
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(
+        name, os.path.join(PROJECT_ROOT, "scripts", name + ".py")
+    )
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+sel = _load("pano_spacing_cities_select")
+ana = _load("pano_spacing_cities_analyze")
+tiles = _load("pano_spacing_cities_tiles")
+col = _load("pano_spacing_cities_collect")
+gsv = _load("pano_spacing_cities_gsv_analyze")
+
+
+def test_two_nearest_gives_nn_and_a_two_sided_gap_only_for_interior_points():
+    nn, gap = ana.two_nearest(np.array([0.0, 4.0, 10.0, 19.0]), np.zeros(4))
+    assert nn.tolist() == [4.0, 4.0, 6.0, 9.0]
+    # Endpoints have both nearest neighbours on ONE side, so no gap is reported.
+    assert np.isnan(gap[0]) and np.isnan(gap[3])
+    assert gap[1] == 5.0 and gap[2] == 7.5
+
+
+def test_two_nearest_reports_no_gap_for_a_stationary_pair():
+    nn, gap = ana.two_nearest(np.array([0.0, 0.0, 5.0]), np.zeros(3))
+    assert nn[0] == 0.0 and np.isnan(gap[0])
+
+
+def test_within_sequence_never_reads_across_sequences():
+    # Two parallel drives 1 m apart, each at 10 m spacing: pooled NN would be 1 m.
+    x = np.concatenate([np.arange(5) * 10.0, np.arange(5) * 10.0])
+    y = np.concatenate([np.zeros(5), np.ones(5)])
+    seq = np.array([0] * 5 + [1] * 5)
+    nn, gap = ana.within_sequence(x, y, seq)
+    assert np.all(nn == 10.0)
+    assert np.nanmedian(gap) == 10.0
+
+
+def test_within_sequence_leaves_short_sequences_unmeasured():
+    nn, _ = ana.within_sequence(
+        np.array([0.0, 5.0, 0.0, 5.0, 9.0]), np.zeros(5), np.array([0, 0, 1, 1, 1])
+    )
+    assert np.isnan(nn[:2]).all() and np.isfinite(nn[2:]).all()
+
+
+def test_cell_stats_counts_passes_not_sequences_or_panos():
+    # One 10 m cell, four panos, three sequences, but only two passes.
+    x = np.array([1.0, 2.0, 3.0, 4.0])
+    out = ana.cell_stats(x, np.ones(4), seq=np.array([0, 0, 1, 2]), passes=np.array([0, 0, 0, 1]))
+    assert out["n_cells"] == 1
+    assert out["panos_per_cell"]["p50"] == 4.0
+    assert out["sequences_per_cell"]["p50"] == 3.0
+    assert out["passes_per_cell"]["p50"] == 2.0
+    assert out["cells_ge2_passes_pct"] == 100.0 and out["cells_ge3_passes_pct"] == 0.0
+    assert sum(out["passes_hist"]) == 1 and out["passes_hist"][2] == 1
+
+
+def test_pooled_sample_counts_a_distinct_pano_at_the_same_position():
+    x = np.array([0.0, 0.0, 3.0, 50.0])
+    out = ana.pooled_sample(x, np.zeros(4), np.array([0, 1, 2, 3]), np.random.default_rng(0))
+    assert out["n_sampled"] == 4
+    assert out["nn_zero_pct"] == 50.0  # the two coincident panos see each other at 0 m
+    assert out["nn_beyond_10m_pct"] == 25.0  # the lone pano at 50 m
+
+
+def test_pooled_sample_query_mask_limits_queries_not_neighbours():
+    x = np.array([0.0, 2.0, 100.0])
+    out = ana.pooled_sample(
+        x,
+        np.zeros(3),
+        np.array([0, 1, 2]),
+        np.random.default_rng(0),
+        query_mask=np.array([True, False, False]),
+    )
+    assert out["n_sampled"] == 1 and out["nn_m"]["p50"] == 2.0
+
+
+def _census_csv(path, rows):
+    cols = ["query_lat", "query_lon", "pano_lat", "pano_lon", "pano_id", "capture_date", "status",
+            "creator_id", "organization_id", "sequence_id", "is_pano", "on_foot"]  # fmt: skip
+    pd.DataFrame(rows, columns=cols).to_csv(path, index=False)
+
+
+def test_load_panos_keeps_only_present_360_rows_and_dedupes_by_image_id(tmp_path):
+    p = tmp_path / "c.csv.gz"
+    _census_csv(p, [
+        (1, 1, 47.0, -122.0, "11", "2024-01-01", "OK", "c1", None, "s1", True, False),
+        (1, 1, 47.0, -122.0, "11", "2024-01-01", "OK", "c1", None, "s1", True, False),  # duplicate id
+        (1, 1, 47.1, -122.0, "12", None, "NO_DATE", "c1", None, "s1", True, None),
+        (1, 1, 47.2, -122.0, "13", "2024-01-01", "OK", "c1", None, "s1", False, False),  # flat
+        (1, 1, None, None, None, None, "ZERO_RESULTS", None, None, None, None, None),
+    ])  # fmt: skip
+    df = ana.load_panos(str(p), chunksize=2)
+    assert sorted(df["pano_id"]) == ["11", "12"]
+
+
+def test_load_panos_skips_a_pre_extras_run_instead_of_aborting(tmp_path):
+    p = tmp_path / "old.csv.gz"
+    pd.DataFrame({"pano_lat": [1.0], "pano_lon": [1.0], "status": ["OK"]}).to_csv(p, index=False)
+    with pytest.raises(ana.SkipCity):
+        ana.load_panos(str(p))
+
+
+def test_weighted_quantile_and_creator_bootstrap_are_deterministic():
+    v = np.array([1.0, 2.0, 3.0, 4.0])
+    assert ana.weighted_quantile(v, np.ones(4), 0.5) == 2.0
+    assert ana.weighted_quantile(v, np.array([1.0, 1.0, 1.0, 10.0]), 0.5) == 4.0
+    cl = np.array(["a", "a", "b", "c"], dtype=object)
+    assert ana.clustered_ci(v, np.ones(4), cl) == ana.clustered_ci(v, np.ones(4), cl)
+
+
+def _catalog(path):
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE cities (city_id TEXT, country_code TEXT);
+        CREATE TABLE runs (city_id TEXT, provider TEXT, run_date TEXT, csv_filename TEXT,
+                           unique_panos INTEGER, coverage_rate_pct REAL);
+        INSERT INTO cities VALUES ('a','us'),('b','DE'),('c','US');
+        INSERT INTO runs VALUES
+          ('a','mapillary','2026-08-01','a_m_old.csv.gz',99999,NULL),
+          ('a','mapillary','2026-09-01','a_m_new.csv.gz',20000,NULL),
+          ('a','gsv','2026-09-02','a_g.csv.gz',5,61.5),
+          ('b','mapillary','2026-09-01','b_m.csv.gz',9999,NULL),
+          ('c','mapillary','2026-07-01','c_m.csv.gz',50000,NULL);
+        """
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_select_pins_the_latest_run_and_applies_the_frame(tmp_path):
+    db = str(tmp_path / "cat.db")
+    _catalog(db)
+    rows = sel.select_rows(db, sel.DEFAULT_SINCE, sel.DEFAULT_MIN_PANOS)
+    # b is under the pano floor; c's only run predates the extras columns.
+    assert rows == [
+        ("a", "US", "2026-09-01", "a_m_new.csv.gz", 20000, "2026-09-02", "a_g.csv.gz", 61.5)
+    ]
+
+
+def test_select_opens_the_catalog_read_only(tmp_path):
+    db = str(tmp_path / "cat.db")
+    _catalog(db)
+    before = os.path.getmtime(db), os.path.getsize(db)
+    sel.select_rows(db, sel.DEFAULT_SINCE, 1)
+    assert (os.path.getmtime(db), os.path.getsize(db)) == before
+    assert not os.path.exists(db + "-wal")
+
+
+def test_files_from_adds_gsv_runs_only_for_named_cities():
+    m = [
+        {"city_id": "a", "mapillary_csv": "am", "gsv_csv": "ag"},
+        {"city_id": "b", "mapillary_csv": "bm", "gsv_csv": "bg"},
+    ]
+    assert sel.files_from(m) == ["am", "bm"]
+    assert sel.files_from(m, {"b"}) == ["am", "bm", "bg"]
+
+
+def _manifest(n_us=30, countries=("DE", "FR", "CA", "MX", "BR", "IT", "ES", "NL", "BE", "CH", "AT", "SE",
+                                  "DK", "PT", "CZ", "HU", "AU", "NZ", "IN", "ID")):  # fmt: skip
+    rows = [
+        {"city_id": f"us{i}", "country_code": "US", "gsv_csv": "g", "gsv_coverage_pct": "50"}
+        for i in range(n_us)
+    ]
+    for c in countries:
+        rows += [
+            {"city_id": f"{c}{i}", "country_code": c, "gsv_csv": "g", "gsv_coverage_pct": "50"}
+            for i in range(2)
+        ]
+    rows.append({"city_id": "thin", "country_code": "US", "gsv_csv": "g", "gsv_coverage_pct": "5"})
+    return rows
+
+
+def test_pick_cities_is_stratified_and_independent_of_manifest_order():
+    m = _manifest()
+    picked = tiles.pick_cities(m)
+    assert [c["city_id"] for c in picked] == [
+        c["city_id"] for c in tiles.pick_cities(list(reversed(m)))
+    ]
+    us = [c for c in picked if c["stratum"] == "us"]
+    non_us = [c for c in picked if c["stratum"] == "non_us"]
+    assert len(us) == tiles.N_US + tiles.RESERVES_PER_STRATUM
+    assert len(non_us) == tiles.N_NON_US + tiles.RESERVES_PER_STRATUM
+    assert len({c["country_code"] for c in non_us}) == len(non_us)  # one city per country
+    assert "thin" not in {c["city_id"] for c in picked}  # under the GSV coverage floor
+
+
+def test_eligible_cells_requires_both_providers_and_a_whole_cell():
+    # Cell (0,0): full 20 m grid, all covered, 600 Mapillary panos -> eligible.
+    g = np.arange(10.0, 1000.0, 20.0)
+    gx, gy = [a.ravel() for a in np.meshgrid(g, g)]
+    # Cell (1,0): only a strip of grid points (the grid edge) -> not eligible.
+    gx2, gy2 = np.full(50, 1010.0), g
+    mx = np.concatenate([np.full(600, 500.0), np.full(600, 1500.0)])
+    my = np.full(1200, 500.0)
+    out = tiles.eligible_cells(
+        mx,
+        my,
+        np.concatenate([gx, gx2]),
+        np.concatenate([gy, gy2]),
+        np.ones(len(gx) + 50, dtype=bool),
+    )
+    assert out[["cx", "cy"]].values.tolist() == [[0, 0]]
+
+
+TILE = {
+    "city_id": "x--y",
+    "utm_epsg": "32610",
+    "x0_m": "550000",
+    "y0_m": "5270000",
+    "tile_m": "1000",
+}
+
+
+def test_tile_lattice_is_a_5m_square_including_both_edges():
+    pts = col.tile_lattice(TILE)
+    assert len(pts) == 201 * 201
+    assert (pts[0][2], pts[0][3]) == (0, 0) and (pts[-1][2], pts[-1][3]) == (200, 200)
+    from pyproj import Transformer
+
+    x, y = Transformer.from_crs(4326, 32610, always_xy=True).transform(pts[-1][1], pts[-1][0])
+    assert abs(x - 551000) < 0.01 and abs(y - 5271000) < 0.01
+
+
+def test_collector_output_is_not_a_run_filename():
+    from streetscape_metadata_tracker import naming
+
+    name = os.path.basename(col.snapshot_path("/tmp", "seattle--washington--united-states"))
+    with pytest.raises(ValueError):
+        naming.parse_filename(name)
+
+
+def test_collector_sends_nothing_without_the_checklist_flag(tmp_path, monkeypatch):
+    t = tmp_path / "tiles.csv"
+    pd.DataFrame([TILE]).to_csv(t, index=False)
+
+    def boom(*a, **k):
+        raise AssertionError("a request was about to be sent")
+
+    monkeypatch.setattr(col, "collect_points_async", boom)
+    monkeypatch.setattr(col, "load_config", boom)
+    with pytest.raises(SystemExit):
+        col.main(["--tiles", str(t), "--out-dir", str(tmp_path / "o")])
+    assert col.main(["--tiles", str(t), "--estimate"]) == 0
+    assert not (tmp_path / "o").exists()
+
+
+def _gsv_panos(xs, ys, months):
+    from pyproj import Transformer
+
+    lon, lat = Transformer.from_crs(32610, 4326, always_xy=True).transform(
+        np.asarray(xs), np.asarray(ys)
+    )
+    return pd.DataFrame(
+        {
+            "city_id": "x--y",
+            "pano_lat": lat,
+            "pano_lon": lon,
+            "capture_month": months,
+            "swept_on": "2026-11-13",
+        }
+    )
+
+
+def test_gsv_tile_measures_only_the_interior_but_uses_outside_panos_as_neighbours():
+    # A street at 10 m spacing running through and beyond the tile.
+    xs = 550000 + np.arange(
+        -45, 1060, 10.0
+    )  # off the guard line, so float round-trip cannot flip it
+    out = gsv.gsv_tile(TILE, _gsv_panos(xs, np.full(len(xs), 5270500.0), ["2024-05"] * len(xs)))
+    assert out["n_panos_found"] == len(xs)
+    assert out["n_panos_measured"] == int(((xs >= 550060) & (xs <= 550940)).sum())
+    assert out["pooled_nn_m"]["p50"] == 10.0 and out["pooled_gap_m"]["p50"] == 10.0
+    assert out["pooled_shares"]["band_9_11_pct"] == 100.0
+
+
+def test_gsv_one_pass_separates_two_drives_from_different_months():
+    xs = 550000 + np.arange(100, 900, 10.0)
+    both = np.concatenate([xs, xs + 2.5])  # a second drive offset 2.5 m along the same street
+    months = ["2022-06"] * len(xs) + ["2024-06"] * len(xs)
+    out = gsv.gsv_tile(TILE, _gsv_panos(both, np.full(len(both), 5270500.0), months))
+    assert out["pooled_nn_m"]["p50"] == 2.5
+    assert out["one_pass_nn_m"]["p50"] == 10.0
+    assert out["n_capture_months"] == 2
+
+
+def test_pooled_gap_is_two_sided_across_sequences():
+    # Three panos from three different sequences along a line: the middle one's
+    # pooled gap is the mean of its two opposite neighbours; the ends have none.
+    x = np.array([0.0, 3.0, 8.0])
+    out = ana.pooled_sample(x, np.zeros(3), np.array([0, 1, 2]), np.random.default_rng(0))
+    assert out["gap_m"] == {"n": 1, "p25": 4.0, "p50": 4.0, "p75": 4.0, "p90": 4.0, "p95": 4.0}
+    assert sum(out["nn_hist"]) == 3 and sum(out["gap_hist"]) == 1
+
+
+def test_pooled_spacing_weights_cities_by_population_not_sample_size():
+    def city(nn_value, population):
+        hist = np.zeros(len(ana.POOLED_EDGES))
+        hist[int(nn_value / ana.POOLED_BIN_M)] = 10
+        return {
+            "pooled_sample": {
+                "n_sampled": 10, "n_population": population, "nn_hist": hist.tolist(), "nn_zero_pct": 0.0,
+                "gap_hist": hist.tolist(), "gap_m": {"n": 10},
+            }
+        }  # fmt: skip
+
+    out = ana.pooled_spacing([city(1.0, 100), city(5.0, 900)])
+    assert out["n_panos"] == 1000
+    assert 5.0 <= out["nn_m"]["p50"] < 5.25  # the big city sets the median
+    assert 1.0 <= out["nn_m"]["p10"] <= 1.25
+
+
+def test_pooled_sample_reads_each_neighbour_cell_once():
+    # One occupied cell: the eight absent neighbour cells must not alias onto it.
+    x = np.array([1.0, 2.0, 3.0])
+    out = ana.pooled_sample(x, np.ones(3), np.array([0, 1, 2]), np.random.default_rng(0))
+    assert out["others_within_10m"]["p50"] == 2.0
+    assert out["other_sequences_within_10m"]["p50"] == 2.0
+
+
+def test_gsv_all_panos_counts_each_measured_pano_once_across_tiles():
+    """The all-panos row is pano-weighted: a big tile outweighs a small one."""
+    big = {"nn": np.full(90, 10.0), "gap": np.full(90, 10.0), "nn_month": np.full(90, 10.0)}
+    small = {"nn": np.full(10, 3.0), "gap": np.full(10, np.nan), "nn_month": np.full(10, 3.0)}
+    out = gsv.gsv_all_panos([big, None, small])
+    assert out["n_tiles"] == 2
+    assert out["pooled_nn_m"]["n"] == 100 and out["pooled_nn_m"]["p50"] == 10.0
+    assert out["pooled_gap_m"]["n"] == 90
+    assert out["pooled_shares"]["sub_5_pct"] == 10.0
