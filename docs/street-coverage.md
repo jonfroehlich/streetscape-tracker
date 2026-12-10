@@ -268,7 +268,7 @@ Three rules are load-bearing:
 The CSV text is exact: it is `repr` of the sample float, and Python's correctly rounded `float()` of it reproduces every regenerated sample bit for bit.
 Until #425 the noise was the loader's: `fileutils.load_city_csv_file` read with pandas' default C float parser, which is not correctly rounded (dev catalog, six walk CSVs: 4.6–5.6 % of latitudes and 37.3–38.6 % of longitudes one ULP off, never more).
 A few samples per large walk sit within one ULP of `quantize_coord`'s 9-decimal half-way point, so the loaded value landed across it and `compute_streetwalk_coverage`'s key join scored the sample UNCOVERED, in the collector and in the recompute alike (Seattle gsv/drive on the dev catalog: 5 of 247,292 samples; Corvallis `all_public`: 2 of 83,928).
-The loader now reads `float_precision="round_trip"`, so a loaded coordinate equals its text and the key join hits every sample.
+The loader now reads `float_precision="round_trip"` (omitted on pandas 3.1 and later, whose default parser is already exact, #458), so a loaded coordinate equals its text and the key join hits every sample.
 The frame check keeps its 1e-8° tolerance so it can never refuse a series over a sub-ULP difference with a message that reads like a refreshed network; a match that needs the tolerance is still accepted and counted, and the report now flags it as unexpected, because it should be zero.
 The recompute still scores the samples it regenerated against the loader's frame rather than moving them onto the CSV's coordinates.
 An earlier version substituted them and disagreed with the collector (Seattle's dev walk 98.4 → 98.5 from the substitution alone, before the loader was fixed); that same 98.4 → 98.5 is now the CORRECT answer, reached by collector and recompute alike through the fixed loader, and applied to the whole series by this tool.
@@ -303,6 +303,56 @@ For Mapillary the figure is undated images over grid points, where several image
 A GSV row is one point, so GSV's bound comes only from the 13 of its 2,429 runs that hold more rows than grid points, where a repeated undated row counts twice.
 Production's worst GSV run (East Hollywood, 2026-08-09) bounds at **0.32** percentage points and its worst Mapillary run (Commerce City, Colorado, 2026-07-31) at **3.00**, both above the 0.05 that rounds away, so a visible delta is possible there and not established.
 The 2.7-point Mapillary figure that stood here divided undated images by a ROW count and is withdrawn ([#289](https://github.com/jonfroehlich/streetscape-tracker/issues/289)); the 3.00 replaces it, measured after the `runs.total_grid_points` backfill on production.
+
+## The largest ≥ 90%-covered square of a walk (issue #493)
+
+**Written after the split.**
+Whole-city street coverage hides a city whose imagery covers a compact, deployment-sized area almost completely while the rest of the city is thin: uploaders drive cores, corridors and their own neighbourhoods, so a city at 35% street-km coverage can contain a 3 × 3 km area at 99%.
+The best-area statistic answers "where is the covered area, and how big is it?" per walk, for every provider and network type.
+The writeup, with the production distribution and the sensitivity check that froze the parameters, is [`docs/experiments/street-best-area.md`](experiments/street-best-area.md).
+
+**One seam: `streetscape_street_analyzer/best_area.py`.**
+Every caller goes through it, never a second copy: the writeup script `scripts/street_best_area_analyze.py` today, and the collector, the recompute and a backfill once the statistic is cataloged (the later PRs of #493).
+`find_best_square(features)` is pure numpy over the artifact's per-edge features (no geo stack, no CSV); `compute_best_area(features, collected, ...)` adds the age figures from the snapshot CSV and returns the artifact block.
+
+**The definition, frozen by the module's constants** (changing any is a whole-series recompute and bumps `best_area.DEFINITION`):
+
+- **Edges.** `LineString` features whose `highway` bucket is not `motorway` — the artifact's bucket is already normalized, so `motorway_link` is excluded by the same name.
+  A walk with no such edge (empty, or motorways only) is `no_urban_area`, never an error.
+- **Lattice.** A local equirectangular projection over the bounding box of those edges' vertices (origin at its south-west corner, `x = Δlon · 111,320 · cos(lat_mid)`, `y = Δlat · 110,540`), cut into **250 m** cells.
+  The lattice is a function of the network alone, so it is stable within a series until a `--refresh`.
+- **Binning.** Each edge counts wholly in the cell holding the point at **half its along-line length** in that projection — not its middle vertex, which for a two-vertex edge is an end node (the pilot's rule).
+- **Exact sums.** Per cell, street length in decimetres and covered length as `L_edge · coverage_fraction · 10⁴`, both integers because the artifact pre-rounds both inputs (0.1 m, 4 dp); every comparison is exact, in summed-area tables, and a non-integer density or threshold is compared as the decimal it prints as (at most 4 places, so 5.7 is 57/10, never the binary float nearest it); a walk long enough to leave int64 in those products, about 9.2 million km, is refused rather than wrapped.
+- **Windows.** Sides **2, 3, 4, 5, 6 km**, stepped at the cell lattice, never overhanging the walked extent — except when the lattice is narrower than the window on an axis: then the window holds that whole axis and the reported square is centred on the lattice's cells there, so it is drawn over the town rather than off its edge.
+  The density floor is always over the full s².
+- **Qualification.** Dense: at least **10 km of street per km²** of window (40 km in a 2 km square, 360 km in a 6 km one).
+  Covered: street-km-weighted 360° coverage (`coverage_fraction`, the quantity `coverage_pct_by_length` sums, never `coverage_fraction_any`) of at least **90%**, inclusive.
+- **Selection.** Largest side first; within it the highest exact coverage, then more street, then the southernmost, then the westernmost window.
+  6 km is the cap, flagged `capped` and read as "6+ km".
+- **Status.** `found`; `below_threshold` (some window at some ladder side is dense, none is dense and covered — a dense city with no ≥ 90% area, which "no urban area" would mislabel); `no_urban_area` (no window at any ladder side is dense).
+  The non-found statuses carry no figures, and nothing is ever stored as 0 to mean "none".
+
+**The age figures** (freshness is not part of the definition; there is no agreed cutoff yet).
+They are computed from the walk CSV's **per-sample** capture dates, not from per-edge medians, so a later "largest fresh area" variant (`best_fresh_area_*`, reserved and not built) needs no re-collection.
+Each covered sample of the square's edges stands for `length_m / total_samples` of its edge's street.
+
+- `fresh_pct`: the share of the square's covered street captured on or after the run date minus **2 calendar years**, inclusive (`pd.DateOffset(years=2)`).
+  An undated covered sample stays in the denominator and is never fresh.
+  This is a calendar-year rule while `age_years` uses 365.25-day years, so a sample can be fresh at a displayed age of 2.00.
+- `median_age_years`: the **lower** weighted median of the scorer's `age_years` over the covered dated samples (the smallest age whose cumulative weight reaches half); NULL when none is dated.
+  It is a different estimator from the walk-level `median_covered_age_years`, which is pandas' interpolated median of per-edge medians.
+- `dated_pct`: the dated share of the covered street — the age figures' denominator, as `dated_pct_of_covered` is for the whole walk.
+- GSV dates are month-precision and read as the first of the month, so they read up to a month old against the cutoff.
+
+**The samples are regenerated from the artifact's own geometry, the whole walk.**
+`regenerate_samples` passes every feature, motorways included, to `generate_samples`, because its UTM zone comes from the centre of the frame it is given and at collection that frame was every edge; a subset can land in another zone near a zone boundary and move every sample off its collected key.
+They are scored by `street_coverage.score_walk_samples`, which `compute_streetwalk_coverage` itself calls, so there is no second copy of the covered test.
+
+**The frame check.** Every regenerated sample's key must be a row of the CSV, and every edge's regenerated total and covered sample counts must equal the feature's `total_samples` and `covered_samples`; otherwise `BestAreaFrameError` with a reason.
+`verify_frame="found"` (the default, for a caller that built the artifact from this frame moments earlier) checks only when the age figures need the samples; `verify_frame="all"` (the writeup script, and a future backfill, which read artifacts of unknown vintage) checks for every status, so no `below_threshold` or `no_urban_area` is computed from an artifact that would fail it.
+An artifact written under an older coverage definition and never recomputed fails the check (#262's runbook recomputes those first).
+
+**Caveat.** The 10 km/km² floor was calibrated on `drive` walks; on `all_public` the same floor is easier to reach, so its values are not comparable to `drive`'s.
 
 ## Overpass is on the critical path of every first road walk (issue #209)
 

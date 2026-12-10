@@ -1,0 +1,1774 @@
+{
+ "_about": {
+  "topic": "street-best-area",
+  "generated_by": "python scripts/street_best_area_analyze.py --db-path <catalog> --data-dir <data dir> --out-dir <out dir> --network-type drive --immutable --catalog-label streetscape_tracker.db.2026-12-02.backup",
+  "best_area_module": "streetscape_street_analyzer/best_area.py",
+  "code_commit": "d7cdc163a745f72c9d0f658d3a50186269d7b115",
+  "run_at_utc": "2026-12-02T20:42:48Z",
+  "catalog": {
+   "label": "streetscape_tracker.db.2026-12-02.backup",
+   "file": "streetscape_tracker.db.2026-12-02.backup",
+   "user_version": 22,
+   "immutable": true
+  },
+  "network_type": "drive",
+  "definition": {
+   "definition": 1,
+   "cell_m": 250,
+   "sides_km": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "threshold_pct": 90,
+   "min_density_km_per_km2": 10,
+   "excluded_buckets": [
+    "motorway"
+   ],
+   "fresh_years": 2
+  },
+  "elapsed_s": 8089.5
+ },
+ "by_provider": {
+  "gsv": {
+   "n": 1324,
+   "verified": 1324,
+   "refused": {},
+   "status": {
+    "found": 541,
+    "below_threshold": 36,
+    "no_urban_area": 747
+   },
+   "side_km": {
+    "2": 164,
+    "3": 93,
+    "4": 66,
+    "5": 44,
+    "6": 174
+   },
+   "capped": 174,
+   "found": {
+    "coverage_pct": {
+     "n": 541,
+     "min": 90.1,
+     "p25": 96.8,
+     "p50": 98.5,
+     "p75": 99.3,
+     "p90": 99.7,
+     "p95": 99.8,
+     "max": 100.0
+    },
+    "length_km": {
+     "n": 541,
+     "min": 40.018,
+     "p25": 44.853,
+     "p50": 160.645,
+     "p75": 365.394,
+     "p90": 419.854,
+     "p95": 471.292,
+     "max": 1025.44
+    },
+    "median_age_years": {
+     "n": 541,
+     "min": 0.16,
+     "p25": 1.03,
+     "p50": 1.59,
+     "p75": 2.26,
+     "p90": 3.27,
+     "p95": 4.2,
+     "max": 12.95
+    },
+    "median_age_years_null": 0,
+    "fresh_pct": {
+     "n": 541,
+     "min": 0.0,
+     "p25": 16.6,
+     "p50": 68.5,
+     "p75": 84.0,
+     "p90": 89.4,
+     "p95": 91.9,
+     "max": 100.0
+    },
+    "dated_pct": {
+     "n": 541,
+     "min": 100.0,
+     "p25": 100.0,
+     "p50": 100.0,
+     "p75": 100.0,
+     "p90": 100.0,
+     "p95": 100.0,
+     "max": 100.0
+    },
+    "city_coverage_pct": {
+     "n": 541,
+     "min": 25.4,
+     "p25": 87.6,
+     "p50": 93.0,
+     "p75": 96.2,
+     "p90": 98.0,
+     "p95": 98.4,
+     "max": 100.0
+    },
+    "under_50pct_city_wide": 3
+   }
+  },
+  "kartaview": {
+   "n": 877,
+   "verified": 877,
+   "refused": {},
+   "status": {
+    "found": 1,
+    "below_threshold": 210,
+    "no_urban_area": 666
+   },
+   "side_km": {
+    "2": 0,
+    "3": 1,
+    "4": 0,
+    "5": 0,
+    "6": 0
+   },
+   "capped": 0,
+   "found": {
+    "coverage_pct": {
+     "n": 1,
+     "min": 95.1,
+     "p25": 95.1,
+     "p50": 95.1,
+     "p75": 95.1,
+     "p90": 95.1,
+     "p95": 95.1,
+     "max": 95.1
+    },
+    "length_km": {
+     "n": 1,
+     "min": 95.174,
+     "p25": 95.174,
+     "p50": 95.174,
+     "p75": 95.174,
+     "p90": 95.174,
+     "p95": 95.174,
+     "max": 95.174
+    },
+    "median_age_years": {
+     "n": 1,
+     "min": 3.69,
+     "p25": 3.69,
+     "p50": 3.69,
+     "p75": 3.69,
+     "p90": 3.69,
+     "p95": 3.69,
+     "max": 3.69
+    },
+    "median_age_years_null": 0,
+    "fresh_pct": {
+     "n": 1,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.0,
+     "p75": 0.0,
+     "p90": 0.0,
+     "p95": 0.0,
+     "max": 0.0
+    },
+    "dated_pct": {
+     "n": 1,
+     "min": 100.0,
+     "p25": 100.0,
+     "p50": 100.0,
+     "p75": 100.0,
+     "p90": 100.0,
+     "p95": 100.0,
+     "max": 100.0
+    },
+    "city_coverage_pct": {
+     "n": 1,
+     "min": 85.4,
+     "p25": 85.4,
+     "p50": 85.4,
+     "p75": 85.4,
+     "p90": 85.4,
+     "p95": 85.4,
+     "max": 85.4
+    },
+    "under_50pct_city_wide": 0
+   }
+  },
+  "mapillary": {
+   "n": 1313,
+   "verified": 1272,
+   "refused": {
+    "covered count mismatch": 41
+   },
+   "status": {
+    "found": 90,
+    "below_threshold": 437,
+    "no_urban_area": 745
+   },
+   "side_km": {
+    "2": 32,
+    "3": 24,
+    "4": 12,
+    "5": 5,
+    "6": 17
+   },
+   "capped": 17,
+   "found": {
+    "coverage_pct": {
+     "n": 90,
+     "min": 90.2,
+     "p25": 93.9,
+     "p50": 95.8,
+     "p75": 98.2,
+     "p90": 99.0,
+     "p95": 99.8,
+     "max": 100.0
+    },
+    "length_km": {
+     "n": 90,
+     "min": 40.157,
+     "p25": 46.574,
+     "p50": 94.02,
+     "p75": 178.602,
+     "p90": 393.921,
+     "p95": 453.086,
+     "max": 717.083
+    },
+    "median_age_years": {
+     "n": 90,
+     "min": 0.13,
+     "p25": 0.96,
+     "p50": 1.96,
+     "p75": 4.09,
+     "p90": 7.01,
+     "p95": 9.4,
+     "max": 11.81
+    },
+    "median_age_years_null": 0,
+    "fresh_pct": {
+     "n": 90,
+     "min": 0.0,
+     "p25": 1.6,
+     "p50": 51.5,
+     "p75": 100.0,
+     "p90": 100.0,
+     "p95": 100.0,
+     "max": 100.0
+    },
+    "dated_pct": {
+     "n": 90,
+     "min": 19.4,
+     "p25": 100.0,
+     "p50": 100.0,
+     "p75": 100.0,
+     "p90": 100.0,
+     "p95": 100.0,
+     "max": 100.0
+    },
+    "city_coverage_pct": {
+     "n": 90,
+     "min": 5.3,
+     "p25": 37.7,
+     "p50": 62.6,
+     "p75": 78.1,
+     "p90": 90.4,
+     "p95": 96.4,
+     "max": 99.8
+    },
+    "under_50pct_city_wide": 32
+   }
+  },
+  "panoramax": {
+   "n": 464,
+   "verified": 455,
+   "refused": {
+    "covered count mismatch": 9
+   },
+   "status": {
+    "found": 3,
+    "below_threshold": 349,
+    "no_urban_area": 103
+   },
+   "side_km": {
+    "2": 1,
+    "3": 1,
+    "4": 1,
+    "5": 0,
+    "6": 0
+   },
+   "capped": 0,
+   "found": {
+    "coverage_pct": {
+     "n": 3,
+     "min": 90.4,
+     "p25": 91.5,
+     "p50": 92.5,
+     "p75": 93.7,
+     "p90": 94.4,
+     "p95": 94.7,
+     "max": 94.9
+    },
+    "length_km": {
+     "n": 3,
+     "min": 49.028,
+     "p25": 79.191,
+     "p50": 109.353,
+     "p75": 208.892,
+     "p90": 268.616,
+     "p95": 288.524,
+     "max": 308.432
+    },
+    "median_age_years": {
+     "n": 3,
+     "min": 0.23,
+     "p25": 0.74,
+     "p50": 1.26,
+     "p75": 1.3,
+     "p90": 1.32,
+     "p95": 1.33,
+     "max": 1.34
+    },
+    "median_age_years_null": 0,
+    "fresh_pct": {
+     "n": 3,
+     "min": 68.1,
+     "p25": 71.2,
+     "p50": 74.4,
+     "p75": 87.2,
+     "p90": 94.9,
+     "p95": 97.4,
+     "max": 100.0
+    },
+    "dated_pct": {
+     "n": 3,
+     "min": 100.0,
+     "p25": 100.0,
+     "p50": 100.0,
+     "p75": 100.0,
+     "p90": 100.0,
+     "p95": 100.0,
+     "max": 100.0
+    },
+    "city_coverage_pct": {
+     "n": 3,
+     "min": 36.5,
+     "p25": 39.8,
+     "p50": 43.0,
+     "p75": 50.6,
+     "p90": 55.2,
+     "p95": 56.7,
+     "max": 58.2
+    },
+    "under_50pct_city_wide": 2
+   }
+  }
+ },
+ "all_providers": {
+  "n": 3978,
+  "verified": 3928,
+  "refused": {
+   "covered count mismatch": 50
+  },
+  "status": {
+   "found": 635,
+   "below_threshold": 1032,
+   "no_urban_area": 2261
+  },
+  "side_km": {
+   "2": 197,
+   "3": 119,
+   "4": 79,
+   "5": 49,
+   "6": 191
+  },
+  "capped": 191,
+  "found": {
+   "coverage_pct": {
+    "n": 635,
+    "min": 90.1,
+    "p25": 96.1,
+    "p50": 98.2,
+    "p75": 99.2,
+    "p90": 99.7,
+    "p95": 99.8,
+    "max": 100.0
+   },
+   "length_km": {
+    "n": 635,
+    "min": 40.018,
+    "p25": 45.233,
+    "p50": 160.076,
+    "p75": 363.606,
+    "p90": 418.987,
+    "p95": 469.867,
+    "max": 1025.44
+   },
+   "median_age_years": {
+    "n": 635,
+    "min": 0.13,
+    "p25": 1.01,
+    "p50": 1.62,
+    "p75": 2.37,
+    "p90": 3.92,
+    "p95": 4.96,
+    "max": 12.95
+   },
+   "median_age_years_null": 0,
+   "fresh_pct": {
+    "n": 635,
+    "min": 0.0,
+    "p25": 12.8,
+    "p50": 68.3,
+    "p75": 85.5,
+    "p90": 91.7,
+    "p95": 97.5,
+    "max": 100.0
+   },
+   "dated_pct": {
+    "n": 635,
+    "min": 19.4,
+    "p25": 100.0,
+    "p50": 100.0,
+    "p75": 100.0,
+    "p90": 100.0,
+    "p95": 100.0,
+    "max": 100.0
+   },
+   "city_coverage_pct": {
+    "n": 635,
+    "min": 5.3,
+    "p25": 83.9,
+    "p50": 91.7,
+    "p75": 96.0,
+    "p90": 97.9,
+    "p95": 98.4,
+    "max": 100.0
+   },
+   "under_50pct_city_wide": 37
+  }
+ },
+ "sensitivity": [
+  {
+   "threshold_pct": 80,
+   "min_density": 5,
+   "sides_km": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 870,
+      "below_threshold": 41,
+      "no_urban_area": 413
+     },
+     "side_km": {
+      "2": 177,
+      "3": 122,
+      "4": 82,
+      "5": 68,
+      "6": 421
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 1,
+      "below_threshold": 490,
+      "no_urban_area": 386
+     },
+     "side_km": {
+      "2": 0,
+      "3": 0,
+      "4": 0,
+      "5": 0,
+      "6": 1
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 153,
+      "below_threshold": 706,
+      "no_urban_area": 413
+     },
+     "side_km": {
+      "2": 46,
+      "3": 19,
+      "4": 23,
+      "5": 13,
+      "6": 52
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 9,
+      "below_threshold": 413,
+      "no_urban_area": 33
+     },
+     "side_km": {
+      "2": 2,
+      "3": 3,
+      "4": 1,
+      "5": 2,
+      "6": 1
+     }
+    }
+   }
+  },
+  {
+   "threshold_pct": 80,
+   "min_density": 10,
+   "sides_km": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 551,
+      "below_threshold": 26,
+      "no_urban_area": 747
+     },
+     "side_km": {
+      "2": 159,
+      "3": 94,
+      "4": 68,
+      "5": 44,
+      "6": 186
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 1,
+      "below_threshold": 210,
+      "no_urban_area": 666
+     },
+     "side_km": {
+      "2": 0,
+      "3": 1,
+      "4": 0,
+      "5": 0,
+      "6": 0
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 109,
+      "below_threshold": 418,
+      "no_urban_area": 745
+     },
+     "side_km": {
+      "2": 40,
+      "3": 23,
+      "4": 20,
+      "5": 5,
+      "6": 21
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 7,
+      "below_threshold": 345,
+      "no_urban_area": 103
+     },
+     "side_km": {
+      "2": 4,
+      "3": 1,
+      "4": 0,
+      "5": 1,
+      "6": 1
+     }
+    }
+   }
+  },
+  {
+   "threshold_pct": 80,
+   "min_density": 15,
+   "sides_km": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 212,
+      "below_threshold": 18,
+      "no_urban_area": 1094
+     },
+     "side_km": {
+      "2": 87,
+      "3": 37,
+      "4": 23,
+      "5": 14,
+      "6": 51
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 0,
+      "below_threshold": 36,
+      "no_urban_area": 841
+     },
+     "side_km": {
+      "2": 0,
+      "3": 0,
+      "4": 0,
+      "5": 0,
+      "6": 0
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 37,
+      "below_threshold": 164,
+      "no_urban_area": 1071
+     },
+     "side_km": {
+      "2": 19,
+      "3": 6,
+      "4": 2,
+      "5": 3,
+      "6": 7
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 2,
+      "below_threshold": 177,
+      "no_urban_area": 276
+     },
+     "side_km": {
+      "2": 0,
+      "3": 1,
+      "4": 0,
+      "5": 0,
+      "6": 1
+     }
+    }
+   }
+  },
+  {
+   "threshold_pct": 85,
+   "min_density": 5,
+   "sides_km": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 856,
+      "below_threshold": 55,
+      "no_urban_area": 413
+     },
+     "side_km": {
+      "2": 176,
+      "3": 117,
+      "4": 83,
+      "5": 67,
+      "6": 413
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 1,
+      "below_threshold": 490,
+      "no_urban_area": 386
+     },
+     "side_km": {
+      "2": 0,
+      "3": 0,
+      "4": 0,
+      "5": 0,
+      "6": 1
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 143,
+      "below_threshold": 716,
+      "no_urban_area": 413
+     },
+     "side_km": {
+      "2": 40,
+      "3": 22,
+      "4": 22,
+      "5": 18,
+      "6": 41
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 9,
+      "below_threshold": 413,
+      "no_urban_area": 33
+     },
+     "side_km": {
+      "2": 3,
+      "3": 3,
+      "4": 1,
+      "5": 1,
+      "6": 1
+     }
+    }
+   }
+  },
+  {
+   "threshold_pct": 85,
+   "min_density": 10,
+   "sides_km": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 546,
+      "below_threshold": 31,
+      "no_urban_area": 747
+     },
+     "side_km": {
+      "2": 159,
+      "3": 93,
+      "4": 69,
+      "5": 45,
+      "6": 180
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 1,
+      "below_threshold": 210,
+      "no_urban_area": 666
+     },
+     "side_km": {
+      "2": 0,
+      "3": 1,
+      "4": 0,
+      "5": 0,
+      "6": 0
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 102,
+      "below_threshold": 425,
+      "no_urban_area": 745
+     },
+     "side_km": {
+      "2": 39,
+      "3": 22,
+      "4": 17,
+      "5": 5,
+      "6": 19
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 5,
+      "below_threshold": 347,
+      "no_urban_area": 103
+     },
+     "side_km": {
+      "2": 3,
+      "3": 0,
+      "4": 1,
+      "5": 1,
+      "6": 0
+     }
+    }
+   }
+  },
+  {
+   "threshold_pct": 85,
+   "min_density": 15,
+   "sides_km": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 210,
+      "below_threshold": 20,
+      "no_urban_area": 1094
+     },
+     "side_km": {
+      "2": 86,
+      "3": 38,
+      "4": 22,
+      "5": 18,
+      "6": 46
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 0,
+      "below_threshold": 36,
+      "no_urban_area": 841
+     },
+     "side_km": {
+      "2": 0,
+      "3": 0,
+      "4": 0,
+      "5": 0,
+      "6": 0
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 33,
+      "below_threshold": 168,
+      "no_urban_area": 1071
+     },
+     "side_km": {
+      "2": 16,
+      "3": 6,
+      "4": 2,
+      "5": 2,
+      "6": 7
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 2,
+      "below_threshold": 177,
+      "no_urban_area": 276
+     },
+     "side_km": {
+      "2": 0,
+      "3": 1,
+      "4": 0,
+      "5": 1,
+      "6": 0
+     }
+    }
+   }
+  },
+  {
+   "threshold_pct": 90,
+   "min_density": 5,
+   "sides_km": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 828,
+      "below_threshold": 83,
+      "no_urban_area": 413
+     },
+     "side_km": {
+      "2": 174,
+      "3": 114,
+      "4": 77,
+      "5": 62,
+      "6": 401
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 1,
+      "below_threshold": 490,
+      "no_urban_area": 386
+     },
+     "side_km": {
+      "2": 0,
+      "3": 0,
+      "4": 0,
+      "5": 0,
+      "6": 1
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 122,
+      "below_threshold": 737,
+      "no_urban_area": 413
+     },
+     "side_km": {
+      "2": 29,
+      "3": 28,
+      "4": 22,
+      "5": 10,
+      "6": 33
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 8,
+      "below_threshold": 414,
+      "no_urban_area": 33
+     },
+     "side_km": {
+      "2": 4,
+      "3": 3,
+      "4": 0,
+      "5": 1,
+      "6": 0
+     }
+    }
+   }
+  },
+  {
+   "threshold_pct": 90,
+   "min_density": 10,
+   "sides_km": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 541,
+      "below_threshold": 36,
+      "no_urban_area": 747
+     },
+     "side_km": {
+      "2": 164,
+      "3": 93,
+      "4": 66,
+      "5": 44,
+      "6": 174
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 1,
+      "below_threshold": 210,
+      "no_urban_area": 666
+     },
+     "side_km": {
+      "2": 0,
+      "3": 1,
+      "4": 0,
+      "5": 0,
+      "6": 0
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 90,
+      "below_threshold": 437,
+      "no_urban_area": 745
+     },
+     "side_km": {
+      "2": 32,
+      "3": 24,
+      "4": 12,
+      "5": 5,
+      "6": 17
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 3,
+      "below_threshold": 349,
+      "no_urban_area": 103
+     },
+     "side_km": {
+      "2": 1,
+      "3": 1,
+      "4": 1,
+      "5": 0,
+      "6": 0
+     }
+    }
+   }
+  },
+  {
+   "threshold_pct": 90,
+   "min_density": 15,
+   "sides_km": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 206,
+      "below_threshold": 24,
+      "no_urban_area": 1094
+     },
+     "side_km": {
+      "2": 86,
+      "3": 40,
+      "4": 21,
+      "5": 14,
+      "6": 45
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 0,
+      "below_threshold": 36,
+      "no_urban_area": 841
+     },
+     "side_km": {
+      "2": 0,
+      "3": 0,
+      "4": 0,
+      "5": 0,
+      "6": 0
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 29,
+      "below_threshold": 172,
+      "no_urban_area": 1071
+     },
+     "side_km": {
+      "2": 13,
+      "3": 7,
+      "4": 1,
+      "5": 3,
+      "6": 5
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 2,
+      "below_threshold": 177,
+      "no_urban_area": 276
+     },
+     "side_km": {
+      "2": 1,
+      "3": 0,
+      "4": 1,
+      "5": 0,
+      "6": 0
+     }
+    }
+   }
+  },
+  {
+   "threshold_pct": 95,
+   "min_density": 5,
+   "sides_km": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 766,
+      "below_threshold": 145,
+      "no_urban_area": 413
+     },
+     "side_km": {
+      "2": 172,
+      "3": 109,
+      "4": 85,
+      "5": 71,
+      "6": 329
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 1,
+      "below_threshold": 490,
+      "no_urban_area": 386
+     },
+     "side_km": {
+      "2": 0,
+      "3": 0,
+      "4": 1,
+      "5": 0,
+      "6": 0
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 108,
+      "below_threshold": 751,
+      "no_urban_area": 413
+     },
+     "side_km": {
+      "2": 35,
+      "3": 32,
+      "4": 12,
+      "5": 7,
+      "6": 22
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 6,
+      "below_threshold": 416,
+      "no_urban_area": 33
+     },
+     "side_km": {
+      "2": 4,
+      "3": 1,
+      "4": 1,
+      "5": 0,
+      "6": 0
+     }
+    }
+   }
+  },
+  {
+   "threshold_pct": 95,
+   "min_density": 10,
+   "sides_km": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 513,
+      "below_threshold": 64,
+      "no_urban_area": 747
+     },
+     "side_km": {
+      "2": 160,
+      "3": 82,
+      "4": 64,
+      "5": 47,
+      "6": 160
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 1,
+      "below_threshold": 210,
+      "no_urban_area": 666
+     },
+     "side_km": {
+      "2": 0,
+      "3": 1,
+      "4": 0,
+      "5": 0,
+      "6": 0
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 78,
+      "below_threshold": 449,
+      "no_urban_area": 745
+     },
+     "side_km": {
+      "2": 34,
+      "3": 17,
+      "4": 8,
+      "5": 6,
+      "6": 13
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 2,
+      "below_threshold": 350,
+      "no_urban_area": 103
+     },
+     "side_km": {
+      "2": 1,
+      "3": 1,
+      "4": 0,
+      "5": 0,
+      "6": 0
+     }
+    }
+   }
+  },
+  {
+   "threshold_pct": 95,
+   "min_density": 15,
+   "sides_km": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 195,
+      "below_threshold": 35,
+      "no_urban_area": 1094
+     },
+     "side_km": {
+      "2": 86,
+      "3": 38,
+      "4": 21,
+      "5": 12,
+      "6": 38
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 0,
+      "below_threshold": 36,
+      "no_urban_area": 841
+     },
+     "side_km": {
+      "2": 0,
+      "3": 0,
+      "4": 0,
+      "5": 0,
+      "6": 0
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 25,
+      "below_threshold": 176,
+      "no_urban_area": 1071
+     },
+     "side_km": {
+      "2": 13,
+      "3": 4,
+      "4": 1,
+      "5": 3,
+      "6": 4
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 1,
+      "below_threshold": 178,
+      "no_urban_area": 276
+     },
+     "side_km": {
+      "2": 0,
+      "3": 1,
+      "4": 0,
+      "5": 0,
+      "6": 0
+     }
+    }
+   }
+  },
+  {
+   "threshold_pct": 90,
+   "min_density": 10,
+   "sides_km": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 828,
+      "below_threshold": 60,
+      "no_urban_area": 436
+     },
+     "side_km": {
+      "1": 287,
+      "2": 164,
+      "3": 93,
+      "4": 66,
+      "5": 44,
+      "6": 174
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 3,
+      "below_threshold": 471,
+      "no_urban_area": 403
+     },
+     "side_km": {
+      "1": 2,
+      "2": 0,
+      "3": 1,
+      "4": 0,
+      "5": 0,
+      "6": 0
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 159,
+      "below_threshold": 677,
+      "no_urban_area": 436
+     },
+     "side_km": {
+      "1": 69,
+      "2": 32,
+      "3": 24,
+      "4": 12,
+      "5": 5,
+      "6": 17
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 9,
+      "below_threshold": 414,
+      "no_urban_area": 32
+     },
+     "side_km": {
+      "1": 6,
+      "2": 1,
+      "3": 1,
+      "4": 1,
+      "5": 0,
+      "6": 0
+     }
+    }
+   }
+  },
+  {
+   "threshold_pct": 90,
+   "min_density": 10,
+   "sides_km": [
+    2,
+    4,
+    6
+   ],
+   "by_provider": {
+    "gsv": {
+     "status": {
+      "found": 541,
+      "below_threshold": 36,
+      "no_urban_area": 747
+     },
+     "side_km": {
+      "2": 257,
+      "4": 110,
+      "6": 174
+     }
+    },
+    "kartaview": {
+     "status": {
+      "found": 1,
+      "below_threshold": 210,
+      "no_urban_area": 666
+     },
+     "side_km": {
+      "2": 1,
+      "4": 0,
+      "6": 0
+     }
+    },
+    "mapillary": {
+     "status": {
+      "found": 90,
+      "below_threshold": 437,
+      "no_urban_area": 745
+     },
+     "side_km": {
+      "2": 56,
+      "4": 17,
+      "6": 17
+     }
+    },
+    "panoramax": {
+     "status": {
+      "found": 3,
+      "below_threshold": 349,
+      "no_urban_area": 103
+     },
+     "side_km": {
+      "2": 2,
+      "4": 1,
+      "6": 0
+     }
+    }
+   }
+  }
+ ],
+ "best_vs_densest": {
+  "gsv": {
+   "n_found": 541,
+   "best_is_densest": 56,
+   "densest_qualifies": 484,
+   "densest_coverage_pct": {
+    "n": 541,
+    "min": 40.7,
+    "p25": 94.9,
+    "p50": 97.4,
+    "p75": 98.6,
+    "p90": 99.3,
+    "p95": 99.6,
+    "max": 100.0
+   },
+   "centre_offset_km": {
+    "n": 541,
+    "min": 0.0,
+    "p25": 0.354,
+    "p50": 0.791,
+    "p75": 2.016,
+    "p90": 5.274,
+    "p95": 9.253,
+    "max": 32.251
+   }
+  },
+  "kartaview": {
+   "n_found": 1,
+   "best_is_densest": 0,
+   "densest_qualifies": 1,
+   "densest_coverage_pct": {
+    "n": 1,
+    "min": 94.1,
+    "p25": 94.1,
+    "p50": 94.1,
+    "p75": 94.1,
+    "p90": 94.1,
+    "p95": 94.1,
+    "max": 94.1
+   },
+   "centre_offset_km": {
+    "n": 1,
+    "min": 0.25,
+    "p25": 0.25,
+    "p50": 0.25,
+    "p75": 0.25,
+    "p90": 0.25,
+    "p95": 0.25,
+    "max": 0.25
+   }
+  },
+  "mapillary": {
+   "n_found": 90,
+   "best_is_densest": 3,
+   "densest_qualifies": 45,
+   "densest_coverage_pct": {
+    "n": 90,
+    "min": 0.0,
+    "p25": 64.7,
+    "p50": 89.9,
+    "p75": 95.3,
+    "p90": 98.0,
+    "p95": 99.2,
+    "max": 99.9
+   },
+   "centre_offset_km": {
+    "n": 90,
+    "min": 0.0,
+    "p25": 0.354,
+    "p50": 1.01,
+    "p75": 4.523,
+    "p90": 8.619,
+    "p95": 15.885,
+    "max": 25.339
+   }
+  },
+  "panoramax": {
+   "n_found": 3,
+   "best_is_densest": 0,
+   "densest_qualifies": 1,
+   "densest_coverage_pct": {
+    "n": 3,
+    "min": 33.0,
+    "p25": 53.9,
+    "p50": 74.7,
+    "p75": 82.7,
+    "p90": 87.5,
+    "p95": 89.1,
+    "max": 90.7
+   },
+   "centre_offset_km": {
+    "n": 3,
+    "min": 0.354,
+    "p25": 1.185,
+    "p50": 2.016,
+    "p75": 6.183,
+    "p90": 8.683,
+    "p95": 9.517,
+    "max": 10.35
+   }
+  }
+ },
+ "one_km": {
+  "gsv": {
+   "n_with_1km_square": 828,
+   "n_gained_by_1km_only": 287,
+   "length_km_of_1km_squares": {
+    "n": 828,
+    "min": 10.006,
+    "p25": 11.158,
+    "p50": 13.279,
+    "p75": 16.395,
+    "p90": 18.801,
+    "p95": 20.402,
+    "max": 31.474
+   },
+   "length_km_of_1km_only_squares": {
+    "n": 287,
+    "min": 10.006,
+    "p25": 10.421,
+    "p50": 11.046,
+    "p75": 12.244,
+    "p90": 13.908,
+    "p95": 14.488,
+    "max": 24.666
+   }
+  },
+  "kartaview": {
+   "n_with_1km_square": 3,
+   "n_gained_by_1km_only": 2,
+   "length_km_of_1km_squares": {
+    "n": 3,
+    "min": 10.601,
+    "p25": 11.149,
+    "p50": 11.697,
+    "p75": 11.811,
+    "p90": 11.88,
+    "p95": 11.903,
+    "max": 11.926
+   },
+   "length_km_of_1km_only_squares": {
+    "n": 2,
+    "min": 10.601,
+    "p25": 10.875,
+    "p50": 11.149,
+    "p75": 11.423,
+    "p90": 11.587,
+    "p95": 11.642,
+    "max": 11.697
+   }
+  },
+  "mapillary": {
+   "n_with_1km_square": 159,
+   "n_gained_by_1km_only": 69,
+   "length_km_of_1km_squares": {
+    "n": 159,
+    "min": 10.034,
+    "p25": 11.237,
+    "p50": 13.007,
+    "p75": 15.915,
+    "p90": 18.594,
+    "p95": 19.527,
+    "max": 25.572
+   },
+   "length_km_of_1km_only_squares": {
+    "n": 69,
+    "min": 10.034,
+    "p25": 10.717,
+    "p50": 11.372,
+    "p75": 12.863,
+    "p90": 14.327,
+    "p95": 15.914,
+    "max": 20.467
+   }
+  },
+  "panoramax": {
+   "n_with_1km_square": 9,
+   "n_gained_by_1km_only": 6,
+   "length_km_of_1km_squares": {
+    "n": 9,
+    "min": 10.215,
+    "p25": 11.372,
+    "p50": 13.517,
+    "p75": 14.742,
+    "p90": 18.7,
+    "p95": 21.747,
+    "max": 24.794
+   },
+   "length_km_of_1km_only_squares": {
+    "n": 6,
+    "min": 10.215,
+    "p25": 11.271,
+    "p50": 11.736,
+    "p75": 13.163,
+    "p90": 14.13,
+    "p95": 14.436,
+    "max": 14.742
+   }
+  }
+ },
+ "pilot": {
+  "provider": "mapillary",
+  "n": 1272,
+  "rows": {
+   "whole_city": {
+    "ge_90": 15
+   },
+   "1km": {
+    "street_km_floor": 10,
+    "ge_90": 159,
+    "ge_90_and_fresh_ge_50": 78,
+    "ge_90_but_city_under_50": 74,
+    "densest_ge_90": 75
+   },
+   "2km": {
+    "street_km_floor": 40,
+    "ge_90": 90,
+    "ge_90_and_fresh_ge_50": 44,
+    "ge_90_but_city_under_50": 32,
+    "densest_ge_90": 55
+   },
+   "3km": {
+    "street_km_floor": 90,
+    "ge_90": 58,
+    "ge_90_and_fresh_ge_50": 30,
+    "ge_90_but_city_under_50": 17,
+    "densest_ge_90": 38
+   }
+  },
+  "rescored_walks": 159,
+  "pilot_s": 499.9
+ },
+ "cost": {
+  "gsv": {
+   "n": 1324,
+   "find_best_square_s": {
+    "n": 1324,
+    "min": 0.0002,
+    "p25": 0.0025,
+    "p50": 0.0106,
+    "p75": 0.0581,
+    "p90": 0.298,
+    "p95": 0.7214,
+    "max": 6.3165
+   },
+   "compute_best_area_verify_all_s": {
+    "n": 1324,
+    "min": 0.1823,
+    "p25": 0.2144,
+    "p50": 0.3581,
+    "p75": 0.9849,
+    "p90": 3.5178,
+    "p95": 7.4656,
+    "max": 46.8731
+   },
+   "total_verify_all_s": 1987.7,
+   "total_verify_found_only_s": 1610.0
+  },
+  "kartaview": {
+   "n": 877,
+   "find_best_square_s": {
+    "n": 877,
+    "min": 0.0002,
+    "p25": 0.0017,
+    "p50": 0.0039,
+    "p75": 0.0119,
+    "p90": 0.0303,
+    "p95": 0.0571,
+    "max": 2.8205
+   },
+   "compute_best_area_verify_all_s": {
+    "n": 877,
+    "min": 0.1804,
+    "p25": 0.2023,
+    "p50": 0.2334,
+    "p75": 0.3633,
+    "p90": 0.5881,
+    "p95": 0.8363,
+    "max": 20.849
+   },
+   "total_verify_all_s": 369.2,
+   "total_verify_found_only_s": 20.6
+  },
+  "mapillary": {
+   "n": 1272,
+   "find_best_square_s": {
+    "n": 1272,
+    "min": 0.0002,
+    "p25": 0.0024,
+    "p50": 0.0091,
+    "p75": 0.0505,
+    "p90": 0.2121,
+    "p95": 0.6134,
+    "max": 6.3264
+   },
+   "compute_best_area_verify_all_s": {
+    "n": 1272,
+    "min": 0.1806,
+    "p25": 0.211,
+    "p50": 0.3353,
+    "p75": 0.8586,
+    "p90": 2.7711,
+    "p95": 6.5508,
+    "max": 45.1695
+   },
+   "total_verify_all_s": 1714.5,
+   "total_verify_found_only_s": 465.8
+  },
+  "panoramax": {
+   "n": 455,
+   "find_best_square_s": {
+    "n": 455,
+    "min": 0.0009,
+    "p25": 0.0207,
+    "p50": 0.0702,
+    "p75": 0.2688,
+    "p90": 0.8814,
+    "p95": 1.4078,
+    "max": 6.3205
+   },
+   "compute_best_area_verify_all_s": {
+    "n": 455,
+    "min": 0.1917,
+    "p25": 0.4687,
+    "p50": 1.0946,
+    "p75": 3.2401,
+    "p90": 8.7661,
+    "p95": 12.5828,
+    "max": 45.2388
+   },
+   "total_verify_all_s": 1399.5,
+   "total_verify_found_only_s": 144.9
+  },
+  "all_providers": {
+   "n": 3928,
+   "find_best_square_s": {
+    "n": 3928,
+    "min": 0.0002,
+    "p25": 0.0024,
+    "p50": 0.0094,
+    "p75": 0.0524,
+    "p90": 0.2505,
+    "p95": 0.669,
+    "max": 6.3264
+   },
+   "compute_best_area_verify_all_s": {
+    "n": 3928,
+    "min": 0.1804,
+    "p25": 0.2122,
+    "p50": 0.3338,
+    "p75": 0.8623,
+    "p90": 3.1337,
+    "p95": 6.8706,
+    "max": 46.8731
+   },
+   "total_verify_all_s": 5470.8,
+   "total_verify_found_only_s": 2241.3
+  }
+ }
+}

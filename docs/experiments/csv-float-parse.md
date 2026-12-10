@@ -71,6 +71,27 @@ Memory is unchanged: the dtypes are the same.
   The production re-measure is the walk recompute's dry run after deploy, which lists every walk that moves.
 - pandas 3.0.1 on macOS.
   The misparse is in pandas' own C parser rather than libc, so it should not be platform-specific; the tests re-measure the premise so a pandas that fixes its parser is reported.
+- **Update 2026-11-13 (#458): pandas 3.1 changed its parser.**
+  Its `read_csv` documentation deprecates `float_precision` from 3.1.0: "All float precision modes now use the same converter."
+  Nothing in the committed record was re-measured under 3.1; `tests/test_fileutils.py` checks on whatever pandas is installed that the #425 literal reads back exactly from 3.1 on and wrongly before it.
+  The loader now passes the option only before 3.1, and this script refuses to run on 3.1 or later, where it would measure zero everywhere.
+- **Update 2026-11-19 (#458): whether one given key moves is platform-dependent, on the same pandas.**
+  This contradicts the "should not be platform-specific" caveat above for a single sample, though not for the parser.
+  The end-to-end canary (`tests/test_recompute_streetwalk_stats.py`, the boundary-sample test) writes a walk CSV whose one boundary sample was found by search, on macOS arm64, to have its 9-decimal key moved by the default parser.
+  On CI it held on the `ubuntu-24.04` image (20261025.353, CPython 3.12.15; run 40725635999, 2026-10-28) and failed on `ubuntu-26.04` (20261101.186, CPython 3.12.16; run 42259570882, 2026-11-06) with the same `requirements.lock` wheels (pandas 3.0.3): on the newer image the default parser moved no key of that CSV, on all four Python legs.
+  The parser itself still misreads there: the `tests/test_fileutils.py` literal, a fixed text rather than a computed coordinate, kept passing on the same runs.
+  On macOS the default parser moves that sample's key only at its exact float, not one ULP either side, so the likely cause is the sample's computed coordinate landing a ULP away under the image's maths library; that was **not confirmed** on the image, and nothing here measures how many production keys differ by platform.
+  n = 1 sample on 2 images, so this bounds nothing about rates; the counts in Findings are macOS readings, and the loader fix does not depend on them.
+- **Update 2026-12-01 (#473): the platform split has two halves, and the canary now searches at run time.**
+  The 2026-11-19 guess above, that the sample's own float differs by platform, was reproduced on native Linux arm64 (`ubuntu:26.04` and `ubuntu:24.04` containers, `requirements.lock` wheels): the old hardcoded north end, `44.0501200169994`, puts its sample at `44.0500600085` there and at `44.050060008500004`, one ULP higher, on macOS and emulated amd64, and the default parser moves that sample's key only at the macOS float.
+  Separately, the set of floats the default parser misreads splits by wheel build, macOS versus manylinux: of the canary's 600 latitudes beside half-way points, Linux keeps the same set on native arm64 (both images) and on emulated amd64, and macOS keeps a strict subset of it.
+  So the "should not be platform-specific" caveat above is wrong for the parser too, not only for a single sample.
+  Why CI's x86_64 image flipped between ubuntu-24.04 and ubuntu-26.04 is **still unexplained**: glibc 2.39 against 2.43 made no difference on native arm64, and emulated amd64 lacks FMA and AVX, so it reproduces the parser half but not CI's sample.
+  No rate is quoted here, because none of these readings is a committed record.
+  The canary (`tests/test_recompute_streetwalk_stats.py`, the boundary-sample test) no longer hardcodes its boundary: `_find_boundary_north` finds one on the running platform, and on a pandas before 3.1 the test fails rather than skips when it finds none.
+  To replicate, install `requirements.lock` in `docker run --platform linux/arm64 ubuntu:26.04` and in `docker run --platform linux/amd64 python:3.12-slim`, and on macOS, then from the repo root compare two things the test module exposes.
+  The sample: `_boundary_samples(44.0501200169994)` returns the boundary sample as its second item, and `_default_parse_moved([lat], [lon])` says whether its key moves.
+  The parser's set: `_half_way_targets()` returns three values, the 600 latitudes, the kept ones and the fallback graph's samples (`floats, kept, _ = _half_way_targets()`); compare the kept ones' `repr`s across platforms.
 - The asymmetry between columns (longitude roughly 8× latitude) is reported, not explained.
 - Parse timings are single wall-clock readings on one laptop.
 

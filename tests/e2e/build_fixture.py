@@ -1,16 +1,27 @@
 """Generate the committed synthetic frontend e2e fixture (issue #124).
 
 Reuses the project's OWN summarizer + aggregate code (the same functions the
-real pipeline runs), so the fixture tracks the live schema — aggregate v3, the
+real pipeline runs), so the fixture tracks the live schema — aggregate v4, the
 per-run JSON, the CSV column set — instead of drifting hand-authored JSON.
 
 Re-run after any schema/format bump, then commit the regenerated files:
 
     python tests/e2e/build_fixture.py
 
+A change to any writer this builder calls (the summarizers, the diff writer,
+the ``tests/conftest.py`` frame builders) regenerates the fixture in the same
+PR: ``tests/test_e2e_fixture.py`` rebuilds it into a temp dir with
+``build(out_dir=...)`` and fails when the committed files hold anything else
+(issue #474).
+
+One field is a fixture-only artifact: every ``data_file.size_bytes`` is the
+size of the file as its writer first wrote it, before ``_normalize_for_commit``
+re-gzips it, so it is not the size of the committed file. Production never
+re-gzips after summarizing, so there the two agree.
+
 Everything lands in ``tests/e2e/fixture/`` and is tiny enough to commit:
 
-  * ``cities.json.gz``              aggregate schema v3, 3 cities
+  * ``cities.json.gz``              aggregate schema v4, 3 cities
   * ``<city_id>_..._<date>.csv.gz`` + sibling ``.json.gz`` per run
   * ``streetwalks.json.gz``         road-walk manifest (#155), 1 walk
   * ``<city_id>_..._streetwalk_sp15_<date>_coverage.json.gz``
@@ -102,18 +113,24 @@ STEP = 20
 # ``build_fixture.py`` was not byte-reproducible: ``gzip.open`` writes the
 # current time into each member's MTIME header, and the aggregate, the
 # streetwalk manifest and the driving-plan summary each carry a wall-clock
-# ``generated_at``. Re-running it therefore rewrote all 24 files whether or not
-# a single byte of content had changed, so a diffstat could not tell a reviewer
+# ``generated_at``. Re-running it therefore rewrote every file (24 then) whether
+# or not a single byte of content had changed, so a diffstat could not tell a reviewer
 # which artifacts actually moved — and on a fixture commit that question is the
 # whole review. ``_normalize_for_commit`` below zeroes the gzip mtime and
 # rewrites this field; together they make the directory content-addressed.
-#
-# What is NOT frozen, and is worth knowing before reading a stray one-line
-# diff: ``driving_plan.json.gz`` carries values derived from ``date.today()``
-# (``years_since_newest_capture``, and in principle a verdict whose window has
-# since closed), because ``generate_driving_plan_summary`` reads the clock
-# itself and the fixture runs the REAL summarizer on purpose.
 FIXTURE_GENERATED_AT = "2026-04-20T00:00:00+00:00"
+
+# The date ``driving_plan.json.gz`` judges every plan window and capture age
+# against (issue #458 review).
+#
+# The fixture runs the REAL ``generate_driving_plan_summary`` on purpose, and
+# until #458 that function read the clock itself, so each rebuild rewrote
+# ``years_since_newest_capture`` and, from 2026-11-02, flipped Zerostate's
+# verdict from ``planned_open`` to ``closed`` (its window ends 2026-11-01).
+# The value is the day the committed artifact was generated, so pinning it
+# reproduces those bytes exactly; move it only together with a regenerated
+# fixture and the e2e assertions that read its verdicts.
+FIXTURE_TODAY = date(2026, 9, 21)
 
 # Providers deliberately left OUT of the fixture, each mapped to the reason.
 #
@@ -553,7 +570,185 @@ def _normalize_for_commit():
                 gz.write(raw)
 
 
-def build():
+# ── The dense city (issue #77) ──────────────────────────────────────────────
+#
+# A city over the city map's RENDER_CAP (40,000), which the committed fixture
+# cannot hold: its CSV alone would be megabytes. It is therefore written on
+# demand into a directory the caller owns (the e2e session's temp dir, or the
+# measurement script's), served by ``?file=`` alone, and never named in the
+# committed aggregate — so the provider gate in ``tests/test_e2e_fixture.py``
+# is unaffected.
+
+#: Metres between parallel streets of the dense city's lattice.
+DENSE_BLOCK_M = 100
+#: Metres between consecutive panoramas along a street (GSV's official spacing
+#: is about 10 m, ``docs/experiments/pano-spacing.md``).
+DENSE_PANO_SPACING_M = 10
+#: Blocks per side of a district; capture year is constant within one.
+DENSE_DISTRICT_BLOCKS = 6
+#: The district (column, row) whose panoramas are contributor imagery (gsv).
+DENSE_CONTRIBUTOR_DISTRICT = (1, 1)
+#: The district with no imagery at all: its lattice points are ZERO_RESULTS.
+DENSE_EMPTY_DISTRICT = (2, 0)
+#: Extra ZERO_RESULTS grid points, south of the lattice.
+DENSE_N_ZERO_RESULTS = 300
+
+_DENSE_CITY = {
+    "gsv": ("dense-city--densestate--testland", "Dense City"),
+    "mapillary": ("dense-census-city--densestate--testland", "Dense Census City"),
+}
+
+
+def write_dense_city(
+    out_dir,
+    n_panos=60_000,
+    *,
+    provider="gsv",
+    run_date=date(2026, 4, 15),
+    origin=(44.0, -121.0),
+    n_flat_only=0,
+):
+    """Write a dense synthetic city run (csv.gz + json.gz) into ``out_dir``.
+
+    The layout is a street lattice: streets every ``DENSE_BLOCK_M`` in both
+    directions, a panorama every ``DENSE_PANO_SPACING_M`` along each (19 per
+    block), filled block by block in rows until ``n_panos`` dated panoramas
+    exist. Capture year is constant within each ``DENSE_DISTRICT_BLOCKS``
+    district and varies between them; one district carries contributor
+    imagery (gsv only), one holds no imagery (its points are ZERO_RESULTS),
+    and ``DENSE_N_ZERO_RESULTS`` further empty points sit south of the city.
+    ``n_flat_only`` (census providers) adds FLAT_ONLY points 5 m off the first
+    lattice points.
+
+    The frame comes from the shared conftest builders, so it has the real
+    column set for the provider; the filename comes from
+    ``naming.generate_run_filename``; and the run JSON comes from the real
+    summarizer.
+
+    Returns a dict: ``csv`` (filename), ``n_panos``, ``n_contributor``,
+    ``n_flat_only``, ``bounds`` (south, west, north, east of the dated panos).
+    """
+    import math
+
+    import numpy as np
+
+    if provider not in _DENSE_CITY:
+        raise ValueError(f"no dense city for provider {provider!r}")
+    city_id, city_name = _DENSE_CITY[provider]
+    lat0, lon0 = origin
+    m_per_deg_lat = 111_320.0
+    m_per_deg_lon = 111_320.0 * math.cos(math.radians(lat0))
+    per_block = 2 * (DENSE_BLOCK_M // DENSE_PANO_SPACING_M) - 1
+    side = max(1, math.ceil(math.sqrt(n_panos * 1.1 / per_block)))
+
+    lats, lons, years, official, empties = [], [], [], [], []
+    steps = DENSE_BLOCK_M // DENSE_PANO_SPACING_M
+
+    def lattice():
+        for by in range(side + 1):
+            for bx in range(side + 1):
+                district = (bx // DENSE_DISTRICT_BLOCKS, by // DENSE_DISTRICT_BLOCKS)
+                x0, y0 = bx * DENSE_BLOCK_M, by * DENSE_BLOCK_M
+                for k in range(steps):
+                    yield district, x0 + k * DENSE_PANO_SPACING_M, y0
+                for k in range(1, steps):
+                    yield district, x0, y0 + k * DENSE_PANO_SPACING_M
+
+    for district, x_m, y_m in lattice():
+        if len(lats) == n_panos:
+            break
+        lat, lon = lat0 + y_m / m_per_deg_lat, lon0 + x_m / m_per_deg_lon
+        if district == DENSE_EMPTY_DISTRICT:
+            empties.append((lat, lon))
+            continue
+        lats.append(lat)
+        lons.append(lon)
+        years.append(2008 + (district[0] * 7 + district[1] * 3) % 17)
+        official.append(provider != "gsv" or district != DENSE_CONTRIBUTOR_DISTRICT)
+    if len(lats) < n_panos:
+        raise AssertionError(f"lattice too small: {len(lats)} < {n_panos}")
+    for j in range(DENSE_N_ZERO_RESULTS):
+        empties.append(
+            (lat0 - (1 + j // 50) * 30 / m_per_deg_lat, lon0 + (j % 50) * 30 / m_per_deg_lon)
+        )
+
+    panos = [(f"dense{i}", f"{y}-{1 + i % 12:02d}-{1 + i % 28:02d}") for i, y in enumerate(years)]
+    n_empty = len(empties)
+    if provider == "gsv":
+        df = make_city_df(panos, run_date=run_date, grid_origin=origin, n_empty=n_empty)
+        df.loc[: n_panos - 1, "copyright_info"] = np.where(official, "© Google", "© A Contributor")
+        coord_rows = list(zip(lats, lons, strict=True)) + empties
+        pano_rows = n_panos
+    else:
+        df = make_mapillary_city_df(
+            panos, run_date=run_date, grid_origin=origin, n_empty=n_empty, n_flat_only=n_flat_only
+        )
+        flats = [(lats[k] + 5 / m_per_deg_lat, lons[k]) for k in range(n_flat_only)]
+        coord_rows = list(zip(lats, lons, strict=True)) + flats + empties
+        pano_rows = n_panos + n_flat_only
+    qlat = np.array([r[0] for r in coord_rows])
+    qlon = np.array([r[1] for r in coord_rows])
+    df["query_lat"] = qlat
+    df["query_lon"] = qlon
+    # A pano a metre off its grid point: well inside GSV's 50 m query radius.
+    df.loc[: pano_rows - 1, "pano_lat"] = qlat[:pano_rows] + 1 / m_per_deg_lat
+    df.loc[: pano_rows - 1, "pano_lon"] = qlon[:pano_rows]
+
+    width = height = (side + 1) * DENSE_BLOCK_M
+    name = (
+        naming.generate_run_filename(city_id, width, height, STEP, run_date, provider=provider)
+        + ".csv.gz"
+    )
+    csv_path = os.path.join(out_dir, name)
+    write_city_csv_gz(df, csv_path)
+    generate_city_metadata_summary_as_json(
+        csv_path,
+        load_city_csv_file(csv_path),
+        city_name,
+        "Densestate",
+        "Testland",
+        width,
+        height,
+        STEP,
+        force_recreate_file=True,
+        run_date=run_date,
+        provider=provider,
+    )
+    pano_lats = np.array(lats) + 1 / m_per_deg_lat
+    return {
+        "csv": name,
+        "n_panos": n_panos,
+        "n_contributor": int(len(official) - sum(official)),
+        "n_flat_only": n_flat_only,
+        "bounds": (float(pano_lats.min()), min(lons), float(pano_lats.max()), max(lons)),
+    }
+
+
+def build(out_dir=None):
+    """Write the fixture and return the directory written.
+
+    With no argument this writes ``tests/e2e/fixture/`` (the committed copy),
+    as the CLI does. ``out_dir`` writes the same files somewhere else instead,
+    which is how ``tests/test_e2e_fixture.py`` compares a fresh build against
+    the committed one (issue #474). It REPLACES that directory, so pass one
+    the caller owns, never a parent of anything else.
+
+    Every helper reads the module-level ``FIXTURE_DIR``, so the override
+    rebinds it for the duration of the build and restores it afterwards,
+    rather than threading a parameter through every call site.
+    """
+    global FIXTURE_DIR
+    if out_dir is None:
+        return _build()
+    committed = FIXTURE_DIR
+    FIXTURE_DIR = os.fspath(out_dir)
+    try:
+        return _build()
+    finally:
+        FIXTURE_DIR = committed
+
+
+def _build():
     # Start from a clean fixture dir so re-runs are deterministic.
     if os.path.isdir(FIXTURE_DIR):
         shutil.rmtree(FIXTURE_DIR)
@@ -1061,12 +1256,12 @@ def build():
             cell_resolutions={7: 3},
         )
 
-        # 7) Aggregate → cities.json.gz (schema v3), the streetwalk sidecar
+        # 7) Aggregate → cities.json.gz (schema v4), the streetwalk sidecar
         # manifest, the driving-plan join and the provider screen, all written
         # into FIXTURE_DIR (as the real pipeline does).
         summary = generate_aggregate_v2(conn, FIXTURE_DIR)
         generate_streetwalk_manifest(conn, FIXTURE_DIR)
-        generate_driving_plan_summary(conn, FIXTURE_DIR)
+        generate_driving_plan_summary(conn, FIXTURE_DIR, today=FIXTURE_TODAY)
         generate_provider_screen_summary(conn, FIXTURE_DIR)
     finally:
         conn.close()

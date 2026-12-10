@@ -147,18 +147,19 @@ def test_an_invalid_rest_list_fails_closed(conn, monkeypatch, tmp_path, caplog, 
     assert connected == []
 
 
-def test_makelab1_rests_the_tile_cdn_on_wednesday_and_sunday():
+def test_makelab1_rests_the_tile_cdn_on_sunday_only():
     """Pinned exactly, with the pass-through: the PROD config's rest list is the
-    one `_host_holds` reads, so a Wednesday and a Sunday hold the tile CDN and
-    a Thursday does not."""
+    one `_host_holds` reads, so a Sunday holds the tile CDN and a Wednesday no
+    longer does (#444's step 3, taken first), nor a Thursday."""
     cfg = load_scheduler_config(PROD_CONFIG)
+    sunday = date(2026, 10, 18)
     assert cfg.host_budget_errors == []
-    assert cfg.host_rest_weekdays == {HOST_MAPILLARY_TILES: ("Wed", "Sun")}
-    assert sched._host_holds(cfg, WEDNESDAY).active(HOST_MAPILLARY_TILES).detail == "Wed"
-    assert sched._host_holds(cfg, date(2026, 10, 18)).active(HOST_MAPILLARY_TILES) is not None
+    assert cfg.host_rest_weekdays == {HOST_MAPILLARY_TILES: ("Sun",)}
+    assert sched._host_holds(cfg, sunday).active(HOST_MAPILLARY_TILES).detail == "Sun"
+    assert sched._host_holds(cfg, WEDNESDAY).active(HOST_MAPILLARY_TILES) is None
     assert sched._host_holds(cfg, THURSDAY).active(HOST_MAPILLARY_TILES) is None
     # Nothing else rests: GSV, KartaView and Panoramax run every night.
-    assert sched._host_holds(cfg, WEDNESDAY).hosts() == {HOST_MAPILLARY_TILES}
+    assert sched._host_holds(cfg, sunday).hosts() == {HOST_MAPILLARY_TILES}
 
 
 # ── the night ────────────────────────────────────────────────────────────
@@ -312,21 +313,27 @@ def test_the_fill_declines_a_city_whose_channel_is_on_a_held_host(conn, tmp_path
 
 
 def test_the_live_fill_is_handed_the_runs_holds(conn, monkeypatch, tmp_path):
-    """The pass-through: `_fill_admission` asks the breaker's holds, not an empty set."""
+    """The pass-through: `_fill_admission` asks the breaker's holds, not an empty set.
+
+    Since #464 (review 1, finding 4) it hands `_fill_judge` the run's
+    `HostHolds` itself, which `_fill_judge` reads per city over the channels
+    it can still launch, in place of a precomputed `held_hosts`."""
     cfg = _cfg(tmp_path, fill=True)
     city = db.resolve_city(conn, _register(conn, "Bend"))
     seen = {}
     real = sched._fill_judge
 
     def spy(*a, **kw):
-        seen["held_hosts"] = kw.get("held_hosts")
+        seen["holds"] = kw.get("holds")
         return real(*a, **kw)
 
     monkeypatch.setattr(sched, "_fill_judge", spy)
     breaker = sched.HostBreaker(holds=sched._host_holds(cfg, WEDNESDAY))
     verdict = sched._fill_admission(cfg, conn, WEDNESDAY, city, ["gsv", "mapillary"], None, breaker)
-    assert seen["held_hosts"] == {HOST_MAPILLARY_TILES}
+    assert seen["holds"] is breaker.holds
+    assert set(seen["holds"].current()) == {HOST_MAPILLARY_TILES}
     assert verdict.blocker == sched._FILL_BLOCKER_HOST_HELD
+    assert verdict.message.endswith("(mapillary): rest night or cooldown")
 
 
 # ── the breaker is untouched ─────────────────────────────────────────────

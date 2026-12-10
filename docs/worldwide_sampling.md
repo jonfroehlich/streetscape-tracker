@@ -156,7 +156,10 @@ scheduler host (makelab2), after the merged code is deployed there.
 
 1. **Register + freeze geometry** (no download, no provider API calls):
    `python scripts/register_frame.py` previews (dry run is the default;
-   overlap detection needs no geocoding, so the preview is instant), then
+   overlap detection needs no geocoding, so the preview is instant; rows of
+   the same manifest are compared at their manifest coordinates, and a
+   `REUSE IN-BATCH` or `WARNING` line means `--execute` may alias one row onto
+   an earlier one once that row is geocoded, #460), then
    `--execute` geocodes each genuinely new city once (rate-limited Nominatim)
    and freezes its grid via the same helpers a real run uses
    (`cli._resolve_geometry`'s new-city branch). Idempotent; `--limit N` does a
@@ -211,6 +214,12 @@ Cities added for a specific reason live in their own manifest in the same format
 - `mapillary_discovery_cities_tranche3.csv` (2026-11-05, 25 cities, #441) — the third tranche, selected by a rule over the 2026-11-05 re-score's ranked record (the first 25 in V5 order, at most 5 per uploader) by `scripts/build_mapillary_discovery_tranche3.py`, which reproduces it byte for byte from committed files.
   It carries two geocode-query overrides (Live Oak and Elko, county-qualified) and drops the ʻokina from Ahuimanu, as tranche 1 did; three towns (Kuna, Magna, Carmel-by-the-Sea) get street-fitted grids after the boundary audit.
   The selection, vetting, advance prediction and fits are in [`experiments/mapillary-discovery-screen.md`](experiments/mapillary-discovery-screen.md) ("Tranche 3"); registering it is the runbook in [`operations.md`](operations.md) ("Registering the Mapillary discovery screen's third tranche").
+- `mapillary_discovery_cities_tranche4.csv` (2026-11-19, 6 cities) — five Wisconsin towns and Duluth, Minnesota, CURATED from a sweep of one uploader's sequences (the uploader tranche 2's Fergus Falls, Delavan Lake and Como came from) rather than selected by a rule; no generator, and no two-way, coverage or capture-gap check before registration.
+  It carries one geocode-query override (Walworth, county-qualified) and four cities500 rows in the supplement.
+  The selection and its unknowns are in [`experiments/mapillary-discovery-screen.md`](experiments/mapillary-discovery-screen.md) ("Tranche 4"); registering it is the runbook in [`operations.md`](operations.md) ("Registering the Mapillary discovery screen's fourth tranche").
+- `mapillary_discovery_cities_europe1.csv` (2026-11-25, 25 cities) — the first European tranche, selected by a rule over the 2026-11-25 Europe screen's ranked record (20 places under 100,000 people in V4 order with at most 2 per uploader, plus the first five of 100,000 or more) by `scripts/build_mapillary_discovery_europe1.py`, which reproduces it byte for byte from committed files.
+  It carries four geocode-query overrides (Joensuu, Gomel, Budakalasz, Salzburg), eight cities500 rows in the supplement, and three named departures from GeoNames' names (Cologne and Gomel, Gomel's region, and `Netherlands`).
+  The selection, advance prediction and vetting are in [`experiments/mapillary-europe-screen.md`](experiments/mapillary-europe-screen.md) ("First tranche"); registering it is the runbook in [`operations.md`](operations.md) ("Registering the Mapillary discovery screen's first European tranche").
 - `panoramax_360_cities.csv` (2026-10-04, 40 cities, #406) — the richest Panoramax 360° clusters the 2026-10-01 world screen found outside the catalog ([`experiments/panoramax-world-screen.md`](experiments/panoramax-world-screen.md)), selected by a RULE rather than curated: every new cluster with a 360° upper bound of at least 100,000 (10,000 in the US and Canada), plus Kilkenny by name.
   Its own section is below; registering it is the runbook in [`operations.md`](operations.md) ("Registering a purposive manifest on production").
 

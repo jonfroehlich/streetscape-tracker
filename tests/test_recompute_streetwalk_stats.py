@@ -12,11 +12,15 @@ that produced it: the collector run with `street_coverage.PRESENT_STATUSES`
 narrowed to `OK`, which is exactly what #257 widened.
 """
 
+import csv
+import functools
 import gzip
 import hashlib
+import io
 import json
 import math
 import os
+from typing import NamedTuple
 
 import networkx as nx
 import numpy as np
@@ -33,7 +37,10 @@ from scripts.recompute_streetwalk_stats import (
 )
 from streetscape_metadata_tracker import db
 from streetscape_metadata_tracker import download_gsv as dg
-from streetscape_metadata_tracker.fileutils import load_city_csv_file
+from streetscape_metadata_tracker.fileutils import (
+    PANDAS_PARSES_FLOATS_EXACTLY,
+    load_city_csv_file,
+)
 from streetscape_metadata_tracker.naming import (
     generate_streetwalk_diff_filename,
     network_cache_path,
@@ -100,23 +107,43 @@ def _graph(extra_edge=False, footway=False, node_offset=0):
     return g
 
 
-# The north end of a single-sample edge, found by search: the edge's one
-# sample then sits one ULP from a 9-decimal half-way point, and pandas' default
-# C float parser puts the CSV's copy of it on the OTHER side, while Python's
-# correctly rounded float() of the same text reproduces the sample exactly --
-# which is why fileutils.load_city_csv_file reads round-trip (#425). The test
-# re-measures this premise.
-BOUNDARY_NORTH_LAT = 44.0501200169994
+# The boundary canary (issue #425, reworked in #473) needs a single-sample edge
+# whose one sample pandas' default C float parser reads onto the OTHER side of
+# quantize_coord's 9-decimal half-way point, while Python's correctly rounded
+# float() of the same text reproduces it -- which is why
+# fileutils.load_city_csv_file reads round-trip. No such edge can be written
+# down once: which floats the default parser misreads differs by wheel build
+# (macOS versus manylinux), and the sample's own float differs by platform maths
+# (one ULP lower on native Linux arm64 than on macOS), so a hardcoded north end
+# armed the canary on macOS and on CI's ubuntu-24.04 image and silently disarmed
+# it on ubuntu-26.04 (#458). The north end is therefore FOUND at test time, on
+# the running platform, by _find_boundary_north below.
+#
+# The node the boundary edge starts from; its north end is searched for.
+_BOUNDARY_SOUTH_LAT = 44.05
+# A measured NON-boundary north end (sample 44.05006000000029 on macOS arm64 and
+# on emulated linux/amd64; no key moved on either). Used only where no search
+# runs (pandas >= 3.1) and by the finder's own sanity check.
+FALLBACK_NORTH_LAT = 44.05012
+# Stage A: this many 9-decimal half-way latitudes, from the first one on.
+_HALF_WAY_COUNT = 200
+_FIRST_HALF_WAY = 50060008  # 44.0500600085: digits nine decimals deep, then a 5
+# Stage B: at most this many targets, each with at most this many sampler calls
+# (72 in all). Every target reached on macOS arm64 and native Linux arm64
+# converged within 4 calls, and an unreachable one spends them all, so the
+# budget goes to more targets rather than more corrections (#491 review).
+_MAX_TARGETS = 18
+_MAX_CORRECTIONS = 4
 
 
-def _boundary_graph():
-    """A boundary edge (south of NO_DATE_NORTH_OF, so its sample is OK and
-    covered unless its key misses) plus an all-NO_DATE edge, so a pre-#257
-    walk on it really moves."""
+def _boundary_graph(north_lat):
+    """A boundary edge 1_2 from (44.05, -121.30) to ``north_lat`` (south of
+    NO_DATE_NORTH_OF, so its one sample is OK and covered unless its key
+    misses) plus an all-NO_DATE edge, so a pre-#257 walk on it really moves."""
     g = nx.MultiDiGraph(crs="EPSG:4326")
     nodes = {
-        1: (-121.30, 44.05),
-        2: (-121.30, BOUNDARY_NORTH_LAT),
+        1: (-121.30, _BOUNDARY_SOUTH_LAT),
+        2: (-121.30, north_lat),
         3: (-121.299, 44.0515),
         4: (-121.299, 44.0518),
     }
@@ -125,6 +152,133 @@ def _boundary_graph():
     g.add_edge(1, 2, 0, osmid=10, highway="residential", length=13.3)
     g.add_edge(3, 4, 0, osmid=11, highway="residential", length=33.3)
     return g
+
+
+def _boundary_samples(north_lat):
+    """Every sample of ``_boundary_graph(north_lat)``, and edge 1_2's one sample
+    as Python floats ``(lat, lon)``."""
+    samples = generate_samples(dsn.graph_to_edges(_boundary_graph(north_lat)), 15)
+    edge = samples[samples["edge_id"] == "1_2"]
+    assert len(edge) == 1, f"edge 1_2 must have one sample, has {len(edge)}"
+    lat, lon = edge["lat"].tolist()[0], edge["lon"].tolist()[0]
+    assert lat < NO_DATE_NORTH_OF, "the boundary sample must be south of NO_DATE"
+    return samples, (lat, lon)
+
+
+def _default_parse_moved(lats, lons):
+    """For each (lat, lon), whether a bare ``pd.read_csv`` of its ``repr`` text
+    gives back a different ``quantize_coord`` key. The decision is the scorer's
+    own key function, on Python floats, never a local re-rounding."""
+    text = "query_lat,query_lon\n" + "".join(
+        f"{la!r},{lo!r}\n" for la, lo in zip(lats, lons, strict=True)
+    )
+    parsed = pd.read_csv(io.StringIO(text))
+    return [
+        quantize_coord(la, lo) != quantize_coord(pla, plo)
+        for la, lo, pla, plo in zip(
+            lats, lons, parsed["query_lat"].tolist(), parsed["query_lon"].tolist(), strict=True
+        )
+    ]
+
+
+class _BoundarySearch(NamedTuple):
+    """What _find_boundary_north found (``north`` is None when nothing was) and
+    what it spent, for the failure message."""
+
+    north: float | None
+    floats_tried: int
+    keys_moved: int
+    targets_tried: int
+    sampler_calls: int
+
+
+def _half_way_targets():
+    """Stage A on this platform: the 600 latitudes beside 9-decimal half-way
+    points (each half-way float and its two ``math.nextafter`` neighbours),
+    and those whose key a bare ``pd.read_csv`` of their ``repr`` moves, in
+    order. Also the FALLBACK_NORTH_LAT graph's samples, whose edge 1_2
+    longitude every latitude is keyed with.
+
+    Example, to compare platforms (the kept set differs by wheel build)::
+
+        _, targets, _ = _half_way_targets()
+        print(len(targets), [repr(f) for f in targets])
+    """
+    fallback, (_, lon) = _boundary_samples(FALLBACK_NORTH_LAT)
+    floats = []
+    for j in range(_HALF_WAY_COUNT):
+        half_way = float(f"44.{_FIRST_HALF_WAY + j:09d}5")
+        floats += [
+            math.nextafter(half_way, -math.inf),
+            half_way,
+            math.nextafter(half_way, math.inf),
+        ]
+    moved = _default_parse_moved(floats, [lon] * len(floats))
+    targets = [f for f, m in zip(floats, moved, strict=True) if m]
+    return floats, targets, fallback
+
+
+@functools.cache
+def _find_boundary_north():
+    """Search this platform for a north end that arms the boundary canary.
+
+    Stage A (``_half_way_targets``) writes 600 latitudes -- each of
+    ``_HALF_WAY_COUNT`` 9-decimal half-way points and its two
+    ``math.nextafter`` neighbours -- as ``repr`` text, reads them with a bare
+    ``pd.read_csv``, and keeps those whose key the default parser moves.
+    Stage B aims the boundary edge's midpoint sample at each kept float in
+    turn (at most ``_MAX_TARGETS``): start the north end at ``2·f − south``
+    and, up to ``_MAX_CORRECTIONS`` times, re-sample the FULL graph and
+    correct by twice the miss. It accepts the first north end whose
+    edge 1_2 sample is exactly ``f`` and whose graph has exactly one key moved
+    by the default parse, that sample's. No randomness, a fixed order, and at
+    most 72 sampler calls, so the result is deterministic per platform.
+
+    The correction is an even number of ULPs and the first north end has an
+    even significand, so Stage B never visits an odd one: a target reachable
+    only from an odd north end is missed. Measured on macOS and native Linux
+    arm64 that is a minority of the unreachable targets, and a search that
+    finds nothing fails the test loudly rather than passing it (#491 review).
+
+    On pandas >= 3.1 only Stage A runs (``north`` None): the default parser is
+    exact there, and the test asserts Stage A moved nothing.
+
+    Cached and called from the test body, never at import or collection, so
+    both provider params share one search.
+    """
+    floats, targets, fallback = _half_way_targets()
+    if PANDAS_PARSES_FLOATS_EXACTLY:
+        return _BoundarySearch(None, len(floats), len(targets), 0, 0)
+
+    # The fallback must be a NON-boundary here: it is the control that shows the
+    # equality premise fails without a boundary (a finder returning it must
+    # fail the test). Name the edge whose key moved, since a moved key on the
+    # fixed edge 3_4 would instead stop Stage B from ever accepting.
+    fallback_moved = _default_parse_moved(fallback["lat"].tolist(), fallback["lon"].tolist())
+    moved_edges = [
+        e for e, m in zip(fallback["edge_id"].tolist(), fallback_moved, strict=True) if m
+    ]
+    assert not moved_edges, (
+        f"the default parser moves the key of edge(s) {moved_edges} of the "
+        "FALLBACK_NORTH_LAT graph on this platform"
+    )
+
+    tried = calls = 0
+    for target in targets[:_MAX_TARGETS]:
+        tried += 1
+        north = 2 * target - _BOUNDARY_SOUTH_LAT
+        for _ in range(_MAX_CORRECTIONS):
+            calls += 1
+            samples, (lat, _) = _boundary_samples(north)
+            if lat == target:
+                lats, lons = samples["lat"].tolist(), samples["lon"].tolist()
+                moved_here = _default_parse_moved(lats, lons)
+                boundary_row = samples["edge_id"].tolist().index("1_2")
+                if sum(moved_here) == 1 and moved_here[boundary_row]:
+                    return _BoundarySearch(north, len(floats), len(targets), tried, calls)
+                break
+            north += 2 * (target - lat)
+    return _BoundarySearch(None, len(floats), len(targets), tried, calls)
 
 
 def _freeze(data_dir, city_id=CITY_ID, network_type="drive", graph=None, **kw):
@@ -546,32 +700,69 @@ def test_a_sample_the_default_parser_would_misplace_is_scored_covered_by_collect
     tmp_path, monkeypatch, capsys, provider
 ):
     """A REAL collector run whose one boundary sample pandas' default C float
-    parser would read one ULP across quantize_coord's half-way point (issue
-    #425). The loader reads round-trip, so the collector's key join hits it and
-    scores that edge covered; the recompute agrees, needing no tolerance-only
-    match, and equals a --force collection under the same definition.
+    parser (before pandas 3.1) reads one ULP across quantize_coord's half-way
+    point (issue #425). The loader reads round-trip, so the collector's key join
+    hits it and scores that edge covered; the recompute agrees, needing no
+    tolerance-only match, and equals a --force collection under the same
+    definition.
+
+    The boundary edge's north end is found on THIS platform at test time
+    (_find_boundary_north, #473), and the test has three endings:
+
+    - boundary found: the default parse of the run's own CSV misses exactly the
+      boundary sample's key, and every assertion runs. The only passing ending.
+    - pandas before 3.1 and nothing found: FAIL, with the search's counts. The
+      run would pass with the loader's option dropped, which is how this canary
+      went silently unarmed on CI's ubuntu-26.04 image (#458).
+    - pandas 3.1 or later: the default parser is exact, so Stage A must move no
+      key, the contract runs on FALLBACK_NORTH_LAT, and the test ends SKIPPED.
 
     The old coordinate-substitution mutation (moving samples onto the CSV's
     coordinates) is a no-op here now that the loader returns the sample's own
     value; "samples are never moved" is pinned by
     test_match_frame_tolerates_one_ulp_across_the_half_way_boundary instead."""
+    search = _find_boundary_north()
+    if PANDAS_PARSES_FLOATS_EXACTLY:
+        assert search.keys_moved == 0, (
+            f"pandas >= 3.1 moved {search.keys_moved} of {search.floats_tried} keys"
+        )
+        north = FALLBACK_NORTH_LAT
+    elif search.north is None:
+        pytest.fail(
+            "no boundary north end found on this platform, so this canary cannot detect "
+            "a loader that drops float_precision (#473): "
+            f"{search.floats_tried} half-way floats tried, {search.keys_moved} keys moved "
+            f"by the default parser, {search.targets_tried} targets tried in "
+            f"{search.sampler_calls} sampler calls"
+        )
+    else:
+        north = search.north
     data_dir = _setup(tmp_path, monkeypatch)
-    graph_path = _freeze(data_dir, graph=_boundary_graph())
+    graph_path = _freeze(data_dir, graph=_boundary_graph(north))
     _collect(data_dir, D1, monkeypatch, old_definition=True, provider=provider)
     before = _walk(data_dir, D1, provider=provider)
     csv_path = os.path.join(data_dir, before["csv_filename"])
 
-    # The premise, measured on this run's own CSV: its text is exact, and the
-    # DEFAULT parser moves exactly one key -- the boundary sample's.
+    # The premise, measured on this run's own CSV.
     samples = generate_samples(dsn.graph_to_edges(ox.load_graphml(graph_path)), 15)
     sample_keys = _keys(samples["lat"], samples["lon"])
     with gzip.open(csv_path, "rt") as fh:
-        default = pd.read_csv(fh)
+        csv_text = fh.read()
+    default = pd.read_csv(io.StringIO(csv_text))
     missed_by_default = set(sample_keys) - set(_keys(default["query_lat"], default["query_lon"]))
-    assert len(missed_by_default) == 1, "pandas' default C parser now round-trips this text"
-    (boundary,) = samples[[k in missed_by_default for k in sample_keys]].itertuples()
-    assert boundary.edge_id == "1_2"
-    assert float(repr(boundary.lat)) == boundary.lat
+    (boundary,) = samples[samples["edge_id"] == "1_2"].itertuples()
+    # The CSV holds the boundary sample's shortest round-trip text, so an exact
+    # parse of the file gives back the sample's own float.
+    query_lats = [row["query_lat"] for row in csv.DictReader(io.StringIO(csv_text))]
+    assert query_lats.count(repr(float(boundary.lat))) == 1
+    if PANDAS_PARSES_FLOATS_EXACTLY:
+        # pandas >= 3.1: the default parser is exact too, so there is no
+        # misplaced key to defend against and the loader passes no option
+        # (issue #458). The contract below still holds and is still checked.
+        assert missed_by_default == set()
+    else:
+        # Before 3.1 the default parser moves exactly the boundary sample's key.
+        assert missed_by_default == {quantize_coord(boundary.lat, boundary.lon)}
 
     # The contract: the loader hands back every sample's own key.
     loaded = load_city_csv_file(csv_path)
@@ -599,6 +790,14 @@ def test_a_sample_the_default_parser_would_misplace_is_scored_covered_by_collect
     assert recomputed_artifact == _artifact(data_dir, D1, provider=provider)
     edge = next(f for f in recomputed_artifact["features"] if f["properties"]["edge_id"] == "1_2")
     assert edge["properties"]["coverage_fraction"] == 1.0
+
+    if PANDAS_PARSES_FLOATS_EXACTLY:
+        pytest.skip(
+            "pandas >= 3.1 parses floats exactly by default, so there is no misplaced key "
+            "for this canary to guard (#458); the assertions above all passed on "
+            "FALLBACK_NORTH_LAT. Delete _find_boundary_north and this test's search once "
+            "requirements.lock reaches pandas 3.1 (#473)"
+        )
 
 
 def test_duplicate_csv_rows_are_accepted_and_counted(tmp_path, monkeypatch, capsys):

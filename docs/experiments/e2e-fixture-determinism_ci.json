@@ -1,0 +1,50 @@
+{
+ "_about": {
+  "experiment": "e2e-fixture-determinism",
+  "writeup": "docs/experiments/e2e-fixture-determinism.md",
+  "generated_by": "hand-recorded from the GitHub Actions job logs of PR #492's first CI run; no committed script produces them, so each block names the read-only command that read it",
+  "read_at_utc": "2026-12-01",
+  "run": "https://github.com/jonfroehlich/streetscape-tracker/actions/runs/46656018657",
+  "head": "52bbfce265e86109471a2999b5e887961e4dc787 (CI tests its merge with main)",
+  "note": "The runner logs no zlib version. What the run shows is that both new tests passed on every leg: test_every_committed_artifact_is_the_builder_s_bytes FAILS by name on a zlib-ng interpreter when CI is set, so its passing means each interpreter's stdlib zlib is not zlib-ng AND it reproduced all 27 committed files byte for byte. The pytest command is `pytest -rfEs`, so a failed, errored or skipped test would be named in the log; neither new test is."
+ },
+ "runner_image": {
+  "command": "gh api repos/jonfroehlich/streetscape-tracker/actions/jobs/142672576425/logs | grep -A2 'Runner Image$'",
+  "image": "ubuntu-26.04",
+  "version": "20261122.9.1"
+ },
+ "legs": {
+  "py3.11": {
+   "command": "gh api repos/jonfroehlich/streetscape-tracker/actions/jobs/142672576425/logs | grep -E 'hostedtoolcache/Python/|pandas-3|passed.* in [0-9]|test_every_committed_artifact_(holds|is_the)'",
+   "python": "3.11.18",
+   "pandas": "3.0.3",
+   "pytest_summary": "5096 passed, 5 skipped, 1 deselected, 5 warnings in 482.08s (0:08:02)",
+   "new_tests_named_in_rfEs_lines": 0,
+   "new_tests": "passed"
+  },
+  "py3.12": {
+   "command": "gh api repos/jonfroehlich/streetscape-tracker/actions/jobs/142672576732/logs | grep -E 'hostedtoolcache/Python/|pandas-3|passed.* in [0-9]|test_every_committed_artifact_(holds|is_the)'",
+   "python": "3.12.16",
+   "pandas": "3.0.3",
+   "pytest_summary": "5096 passed, 5 skipped, 1 deselected, 5 warnings in 564.55s (0:09:24)",
+   "new_tests_named_in_rfEs_lines": 0,
+   "new_tests": "passed"
+  },
+  "py3.13": {
+   "command": "gh api repos/jonfroehlich/streetscape-tracker/actions/jobs/142672576617/logs | grep -E 'hostedtoolcache/Python/|pandas-3|passed.* in [0-9]|test_every_committed_artifact_(holds|is_the)'",
+   "python": "3.13.18",
+   "pandas": "3.0.3",
+   "pytest_summary": "5096 passed, 5 skipped, 1 deselected, 5 warnings in 625.22s (0:10:25)",
+   "new_tests_named_in_rfEs_lines": 0,
+   "new_tests": "passed"
+  },
+  "py3.14": {
+   "command": "gh api repos/jonfroehlich/streetscape-tracker/actions/jobs/142672576555/logs | grep -E 'hostedtoolcache/Python/|pandas-3|passed.* in [0-9]|test_every_committed_artifact_(holds|is_the)'",
+   "python": "3.14.10",
+   "pandas": "3.0.3",
+   "pytest_summary": "5096 passed, 5 skipped, 1 deselected, 447 warnings in 548.54s (0:09:08)",
+   "new_tests_named_in_rfEs_lines": 0,
+   "new_tests": "passed"
+  }
+ }
+}
