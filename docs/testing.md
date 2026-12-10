@@ -1435,6 +1435,60 @@ Every "killed by" below was run: the mutation was applied to the script and the 
 - `test_the_stage1_clock_counts_nights_at_the_pool_share_and_reports_presence` — a night needs ≥ 75% of the pool and nothing about presence, which is reported as a range; 15 full-pool nights at 10-22's 1.1 h meet the criterion, and one `refused` row or one 429 un-meets it; killed by any presence floor above 1.1 h, and by dropping the pool share.
 - `test_the_stage1_clock_never_starts_on_missing_tile_status_evidence`, `test_the_summary_says_unknown_when_a_night_has_no_status_line` — 15 nights with no status line, or 14 clean ones and one without, leave the 429/5xx count `None` and the criterion unmet, the summary says `UNKNOWN`, and a night with nothing served needs no evidence; killed by summing an empty set as 0, and by judging only the nights that have a line.
 
+## The pool carry-over replay (issue #497)
+
+`tests/test_pool_carryover_replay.py` pins `scripts/pool_carryover_replay.py`, #497's read-only Step A replay.
+No production log has been pulled for it, so every log line is written in the scheduler's own format (each fixture names its f-string), and `test_the_fixture_deferral_line_is_what_the_scheduler_writes` rebuilds the host clause through `HostWindow.clause`, so a reworded clause breaks the fixture rather than leaving the parser matching nothing on prod.
+The end-to-end log opens with a previous night and the lines `_finish_batch` writes after its `Done:` line, because on prod every night's segment starts with them (review 1's B1 hid behind a fixture without them).
+Every replay total is computed by hand in its test's docstring, never by calling the replay twice.
+Every "killed by" below was run: the mutation was applied to the script and the test went red.
+
+Log parsing and the night boundaries:
+
+- `test_a_resumable_pool_deferral_parses_with_its_logged_window`, `test_a_non_resumable_pool_deferral_parses_with_its_estimate`, `test_a_negative_request_cap_is_read` — both deferral arms of `_run_city_channels`, with the cap (negative on a night over its budget), `used`, budget, window start and estimate; the last is killed by an unsigned cap.
+- `test_a_sibling_skip_a_deadline_skip_and_another_hosts_deferral_are_not_pool_deferrals`, `test_a_fill_phase_sibling_skip_is_not_counted` — the sibling skip is counted apart and only in the due phase; the #373 deadline skip and a Panoramax deferral are not pool deferrals; killed by loosening the regex, by appending a sibling skip to the pool deferrals, and by counting sibling skips after the bound.
+- `test_log_times_are_converted_from_the_hosts_zone_and_checked_against_the_window`, `test_the_clock_check_allows_its_minute_and_no_more` — the zone conversion, and a clock check that accepts the quoted minute and nothing past it; killed by raising `_CLOCK_SLACK_S` to an hour.
+- `test_the_previous_runs_tail_is_never_read_as_tonights_marker`, `test_an_assess_city_run_between_nights_is_not_tonights`, `test_the_regenerate_line_is_not_a_marker_even_inside_a_segment` — B1: lines before tonight's start line (the previous run's tail, an `assess-city` run's deferral) are never tonight's, and the regenerate line is no marker; killed by dropping the reset at the start line, and by restoring the regenerate marker.
+- `test_the_loop_end_and_the_retry_end_are_upper_bounds_from_the_next_line`, `test_a_retry_deferral_is_the_due_phases_and_moves_the_retrys_lower_stamp` — the upper bounds and their sources, each lower stamp from the last line only the loop or the retry writes; killed by either lower stamp at its upper bound, by the loop's lower stamp from the last deferral, by the retry's from its start line only, by counting the fill's deferral as the due phase's, and by dropping `Done:` from the markers.
+- `test_without_a_retry_the_first_fill_stopped_or_done_line_bounds_both_ends` — `Fill:`, `Stopped early:` and `Done:` each bound both ends when no retry ran.
+- `test_a_filtered_run_earlier_on_the_date_is_never_the_nightly`, `test_a_second_start_line_closes_a_dead_run_so_a_limit_run_after_it_is_narrowed`, `test_only_nights_inside_since_and_until_are_reported` — the night report's selection, repeated; killed by accepting filtered runs, by not splitting at a second start line, and by dropping the `--since`/`--until` filter.
+
+The ledger and one pass:
+
+- `test_the_rolling_window_counts_a_row_at_exactly_24_hours`, `test_a_row_at_exactly_24_hours_still_holds_the_room_in_a_replay`, `test_freed_keeps_a_row_at_exactly_24_hours` — inclusive at `now - 24 h`, as `db.get_host_usage` is; killed by `bisect_right` at the window start (in `used()` and in `freed()`), and by starting the window one row late.
+- `test_each_row_is_released_one_second_past_its_own_24_hours` — the exact release list; killed by timing each release from the next row's stamp, and by dropping the first row.
+- `test_the_replay_serves_the_hand_computed_totals_at_each_end_of_the_bound` — a demand-bound night; killed by ignoring the launch floor, by waking at the last release, and by starting the window one row late.
+- `test_a_wait_is_cut_by_the_deadline_less_the_crawl_margin_and_the_paced_spend` — the margin alone would reach a release, the paced spend does not; killed by ignoring the deadline and by dropping the paced term.
+- `test_the_first_sweep_stops_where_the_loop_stops_starting_cities` — S1: no sweep within 600 s of the deadline; killed by dropping the check and by making it strict.
+- `test_the_wake_subtracts_the_first_sweeps_own_spend`, `test_the_waits_need_is_capped_at_the_pool`, `test_a_need_under_the_floor_waits_for_a_launchable_room`, `test_a_wake_whose_room_is_under_the_floor_is_no_wake`, `test_the_pass_end_never_moves_backwards`, `test_a_non_resumable_entry_launches_only_when_its_whole_need_fits` — each killed by its own mutation: `- first` dropped, `min(budget, …)` dropped, the need not floored, the post-wake floor check dropped, the end overwritten, and a non-resumable entry capped like a resumable one.
+- `test_a_walk_deferred_beside_its_grid_prices_zero_and_a_retry_repeat_is_offered_once` — killed by pricing the walk at its own estimate.
+
+Through `main()`, against a catalog, a log and a TOML:
+
+- `test_main_replays_a_room_bound_night_to_the_hand_computed_totals` — 0 / 42, 62, 72 and 72 per wait, freed 0 / 40, the bounds, `ledger_rows`, the cap night apart and the pool shares; killed by evaluating at the upper bound only, by `freed()` counting one row too many, and by summing cap nights in the main totals.
+- `test_the_lower_end_moves_past_any_ledger_row_stamped_before_the_bound` — S4; killed by replaying at the lower stamp itself.
+- `test_a_done_count_that_disagrees_with_the_parsed_lines_leaves_the_night_out`, `test_a_done_line_with_no_pool_clause_means_zero_and_is_compared`, `test_the_count_check_counts_lines_before_the_dedupe`, `test_a_run_whose_start_line_rotated_out_is_left_out_and_says_why` — the count check, on lines and with 0 for no clause, written before the exit 1; killed by dropping the check, by counting entries, by reading no clause as unknown, by summing left-out nights, and by exiting 0.
+- `test_a_wrong_log_zone_leaves_every_night_out_and_exits_1`, `test_a_used_figure_the_ledger_does_not_hold_leaves_the_night_out`, `test_a_window_start_before_the_earliest_ledger_row_is_flagged` — S5; killed by forcing the night's clock or ledger mismatch count to 0.
+- `test_a_night_whose_loop_stopped_on_the_deadline_serves_nothing` — S1's stop; killed by ignoring it.
+- `test_the_pool_budget_is_the_lines_not_the_configs` — killed by reading the budget from the config.
+- `test_held_and_cap_nights_are_counted_consistently` — on `_summary`: no share can exceed 1, cap nights apart; killed by counting held nights as active.
+- `test_a_night_the_tile_cdn_refused_is_left_out_of_the_totals`, `test_retention_is_checked_and_the_ledger_pruning_is_stated`, `test_the_caveats_are_printed_with_the_figures`, `test_help_shows_the_summary_paragraph`, `test_the_default_log_zone_is_recorded_by_name` — the latch, retention, S3's note, `--help` and the recorded zone; the last two killed by `[1]` of the docstring and by recording `"local"`.
+- `test_the_catalog_is_opened_read_only_and_an_older_schema_is_refused`, `test_a_current_catalog_is_read_and_left_byte_identical`, `test_it_never_lists_the_data_directory` — the night report's three posture tests, repeated.
+
+Review 2 (each fails on `e3c796f`, or kills the named mutation):
+
+- `test_the_fills_backlog_line_bounds_the_retry_and_is_never_its_last_line`, `test_the_fills_backlog_line_leaves_wait_0_at_its_lower_end_unserved` — `_fill_backlog`'s `due and not attempted` line is a marker, never the retry's last line; killed by reading it as a city line.
+- `test_the_pass_end_never_moves_backwards` — now expects sequential spending (11:01:29); killed by timing the second sweep from the wake.
+- `test_a_night_hands_its_own_deadline_to_the_pass` — `max_batch_hours = 0.75` end to end; killed by `deadline = None` and by twice the hours.
+- `test_every_loop_stop_that_ends_the_night_blocks_the_pass`, `test_a_sigterm_the_fill_took_does_not_block_the_pass` — the deadline, `_STOP_REASON_SIGTERM`, `_STOP_REASON_ERROR` and a combined cap-then-retry-deadline reason, read from the `Stopped early:` line; killed by dropping either constant, by reading the `Done:` copy only, and by ignoring `fill_ran`.
+- `test_the_two_pool_share_denominators_differ`, `test_the_replays_lower_end_is_the_logs_lower_stamp` — killed by one denominator, and by dropping the log's stamp from the lower end.
+- `test_the_first_sweep_stops_where_the_loop_stops_starting_cities` (now also 43 at 665 s left), `test_a_wake_whose_sweep_launches_nothing_is_no_wake`, `test_a_small_non_resumable_entry_launches_on_a_wake_under_the_floor`, `test_a_throttled_tile_cdn_latches_the_night_too`, `test_the_fills_own_retry_is_not_the_due_phases`, `test_a_ledger_holding_less_or_more_than_quoted_is_a_mismatch`, `test_the_tz_variable_names_the_local_zone`, `test_cap_night_figures_are_labelled_as_cap_nights` —
+  each killed by its own mutation (the clock cap dropped, the wake kept, a floor on the non-resumable arm, `throttled` dropped, the fill-retry guard dropped, `<` for `!=`, `TZ` ignored, the cap label reused); `test_a_wrong_log_zone_leaves_every_night_out_and_exits_1` now counts the fill's deferral too.
+
+Two mutations of the first-sweep deadline return (dropped, or strict) are equivalent while `_MIN_PACED_LAUNCH_S` equals `_CRAWL_CLOCK_MARGIN_S`: the clock cap already gives 0 there.
+
+One mutation survives and is equivalent: making the tile clause optional on a Mapillary-channel `: deferred — ` line changes nothing, because the scheduler writes no such line without it.
+
 ## The same-day partner path (issue #215)
 
 `tests/test_assess_city.py`: the channel set collected in `enabled_providers()` order and **never** including the GSV grid run;
