@@ -186,9 +186,9 @@ Sydney's two-sided gap median is 3.13 m too, and that estimator needs neighbours
 
 **In these three tiles the sub-5 m shares are lower bounds and the medians upper bounds.**
 They are the tiles where the 5 m lattice had not converged (see Method): measured on the panos the 10 m sub-lattice alone found, the shares are 52.2% (Sydney), 14.3% (Amsterdam) and 13.3% (Zurich), and the medians 4.44 m, 9.34 m and 9.63 m.
-Each halving of the lattice moved them toward closer spacing, so a finer sweep would most likely strengthen the finding; how far is not measured.
+The one halving measured, 10 m to 5 m, moved all three toward closer spacing, so a finer sweep would most likely strengthen the finding; that is an inference, and how far is not measured.
 Third-party answers can hide official panos as well (45.2% of Zurich's answers, 30.8% of Amsterdam's), which pushes the same way.
-In the other 17 tiles the 10 m sub-lattice gives a median within 0.1 m of the 5 m one (`sublattice_10m` per tile).
+In the other 17 tiles the 10 m sub-lattice gives a median at most 0.10 m above the 5 m one (Pittsburgh, 9.34 against 9.24 m, is the largest; `sublattice_10m` per tile).
 Sydney's tile has a median capture year of 2016, against 2022–2026 in the other tiles.
 The mechanism is not attributed here; a pedestrian or other non-car rig is the obvious candidate and is untested.
 
