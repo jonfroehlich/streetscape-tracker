@@ -1,7 +1,7 @@
 {
  "_about": {
   "generated_by": "python scripts/pano_spacing_cities_analyze.py --docs-dir docs/experiments",
-  "generated_at": "2026-11-13",
+  "generated_at": "2026-12-10",
   "manifest": "pano-spacing-cities_manifest.csv",
   "units": "metres unless a key says otherwise; a 'pass' is one (contributor, capture date)"
  },
@@ -13,7 +13,13 @@
   "n_us_cities": 247,
   "n_panos_sum_over_cities": 77597224,
   "n_panos_distinct": 74884095,
-  "n_cities_mostly_inside_a_larger_city": 22
+  "n_cities_mostly_inside_a_larger_city": 22,
+  "position_quantization_m": {
+   "n_cities": 317,
+   "p5": 0.38,
+   "p50": 0.45,
+   "p95": 0.57
+  }
  },
  "one_sequence": {
   "min_sequence_len": 10,
@@ -572,6 +578,8 @@
  "all_sources_pooled": {
   "cell_m": 10.0,
   "cities_summed": 295,
+  "n_panos_summed": 75181055,
+  "n_panos_also_in_a_larger_city": 413803,
   "passes_per_cell": {
    "n_cells": 18243030,
    "p25": 1,
@@ -679,7 +687,32 @@
      "p90": 4.84,
      "defined_for_pct": 48.33
     }
+   },
+   "same_pass_duplicates_collapsed": {
+    "n_cities": 295,
+    "n_panos": 71002305,
+    "nn_m": {
+     "p10": 0.29,
+     "p25": 0.66,
+     "p50": 1.69,
+     "p75": 3.28,
+     "p90": 4.34,
+     "beyond_10m_pct": 2.14,
+     "zero_pct": 7.93
+    },
+    "gap_m": {
+     "p10": 0.91,
+     "p25": 1.75,
+     "p50": 3.11,
+     "p75": 3.93,
+     "p90": 4.86,
+     "defined_for_pct": 48.38
+    }
    }
+  },
+  "exact_positions": {
+   "shared_with_another_pano_pct": 16.38,
+   "same_pass_duplicates_pct": 5.56
   },
   "thin_kept_pct": {
    "5m": 44.55,
@@ -868,6 +901,16 @@
     "p90": 100.0,
     "p95": 100.0,
     "max": 100.0
+   },
+   "pooled_nn_collapsed_p50_m": {
+    "n": 317,
+    "min": 0.0,
+    "p25": 2.24,
+    "p50": 2.96,
+    "p75": 3.51,
+    "p90": 4.08,
+    "p95": 4.87,
+    "max": 10.0
    }
   },
   "us": {
@@ -1051,6 +1094,16 @@
     "p90": 100.0,
     "p95": 100.0,
     "max": 100.0
+   },
+   "pooled_nn_collapsed_p50_m": {
+    "n": 247,
+    "min": 0.0,
+    "p25": 2.28,
+    "p50": 3.01,
+    "p75": 3.53,
+    "p90": 3.97,
+    "p95": 4.64,
+    "max": 10.0
    }
   },
   "non_us": {
@@ -1234,6 +1287,16 @@
     "p90": 95.61,
     "p95": 98.47,
     "max": 100.0
+   },
+   "pooled_nn_collapsed_p50_m": {
+    "n": 70,
+    "min": 0.51,
+    "p25": 2.12,
+    "p50": 2.85,
+    "p75": 3.36,
+    "p90": 5.06,
+    "p95": 5.84,
+    "max": 10.0
    }
   },
   "ge_50k_panos": {
@@ -1417,6 +1480,16 @@
     "p90": 100.0,
     "p95": 100.0,
     "max": 100.0
+   },
+   "pooled_nn_collapsed_p50_m": {
+    "n": 171,
+    "min": 0.0,
+    "p25": 1.69,
+    "p50": 2.71,
+    "p75": 3.17,
+    "p90": 3.83,
+    "p95": 4.61,
+    "max": 10.0
    }
   },
   "ge_100k_panos": {
@@ -1600,6 +1673,16 @@
     "p90": 99.9,
     "p95": 100.0,
     "max": 100.0
+   },
+   "pooled_nn_collapsed_p50_m": {
+    "n": 118,
+    "min": 0.0,
+    "p25": 1.63,
+    "p50": 2.31,
+    "p75": 3.1,
+    "p90": 3.75,
+    "p95": 4.04,
+    "max": 8.05
    }
   },
   "country_balanced": {
@@ -1783,6 +1866,16 @@
     "p90": 93.14,
     "p95": 97.9,
     "max": 100.0
+   },
+   "pooled_nn_collapsed_p50_m": {
+    "n": 46,
+    "min": 0.51,
+    "p25": 1.99,
+    "p50": 2.85,
+    "p75": 3.43,
+    "p90": 4.54,
+    "p95": 5.68,
+    "max": 9.64
    }
   }
  }

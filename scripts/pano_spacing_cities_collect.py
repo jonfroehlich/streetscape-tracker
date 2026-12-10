@@ -86,6 +86,11 @@ def snapshot_path(out_dir: str, city_id: str) -> str:
     return os.path.join(out_dir, f"gsvtile_{city_id}.csv.gz")
 
 
+def _write_log(log: dict, path: str) -> None:
+    with open(path, "w") as f:
+        json.dump(log, f, indent=1)
+
+
 def main(argv: list | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--tiles", default=DEFAULT_TILES)
@@ -125,9 +130,10 @@ def main(argv: list | None = None) -> int:
     cfg.warn_if_credentials_world_readable(env_path)
     api_key = load_config(CHANNEL)["api_key"]
     log_path = os.path.join(args.out_dir, "collect_log.json")
-    log = (
-        json.load(open(log_path)) if os.path.exists(log_path) else {"channel": CHANNEL, "tiles": {}}
-    )
+    log = {"channel": CHANNEL, "tiles": {}}
+    if os.path.exists(log_path):
+        with open(log_path) as f:
+            log = json.load(f)
 
     done = 0
     for tile in tiles:
@@ -157,7 +163,7 @@ def main(argv: list | None = None) -> int:
         except DownloadError as exc:
             entry.update(error=str(exc), api_requests=getattr(exc, "api_requests", 0))
             log["tiles"][city_id] = entry
-            json.dump(log, open(log_path, "w"), indent=1)
+            _write_log(log, log_path)
             logger.error("collection failed, stopping (rerun resumes): %s", exc)
             return 1
         entry.update(
@@ -170,7 +176,7 @@ def main(argv: list | None = None) -> int:
             os.replace(out_csv, out_csv + ".rejected")
             entry["rejected"] = reason
         log["tiles"][city_id] = entry
-        json.dump(log, open(log_path, "w"), indent=1)
+        _write_log(log, log_path)
         if reason:
             logger.error("tile rejected, stopping the loop: %s", reason)
             return 1

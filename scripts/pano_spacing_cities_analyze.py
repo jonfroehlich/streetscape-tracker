@@ -200,6 +200,35 @@ def within_sequence(x: np.ndarray, y: np.ndarray, seq: np.ndarray) -> tuple[np.n
     return nn, gap
 
 
+def pass_codes(creator_id: pd.Series, capture_date: pd.Series) -> np.ndarray:
+    """
+    One int code per pano for its PASS: one contributor on one capture date.
+
+    Two sequences one contributor uploaded on one day are one pass, so a split or
+    re-uploaded drive is not counted as two independent views; the same
+    contributor on another day is another pass.
+
+    Example:
+        >>> pass_codes(pd.Series(["a", "a", "a", "b"]), pd.Series(["d1", "d1", "d2", "d1"])).tolist()
+        [0, 0, 1, 2]
+    """
+    creator = pd.factorize(creator_id)[0].astype(np.int64)
+    date = pd.factorize(capture_date)[0].astype(np.int64)
+    codes = (creator + 1) * (int(date.max()) + 2) + (date + 1)
+    return pd.factorize(codes)[0].astype(np.int64)
+
+
+def same_pass_duplicates(passes: np.ndarray, lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
+    """
+    True for every pano after the first at an identical position within one pass.
+
+    Those are the same view uploaded twice (or a stationary capture), not extra
+    views; ``exact_position_shared_pct`` counts every shared position, these only
+    the same-pass ones.
+    """
+    return pd.DataFrame({"p": passes, "lat": lat, "lon": lon}).duplicated().to_numpy()
+
+
 def cell_ids(x: np.ndarray, y: np.ndarray, cell_m: float) -> np.ndarray:
     """One int64 key per pano for its cell on a fixed-origin UTM grid."""
     ix = np.floor(x / cell_m).astype(np.int64)
@@ -384,9 +413,8 @@ def analyze_city(path: str, city_id: str) -> tuple[dict, pd.DataFrame, np.ndarra
     quant = quantization_m(float(np.mean(lat)))
     seq = pd.factorize(df["sequence_id"])[0].astype(np.int64)
     creator = pd.factorize(df["creator_id"])[0].astype(np.int64)
-    date = pd.factorize(df["capture_date"])[0].astype(np.int64)
-    passes = (creator + 1) * (int(date.max()) + 2) + (date + 1)
-    passes = pd.factorize(passes)[0].astype(np.int64)
+    passes = pass_codes(df["creator_id"], df["capture_date"])
+    dup = same_pass_duplicates(passes, lat, lon)
     df["year"] = pd.to_numeric(df["capture_date"].astype("string").str.slice(0, 4), errors="coerce")
     year = df["year"].to_numpy(dtype=float, na_value=np.nan)
     foot = df["on_foot"].astype("Float64").to_numpy(dtype=float, na_value=np.nan)
@@ -396,9 +424,10 @@ def analyze_city(path: str, city_id: str) -> tuple[dict, pd.DataFrame, np.ndarra
     measured = np.isfinite(nn)
     recent = year >= RECENT_YEAR
     creator_counts = np.bincount(creator[creator >= 0]) if (creator >= 0).any() else np.array([0])
-    rng = np.random.default_rng(
-        [POOLED_SEED, int.from_bytes(city_id.encode()[:8].ljust(8, b"0"), "little") % 2**32]
-    )
+    city_seed = int.from_bytes(city_id.encode()[:8].ljust(8, b"0"), "little") % 2**32
+    rng = np.random.default_rng([POOLED_SEED, city_seed])
+    # Its own stream, so adding this sample left the two above it unchanged.
+    rng_collapsed = np.random.default_rng([POOLED_SEED, city_seed, 1])
 
     row = {
         "city_id": city_id,
@@ -435,6 +464,12 @@ def analyze_city(path: str, city_id: str) -> tuple[dict, pd.DataFrame, np.ndarra
         "exact_duplicate_position_pct": round(
             100.0 * (1.0 - len(np.unique(np.round(x, 3) + 1j * np.round(y, 3))) / len(df)), 2
         ),
+        # Sensitivity: the pooled sample again, with same-pass duplicates collapsed.
+        "exact_position_shared_pct": round(
+            100.0 * float(pd.DataFrame({"a": lat, "b": lon}).duplicated(keep=False).mean()), 2
+        ),
+        "same_pass_duplicates_pct": round(100.0 * float(dup.mean()), 2),
+        "pooled_sample_collapsed": pooled_sample(x[~dup], y[~dup], seq[~dup], rng_collapsed),
     }
     for cm in THIN_CELLS_M:
         row[f"thin_kept_{int(cm)}m_pct"] = round(
@@ -553,6 +588,7 @@ CITY_FIGURES = {
     "thin_kept_5m_pct": "thin_kept_5m_pct",
     "thin_kept_10m_pct": "thin_kept_10m_pct",
     "top_creator_share_pct": "top_creator_share_pct",
+    "pooled_nn_collapsed_p50_m": "pooled_sample_collapsed.nn_m.p50",
 }
 
 
@@ -678,6 +714,7 @@ def aggregate(rows: list[dict], cache_dir: str, manifest: list[dict], skipped: d
         axis=0,
     )
     tot_p = sum(r["n_panos"] for r in independent)
+    quant = np.array([r["quantization_m"] for r in rows], dtype=float)
     return {
         "frame": {
             "n_cities_in_manifest": len(manifest),
@@ -688,6 +725,14 @@ def aggregate(rows: list[dict], cache_dir: str, manifest: list[dict], skipped: d
             "n_panos_sum_over_cities": int(sum(r["n_panos"] for r in rows)),
             "n_panos_distinct": int(owned.sum()),
             "n_cities_mostly_inside_a_larger_city": len(rows) - len(independent),
+            # Mapillary positions come from z14 vector tiles: one tile unit on the ground.
+            "position_quantization_m": {
+                "n_cities": int(len(quant)),
+                **{
+                    f"p{p}": round(float(v), 2)
+                    for p, v in zip((5, 50, 95), np.percentile(quant, [5, 50, 95]), strict=True)
+                },
+            },
         },
         "one_sequence": {
             "min_sequence_len": MIN_SEQUENCE_LEN_HEADLINE,
@@ -702,6 +747,11 @@ def aggregate(rows: list[dict], cache_dir: str, manifest: list[dict], skipped: d
         "all_sources_pooled": {
             "cell_m": CELL_M,
             "cities_summed": len(independent),
+            # These cities are summed whole, so panos a larger city also holds count twice.
+            "n_panos_summed": int(tot_p),
+            "n_panos_also_in_a_larger_city": int(
+                round(sum(r["n_panos"] * r["in_larger_city_pct"] / 100.0 for r in independent))
+            ),
             "passes_per_cell": hist_summary(pass_hist),
             "passes_per_cell_recent": hist_summary(pass_hist_recent),
             "panos_per_cell_mean": round(
@@ -712,6 +762,19 @@ def aggregate(rows: list[dict], cache_dir: str, manifest: list[dict], skipped: d
                 "us": pooled_spacing([r for r in independent if r["country_code"] == "US"]),
                 "non_us": pooled_spacing([r for r in independent if r["country_code"] != "US"]),
                 "captured_2023_on": pooled_spacing(independent, "pooled_sample_recent"),
+                "same_pass_duplicates_collapsed": pooled_spacing(
+                    independent, "pooled_sample_collapsed"
+                ),
+            },
+            "exact_positions": {
+                "shared_with_another_pano_pct": round(
+                    sum(r["exact_position_shared_pct"] * r["n_panos"] for r in independent) / tot_p,
+                    2,
+                ),
+                "same_pass_duplicates_pct": round(
+                    sum(r["same_pass_duplicates_pct"] * r["n_panos"] for r in independent) / tot_p,
+                    2,
+                ),
             },
             "thin_kept_pct": {
                 f"{int(cm)}m": round(
@@ -742,6 +805,7 @@ CSV_COLUMNS = [
     "city_id", "country_code", "run_file", "n_panos", "n_sequences", "n_creators", "top_creator_share_pct",
     "organization_share_pct", "on_foot_share_pct", "recent_share_pct", "in_larger_city_pct", "quantization_m",
     "stationary_pct", "exact_duplicate_position_pct", "thin_kept_5m_pct", "thin_kept_10m_pct",
+    "exact_position_shared_pct", "same_pass_duplicates_pct",
 ]  # fmt: skip
 
 
