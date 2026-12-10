@@ -515,6 +515,35 @@ def test_aggregate_dedupes_sequences_and_drops_a_city_nested_in_a_larger_one(tmp
     assert rec["all_sources_pooled"]["cities_summed"] == 1
     assert rec["all_sources_pooled"]["spacing"]["all"]["n_panos"] == 29
     assert rec["frame"]["position_quantization_m"]["n_cities"] == 2
+    assert set(rec["frame"]["position_quantization_m"]) == {"n_cities", "p5", "p50", "p95"}
+
+
+def test_aggregate_wires_the_collapsed_row_and_weights_by_panos(tmp_path):
+    """
+    "big" holds s1, s2 and s4, a same-day re-upload of three of s2's panos by
+    s2's contributor. "half" holds big's s1 plus a sequence of its own, so half
+    its panos are big's: it is still summed, and those 12 count as shared.
+    """
+    s1 = _line_rows("s1", "c1", 550000.0, 5270000.0, 12, 0)
+    s2 = _line_rows("s2", "c2", 550000.0, 5270100.0, 12, 100)
+    s4 = [(*r[:4], str(300 + k), *r[5:9], "s4", *r[10:]) for k, r in enumerate(s2[:3])]
+    s6 = _line_rows("s6", "c6", 550000.0, 5270300.0, 12, 600)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    for city, rows in (("big", s1 + s2 + s4), ("half", s1 + s6)):
+        _census_csv(tmp_path / f"{city}.csv.gz", rows)
+        assert ana._worker((city, str(tmp_path / f"{city}.csv.gz"), str(cache))) == (city, None)
+    rows = [json.loads((cache / f"{c}.json").read_text()) for c in ("big", "half")]
+    manifest = [{"city_id": c, "country_code": "US"} for c in ("big", "half")]
+    pooled = ana.aggregate(rows, str(cache), manifest, {})["all_sources_pooled"]
+    assert pooled["cities_summed"] == 2
+    assert pooled["n_panos_summed"] == 51
+    assert pooled["n_panos_also_in_a_larger_city"] == 12
+    assert pooled["spacing"]["all"]["n_panos"] == 51
+    assert pooled["spacing"]["same_pass_duplicates_collapsed"]["n_panos"] == 48
+    # Pano-weighted over the summed cities; the mean of big's and half's shares differs.
+    assert abs(pooled["exact_positions"]["same_pass_duplicates_pct"] - 100.0 * 3 / 51) < 0.01
+    assert abs(pooled["exact_positions"]["shared_with_another_pano_pct"] - 100.0 * 6 / 51) < 0.01
 
 
 def _sweep_csv(path, rows):
@@ -585,6 +614,42 @@ def test_committed_gsv_figures_rederive_from_the_committed_tables(tmp_path):
         assert new["city_id"] == old["city_id"]
         for key in ("gsv", "sweep", "sublattice_10m"):
             assert new[key] == old[key], (old["city_id"], key)
-    for k, v in record["across_tiles"]["all"].items():
-        if k.startswith("gsv_"):
-            assert fresh["across_tiles"]["all"][k] == v, k
+    for block in ("all", "us", "non_us"):
+        for k, v in record["across_tiles"][block].items():
+            if k.startswith("gsv_"):
+                assert fresh["across_tiles"][block][k] == v, (block, k)
+
+
+def test_gsv_only_refuses_to_write_the_record(tmp_path):
+    with pytest.raises(SystemExit):
+        gsv.main(["--gsv-only", "--in-dir", str(tmp_path), "--docs-dir", str(tmp_path)])
+    assert not list(tmp_path.iterdir())
+
+
+def test_lattice_index_rounds_to_the_nearest_node():
+    # Projection round trips land a millimetre either side of a node.
+    lat, lon = _utm_to_latlon([550010.0 - 0.001, 550010.0 + 0.001], [5270005.0 + 0.001] * 2)
+    i, j = gsv.lattice_index(TILE, lat, lon)
+    assert i.tolist() == [2, 2] and j.tolist() == [1, 1]
+
+
+def test_sweep_record_counts_a_rejected_tile():
+    sweeps = pd.DataFrame(
+        {
+            "city_id": ["a", "b"], "started_at": ["2026-11-13T21:00:00+00:00"] * 2,
+            "finished_at": ["2026-11-13T21:01:00+00:00", "2026-11-13T21:02:30+00:00"],
+            "max_requests_per_minute": [24000, 24000], "api_requests": [10, 12],
+            "lattice_points": [10, 10], "rejected": ["", "90% REQUEST_DENIED"], "failed_points": [0, 2],
+        }
+    )  # fmt: skip
+    out = gsv.sweep_record(sweeps)
+    assert out["rejected_tiles"] == 1 and out["minutes"] == 2.5 and out["api_requests"] == 22
+    assert out["failed_points_by_tile"] == {"b": {"n": 2, "pct_of_lattice": 20.0}}
+
+
+def test_same_pass_duplicates_need_the_same_pass_and_both_coordinates():
+    passes = np.array([0, 0, 0, 1])
+    lat = np.array([47.0, 47.0, 47.0, 47.0])
+    lon = np.array([-122.0, -122.0, -122.1, -122.0])
+    # Row 1 copies row 0. Row 2 shares only the latitude; row 3 is another pass.
+    assert ana.same_pass_duplicates(passes, lat, lon).tolist() == [False, True, False, False]
