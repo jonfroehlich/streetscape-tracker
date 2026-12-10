@@ -1,8 +1,8 @@
 # 360° pano spacing over many cities: Mapillary in 317, GSV and Mapillary on 20 matched tiles
 
-**Ran:** 2026-11-13 ·
-**Verdict:** GSV places official panos about 10 m apart in 18 of 20 tiles in 14 countries.
-Mapillary places 360° panos 4–5 m apart within one drive, and 1.4 m apart (typical pano) or 2.9 m (typical city) once every contributor is pooled.
+**Ran:** 2026-11-13; record regenerated offline 2026-12-10, adding the convergence check, sweep accounting and duplicate-collapsed rows, with every earlier figure unchanged ·
+**Verdict:** GSV places official panos about 10 m apart in 18 of 20 tiles (the 20 tiles are in 13 countries).
+Mapillary places 360° panos 3.5–5 m apart within one drive, depending on the unit, and 1.4 m apart (typical pano; 1.7 m once a contributor's same-day copies at one position are collapsed) or 2.9 m (typical city) once every contributor is pooled.
 Three quarters of Mapillary-imaged ground was still covered by a single pass.
 
 ## The question
@@ -44,15 +44,17 @@ Three units, one per question:
 ### GSV: a dedicated 5 m sweep on matched tiles
 
 A GSV grid run asks for the nearest pano at each point of a 20 m lattice, so it is a sample of the panos and cannot measure their spacing.
-`grid-density.md` measured that a 5 m lattice finds almost nothing a 10 m one missed, so a 5 m sweep is a census.
+`grid-density.md` measured that a 5 m lattice finds almost nothing a 10 m one missed, on imagery captured about 10 m apart, so a 5 m sweep is taken as a census.
+The sweep checks that on itself, against its own 10 m sub-lattice (every other node): in 17 tiles 0.7–5.0% of the official panos were found only by the extra 5 m nodes, but in the three dense tiles 8.5% (Zurich), 11.2% (Sydney) and 19.4% (Amsterdam) were, so there the lattice has not converged (finding 5).
 
 `scripts/pano_spacing_cities_tiles.py` drew 20 cities at a fixed seed (8 US, and 12 from distinct other countries, since the frame is 78% US) and one 1 km × 1 km tile in each.
 A tile is a random draw among the 1 km cells where **both** providers have imagery: at least 500 Mapillary 360° panos and at least 25% of 20 m grid points covered by GSV.
 Random rather than densest, because the densest cell is a downtown block, which is where GSV shows its sub-5 m mode.
 
-Each tile was swept on a 5 m lattice (201 × 201 = 40,401 documented Street View metadata requests) on 2026-11-13: 808,054 requests in 37 minutes on the isolated streets key at 24,000/min, after the pre-run checklist showed the night's batch had ended.
-11 lattice points in the Mexico City tile failed after all retries (0.03% of that tile).
+Each tile was swept on a 5 m lattice (201 × 201 = 40,401 documented Street View metadata requests) on 2026-11-13: 808,054 requests (808,020 lattice points plus retries) in 36.6 minutes on the isolated streets key at 24,000/min, after the pre-run checklist showed the night's batch had ended.
+11 lattice points in the Mexico City tile failed after all retries (0.027% of that tile).
 No tile was rejected.
+The sweep's accounting is `gsv_sweep` in `_tiles_metrics.json`, from the per-tile `_gsv_sweeps.csv`.
 
 Both providers then get the same estimators:
 
@@ -61,32 +63,36 @@ Both providers then get the same estimators:
 
 Only panos at least 60 m inside the tile are measured, while panos outside stay candidate neighbours, so the tile edge cuts no distance.
 Only official Google panos are counted.
+The endpoint answers with the nearest pano of any owner and third-party panos are dropped afterwards, so an official pano with a closer third-party one in front of it can go unseen.
+Third-party answers are a median 5.35% of a tile's present answers, but 45.2% in Zurich, 39.6% in State College, 30.8% in Amsterdam and 21.0% in Montreal.
 
 ## Findings
 
-### 1. Mapillary within one sequence: 4–5 m
+### 1. Mapillary within one sequence: 3.5–5 m
 
 312,679 sequences from 985 contributors, each counted once by its median.
 
-| Sequences | n | NN, median (IQR) | Two-sided gap, median (IQR) |
+| Sequences | n (NN / gap) | NN, median (IQR) | Two-sided gap, median (IQR) |
 |---|---|---|---|
-| **All** | 312,679 | **4.17 m** (2.98–5.18) | **4.94 m** (3.30–6.13) |
-| Vehicle | 297,252 | 4.58 m (3.06–5.28) | 4.96 m (3.44–6.24) |
-| On foot | 15,427 | 2.82 m (2.42–3.27) | 3.16 m (2.77–4.39) |
-| US | 210,995 | 4.09 m (3.17–4.93) | 4.46 m (3.58–5.13) |
-| Non-US | 101,684 | 4.88 m (2.95–9.01) | 5.04 m (3.12–9.90) |
-| Captured 2014–2019 | 66,650 | 4.77 m (3.79–5.83) | 4.94 m (4.05–6.13) |
-| Captured 2020–2022 | 68,554 | 3.79 m (1.87–4.94) | 4.09 m (2.23–6.05) |
-| Captured 2023–2026 | 175,675 | 4.12 m (2.97–5.15) | 5.01 m (3.23–6.15) |
+| **All** | 312,679 / 310,749 | **4.17 m** (2.98–5.18) | **4.94 m** (3.30–6.13) |
+| Vehicle | 297,252 / 295,789 | 4.58 m (3.06–5.28) | 4.96 m (3.44–6.24) |
+| On foot | 15,427 / 14,960 | 2.82 m (2.42–3.27) | 3.16 m (2.77–4.39) |
+| US | 210,995 / 209,725 | 4.09 m (3.17–4.93) | 4.46 m (3.58–5.13) |
+| Non-US | 101,684 / 101,024 | 4.88 m (2.95–9.01) | 5.04 m (3.12–9.90) |
+| Captured 2014–2019 | 66,650 / 66,293 | 4.77 m (3.79–5.83) | 4.94 m (4.05–6.13) |
+| Captured 2020–2022 | 68,554 / 67,830 | 3.79 m (1.87–4.94) | 4.09 m (2.23–6.05) |
+| Captured 2023–2026 | 175,675 / 174,897 | 4.12 m (2.97–5.15) | 5.01 m (3.23–6.15) |
+
+The gap column counts only sequences with at least 5 defined gaps.
 
 The contributor-clustered 95% interval on the overall median is 3.51–4.87 m (NN) and 3.96–5.07 m (gap).
 Weighted by pano count the medians are 3.77 m and 4.07 m.
 Across cities, the median city's within-sequence NN is 3.54 m (IQR 3.09–4.07, p90 6.02, n = 317); weighting each country equally gives 3.67 m.
 
-Contribution is concentrated: the top contributor holds 21.06% of all panos, the top 10 hold 53.62%, the top 50 hold 80.0%, and in the median city one contributor supplies 86.76%.
+Contribution is concentrated: of the panos in measured sequences (at least 10 panos), the top contributor holds 21.06%, the top 10 hold 53.62% and the top 50 hold 80.0%; in the median city one contributor supplies 86.76% of all its 360° panos.
 That is why the unit is the sequence and the interval is clustered by contributor.
 
-### 2. Mapillary with all sequences pooled: 1.4 m for the typical pano, 2.9 m for the typical city
+### 2. Mapillary with all sequences pooled: 1.4–1.7 m for the typical pano, 2.9 m for the typical city
 
 Over all panos (295 cities):
 
@@ -96,6 +102,11 @@ Over all panos (295 cities):
 | US | 50,359,353 | 1.16 m (0.40–3.21) | 3.26 m (1.68–3.99) |
 | Non-US | 24,821,702 | 1.81 m (0.68–3.04) | 2.95 m (1.91–3.56) |
 | Captured 2023 or later | 49,637,911 | 1.79 m (0.65–3.22) | 3.16 m (1.94–3.85) |
+| All, same-pass duplicates collapsed | 71,002,305 | 1.69 m (0.66–3.28) | 3.11 m (1.75–3.93) |
+
+The rows sum each of the 295 cities in full, and their boxes can still overlap partly (up to 48.53% for one city, `in_larger_city_pct`), so 413,803 of these panos are also held by a larger city.
+That is why 75,181,055 exceeds the frame's 74,884,095 distinct panos; the 18,243,030 cells in section 3 share this.
+The collapsed row keeps one pano per (contributor, capture date, exact position): a later copy is a re-upload or a stationary capture, not another view.
 
 Over cities (each city's median counted once):
 
@@ -109,13 +120,15 @@ Over cities (each city's median counted once):
 
 ![Each city's median 360° spacing, within one sequence and pooled](figures/pano-spacing-cities-across_cities.png)
 
-The two summaries differ because heavily re-driven cities hold a large share of all panos.
-Pooling cuts spacing to about a third for the typical pano (1.39 m against 3.77 m) and only trims it in the typical city (2.85 m against 3.54 m).
+The two summaries differ because heavily re-driven cities, and cities with many same-day copies, hold a large share of all panos.
+Pooling cuts spacing to about a third for the typical pano (1.39 m against 3.77 m; 1.69 m, under half, with same-pass duplicates collapsed) and only trims it in the typical city (2.85 m against 3.54 m).
+With same-pass duplicates collapsed the median city is 2.96 m (IQR 2.24–3.51), and 1 city has a pooled median of 0 m instead of 13.
 The pooled-city histogram is bimodal: a group of re-driven cities near 1 m, and a larger group near 3 m where one pass is most of the imagery.
 
 Three things qualify the pooled distances:
 
-- **16.43% of panos share an exact position with another pano.** Positions come from map tiles and are quantized to roughly 0.45 m (median city; 5th–95th percentile 0.38–0.57 m), so repeat drives snap onto the same points, and the lower quartile (0.44 m) sits at that floor.
+- **16.43% of panos share an exact position with another pano.** Positions come from map tiles and are quantized to roughly 0.45 m (median city; 5th–95th percentile 0.38–0.57 m, `frame.position_quantization_m`), so repeat drives snap onto the same points, and the lower quartile (0.44 m) sits at that floor.
+  Much of it is one contributor on one day: 5.56% of all panos are a later copy of a pano at the same position in the same pass, and collapsing them halves the 0 m share to 7.93%.
 - **The two-sided gap is defined for only 43.24% of panos**, so it is secondary here.
 - **1.93% of panos have no other 360° pano within 10 m.**
 
@@ -153,11 +166,11 @@ GSV is already at about one pano per 10 m cell (median 1.08 panos per occupied c
 
 23,406 official panos measured (31,602 found, the rest inside the 60 m border).
 
-| | Median tile (IQR across 20 tiles) | Range | All panos pooled (n = 23,406) |
+| | Median tile (IQR across 20 tiles) | Range | All panos pooled |
 |---|---|---|---|
-| NN, all panos | **9.86 m** (9.72–9.99) | 2.97–10.08 | 9.81 m (IQR 8.64–10.19) |
-| Two-sided gap, all panos | **10.11 m** (10.02–10.22) | 3.13–10.31 | 10.09 m (IQR 9.56–10.47) |
-| NN, same capture month | 10.02 m (9.93–10.07) | 3.03–10.21 | 10.00 m (IQR 9.50–10.37) |
+| NN, all panos | **9.86 m** (9.72–9.99) | 2.97–10.08 | 9.81 m (IQR 8.64–10.19, n = 23,406) |
+| Two-sided gap, all panos | **10.11 m** (10.02–10.22) | 3.13–10.31 | 10.09 m (IQR 9.56–10.47, n = 19,463) |
+| NN, same capture month | 10.02 m (9.93–10.07) | 3.03–10.21 | 10.00 m (IQR 9.50–10.37, n = 23,274) |
 | Share of panos 9–11 m from their neighbour | 73.25% (60.05–81.0) | 19.5–90.4 | 65.5% |
 | Share under 5 m | 1.5% (1.08–2.97) | 0.0–59.1 | 7.2% |
 
@@ -168,7 +181,14 @@ The 8 US tiles and the 12 others agree: median tile 9.83 m and 9.86 m.
 **The sub-5 m mode that `grid-density.md` found in Seattle ([#223](https://github.com/jonfroehlich/streetscape-tracker/issues/223)) is real, official, and local.**
 17 of 20 tiles have under 10% of panos closer than 5 m.
 Three do not: Sydney (59.1%, median 2.97 m), Amsterdam (31.8%, median 8.09 m) and Zurich (20.5%, median 9.58 m).
-Restricting neighbours to the same capture month barely moves them (55.6%, 30.8%, 19.7%), so this is not two drives overlapping; it is imagery captured at about 3 m.
+Restricting neighbours to the same capture month barely moves them (55.6%, 30.8%, 19.7%), so this is not two drives overlapping; it is imagery captured about 3 m apart or closer.
+Sydney's two-sided gap median is 3.13 m too, and that estimator needs neighbours on opposite sides, so the 3 m is spacing along one track rather than a parallel lane.
+
+**In these three tiles the sub-5 m shares are lower bounds and the medians upper bounds.**
+They are the tiles where the 5 m lattice had not converged (see Method): measured on the panos the 10 m sub-lattice alone found, the shares are 52.2% (Sydney), 14.3% (Amsterdam) and 13.3% (Zurich), and the medians 4.44 m, 9.34 m and 9.63 m.
+Each halving of the lattice moved them toward closer spacing, so a finer sweep would most likely strengthen the finding; how far is not measured.
+Third-party answers can hide official panos as well (45.2% of Zurich's answers, 30.8% of Amsterdam's), which pushes the same way.
+In the other 17 tiles the 10 m sub-lattice gives a median within 0.1 m of the 5 m one (`sublattice_10m` per tile).
 Sydney's tile has a median capture year of 2016, against 2022–2026 in the other tiles.
 The mechanism is not attributed here; a pedestrian or other non-car rig is the obvious candidate and is untested.
 
@@ -190,15 +210,15 @@ Where it has many, they separate widely: Vancouver, WA has 346 sequences in the 
 
 **The pano-count ratio is conditional on selection.**
 Tiles were required to hold at least 500 Mapillary 360° panos, so "1.25× GSV" describes ground Mapillary has imaged well, never Mapillary's coverage in general.
-Cleveland's pooled median is 0.0 m with 1.03 passes per cell: 91.4% of its panos share an exact position with another pano, nearly all from the same contributor and day, which looks like a re-upload and is not extra views.
+Cleveland's pooled median is 0.0 m with 1.03 passes per cell: 91.4% of its panos share an exact position with another pano, and 58.5% are later copies of a pano at the same position in the same pass (one contributor, one day), which looks like a re-upload and is not extra views.
 
 ## What this decides
 
-- **A 5 m thinning cell for Mapillary 360° imagery matches its native single-pass spacing** (4–5 m), and a 10 m cell matches GSV's.
+- **A 5 m thinning cell for Mapillary 360° imagery matches its native single-pass spacing** (3.5–5 m), and a 10 m cell matches GSV's.
 - **GSV needs no thinning at 10 m or below.**
 - **"Mapillary is denser than GSV" is two different claims.**
-  Per pass it is about 2× (4–5 m against 10 m).
-  Pooled it is 3–7× for the typical city or pano, but the extra views are mostly neighbouring frames of the same pass: only 24.59% of imaged cells saw a second pass.
+  Per pass it is about 2–3× (3.5–5 m against 10 m).
+  Pooled it is 3–7× for the typical city or pano (3–6× with same-pass duplicates collapsed), but the extra views are mostly neighbouring frames of the same pass: only 24.59% of imaged cells saw a second pass.
 - **The earlier three-city figures stand for within-sequence spacing and overstated pooled density.**
 
 ## Caveats
@@ -206,11 +226,14 @@ Cleveland's pooled median is 0.0 m with 1.03 passes per cell: 91.4% of its panos
 - **The frame is not a random sample of cities.** It is catalog cities with abundant Mapillary 360° imagery: US-heavy, weighted toward places added because coverage was known to be good, and shaped by a few prolific contributors. The country-balanced rows show how far that moves the medians.
 - **Positions carry error.** Mapillary positions are quantized (about 0.45 m) and carry consumer-GPS error of several metres, which is why the location cell is 10 m. Sub-metre pooled distances are at the measurement floor.
 - **A pass is (contributor, capture date).** Driving both directions of a street in one day is one pass, though it gives views from both sides; the same contributor on two days is two.
-- **Exact duplicates are in the pooled numbers.** Deduplication is by image id, so a re-uploaded drive counts twice.
+- **Same-day copies are in the headline pooled numbers.** Deduplication is by image id, so a re-uploaded drive counts twice; the collapsed row in section 2 is the measure without them, and it collapses only exact positions, so a re-upload whose positions moved is still counted.
 - **Pooled views can be years apart.** The 2023-or-later rows restrict to recent imagery.
 - **GSV's "one pass" is a capture month**, which cannot separate two drives in one month.
 - **GSV is what the documented API returns:** one current pano per location. Older captures of the same place are not in these numbers.
 - **20 tiles is 20 km².** The GSV figure is consistent across them, but the three anomalous tiles show that a single tile can be far from 10 m.
+- **The 5 m lattice is a census only where GSV is about 10 m.** In the three dense tiles it had not converged, and third-party answers can hide official panos, so their sub-5 m shares are lower bounds (finding 5).
+- **Single-pass cells are probably overcounted.** GPS error of several metres against a 10 m cell can put two passes along one street into neighbouring cells, so "75.41% of cells saw one pass" leans high. The direction is reasoned, not measured.
+- **The all-pano pooled percentiles are interpolated** inside 0.25 m histogram bins, so their second decimal is not a measurement; a per-city 10.0 m is the censoring value (nothing within 10 m), not a distance.
 - **One catalog row spells its country `TURKEY`** where the others carry two-letter codes; it is the only city in that country, so the country count is unaffected.
 
 ## Replicating
@@ -243,9 +266,10 @@ python scripts/pano_spacing_cities_collect.py --estimate
 python scripts/pano_spacing_cities_collect.py --confirm-checklist --limit-tiles 1   # canary
 python scripts/pano_spacing_cities_collect.py --confirm-checklist
 
-# 6. Matched-tile analysis and figures.
+# 6. Matched-tile analysis and figures. --derive reads the raw sweeps; --gsv-only needs only git.
 python scripts/pano_spacing_cities_gsv_analyze.py --derive
 python scripts/pano_spacing_cities_gsv_analyze.py --docs-dir docs/experiments
+python scripts/pano_spacing_cities_gsv_analyze.py --gsv-only --in-dir /tmp/gsv-only   # a working copy
 python scripts/pano_spacing_cities_figures.py
 ```
 
@@ -253,11 +277,13 @@ What re-runs exactly, and what does not:
 
 - **Steps 3 and 6 are offline and deterministic** given the manifest's files: the samples are seeded, and the committed JSON regenerates from them.
 - **Step 1 is not meant to reproduce.** The catalog gains runs nightly, so a later selection is a newer, larger frame; that is how to refresh the study. To reproduce this one, start from the committed manifest at step 2.
-- **Step 5 cannot be repeated**, because imagery changes. Its reduction is committed as `pano-spacing-cities_gsv_panos.csv.gz` (position, capture month and sweep date of each official pano, without pano ids, which Google asks not be persisted), so the GSV half of step 6 re-runs from git alone.
+- **Step 5 cannot be repeated**, because imagery changes. Its reduction is committed as `pano-spacing-cities_gsv_panos.csv.gz` (position, capture month and sweep date of each official pano, and whether the 10 m sub-lattice found it, without pano ids, which Google asks not be persisted) and `pano-spacing-cities_gsv_sweeps.csv` (each tile's requests, timing, failed points and third-party answers).
+  So the GSV half of step 6 re-runs from git alone with `--gsv-only`, which skips the Mapillary half and writes a working copy; `tests/test_pano_spacing_cities.py` checks that it reproduces every committed GSV figure.
+  The full `--docs-dir` record also needs the Mapillary run files from step 2.
 - **The collector reads `.env` from the working directory**, opens no catalog, and writes its spend to `collect_log.json` beside the raw sweeps. It refuses to send anything without `--confirm-checklist`, since it shares a key with the nightly batch and nothing enforces their combined rate.
 - **Figures** are byte-reproducible only under the same matplotlib and freetype build; verify a change by the JSON.
 
-Committed beside this file: `pano-spacing-cities_manifest.csv`, `_metrics.json`, `_cities.csv`, `_tiles.csv`, `_tiles_metrics.json`, `_tiles_summary.csv`, `_gsv_panos.csv.gz`.
+Committed beside this file: `pano-spacing-cities_manifest.csv`, `_metrics.json`, `_cities.csv`, `_tiles.csv`, `_tiles_metrics.json`, `_tiles_summary.csv`, `_gsv_panos.csv.gz`, `_gsv_sweeps.csv`.
 Raw run CSVs and tile sweeps stay in the gitignored `experiments/pano-spacing-cities/`.
 The estimators are pinned by `tests/test_pano_spacing_cities.py`.
 
@@ -265,4 +291,3 @@ The estimators are pinned by `tests/test_pano_spacing_cities.py`.
 
 - **What produces GSV's 3 m imagery** (Sydney, Amsterdam, Zurich here; Seattle in `grid-density.md`). The committed pano table has the positions; checking them against pedestrian-only ways in OSM would test the non-car-rig explanation without a request.
 - **Ordered along-track gaps** for Mapillary need millisecond capture times, which the published CSV does not carry.
-- **Duplicate uploads** could be removed from the pooled measure by collapsing same-contributor, same-day, same-position panos.

@@ -185,12 +185,12 @@ Three things generalize.
 ### `pano-spacing-cities.md`
 
 The many-city follow-up to `pano-spacing.md`: Mapillary 360° spacing over all 317 catalog cities with at least 10,000 360° panos (46 countries, 74.9 M panos), and a dedicated 5 m GSV sweep of one random 1 km tile in each of 20 cities (808,054 requests).
-GSV is about 10 m in 18 of 20 tiles (median tile 9.86 m); Mapillary is 4–5 m within one sequence, and pooled over every contributor 1.39 m for the typical pano and 2.85 m for the typical city.
+GSV is about 10 m in 18 of 20 tiles (median tile 9.86 m); Mapillary is 3.5–5 m within one sequence, depending on the unit, and pooled over every contributor 1.39 m for the typical pano (1.69 m with a contributor's same-day copies at one position collapsed) and 2.85 m for the typical city.
 Three things generalize.
 **(1) Pooled spacing is a real quantity, and it needs its own unit.** Per pano it is size-biased toward re-driven cities; per city it is not; passes per location (75.4% of imaged 10 m cells saw one pass) answers "how many independent views", which neither distance does.
-**(2) A grid run cannot measure what it samples.** GSV spacing needed its own 5 m sweep, on tiles drawn at random where both providers have imagery, never the densest block.
-**(3) GSV's sub-5 m mode (#223) is official, local and not drive overlap**: three tiles carry it (Sydney 59%), and restricting to one capture month does not remove it.
-The sweep cannot be repeated, so its reduction (positions and capture months, no pano ids) is committed and the analysis re-runs from git.
+**(2) A grid run cannot measure what it samples, and a sweep has to show it converged.** GSV spacing needed its own 5 m sweep, on tiles drawn at random where both providers have imagery, never the densest block; checked against its own 10 m sub-lattice, it is a census at 10 m spacing but not in the three 3 m tiles.
+**(3) GSV's sub-5 m mode (#223) is official, local and not drive overlap**: three tiles carry it (Sydney 59%, a lower bound), and restricting to one capture month does not remove it.
+The sweep cannot be repeated, so its reduction (positions, capture months and per-tile accounting, no pano ids) is committed, and the GSV half re-runs from git alone with `--gsv-only`.
 
 ### `pano-spacing.md`
 
