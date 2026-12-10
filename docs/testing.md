@@ -1645,6 +1645,17 @@ Every distance and threshold is asserted at a LITERAL value placed on both sides
 - The derivation: the 10 km place radius at 9.5 and 10.5 km; the 2,000 floor at 2,000 and 1,999; descending rank order; the 20 km cluster radius at 19.5 and 20.5 km, measured from the ANCHOR (a chain 15 + 15 km splits); a cluster taking its bound and max hex from the anchor, its name and point from the most populous member, and its newest date from any member; the candidate thresholds at 5,000/4,999 and, for both the US and Canada, 2,000/1,999 (Mexico stays at 5,000); the 25 km catalog radius at 24.9 and 25.1 km; a match found at 70°N and across the antimeridian; tracked-by-name vs tracked-by-anchor reported separately; the H3 resolution read from an id.
 - The committed record: its `parameters` equal both the literal values the writeup quotes and the module's constants, its hexagons are all resolution 7, request counts add to 239 with no refusal, the cluster CSV regenerates every cluster count and the `tracked_split` list, the ranked lists are the CSV's rows in order, each cluster's bound is its anchor place's row in the places CSV, and no GeoNames population is published.
 
+## Pano spacing over many cities
+
+`tests/test_pano_spacing_cities.py` pins `scripts/pano_spacing_cities_*.py`, network-free; the raw run files and tile sweeps are gitignored, so only the committed GSV tables are read.
+Each test was checked by mutating the code it names and watching it fail.
+
+- The estimators: a two-sided gap only where the two nearest neighbours are more than 120 degrees apart (110 has none, 130 has one), never at an endpoint or a stationary pair; one-sequence distances never read across sequences; a distinct pano at the identical position is a neighbour at 0 m; `query_mask` limits what is sampled, never the neighbours; each neighbour cell is read once.
+- The pass: one contributor on one capture date, pinned in `pass_codes` and at its construction site in `analyze_city` (three sequences, one a same-day re-upload, are two passes), with the re-upload's panos the only same-pass duplicates.
+- The aggregate: a city whose images a larger city holds is left out of every all-pano sum, a sequence two cities share is counted once, the headline length floor applies, `hist_summary` counts cells at or above each threshold, and the pooled zero share and gap scaling are pano-weighted.
+- Selection and collection: the catalog is opened read-only and a wrong path is never created; the city draw and tile cells are deterministic and stratified, each cell floor exercised alone; the collector sends nothing without `--confirm-checklist` and writes no name the run-file parser accepts.
+- The GSV record: `derive_panos` publishes no `pano_id`, drops third-party panos and flags the 10 m sub-lattice; the committed pano table has no id column; and `--gsv-only` re-derives every committed GSV figure, the sweep accounting and the sub-lattice check from the committed tables alone.
+
 ## Frontend node tests
 
 Frontend node tests cover the streetwalk render seam (manifest lookup + fetch-failure fallback, artifact-URL selection, key normalization, the fractional ramp, and initial view mode) by stubbing Leaflet, `L.control.layers` and the chart's DOM, and `panoDateOrNull`'s reduced-precision shapes (issue #226), asserted on the LOCAL getters rather than `toISOString()`

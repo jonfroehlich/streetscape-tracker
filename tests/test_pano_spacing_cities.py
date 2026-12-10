@@ -16,6 +16,7 @@ What these pin, and why each would otherwise fail silently:
 """
 
 import importlib.util
+import json
 import os
 import sqlite3
 import sys
@@ -390,3 +391,196 @@ def test_gsv_all_panos_counts_each_measured_pano_once_across_tiles():
     assert out["pooled_nn_m"]["n"] == 100 and out["pooled_nn_m"]["p50"] == 10.0
     assert out["pooled_gap_m"]["n"] == 90
     assert out["pooled_shares"]["sub_5_pct"] == 10.0
+
+
+def test_two_nearest_needs_more_than_120_degrees_for_a_gap():
+    # Point 0's two neighbours are both 4 m away, at an angle of 110 or 130 degrees.
+    for degrees, has_gap in ((110, False), (130, True)):
+        a = np.radians(degrees)
+        _, gap = ana.two_nearest(
+            np.array([0.0, 4.0, 4 * np.cos(a)]), np.array([0.0, 0.0, 4 * np.sin(a)])
+        )
+        assert np.isfinite(gap[0]) == has_gap, degrees
+
+
+def test_pass_codes_are_one_contributor_on_one_date():
+    codes = ana.pass_codes(
+        pd.Series(["a", "a", "a", "b"]), pd.Series(["2024-01-01", "2024-01-01", "2024-02-01", "2024-01-01"])
+    )  # fmt: skip
+    assert codes[0] == codes[1]  # same contributor, same day: one pass
+    assert len({codes[0], codes[2], codes[3]}) == 3  # another day, or another contributor
+
+
+def _utm_to_latlon(xs, ys, epsg=32610):
+    from pyproj import Transformer
+
+    lon, lat = Transformer.from_crs(epsg, 4326, always_xy=True).transform(
+        np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)
+    )
+    return np.asarray(lat), np.asarray(lon)
+
+
+def test_analyze_city_builds_passes_from_contributor_and_date(tmp_path):
+    """
+    The pass rule at its construction site, end to end: three sequences in one
+    10 m cell, two of them one contributor's re-upload on one day, the third the
+    same contributor a month later. That is two passes, not three (sequences)
+    and not one (contributors); the re-upload's three panos are the only
+    same-pass duplicates.
+    """
+    xs, ys = 550005.0 + np.array([-2.0, 0.0, 2.0]), np.full(3, 5270005.0)
+    lat, lon = _utm_to_latlon(xs, ys)
+    lat2, lon2 = _utm_to_latlon(xs + 0.5, ys + 1.0)
+    rows = []
+    for k, (seq, day, la, lo) in enumerate(
+        [("s1", "2024-01-01", lat, lon), ("s2", "2024-01-01", lat, lon), ("s3", "2024-02-01", lat2, lon2)]
+    ):  # fmt: skip
+        for m in range(3):
+            rows.append(
+                (1, 1, la[m], lo[m], str(10 * k + m), day, "OK", "c1", None, seq, True, False)
+            )
+    p = tmp_path / "city.csv.gz"
+    _census_csv(p, rows)
+    row, _, _ = ana.analyze_city(str(p), "x--y")
+    cells = row["pooled_cells"]
+    assert cells["n_cells"] == 1
+    assert cells["passes_per_cell"]["p50"] == 2.0
+    assert cells["sequences_per_cell"]["p50"] == 3.0
+    assert row["same_pass_duplicates_pct"] == round(100.0 * 3 / 9, 2)
+    assert row["exact_position_shared_pct"] == round(100.0 * 6 / 9, 2)
+    assert row["pooled_sample_collapsed"]["n_population"] == 6
+
+
+def test_hist_summary_counts_cells_at_or_above_each_threshold():
+    hist = np.zeros(ana.PASS_HIST_MAX + 1)
+    hist[1], hist[2] = 3, 1  # three one-pass cells, one two-pass cell
+    out = ana.hist_summary(hist)
+    assert out["n_cells"] == 4 and out["p50"] == 1 and out["p90"] == 2
+    assert out["cells_ge2_passes_pct"] == 25.0 and out["cells_ge3_passes_pct"] == 0.0
+
+
+def test_pooled_spacing_weights_zero_share_and_scales_gap_by_its_defined_share():
+    def city(zero_pct, population, gap_n):
+        hist = np.zeros(len(ana.POOLED_EDGES))
+        hist[4] = 10
+        return {
+            "pooled_sample": {
+                "n_sampled": 10, "n_population": population, "nn_hist": hist.tolist(),
+                "nn_zero_pct": zero_pct, "gap_hist": hist.tolist(), "gap_m": {"n": gap_n},
+            }
+        }  # fmt: skip
+
+    out = ana.pooled_spacing([city(0.0, 100, 10), city(100.0, 900, 5)])
+    assert out["nn_m"]["zero_pct"] == 90.0  # pano-weighted, not the mean of 0 and 100
+    assert out["gap_m"]["defined_for_pct"] == round(100.0 * (100 + 450) / 1000, 2)
+
+
+def _line_rows(seq, creator, x0, y0, n, first_id, spacing=4.0):
+    lat, lon = _utm_to_latlon(x0 + spacing * np.arange(n), np.full(n, y0))
+    return [
+        (1, 1, lat[k], lon[k], str(first_id + k), "2024-05-01", "OK", creator, None, seq, True, False)
+        for k in range(n)
+    ]  # fmt: skip
+
+
+def test_aggregate_dedupes_sequences_and_drops_a_city_nested_in_a_larger_one(tmp_path):
+    """
+    City "big" holds two 12-pano sequences and a 5-pano one; city "inner" holds
+    one of big's sequences, the same images. inner is owned by big, so it is
+    left out of every all-pano sum, the shared sequence is counted once, and the
+    5-pano sequence is under the headline floor.
+    """
+    s1 = _line_rows("s1", "c1", 550000.0, 5270000.0, 12, 0)
+    s2 = _line_rows("s2", "c2", 550000.0, 5270100.0, 12, 100)
+    s3 = _line_rows("s3", "c3", 550000.0, 5270200.0, 5, 200)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    for city, rows in (("big", s1 + s2 + s3), ("inner", s1)):
+        _census_csv(tmp_path / f"{city}.csv.gz", rows)
+        assert ana._worker((city, str(tmp_path / f"{city}.csv.gz"), str(cache))) == (city, None)
+    rows = [json.loads((cache / f"{c}.json").read_text()) for c in ("big", "inner")]
+    manifest = [
+        {"city_id": "big", "country_code": "US"},
+        {"city_id": "inner", "country_code": "US"},
+    ]
+    rec = ana.aggregate(rows, str(cache), manifest, {})
+    assert rec["frame"]["n_panos_sum_over_cities"] == 41
+    assert rec["frame"]["n_panos_distinct"] == 29
+    assert rec["frame"]["n_cities_mostly_inside_a_larger_city"] == 1
+    assert {r["city_id"]: r["in_larger_city_pct"] for r in rows} == {"big": 0.0, "inner": 100.0}
+    assert rec["one_sequence"]["n_sequence_rows_before_dedup"] == 4
+    assert rec["one_sequence"]["nn_m"]["all"]["n_sequences"] == 2  # s1 once; s3 under the floor
+    assert rec["all_sources_pooled"]["cities_summed"] == 1
+    assert rec["all_sources_pooled"]["spacing"]["all"]["n_panos"] == 29
+    assert rec["frame"]["position_quantization_m"]["n_cities"] == 2
+
+
+def _sweep_csv(path, rows):
+    cols = ["query_lat", "query_lon", "query_timestamp", "pano_lat", "pano_lon", "pano_id",
+            "capture_date", "copyright_info", "status"]  # fmt: skip
+    pd.DataFrame(rows, columns=cols).to_csv(path, index=False)
+
+
+def test_derive_publishes_no_pano_id_drops_third_party_and_flags_the_10m_sublattice(tmp_path):
+    nodes = {(0, 0): None, (1, 0): None, (1, 1): None, (2, 0): None, (2, 2): None, (3, 3): None}
+    lat, lon = _utm_to_latlon(
+        [550000 + 5 * i for i, _ in nodes], [5270000 + 5 * j for _, j in nodes]
+    )
+    q = dict(zip(nodes, zip(lat, lon, strict=True), strict=True))
+    ts = "2026-11-13T21:00:00+00:00"
+
+    def r(node, pano_id, copyright_info, status="OK", where=(47.6, -122.3)):
+        return (*q[node], ts, *where, pano_id, "2024-06-01", copyright_info, status)
+
+    _sweep_csv(
+        col.snapshot_path(str(tmp_path), "x--y"),
+        [
+            r((0, 0), "A", "© Google"),  # official, on the 10 m sub-lattice
+            r((1, 0), "A", "© Google"),  # the same pano again from a 5 m node
+            r((1, 1), "B", "© 2026 Google", where=(47.7, -122.3)),  # official, 5 m nodes only
+            r((2, 0), "C", "© A Photographer", where=(47.8, -122.3)),  # third party
+            (*q[(2, 2)], ts, None, None, None, None, None, "ZERO_RESULTS"),
+            (*q[(3, 3)], ts, None, None, None, None, None, "UNKNOWN_ERROR"),  # failed
+        ],
+    )
+    table = gsv.derive_panos([TILE], str(tmp_path))
+    assert list(table.columns) == [
+        "city_id", "pano_lat", "pano_lon", "capture_month", "swept_on", "found_by_10m_sublattice"
+    ]  # fmt: skip
+    assert table["pano_lat"].tolist() == [47.6, 47.7]  # C (third party) is gone, A once
+    assert table["found_by_10m_sublattice"].tolist() == [1, 0]
+
+    (tmp_path / "collect_log.json").write_text(
+        json.dumps({"tiles": {"x--y": {"started_at": ts, "finished_at": ts,
+                                        "max_requests_per_minute": 100, "api_requests": 7, "points": 6}}})
+    )  # fmt: skip
+    sw = gsv.derive_sweeps([TILE], str(tmp_path)).iloc[0]
+    assert (sw["failed_points"], sw["present_answers"], sw["official_answers"]) == (1, 4, 3)
+    assert (sw["third_party_answers"], sw["official_panos"]) == (1, 2)
+    assert sw["official_panos_on_10m_sublattice"] == 1 and sw["api_requests"] == 7
+
+
+def test_committed_gsv_pano_table_carries_no_pano_id():
+    path = os.path.join(gsv.DOCS_DIR, gsv.PANOS_TABLE)
+    cols = pd.read_csv(path, nrows=0).columns.tolist()
+    assert cols == [
+        "city_id", "pano_lat", "pano_lon", "capture_month", "swept_on", "found_by_10m_sublattice"
+    ]  # fmt: skip
+
+
+def test_committed_gsv_figures_rederive_from_the_committed_tables(tmp_path):
+    """The GSV half of the record re-runs from git alone, and gives what it says."""
+    with open(os.path.join(gsv.DOCS_DIR, f"{gsv.TOPIC}_tiles_metrics.json")) as f:
+        record = json.load(f)
+    assert gsv.main(["--gsv-only", "--in-dir", str(tmp_path)]) == 0
+    with open(tmp_path / "working_tiles_metrics.json") as f:
+        fresh = json.load(f)
+    assert fresh["gsv_sweep"] == record["gsv_sweep"]
+    assert fresh["gsv_all_panos"] == record["gsv_all_panos"]
+    for new, old in zip(fresh["tiles"], record["tiles"], strict=True):
+        assert new["city_id"] == old["city_id"]
+        for key in ("gsv", "sweep", "sublattice_10m"):
+            assert new[key] == old[key], (old["city_id"], key)
+    for k, v in record["across_tiles"]["all"].items():
+        if k.startswith("gsv_"):
+            assert fresh["across_tiles"]["all"][k] == v, k
