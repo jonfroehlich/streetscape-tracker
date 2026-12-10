@@ -628,7 +628,9 @@ def test_gsv_only_refuses_to_write_the_record(tmp_path):
 
 def test_lattice_index_rounds_to_the_nearest_node():
     # Projection round trips land a millimetre either side of a node.
-    lat, lon = _utm_to_latlon([550010.0 - 0.001, 550010.0 + 0.001], [5270005.0 + 0.001] * 2)
+    lat, lon = _utm_to_latlon(
+        [550010.0 - 0.001, 550010.0 + 0.001], [5270005.0 + 0.001, 5270005.0 - 0.001]
+    )
     i, j = gsv.lattice_index(TILE, lat, lon)
     assert i.tolist() == [2, 2] and j.tolist() == [1, 1]
 
