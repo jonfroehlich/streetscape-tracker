@@ -138,6 +138,12 @@ The deep-link format is **theirs, not our guess**: their own SPA writes `details
 What fails is the one v1 call that page depends on (`POST /details` → `osv: null`), for **every sequence probed including KartaView's own documented example** — which is the control that makes this a statement about their service rather than about our data, and the reason nobody should "fix" the URL builder.
 Generalizes past this provider: when a third-party page breaks on a link we build, probe **their** canonical example through the identical call before touching our code, and prefer a fallback keyed on geometry — the map link covers rows the photo link never could, since it needs only a position.
 
+### `korea-naver-kakao.md`
+
+The 2026-12-15 probe of Naver Street View and Kakao Road View, which are not catalog providers, at 300 random points of each GSV road walk of the Cheongju and Seoul cores ([#501](https://github.com/jonfroehlich/streetscape-tracker/issues/501)): 1,791 requests from a laptop at 1 per second, every one answered.
+Naver and Kakao each cover 97% of Cheongju's points and 100% of Seoul's within 50 m, against GSV's 11.3% (almost all third-party) and 97.7%, and their newest imagery is from 2024–2026 where GSV's Seoul imagery is 98.6% from 2018 or older; Naver keeps a median of 22 capture dates per Seoul point, Kakao 2.
+Two reading rules generalize: Kakao nodes are dated from `shot_date`, never from the `img_path` stamp `streetlevel` reads (UTC, and on old nodes not a date at all), and a GSV walk's third-party dates need the plausibility mask (Seoul's carries 1482 and 1970).
+
 ### `mapillary-discovery-screen.md`
 
 Issue #383 — finding fresh, systematic 360° Mapillary capture OUTSIDE the catalog, since road walks can only evaluate cities already in it.

@@ -1,0 +1,469 @@
+{
+  "_about": {
+    "experiment": "korea-naver-kakao",
+    "writeup": "docs/experiments/korea-naver-kakao.md",
+    "issue": 501,
+    "generated_by": "python scripts/korea_naver_kakao_analyze.py --probe-dir experiments/korea-naver-kakao --walk-dir experiments/korea-naver-kakao/walks --docs-dir docs/experiments",
+    "collected_by": "python scripts/korea_naver_kakao_collect.py, one run per city (see the writeup)",
+    "per_point_csv": "docs/experiments/korea-naver-kakao_points.csv",
+    "covered_rule": "a panorama within the radius of the walk's sample point, for every provider",
+    "newer_than_2018": "latest capture in 2019 or later",
+    "raw_only": {
+      "cheongju": {
+        "walk": "cheongju-si--south-korea_width_10000_height_13000_step_20_streetwalk_sp15_2026-12-15.csv.gz",
+        "sample": {
+          "n": 300,
+          "seed": 501,
+          "radius_m": 50.0
+        },
+        "unanswered_points": {},
+        "requests": {
+          "naver_nearby": 300,
+          "naver_timeline": 291,
+          "kakao_nodes": 300
+        },
+        "probed_at": {
+          "first": "2026-12-15T18:01:20.687651+00:00",
+          "last": "2026-12-15T18:16:36.101282+00:00"
+        },
+        "gsv_walk_all_samples": {
+          "samples": 84328,
+          "covered_share": 0.1107,
+          "official_share_of_covered": 0.0043,
+          "latest_year_hist": {
+            "2014": 3,
+            "2015": 91,
+            "2016": 19,
+            "2017": 149,
+            "2018": 280,
+            "2019": 680,
+            "2020": 4402,
+            "2021": 2768,
+            "2022": 791,
+            "2023": 99,
+            "2024": 11,
+            "2025": 30,
+            "2026": 15
+          },
+          "newer_than_2018_share_of_dated": 0.942
+        }
+      },
+      "seoul": {
+        "walk": "seoul--south-korea_width_16000_height_13000_step_20_streetwalk_sp15_2026-12-15.csv.gz",
+        "sample": {
+          "n": 300,
+          "seed": 501,
+          "radius_m": 50.0
+        },
+        "unanswered_points": {},
+        "requests": {
+          "naver_nearby": 300,
+          "naver_timeline": 300,
+          "kakao_nodes": 300
+        },
+        "probed_at": {
+          "first": "2026-12-15T18:16:37.946812+00:00",
+          "last": "2026-12-15T18:34:23.579073+00:00"
+        },
+        "gsv_walk_all_samples": {
+          "samples": 234922,
+          "covered_share": 0.9802,
+          "official_share_of_covered": 0.975,
+          "latest_year_hist": {
+            "2007": 7,
+            "2009": 8300,
+            "2010": 1308,
+            "2011": 276,
+            "2012": 23,
+            "2013": 76,
+            "2014": 4532,
+            "2015": 21928,
+            "2016": 387,
+            "2017": 532,
+            "2018": 188542,
+            "2019": 733,
+            "2020": 1468,
+            "2021": 811,
+            "2022": 633,
+            "2023": 202,
+            "2024": 76,
+            "2025": 314,
+            "2026": 114
+          },
+          "newer_than_2018_share_of_dated": 0.0189
+        }
+      }
+    }
+  },
+  "cheongju": {
+    "answered_points": 300,
+    "kakao_points_with_a_full_100_node_page": 0,
+    "providers": {
+      "gsv": {
+        "points": 300,
+        "covered": 34,
+        "covered_share": 0.1133,
+        "dated": 34,
+        "latest_year_hist": {
+          "2017": 1,
+          "2018": 2,
+          "2019": 5,
+          "2020": 15,
+          "2021": 8,
+          "2022": 3
+        },
+        "latest_newer_than_2018_share": 0.9118,
+        "latest_decimal_year": {
+          "n": 34,
+          "min": 2017.33,
+          "p25": 2020.0,
+          "p50": 2020.37,
+          "p75": 2021.06,
+          "p90": 2021.89,
+          "p95": 2022.16,
+          "max": 2022.33
+        },
+        "latest_type": {
+          "third_party": 33,
+          "official": 1
+        }
+      },
+      "naver": {
+        "points": 300,
+        "covered": 291,
+        "covered_share": 0.97,
+        "dated": 291,
+        "latest_year_hist": {
+          "2019": 8,
+          "2020": 3,
+          "2022": 1,
+          "2024": 175,
+          "2025": 17,
+          "2026": 87
+        },
+        "latest_newer_than_2018_share": 1.0,
+        "latest_decimal_year": {
+          "n": 291,
+          "min": 2019.15,
+          "p25": 2024.03,
+          "p50": 2024.44,
+          "p75": 2026.3,
+          "p90": 2026.32,
+          "p95": 2026.34,
+          "max": 2026.82
+        },
+        "latest_type": {
+          "3": 291
+        },
+        "history": {
+          "points": 291,
+          "distinct_capture_dates": {
+            "n": 291,
+            "min": 1,
+            "p25": 6.0,
+            "p50": 9.0,
+            "p75": 14.0,
+            "p90": 19.0,
+            "p95": 22.0,
+            "max": 30
+          },
+          "with_2plus_dates_share": 0.9759,
+          "earliest_year_hist": {
+            "2010": 130,
+            "2011": 6,
+            "2013": 22,
+            "2014": 13,
+            "2015": 78,
+            "2016": 8,
+            "2017": 8,
+            "2018": 2,
+            "2019": 2,
+            "2020": 5,
+            "2022": 1,
+            "2023": 3,
+            "2024": 11,
+            "2025": 1,
+            "2026": 1
+          }
+        }
+      },
+      "kakao": {
+        "points": 300,
+        "covered": 291,
+        "covered_share": 0.97,
+        "dated": 291,
+        "latest_year_hist": {
+          "2024": 6,
+          "2026": 285
+        },
+        "latest_newer_than_2018_share": 1.0,
+        "latest_decimal_year": {
+          "n": 291,
+          "min": 2024.24,
+          "p25": 2026.79,
+          "p50": 2026.8,
+          "p75": 2026.8,
+          "p90": 2026.81,
+          "p95": 2026.81,
+          "max": 2026.82
+        },
+        "latest_type": {
+          "202": 291
+        },
+        "history": {
+          "points": 291,
+          "distinct_capture_dates": {
+            "n": 291,
+            "min": 1,
+            "p25": 1.0,
+            "p50": 2.0,
+            "p75": 2.0,
+            "p90": 3.0,
+            "p95": 4.0,
+            "max": 6
+          },
+          "with_2plus_dates_share": 0.5223,
+          "earliest_year_hist": {
+            "2010": 1,
+            "2011": 9,
+            "2018": 8,
+            "2020": 9,
+            "2021": 6,
+            "2023": 45,
+            "2024": 12,
+            "2026": 201
+          }
+        }
+      }
+    },
+    "covered_by": {
+      "naver+kakao": 256,
+      "gsv+naver+kakao": 34,
+      "none": 8,
+      "kakao": 1,
+      "naver": 1
+    },
+    "any_provider_share": 0.9733,
+    "paired": {
+      "naver_vs_gsv": {
+        "points_both_dated": 34,
+        "other_newer_share": 1.0,
+        "same_month_share": 0.0,
+        "other_minus_gsv_years": {
+          "n": 34,
+          "min": 1.7,
+          "p25": 3.44,
+          "p50": 4.36,
+          "p75": 5.82,
+          "p90": 6.68,
+          "p95": 7.1,
+          "max": 7.68
+        }
+      },
+      "kakao_vs_gsv": {
+        "points_both_dated": 34,
+        "other_newer_share": 1.0,
+        "same_month_share": 0.0,
+        "other_minus_gsv_years": {
+          "n": 34,
+          "min": 4.46,
+          "p25": 5.72,
+          "p50": 6.42,
+          "p75": 6.8,
+          "p90": 7.43,
+          "p95": 8.16,
+          "max": 9.48
+        }
+      }
+    }
+  },
+  "seoul": {
+    "answered_points": 300,
+    "kakao_points_with_a_full_100_node_page": 0,
+    "providers": {
+      "gsv": {
+        "points": 300,
+        "covered": 293,
+        "covered_share": 0.9767,
+        "dated": 293,
+        "latest_year_hist": {
+          "2009": 6,
+          "2010": 2,
+          "2014": 7,
+          "2015": 30,
+          "2016": 1,
+          "2017": 2,
+          "2018": 241,
+          "2020": 1,
+          "2021": 1,
+          "2022": 1,
+          "2024": 1
+        },
+        "latest_newer_than_2018_share": 0.0137,
+        "latest_decimal_year": {
+          "n": 293,
+          "min": 2009.75,
+          "p25": 2018.16,
+          "p50": 2018.25,
+          "p75": 2018.33,
+          "p90": 2018.33,
+          "p95": 2018.33,
+          "max": 2024.58
+        },
+        "latest_type": {
+          "official": 287,
+          "third_party": 6
+        }
+      },
+      "naver": {
+        "points": 300,
+        "covered": 300,
+        "covered_share": 1.0,
+        "dated": 300,
+        "latest_year_hist": {
+          "2015": 1,
+          "2017": 1,
+          "2021": 1,
+          "2024": 8,
+          "2025": 31,
+          "2026": 258
+        },
+        "latest_newer_than_2018_share": 0.9933,
+        "latest_decimal_year": {
+          "n": 300,
+          "min": 2015.45,
+          "p25": 2026.11,
+          "p50": 2026.54,
+          "p75": 2026.67,
+          "p90": 2026.71,
+          "p95": 2026.72,
+          "max": 2026.88
+        },
+        "latest_type": {
+          "3": 300
+        },
+        "history": {
+          "points": 300,
+          "distinct_capture_dates": {
+            "n": 300,
+            "min": 1,
+            "p25": 17.0,
+            "p50": 22.0,
+            "p75": 27.0,
+            "p90": 30.1,
+            "p95": 33.0,
+            "max": 40
+          },
+          "with_2plus_dates_share": 0.99,
+          "earliest_year_hist": {
+            "2010": 256,
+            "2011": 10,
+            "2012": 13,
+            "2014": 7,
+            "2017": 3,
+            "2019": 3,
+            "2020": 3,
+            "2021": 1,
+            "2022": 1,
+            "2024": 1,
+            "2026": 2
+          }
+        }
+      },
+      "kakao": {
+        "points": 300,
+        "covered": 300,
+        "covered_share": 1.0,
+        "dated": 300,
+        "latest_year_hist": {
+          "2010": 4,
+          "2026": 296
+        },
+        "latest_newer_than_2018_share": 0.9867,
+        "latest_decimal_year": {
+          "n": 300,
+          "min": 2010.95,
+          "p25": 2026.48,
+          "p50": 2026.53,
+          "p75": 2026.56,
+          "p90": 2026.58,
+          "p95": 2026.61,
+          "max": 2026.7
+        },
+        "latest_type": {
+          "202": 296,
+          "102": 4
+        },
+        "history": {
+          "points": 300,
+          "distinct_capture_dates": {
+            "n": 300,
+            "min": 1,
+            "p25": 1.0,
+            "p50": 2.0,
+            "p75": 3.0,
+            "p90": 4.0,
+            "p95": 5.0,
+            "max": 7
+          },
+          "with_2plus_dates_share": 0.7033,
+          "earliest_year_hist": {
+            "2008": 1,
+            "2009": 2,
+            "2010": 20,
+            "2011": 6,
+            "2013": 6,
+            "2014": 4,
+            "2015": 22,
+            "2017": 4,
+            "2018": 4,
+            "2020": 5,
+            "2021": 8,
+            "2022": 1,
+            "2023": 7,
+            "2024": 17,
+            "2025": 32,
+            "2026": 161
+          }
+        }
+      }
+    },
+    "covered_by": {
+      "gsv+naver+kakao": 293,
+      "naver+kakao": 7
+    },
+    "any_provider_share": 1.0,
+    "paired": {
+      "naver_vs_gsv": {
+        "points_both_dated": 293,
+        "other_newer_share": 0.9932,
+        "same_month_share": 0.0,
+        "other_minus_gsv_years": {
+          "n": 293,
+          "min": -2.87,
+          "p25": 8.04,
+          "p50": 8.37,
+          "p75": 8.44,
+          "p90": 10.96,
+          "p95": 11.42,
+          "max": 16.94
+        }
+      },
+      "kakao_vs_gsv": {
+        "points_both_dated": 293,
+        "other_newer_share": 1.0,
+        "same_month_share": 0.0,
+        "other_minus_gsv_years": {
+          "n": 293,
+          "min": 0.86,
+          "p25": 8.21,
+          "p50": 8.29,
+          "p75": 8.38,
+          "p90": 10.99,
+          "p95": 11.53,
+          "max": 16.82
+        }
+      }
+    }
+  }
+}
