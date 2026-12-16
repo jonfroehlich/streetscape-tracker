@@ -335,11 +335,12 @@ def test_eight_consecutive_failures_stop_the_probe(tmp_path, host):
 
 
 def test_an_answer_resets_the_run_of_failures(tmp_path, host):
-    # Seven failures, one answer, seven more: never eight in a row.
+    # Seven points at two requests each (a failed nearby asks no timeline):
+    # seven failures, one answer, six more, so never eight in a row.
     h = host(rule=lambda i, url: None if i == 7 else (500, "server error"))
-    rc, _ = _run(tmp_path, n=8)
+    rc, _ = _run(tmp_path, n=7)
     assert rc == collect.STOP_EXIT_CODE  # answers are missing
-    assert len(h.calls) == 16
+    assert len(h.calls) == 14
 
 
 def test_a_rerun_skips_answered_requests_and_asks_the_failed_one_again(tmp_path, host):
@@ -383,11 +384,17 @@ def test_max_requests_stops_the_probe(tmp_path, host):
     assert rc == collect.STOP_EXIT_CODE and len(h.calls) == 4 and len(_raw(out)) == 4
 
 
-@pytest.mark.parametrize("rate", ["1.5", "2", "0"])
+@pytest.mark.parametrize("rate", ["1.0001", "1.5", "2", "0", "-1", "nan", "inf"])
 def test_the_rate_is_capped_at_one_request_per_second(tmp_path, rate):
+    # A NaN fails every comparison, so a check written as two "or" tests let
+    # it through, and the pacer then never slept.
     with pytest.raises(SystemExit) as e:
         _run(tmp_path, "--rate", rate, "--dry-run")
     assert e.value.code == 2
+
+
+def test_a_rate_of_exactly_one_is_accepted(tmp_path):
+    assert _run(tmp_path, "--rate", "1", "--dry-run")[0] == 0
 
 
 def test_the_pacer_sleeps_the_jittered_gap(monkeypatch):
@@ -458,6 +465,7 @@ def test_every_identity_key_refuses_a_mismatched_out_dir(tmp_path):
         argv[i] = value
         assert collect.main(argv) == collect.USAGE_EXIT_CODE, argv
     assert collect.main([*base, "--radius-m", "40"]) == collect.USAGE_EXIT_CODE
+    assert collect.main([*base, "--seed", "7"]) == collect.USAGE_EXIT_CODE
 
 
 # --- The analyzer's GSV path and raw-only figures, on a synthetic walk --------
@@ -550,7 +558,7 @@ def test_the_gsv_path_applies_the_radius_present_statuses_and_plausible_dates(tm
     assert naver_vs_gsv["points_both_dated"] == 1
     assert (naver_vs_gsv["other_newer_share"], naver_vs_gsv["same_month_share"]) == (0.0, 1.0)
     # Every covered Naver point here had its timeline answered.
-    assert summary["providers"]["naver"]["history"]["covered_without_history"] == 0
+    assert summary["providers"]["naver"]["covered_without_history"] == 0
 
 
 def test_a_covered_naver_point_without_its_timeline_is_counted():
@@ -560,8 +568,14 @@ def test_a_covered_naver_point_without_its_timeline_is_counted():
         {"covered": True, "latest": datetime(2024, 1, 1), "type": "3", "n_dates": 2,
          "earliest": datetime(2020, 1, 1), "history_known": True},
     ]  # fmt: skip
-    hist = analyze.provider_summary(rows)["history"]
-    assert hist["points"] == 1 and hist["covered_without_history"] == 1
+    got = analyze.provider_summary(rows, has_history=True)
+    assert got["history"]["points"] == 1 and got["covered_without_history"] == 1
+    # Reported even when no covered point has a history, and the history
+    # figures are then absent rather than empty.
+    none = analyze.provider_summary(rows[:1], has_history=True)
+    assert none["covered_without_history"] == 1 and "history" not in none
+    # GSV has no per-point history, so it reports none.
+    assert "covered_without_history" not in analyze.provider_summary(rows)
 
 
 def test_naver_latest_is_the_newest_of_nearby_and_its_timeline():
@@ -585,14 +599,27 @@ def test_the_kakao_node_audit_counts_rows_and_distinct_nodes():
     late_by_a_second["id"] = 3
     midnight = kakao_node(37.0, 127.0, "20200501000000", path_stamp="20200430150000")
     midnight["id"] = 4
-    body = kakao_nodes(node, utc, late_by_a_second, midnight)
+    late_by_five = kakao_node(37.0, 127.0, "20251001084909", path_stamp="20250930234904")
+    late_by_five["id"] = 5  # past the one-second tolerance
+    not_a_date = kakao_node(37.0, 127.0, "20150101120000")
+    not_a_date["id"], not_a_date["img_path"] = 6, "/x/notadate"
+    no_path = kakao_node(37.0, 127.0, "20150101120000")
+    no_path["id"] = 7
+    del no_path["img_path"]
+    null_path = kakao_node(37.0, 127.0, "20150101120000")
+    null_path["id"], null_path["img_path"] = 8, None
+    twin = dict(utc, id=9)  # another node with the same img_path: still two nodes
+    body = kakao_nodes(
+        node, utc, late_by_a_second, midnight, late_by_five, not_a_date, no_path, null_path, twin
+    )
     audit = analyze.kakao_node_audit([body, kakao_nodes(node, midnight)], observed)
     assert audit == {
-        "response_rows": 6,
-        "distinct_nodes": 4,
-        "img_path_stamp_9h_before_shot_date_nodes": 3,
+        "response_rows": 11,
+        "distinct_nodes": 9,
+        "img_path_stamp_9h_before_shot_date_nodes": 4,
         "img_path_stamp_after_observation_nodes": 1,
         "img_path_stamp_after_observation_shot_years": {"2014": 1},
+        "img_path_stamp_unparseable_nodes": 3,
         "shot_date_midnight_rows": 2,
         "shot_date_midnight_nodes": 1,
     }

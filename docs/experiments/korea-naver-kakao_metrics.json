@@ -30,6 +30,7 @@
           "img_path_stamp_after_observation_shot_years": {
             "2011": 2
           },
+          "img_path_stamp_unparseable_nodes": 0,
           "shot_date_midnight_rows": 68,
           "shot_date_midnight_nodes": 68
         },
@@ -81,6 +82,7 @@
             "2013": 20,
             "2014": 10
           },
+          "img_path_stamp_unparseable_nodes": 0,
           "shot_date_midnight_rows": 276,
           "shot_date_midnight_nodes": 256
         },
@@ -178,9 +180,9 @@
         "latest_type": {
           "3": 291
         },
+        "covered_without_history": 0,
         "history": {
           "points": 291,
-          "covered_without_history": 0,
           "distinct_capture_dates": {
             "n": 291,
             "min": 1,
@@ -234,9 +236,9 @@
         "latest_type": {
           "202": 291
         },
+        "covered_without_history": 0,
         "history": {
           "points": 291,
-          "covered_without_history": 0,
           "distinct_capture_dates": {
             "n": 291,
             "min": 1,
@@ -367,9 +369,9 @@
         "latest_type": {
           "3": 300
         },
+        "covered_without_history": 0,
         "history": {
           "points": 300,
-          "covered_without_history": 0,
           "distinct_capture_dates": {
             "n": 300,
             "min": 1,
@@ -420,9 +422,9 @@
           "202": 296,
           "102": 4
         },
+        "covered_without_history": 0,
         "history": {
           "points": 300,
-          "covered_without_history": 0,
           "distinct_capture_dates": {
             "n": 300,
             "min": 1,

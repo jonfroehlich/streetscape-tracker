@@ -178,19 +178,22 @@ def kakao_node_audit(kakao_bodies: list[str], observed: pd.Timestamp) -> dict:
             rows += 1
             midnight_rows += n["shot_date"].endswith(" 00:00:00")
             nodes[n["id"]] = n
-    utc, future, midnight = 0, Counter(), 0
+    utc, future, midnight, unparseable = 0, Counter(), 0, 0
     for n in nodes.values():
         shot = datetime.strptime(n["shot_date"], "%Y-%m-%d %H:%M:%S")
         midnight += shot.time() == datetime.min.time()
+        # A missing, null or non-date ``img_path`` has no stamp to compare: it
+        # is counted on its own, never as a stamp after the observation.
         try:
-            stamp = datetime.strptime(n["img_path"][-14:], "%Y%m%d%H%M%S")
+            stamp = datetime.strptime((n.get("img_path") or "")[-14:], "%Y%m%d%H%M%S")
         except ValueError:
             stamp = None
+            unparseable += 1
         # The stamp is often a second behind as well as 9 h, so "the same
         # moment in UTC" is read to within one second.
         if stamp is not None and abs((shot - stamp).total_seconds() - 9 * 3600) <= 1:
             utc += 1
-        if stamp is None or stamp > observed:
+        if stamp is not None and stamp > observed:
             future[str(shot.year)] += 1
     return {
         "response_rows": rows,
@@ -198,6 +201,7 @@ def kakao_node_audit(kakao_bodies: list[str], observed: pd.Timestamp) -> dict:
         "img_path_stamp_9h_before_shot_date_nodes": utc,
         "img_path_stamp_after_observation_nodes": sum(future.values()),
         "img_path_stamp_after_observation_shot_years": dict(sorted(future.items())),
+        "img_path_stamp_unparseable_nodes": unparseable,
         "shot_date_midnight_rows": midnight_rows,
         "shot_date_midnight_nodes": midnight,
     }
@@ -219,8 +223,13 @@ def gsv_frame(df: pd.DataFrame, observed: pd.Timestamp) -> pd.DataFrame:
     return df
 
 
-def provider_summary(rows: list[dict]) -> dict:
-    """Coverage and recency for one provider over one city's points."""
+def provider_summary(rows: list[dict], has_history: bool = False) -> dict:
+    """Coverage and recency for one provider over one city's points.
+
+    ``has_history`` marks a provider whose points carry a capture history
+    (Naver, Kakao): it adds ``covered_without_history``, reported even when
+    it is every covered point.
+    """
     n = len(rows)
     covered = [r for r in rows if r["covered"]]
     dated = [r for r in covered if r.get("latest") is not None]
@@ -242,12 +251,13 @@ def provider_summary(rows: list[dict]) -> dict:
         ),
     }
     hist = [r for r in covered if r.get("history_known")]
+    if has_history:
+        # A covered point whose history request went unanswered is left out
+        # of the history figures; this says how many were.
+        out["covered_without_history"] = len(covered) - len(hist)
     if hist:
         out["history"] = {
             "points": len(hist),
-            # A covered point whose history request went unanswered is left
-            # out of the history figures; this says how many were.
-            "covered_without_history": len(covered) - len(hist),
             "distinct_capture_dates": describe([r["n_dates"] for r in hist], digits=1),
             "with_2plus_dates_share": round(
                 sum(1 for r in hist if r["n_dates"] >= 2) / len(hist), 4
@@ -416,7 +426,7 @@ def summarize_city(df: pd.DataFrame) -> dict:
     return {
         "answered_points": n,
         "kakao_points_with_a_full_100_node_page": int(df["kakao_page_full"].sum()),
-        "providers": {p: provider_summary(per_point[p]) for p in PROVIDERS},
+        "providers": {p: provider_summary(per_point[p], has_history=p != "gsv") for p in PROVIDERS},
         "covered_by": dict(combos.most_common()),
         "any_provider_share": round(1 - combos["none"] / n, 4) if n else None,
         "paired": paired,

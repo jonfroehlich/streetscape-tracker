@@ -265,7 +265,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--dry-run", action="store_true", help="draw and write the sample only")
     args = ap.parse_args(argv)
-    if args.rate <= 0 or args.rate > 1 or not 0 <= args.jitter <= 1 or args.n < 1:
+    # Written as ``not 0 < x <= 1`` so a NaN, which fails every comparison, is refused.
+    if not 0 < args.rate <= 1 or not 0 <= args.jitter <= 1 or args.n < 1:
         ap.error("--rate must be in (0, 1], --jitter in [0, 1], --n at least 1")
 
     out = Path(args.out_dir)

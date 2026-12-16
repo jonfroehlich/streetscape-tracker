@@ -42,7 +42,7 @@ No Kakao answer filled its 100-node page, so no node within 50 m was cut off.
 
 - **Covered** means a panorama within 50 m of the sample point, measured here for every provider rather than trusted to the server (Naver's `nearby` returns the nearest panorama at any distance).
   For GSV it is the catalog's grid rule (`analysis.apply_query_radius`, present statuses `OK`/`NO_DATE`), which counts third-party imagery; the catalog's **street** coverage counts only Google's own imagery with a 25 m match, so the two GSV figures differ, and the 50 m one is the like-for-like comparison with Naver and Kakao.
-- A point's **latest** capture is Naver's nearest panorama's date, Kakao's newest node within 50 m, or GSV's panorama's date.
+- A point's **latest** capture is, for Naver, the newer of the nearest panorama's date and the newest date in its `timeline`; for Kakao, its newest node within 50 m; for GSV, its panorama's date.
 - **History** is the distinct capture dates at a point: Naver's `timeline` for the panorama, Kakao's dates over every node within 50 m (Kakao keeps each capture as its own node).
 - Kakao dates come from each node's `shot_date`, never from the stamp at the end of `img_path`, which `streetlevel` reads.
   That stamp is the same moment in UTC, to within a second, on 13,485 of the 13,849 distinct nodes the two cities' answers list (counted by Kakao's node `id`; 14,018 response rows, since a node near two sample points is listed twice).
@@ -108,7 +108,7 @@ No point's newest capture falls in the same month for GSV and either other provi
 | Seoul, Kakao (300) | 1 | 2 | 3 | 7 | 70.3% |
 
 Naver's earliest capture is from 2010 at 130 of Cheongju's 291 points and 256 of Seoul's 300.
-Every covered Naver point's `timeline` was answered (`covered_without_history` is 0 in both cities), so no covered point is missing from these figures.
+Every covered Naver point's `timeline` was answered (`covered_without_history` is 0 for Naver and Kakao in both cities), so no covered point is missing from these figures.
 
 ### GSV over the whole walk, for scale
 
