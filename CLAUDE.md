@@ -399,6 +399,7 @@ Keep any list a doc enumerates **alphabetical**, so two branches adding an entry
   - `kartaview-feasibility.md`
   - `kartaview-sweep-cost.md`
   - `kartaview-viewer-deeplink.md`
+  - `korea-naver-kakao.md`
   - `mapillary-discovery-screen.md`
   - `mapillary-europe-screen.md`
   - `mapillary-image-quality.md`
