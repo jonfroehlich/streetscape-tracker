@@ -2217,6 +2217,9 @@ The reuse margins in `_tranche1_overlaps.json` must sit on the vetted grids and 
 The three district rows' `resize_city.py` lines must carry exactly the vetted grids and sit inside the restore step, after the audit's.
 The runbook's night table, both docs' totals, the writeup's three overlap shares and the KartaView exclusion step are held to the committed records.
 It pins no frozen geometry, because nothing was registered when it was written.
+The same file pins the tranche's outcome (`scripts/mapillary_discovery_tranche3_outcome.py --tranche europe1`, #503): the committed outcome JSON scores exactly the 20 small places in manifest order and carries the five large ones beside it under `outside_arm`, with no verdict and no floor; every `strict` is recomputed from its coverage and age, the tallies (17 and 2), the misses by reason and the prediction (copied verbatim) are held, and the writeup must quote both.
+The arm split is read from the metrics' `rows` and refuses a manifest those rows do not cover exactly (a row missing, or a `geonameid` listed twice), so a place outside the predicted arm can never be scored into it.
+The default `--tranche` stays `tranche3`, because the committed tranche-3 outcome's `generated_by` names none: re-run without the flag over that outcome's own walks, `main` must reproduce 20 of 25, `held`, and write no `outside_arm`.
 
 ## The Mapillary candidate probe (#406)
 

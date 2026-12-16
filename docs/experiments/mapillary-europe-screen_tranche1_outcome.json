@@ -1,0 +1,325 @@
+{
+ "_about": {
+  "generated_by": "scripts/mapillary_discovery_tranche3_outcome.py --tranche europe1 --prod-snapshot experiments/mapillary-discovery-503/prod_snapshot_2026-12-16.csv --snapshot-label makelab2-prod-87d7aed-2026-12-16 --walk-counts 1 --out docs/experiments/mapillary-europe-screen_tranche1_outcome.json",
+  "catalog_snapshot": "makelab2-prod-87d7aed-2026-12-16",
+  "tranche": "europe1",
+  "arm": "small",
+  "prediction": {
+   "n": 20,
+   "basis": "tranche 3 (25 US towns), the out-of-sample test of V4 >= 0.7: 20/25 strict hits",
+   "rate": 0.8,
+   "expected_strict_hits": 16.0,
+   "falsified_below": 13,
+   "p_below_floor_at_rate": 0.032
+  },
+  "strict_bar": {
+   "coverage_pct_at_least": 50.0,
+   "age_yr_at_most": 2.0
+  },
+  "first_walk_basis": "stated by the caller (--walk-counts 1) from a count on the catalog host; the snapshot holds only each town's latest walk, so it cannot check this"
+ },
+ "n": 20,
+ "walked": 20,
+ "strict_hits": 17,
+ "coverage_at_least_50pct": 19,
+ "missed_on_coverage": [
+  "leguevin--occitanie--france"
+ ],
+ "missed_on_age_only": [
+  "caselle-torinese--piedmont--italy",
+  "kontich--flanders--belgium"
+ ],
+ "falsified_below": 13,
+ "verdict": "held",
+ "towns": [
+  {
+   "city_id": "lievendaal--north-brabant--netherlands",
+   "walked": true,
+   "run_date": "2026-12-03",
+   "coverage_pct_by_length": 92.6,
+   "median_covered_age_years": 0.28,
+   "length_km": 54.9,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "joensuu--north-karelia--finland",
+   "walked": true,
+   "run_date": "2026-12-05",
+   "coverage_pct_by_length": 99.0,
+   "median_covered_age_years": 1.53,
+   "length_km": 84.7,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "cirie--piedmont--italy",
+   "walked": true,
+   "run_date": "2026-12-04",
+   "coverage_pct_by_length": 74.4,
+   "median_covered_age_years": 1.68,
+   "length_km": 213.0,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "wilten--tyrol--austria",
+   "walked": true,
+   "run_date": "2026-12-02",
+   "coverage_pct_by_length": 87.2,
+   "median_covered_age_years": 1.13,
+   "length_km": 58.8,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "budakalasz--pest-county--hungary",
+   "walked": true,
+   "run_date": "2026-12-04",
+   "coverage_pct_by_length": 81.1,
+   "median_covered_age_years": 0.49,
+   "length_km": 148.5,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "ballerup--capital-region--denmark",
+   "walked": true,
+   "run_date": "2026-12-04",
+   "coverage_pct_by_length": 88.5,
+   "median_covered_age_years": 1.54,
+   "length_km": 281.7,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "szolnok--jasz-nagykun-szolnok--hungary",
+   "walked": true,
+   "run_date": "2026-12-03",
+   "coverage_pct_by_length": 55.6,
+   "median_covered_age_years": 1.31,
+   "length_km": 526.3,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "sankt-johann-in-tirol--tyrol--austria",
+   "walked": true,
+   "run_date": "2026-12-03",
+   "coverage_pct_by_length": 91.1,
+   "median_covered_age_years": 0.82,
+   "length_km": 180.0,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "loerrach--baden-wurttemberg--germany",
+   "walked": true,
+   "run_date": "2026-12-02",
+   "coverage_pct_by_length": 66.5,
+   "median_covered_age_years": 0.19,
+   "length_km": 284.0,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "plaisance-du-touch--occitanie--france",
+   "walked": true,
+   "run_date": "2026-12-02",
+   "coverage_pct_by_length": 58.4,
+   "median_covered_age_years": 0.23,
+   "length_km": 347.9,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "marupe--latvia",
+   "walked": true,
+   "run_date": "2026-12-02",
+   "coverage_pct_by_length": 66.4,
+   "median_covered_age_years": 1.04,
+   "length_km": 273.1,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "rixensart--wallonia--belgium",
+   "walked": true,
+   "run_date": "2026-12-02",
+   "coverage_pct_by_length": 94.1,
+   "median_covered_age_years": 1.74,
+   "length_km": 254.9,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "boom--flanders--belgium",
+   "walked": true,
+   "run_date": "2026-12-04",
+   "coverage_pct_by_length": 78.4,
+   "median_covered_age_years": 1.79,
+   "length_km": 103.3,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "kontich--flanders--belgium",
+   "walked": true,
+   "run_date": "2026-12-07",
+   "coverage_pct_by_length": 83.6,
+   "median_covered_age_years": 2.37,
+   "length_km": 243.4,
+   "meets_coverage": true,
+   "meets_age": false,
+   "strict": false
+  },
+  {
+   "city_id": "siegsdorf--bavaria--germany",
+   "walked": true,
+   "run_date": "2026-12-03",
+   "coverage_pct_by_length": 52.4,
+   "median_covered_age_years": 0.28,
+   "length_km": 236.0,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "leguevin--occitanie--france",
+   "walked": true,
+   "run_date": "2026-12-03",
+   "coverage_pct_by_length": 48.2,
+   "median_covered_age_years": 0.23,
+   "length_km": 237.1,
+   "meets_coverage": false,
+   "meets_age": true,
+   "strict": false
+  },
+  {
+   "city_id": "fonsorbes--occitanie--france",
+   "walked": true,
+   "run_date": "2026-12-05",
+   "coverage_pct_by_length": 84.0,
+   "median_covered_age_years": 0.58,
+   "length_km": 137.1,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "floeha--saxony--germany",
+   "walked": true,
+   "run_date": "2026-12-05",
+   "coverage_pct_by_length": 71.3,
+   "median_covered_age_years": 0.46,
+   "length_km": 102.7,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  },
+  {
+   "city_id": "caselle-torinese--piedmont--italy",
+   "walked": true,
+   "run_date": "2026-12-04",
+   "coverage_pct_by_length": 68.3,
+   "median_covered_age_years": 2.23,
+   "length_km": 145.3,
+   "meets_coverage": true,
+   "meets_age": false,
+   "strict": false
+  },
+  {
+   "city_id": "sint-amandsberg--flanders--belgium",
+   "walked": true,
+   "run_date": "2026-12-02",
+   "coverage_pct_by_length": 63.8,
+   "median_covered_age_years": 1.78,
+   "length_km": 134.0,
+   "meets_coverage": true,
+   "meets_age": true,
+   "strict": true
+  }
+ ],
+ "outside_arm": {
+  "n": 5,
+  "walked": 5,
+  "strict_hits": 2,
+  "coverage_at_least_50pct": 2,
+  "missed_on_coverage": [
+   "cologne--north-rhine-westphalia--germany",
+   "heilbronn--baden-wurttemberg--germany",
+   "salzburg--state-of-salzburg--austria"
+  ],
+  "missed_on_age_only": [],
+  "towns": [
+   {
+    "city_id": "gomel--belarus",
+    "walked": true,
+    "run_date": "2026-12-07",
+    "coverage_pct_by_length": 68.4,
+    "median_covered_age_years": 1.4,
+    "length_km": 1183.8,
+    "meets_coverage": true,
+    "meets_age": true,
+    "strict": true
+   },
+   {
+    "city_id": "hoofddorp--north-holland--netherlands",
+    "walked": true,
+    "run_date": "2026-12-03",
+    "coverage_pct_by_length": 52.0,
+    "median_covered_age_years": 0.26,
+    "length_km": 616.1,
+    "meets_coverage": true,
+    "meets_age": true,
+    "strict": true
+   },
+   {
+    "city_id": "salzburg--state-of-salzburg--austria",
+    "walked": true,
+    "run_date": "2026-12-03",
+    "coverage_pct_by_length": 39.0,
+    "median_covered_age_years": 1.64,
+    "length_km": 731.9,
+    "meets_coverage": false,
+    "meets_age": true,
+    "strict": false
+   },
+   {
+    "city_id": "heilbronn--baden-wurttemberg--germany",
+    "walked": true,
+    "run_date": "2026-12-07",
+    "coverage_pct_by_length": 29.1,
+    "median_covered_age_years": 0.21,
+    "length_km": 1005.8,
+    "meets_coverage": false,
+    "meets_age": true,
+    "strict": false
+   },
+   {
+    "city_id": "cologne--north-rhine-westphalia--germany",
+    "walked": true,
+    "run_date": "2026-12-07",
+    "coverage_pct_by_length": 8.0,
+    "median_covered_age_years": 0.3,
+    "length_km": 4678.9,
+    "meets_coverage": false,
+    "meets_age": true,
+    "strict": false
+   }
+  ]
+ }
+}
