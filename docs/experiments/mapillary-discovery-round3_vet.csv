@@ -1,0 +1,26 @@
+n,city,geonameid,geocode_query,osm_match,center_lat,center_lon,width_m,height_m,gsv_points,gsv_streets_samples,mapillary_z14_tiles,kartaview_requests,panoramax_z15_tiles,offset_km,center,flags
+1,Mount Vernon,5127835,"Mount Vernon, New York, United States",boundary/administrative,40.912211,-73.82917,4062,5125,52428,10339,16,21,36,0.7,geocoded,
+2,Rancho Cordova,5385941,"Rancho Cordova, California, United States",boundary/administrative,38.567648,-121.260712,13207,14595,482530,95735,64,198,240,4.4,geocoded,
+3,Altadena,5323525,"Altadena, California, United States",boundary/census,34.19316,-118.133367,7083,5677,100820,19971,20,54,56,0.4,geocoded,
+4,Redwood City,5386834,"Redwood City, California, United States",boundary/administrative,37.509595,-122.214636,13472,13856,467082,92711,64,180,240,3.3,geocoded,
+5,Galveston,4692883,"Galveston, Texas, United States",boundary/administrative,29.297304,-94.79968,40000,40000,4004001,794666,361,1513,1444,0.5,geocoded,CAPPED-FROM-84217x66717
+6,Conway,4106458,"Conway, Arkansas, United States",boundary/administrative,35.07293,-92.484225,18743,16327,766346,151988,90,302,340,4.2,geocoded,
+7,Albert Lea,5016024,"Albert Lea, Minnesota, United States",boundary/administrative,43.653166,-93.358593,9689,10878,263840,52347,42,100,168,1.0,geocoded,
+8,Closter,5096742,"Closter, New Jersey, United States",boundary/administrative,40.970909,-73.968095,5681,2983,42750,8416,12,27,28,0.6,geocoded,
+9,Lincoln,5366375,"Lincoln, California, United States",boundary/administrative,38.882806,-121.293194,11325,9692,274995,54515,49,113,156,1.0,geocoded,
+10,Eldorado,4237767,"Eldorado, Illinois, United States",boundary/administrative,37.815962,-88.44321,3943,4063,40392,7956,9,16,25,0.5,geocoded,
+11,Jefferson City,4632959,"Jefferson City, Tennessee, United States",boundary/administrative,36.10448,-83.474322,8802,11110,245196,48569,36,100,120,2.6,geocoded,
+12,Saint Johns,5008278,"Saint Johns, Michigan, United States",boundary/administrative,43.001593,-84.553845,3422,4887,42140,8305,12,21,35,0.4,geocoded,
+13,Concord,4933743,"Concord, Massachusetts, United States",boundary/administrative,42.45859,-71.359839,11607,10191,296310,58749,49,129,182,0.9,geocoded,
+14,Arcata,5558953,"Arcata, California, United States",boundary/administrative,40.846142,-124.054648,11313,14527,411482,81624,56,178,208,3.3,geocoded,
+15,Mexia,4710963,"Mexia, Texas, United States",boundary/administrative,31.674157,-96.485527,6083,9719,148230,29363,24,63,70,0.7,geocoded,
+16,Raanana,293807,"Raanana, Central District, Israel",boundary/administrative,32.189684,34.864011,5138,4436,57054,11320,9,28,30,1.1,geocoded,
+17,Cambui,3467956,"Cambui, Minas Gerais, Brazil",boundary/administrative,-22.591675,-46.049465,22318,22145,1236528,245468,121,460,441,2.4,geocoded,
+18,Palmeira das Missoes,3455416,"Palmeira das Missoes, Rio Grande do Sul, Brazil",boundary/administrative,-27.942186,-53.364535,40000,40000,4004001,794666,361,1513,1444,6.9,geocoded,CAPPED-FROM-51513x55744
+19,Winkler,6183204,"Winkler, Manitoba, Canada",boundary/administrative,49.181373,-97.939179,5753,4137,59616,11820,20,27,48,0.1,geocoded,
+20,New Glasgow,6087579,"New Glasgow, Nova Scotia, Canada",boundary/administrative,45.585951,-62.646682,3496,4662,40950,8094,12,21,35,0.3,geocoded,
+21,Kafr Qara,294605,"Kafr Qara, Haifa, Israel",boundary/administrative,32.505145,35.047163,4182,3716,39060,7718,9,16,25,0.5,geocoded,
+22,Atarasquillo,3517284,"Atarasquillo, Mexico, Mexico",place/village,19.367744,-99.508707,4202,4427,46842,9239,9,21,25,6.0,geocoded,
+23,Tupancireta,3445939,,,,,,,,,,,,,,FAILED: geocoded center is 19 km from the GeoNames coordinates (> 10 km) — likely a province centroid; re-run with --center-from-geonames or fix by hand
+24,Anamizu,1865312,"Anamizu, Ishikawa, Japan",boundary/administrative,37.23558,137.002317,38009,15590,1482780,294304,180,583,680,9.1,geocoded,
+25,Centenario do Sul,3466470,"Centenario do Sul, Parana, Brazil",boundary/administrative,-22.794426,-51.5635,18173,30248,1375317,273016,126,514,476,4.4,geocoded,
