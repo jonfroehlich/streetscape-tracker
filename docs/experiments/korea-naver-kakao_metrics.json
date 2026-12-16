@@ -22,6 +22,17 @@
           "naver_timeline": 291,
           "kakao_nodes": 300
         },
+        "kakao_nodes": {
+          "response_rows": 6237,
+          "distinct_nodes": 6130,
+          "img_path_stamp_9h_before_shot_date_nodes": 6060,
+          "img_path_stamp_after_observation_nodes": 2,
+          "img_path_stamp_after_observation_shot_years": {
+            "2011": 2
+          },
+          "shot_date_midnight_rows": 68,
+          "shot_date_midnight_nodes": 68
+        },
         "probed_at": {
           "first": "2026-12-15T18:01:20.687651+00:00",
           "last": "2026-12-15T18:16:36.101282+00:00"
@@ -60,6 +71,18 @@
           "naver_nearby": 300,
           "naver_timeline": 300,
           "kakao_nodes": 300
+        },
+        "kakao_nodes": {
+          "response_rows": 7781,
+          "distinct_nodes": 7719,
+          "img_path_stamp_9h_before_shot_date_nodes": 7425,
+          "img_path_stamp_after_observation_nodes": 30,
+          "img_path_stamp_after_observation_shot_years": {
+            "2013": 20,
+            "2014": 10
+          },
+          "shot_date_midnight_rows": 276,
+          "shot_date_midnight_nodes": 256
         },
         "probed_at": {
           "first": "2026-12-15T18:16:37.946812+00:00",
@@ -157,6 +180,7 @@
         },
         "history": {
           "points": 291,
+          "covered_without_history": 0,
           "distinct_capture_dates": {
             "n": 291,
             "min": 1,
@@ -212,6 +236,7 @@
         },
         "history": {
           "points": 291,
+          "covered_without_history": 0,
           "distinct_capture_dates": {
             "n": 291,
             "min": 1,
@@ -344,6 +369,7 @@
         },
         "history": {
           "points": 300,
+          "covered_without_history": 0,
           "distinct_capture_dates": {
             "n": 300,
             "min": 1,
@@ -396,6 +422,7 @@
         },
         "history": {
           "points": 300,
+          "covered_without_history": 0,
           "distinct_capture_dates": {
             "n": 300,
             "min": 1,

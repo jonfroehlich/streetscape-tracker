@@ -8,7 +8,8 @@
 
 ## Verdict
 
-**At 300 random points on each city's drive network, Naver and Kakao each cover 97% of the Cheongju core and 100% of the Seoul core, against GSV's 11.3% and 97.7% — and their newest imagery is mostly from 2024–2026, where GSV's is from 2018 or older.**
+**At 300 random points on each city's drive network, Naver and Kakao each cover 97% of the Cheongju core and 100% of the Seoul core, against GSV's 11.3% and 97.7% — and their newest imagery is mostly from 2024–2026.**
+**GSV's newest imagery is 2018 or older at 98.6% of its 293 covered Seoul points (287 of them Google's own imagery); its 34 covered Cheongju points are 33 third-party, and 31 of the 34 date from 2019–2022.**
 GSV's 11.3% in Cheongju is almost all third-party imagery: 33 of its 34 covered points carry a contributor's panorama, and Google's own imagery covers 0.0% of the walk's street length (0.12 of 1,262.8 km).
 In Seoul GSV covers the streets almost completely, but with one 2018 drive: 241 of the 293 covered points' newest panorama is from 2018, and only 1.4% are newer than 2018.
 Wherever GSV and Naver both cover a point, Naver's newest capture is newer at 99.3% of Seoul points (median 8.4 years newer) and at every one of Cheongju's 34 (median 4.4 years); Kakao's is newer at every such point in both cities (medians 8.3 and 6.4 years).
@@ -44,7 +45,11 @@ No Kakao answer filled its 100-node page, so no node within 50 m was cut off.
 - A point's **latest** capture is Naver's nearest panorama's date, Kakao's newest node within 50 m, or GSV's panorama's date.
 - **History** is the distinct capture dates at a point: Naver's `timeline` for the panorama, Kakao's dates over every node within 50 m (Kakao keeps each capture as its own node).
 - Kakao dates come from each node's `shot_date`, never from the stamp at the end of `img_path`, which `streetlevel` reads.
-  That stamp is the same moment in UTC on most nodes, and on 5 nodes of 2011–2014 it is not a date at all (it parses to the years 2052 and 3236).
+  That stamp is the same moment in UTC, to within a second, on 13,485 of the 13,849 distinct nodes the two cities' answers list (counted by Kakao's node `id`; 14,018 response rows, since a node near two sample points is listed twice).
+  On 32 distinct nodes shot in 2011–2014 (30 in Seoul, 2 in Cheongju) it is not a date at all: it parses to the years 2052 and 3236, after the probe ran.
+  `shot_date` reads 00:00:00 on 344 rows (324 distinct nodes), which still names the day.
+  These counts are each city's `raw_only.kakao_nodes` in the metrics JSON.
+- GSV's latest capture counts third-party panoramas, as its coverage does, so its recency figures mix the two: 287 of Seoul's 293 covered points are Google's own imagery, and 33 of Cheongju's 34 are third-party.
 - GSV dates outside the plausible range (before GSV's floor, or after the walk) are dropped as every repo reader drops them (`analysis.plausible_capture_mask`); the Seoul walk carries third-party panoramas dated 1482 and 1970.
 - "Newer than 2018" means a latest capture in 2019 or later.
 - Paired comparisons are at month precision, because GSV dates are months.
@@ -103,6 +108,7 @@ No point's newest capture falls in the same month for GSV and either other provi
 | Seoul, Kakao (300) | 1 | 2 | 3 | 7 | 70.3% |
 
 Naver's earliest capture is from 2010 at 130 of Cheongju's 291 points and 256 of Seoul's 300.
+Every covered Naver point's `timeline` was answered (`covered_without_history` is 0 in both cities), so no covered point is missing from these figures.
 
 ### GSV over the whole walk, for scale
 

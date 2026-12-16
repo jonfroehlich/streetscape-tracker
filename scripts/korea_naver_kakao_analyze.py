@@ -28,10 +28,13 @@ provider has a panorama within the probe's radius (50 m) of it.
   so the distinct dates among them are the point's capture history, and the
   newest is the point's latest capture. Dates come from ``shot_date`` (Korean
   local time), never from ``img_path``'s trailing stamp as ``streetlevel`` reads
-  it: that stamp is the same moment in UTC on most nodes, 9 h earlier and so
-  sometimes the day before, and on 5 nodes of 2011-2014 is no date at all
-  (years 2052 and 3236, measured 2026-12-15). 344 of 14,018 ``shot_date`` values
-  read 00:00:00, which still names the day; comparisons are at month precision.
+  it: that stamp is the same moment in UTC (to within a second) on most nodes, 9 h earlier and so
+  sometimes the day before, and on some nodes shot in 2011-2014 is no date at
+  all (years 2052 and 3236). Some ``shot_date`` values read 00:00:00, which
+  still names the day; comparisons are at month precision. The counts behind
+  both statements are computed here (``kakao_node_audit``) into each city's
+  ``raw_only.kakao_nodes``, in two units: response ROWS, and DISTINCT nodes by
+  Kakao's ``id`` (a node near two sample points is one node and two rows).
 
 "Newer than 2018" means a latest capture in 2019 or later.
 """
@@ -152,6 +155,54 @@ def parse_kakao(body: str, lat: float, lon: float, radius_m: float) -> dict:
     }
 
 
+def kakao_node_audit(kakao_bodies: list[str], observed: pd.Timestamp) -> dict:
+    """How far ``img_path``'s trailing stamp can be trusted as a date, over one city's answers.
+
+    Counts are given in response rows and in distinct nodes (Kakao's ``id``):
+    the same node is listed in the answer of every sample point within ``RAD``
+    of it.
+
+    >>> n = {"id": 1, "shot_date": "2014-03-12 12:36:41", "img_path": "/x/2_1_1_20520109033809"}
+    >>> m = {"id": 2, "shot_date": "2026-10-01 08:49:04", "img_path": "/x/2_1_1_20260930234904"}
+    >>> b = json.dumps({"street_view": {"streetList": [n, m]}})
+    >>> a = kakao_node_audit([b, b], pd.Timestamp("2026-12-15"))
+    >>> (a["response_rows"], a["distinct_nodes"], a["img_path_stamp_9h_before_shot_date_nodes"])
+    (4, 2, 1)
+    >>> (a["img_path_stamp_after_observation_nodes"], a["img_path_stamp_after_observation_shot_years"])
+    (1, {'2014': 1})
+    """
+    rows, midnight_rows = 0, 0
+    nodes: dict[object, dict] = {}
+    for body in kakao_bodies:
+        for n in json.loads(body)["street_view"].get("streetList") or []:
+            rows += 1
+            midnight_rows += n["shot_date"].endswith(" 00:00:00")
+            nodes[n["id"]] = n
+    utc, future, midnight = 0, Counter(), 0
+    for n in nodes.values():
+        shot = datetime.strptime(n["shot_date"], "%Y-%m-%d %H:%M:%S")
+        midnight += shot.time() == datetime.min.time()
+        try:
+            stamp = datetime.strptime(n["img_path"][-14:], "%Y%m%d%H%M%S")
+        except ValueError:
+            stamp = None
+        # The stamp is often a second behind as well as 9 h, so "the same
+        # moment in UTC" is read to within one second.
+        if stamp is not None and abs((shot - stamp).total_seconds() - 9 * 3600) <= 1:
+            utc += 1
+        if stamp is None or stamp > observed:
+            future[str(shot.year)] += 1
+    return {
+        "response_rows": rows,
+        "distinct_nodes": len(nodes),
+        "img_path_stamp_9h_before_shot_date_nodes": utc,
+        "img_path_stamp_after_observation_nodes": sum(future.values()),
+        "img_path_stamp_after_observation_shot_years": dict(sorted(future.items())),
+        "shot_date_midnight_rows": midnight_rows,
+        "shot_date_midnight_nodes": midnight,
+    }
+
+
 def gsv_frame(df: pd.DataFrame, observed: pd.Timestamp) -> pd.DataFrame:
     """GSV answers with the 50 m rule applied, a parsed date and an official flag.
 
@@ -194,6 +245,9 @@ def provider_summary(rows: list[dict]) -> dict:
     if hist:
         out["history"] = {
             "points": len(hist),
+            # A covered point whose history request went unanswered is left
+            # out of the history figures; this says how many were.
+            "covered_without_history": len(covered) - len(hist),
             "distinct_capture_dates": describe([r["n_dates"] for r in hist], digits=1),
             "with_2plus_dates_share": round(
                 sum(1 for r in hist if r["n_dates"] >= 2) / len(hist), 4
@@ -282,6 +336,9 @@ def parse_city(probe: Path, walk_dir: Path) -> tuple[list[dict], dict]:
         "sample": {"n": manifest["n"], "seed": manifest["seed"], "radius_m": radius},
         "unanswered_points": dict(unanswered),
         "requests": dict(requests),
+        "kakao_nodes": kakao_node_audit(
+            [r["body"] for (_, e), r in sorted(answers.items()) if e == "kakao_nodes"], observed
+        ),
         "probed_at": {
             "first": min((r["fetched_at"] for r in answers.values()), default=None),
             "last": max((r["fetched_at"] for r in answers.values()), default=None),
