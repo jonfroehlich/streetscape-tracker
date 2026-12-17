@@ -513,3 +513,54 @@ def test_the_default_tranche_is_still_tranche3_so_its_committed_command_reproduc
     assert got["_about"]["tranche"] == "tranche3"
     assert (got["n"], got["strict_hits"], got["verdict"]) == (25, 20, "held")
     assert "outside_arm" not in got
+
+
+def test_the_arm_split_refuses_a_duplicated_manifest_id_and_an_extra_metrics_row(
+    manifest_rows, metrics
+):
+    """The ids must be the same SET, each manifest id once, not merely the same count."""
+    from scripts import mapillary_discovery_tranche3_outcome as oc
+
+    # one id twice and another missing: the count still matches the metrics rows
+    swapped = [manifest_rows[0], *manifest_rows[:1], *manifest_rows[2:]]
+    assert len(swapped) == len(metrics["rows"])
+    with pytest.raises(SystemExit, match="twice"):
+        oc.predicted_rows(swapped, metrics, "small")
+    extra = {**metrics, "rows": [*metrics["rows"], {"geonameid": "0", "arm": "small"}]}
+    with pytest.raises(SystemExit, match="disagree"):
+        oc.predicted_rows(manifest_rows, extra, "small")
+
+
+def test_main_with_tranche_europe1_reproduces_the_committed_outcome(tmp_path, monkeypatch):
+    """``main`` itself, over walks rebuilt from the committed outcome's own towns."""
+    import pandas as pd
+
+    from scripts import mapillary_discovery_tranche3_outcome as oc
+
+    committed = json.loads(OUTCOME.read_text(encoding="utf-8"))
+    walks = pd.DataFrame(
+        [
+            {k: t[k] for k in oc_walk_columns()}
+            for t in committed["towns"] + committed["outside_arm"]["towns"]
+        ]
+    )
+    monkeypatch.setattr(oc, "load_catalog", lambda _path: (None, walks))
+    argv = committed["_about"]["generated_by"].split()[1:]
+    out = tmp_path / "o.json"
+    argv[argv.index("--out") + 1] = str(out)
+    assert oc.main(argv) == 0
+    got = json.loads(out.read_text(encoding="utf-8"))
+    assert got["_about"]["generated_by"].endswith(f"--out {out}")
+    got["_about"]["generated_by"] = committed["_about"]["generated_by"]
+    assert got == committed
+
+
+def oc_walk_columns():
+    """What ``outcome`` reads from a walk row."""
+    return (
+        "city_id",
+        "run_date",
+        "coverage_pct_by_length",
+        "median_covered_age_years",
+        "length_km",
+    )

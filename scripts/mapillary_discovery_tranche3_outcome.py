@@ -87,11 +87,15 @@ def predicted_rows(manifest_rows: list[dict], metrics: dict, arm: str | None) ->
         if r["geonameid"] in arms:
             raise SystemExit(f"metrics rows list geonameid {r['geonameid']} twice")
         arms[r["geonameid"]] = r["arm"]
-    missing = [r["geonameid"] for r in manifest_rows if r["geonameid"] not in arms]
-    if missing or len(arms) != len(manifest_rows):
+    ids = [r["geonameid"] for r in manifest_rows]
+    doubled = sorted({g for g in ids if ids.count(g) > 1})
+    if doubled:
+        raise SystemExit(f"the manifest lists geonameid(s) {doubled} twice")
+    if set(ids) != set(arms):
         raise SystemExit(
-            f"manifest and metrics rows disagree (manifest ids absent from metrics: {missing}; "
-            f"{len(manifest_rows)} manifest rows, {len(arms)} metrics rows)"
+            "manifest and metrics rows disagree (manifest ids absent from metrics: "
+            f"{sorted(set(ids) - set(arms))}; metrics ids absent from the manifest: "
+            f"{sorted(set(arms) - set(ids))})"
         )
     return [r for r in manifest_rows if arms[r["geonameid"]] == arm]
 

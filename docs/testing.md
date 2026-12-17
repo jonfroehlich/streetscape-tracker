@@ -2225,7 +2225,8 @@ The three district rows' `resize_city.py` lines must carry exactly the vetted gr
 The runbook's night table, both docs' totals, the writeup's three overlap shares and the KartaView exclusion step are held to the committed records.
 It pins no frozen geometry, because nothing was registered when it was written.
 The same file pins the tranche's outcome (`scripts/mapillary_discovery_tranche3_outcome.py --tranche europe1`, #503): the committed outcome JSON scores exactly the 20 small places in manifest order and carries the five large ones beside it under `outside_arm`, with no verdict and no floor; every `strict` is recomputed from its coverage and age, the tallies (17 and 2), the misses by reason and the prediction (copied verbatim) are held, and the writeup must quote both.
-The arm split is read from the metrics' `rows` and refuses a manifest those rows do not cover exactly (a row missing, or a `geonameid` listed twice), so a place outside the predicted arm can never be scored into it.
+The arm split is read from the metrics' `rows` and refuses a manifest those rows do not cover exactly — a row missing, an extra metrics row, a `geonameid` listed twice in the rows, or a manifest that lists one id twice and omits another at the same count — so a place outside the predicted arm can never be scored into it.
+`main --tranche europe1`, re-run over walks rebuilt from the committed outcome's own towns with its own recorded argv, must reproduce that outcome exactly, so the large arm's `outside_arm` keeps no verdict or floor through `main`, not only in the committed file.
 The default `--tranche` stays `tranche3`, because the committed tranche-3 outcome's `generated_by` names none: re-run without the flag over that outcome's own walks, `main` must reproduce 20 of 25, `held`, and write no `outside_arm`.
 
 ## The Mapillary candidate probe (#406)
