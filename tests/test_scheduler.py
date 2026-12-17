@@ -1254,7 +1254,7 @@ def test_makelab1_production_config_is_wired():
     # reservations are now SET at 10 rather than derived, since a quarter would
     # move with every step. Pinning the resolved numbers is still the point.
     #
-    # 2026-10-27 (#444): the opt-in reservation 10 -> 20, config only. The
+    # #455, merged 2026-10-28 (#444): the opt-in reservation 10 -> 20, config only. The
     # Mapillary-due work had migrated into kind 2 of the hoist (due on
     # mapillary, not on gsv) and drained at three or four slots a night; see
     # test_a_mapillary_only_due_city_gets_at_least_six_hoist_slots_at_prods_reservation
@@ -1267,7 +1267,7 @@ def test_makelab1_production_config_is_wired():
     assert cfg.refresh_slots == 10
     assert cfg.effective_refresh_slots(cfg.max_cities_per_day) == 10
     # The SUM is the number to read: 30 reserved slots lead the night (20 before
-    # 2026-10-27), and the rest is the plain stalest-first queue until the
+    # #455, merged 2026-10-28), and the rest is the plain stalest-first queue until the
     # deadline stops it. Raising either share without this failing would be
     # raising it blind.
     assert (
