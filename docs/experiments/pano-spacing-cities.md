@@ -127,8 +127,9 @@ The pooled-city histogram is bimodal: a group of re-driven cities near 1 m, and 
 
 Three things qualify the pooled distances:
 
-- **16.43% of panos share an exact position with another pano.** Positions come from map tiles and are quantized to roughly 0.45 m (median city; 5th–95th percentile 0.38–0.57 m, `frame.position_quantization_m`), so repeat drives snap onto the same points, and the lower quartile (0.44 m) sits at that floor.
-  Much of it is one contributor on one day: 5.56% of all panos are a later copy of a pano at the same position in the same pass, and collapsing them halves the 0 m share to 7.93%.
+- **16.38% of panos share an exact position with another pano** (an exact count over all panos, `all_sources_pooled.exact_positions`; the 20,000-pano samples put the 0 m nearest-neighbour share at 16.43%).
+  Positions come from map tiles and are quantized to roughly 0.45 m (median city; 5th–95th percentile 0.38–0.57 m, `frame.position_quantization_m`), so repeat drives snap onto the same points, and the lower quartile (0.44 m) sits at that floor.
+  Much of it is one contributor on one day: 5.56% of all panos are a later copy of a pano at the same position in the same pass, and collapsing them halves the sampled 0 m share to 7.93%.
 - **The two-sided gap is defined for only 43.24% of panos**, so it is secondary here.
 - **1.93% of panos have no other 360° pano within 10 m.**
 

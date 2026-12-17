@@ -8,8 +8,11 @@ GSV arm of the many-city pano spacing study: one 5 m metadata sweep per tile.
 Reads docs/experiments/pano-spacing-cities_tiles.csv (pano_spacing_cities_tiles.py)
 and queries the documented Street View metadata endpoint on a 5 m lattice over
 each 1 km tile: 201 x 201 = 40,401 requests per tile. grid-density.md measured
-that halving a 10 m lattice to 5 m finds almost no further panos, so a 5 m
-lattice is a census of the tile's panos, which a 20 m grid run is not.
+that halving a 10 m lattice to 5 m finds almost no further panos where GSV is
+about 10 m apart, so a 5 m lattice is taken as a census of the tile's panos,
+which a 20 m grid run is not. The analysis checks that against the sweep's own
+10 m sub-lattice: in the three dense tiles (Zurich, Sydney, Amsterdam) it had
+not converged, so there it is not a census (pano-spacing-cities.md, finding 5).
 
 **This spends requests on the isolated ``gsv_streets`` key, which the nightly
 batch on the production host also uses, and nothing enforces their COMBINED
