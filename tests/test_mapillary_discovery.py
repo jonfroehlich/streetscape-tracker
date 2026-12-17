@@ -746,6 +746,20 @@ def test_round3_regions_are_extra_and_priced_in_z6_tiles():
         "turkey": 15,
     }
     assert mdc.ROUND3_REGIONS == tuple(sorted(expected))
+    # pinned as seven literal names, never derived from EXTRA_REGIONS, so a later
+    # region cannot join round 3 by being added beside it
+    import ast
+    import inspect
+
+    tree = ast.parse(inspect.getsource(mdc))
+    (node,) = [
+        n
+        for n in tree.body
+        if isinstance(n, ast.Assign)
+        and [getattr(t, "id", None) for t in n.targets] == ["ROUND3_REGIONS"]
+    ]
+    assert isinstance(node.value, ast.Tuple)
+    assert [e.value for e in node.value.elts] == sorted(expected)
     for name, n in expected.items():
         assert name in mdc.EXTRA_REGIONS and name not in mdc.REGIONS, name
         assert len(mdc.region_tiles([name])) == n, name

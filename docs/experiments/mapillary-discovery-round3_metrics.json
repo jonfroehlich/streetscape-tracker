@@ -25,7 +25,22 @@
    "TR": 1
   }
  },
+ "world_scan_validation_by_country": {
+  "united-states": 222,
+  "chile": 4,
+  "mexico": 4,
+  "australia": 3,
+  "new-zealand": 3,
+  "brazil": 2,
+  "israel": 2,
+  "south-korea": 2,
+  "taiwan": 2,
+  "turkey": 2,
+  "greece": 1,
+  "lebanon": 1
+ },
  "rules": {
+  "population_0": "GeoNames' missing value: excluded from both arms",
   "us_n": 15,
   "intl_n": 10,
   "small_pop_below": 100000,

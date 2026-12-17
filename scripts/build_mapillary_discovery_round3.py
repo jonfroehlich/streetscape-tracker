@@ -4,6 +4,11 @@ Select discovery round 3's tranche (#503) and write it as a ``register_frame.py`
 manifest, with its advance prediction.
 
     python scripts/build_mapillary_discovery_round3.py
+    python scripts/build_mapillary_discovery_round3.py --first-pass   # manifest only
+
+``--first-pass`` writes the manifest and nothing else, without reading the
+vetting CSV: vetting reads the manifest and the full build reads vetting, so
+from a clean state the manifest has to come first.
 
 WHAT
 ----
@@ -27,11 +32,15 @@ per-uploader cap so an uploader never fills both:
 
 1. **US** (the arm the prediction covers): places in the United States under
    ``SMALL_POP_BELOW`` people, record order, at most ``PER_UPLOADER_CAP`` per
-   top uploader, stop at ``US_N``.
+   top uploader, stop at ``US_N``. A population of 0 is GeoNames' missing
+   value, never a small place, so such a row joins neither arm.
 2. **International** (exploratory, no prediction): the same rule over every
-   other country, stop at ``INTL_N``. No uploader here has a walked catalog
-   city, and the score has never been tested outside the US and Europe, so
-   nothing it says about these places has a record to be judged against.
+   other country, stop at ``INTL_N``. One place here (Ra'anana) has an uploader
+   with a walked catalog city -- one, not a strict hit -- and the score has never
+   been tested outside the US and Europe, so the arm carries no prediction.
+   An uploader's record counts only the walked catalog cities inside the scan's
+   own tiles, so it is scan-scoped: the same uploader can read differently in the
+   US and world scans, and a place in both takes the US scan's row.
 
 The manifest lists the US arm first, each arm in record order. A row's
 ``listed_2026_11_05`` in the metrics says whether the 2026-11-05 tranche-3
@@ -128,6 +137,11 @@ ROUND3_SUPPLEMENT_IDS = frozenset(
     }
 )
 
+# This tranche's admin and country departures and query overrides: none, but
+# passed through by name so europe1's tables can never leak in.
+ADMIN_DEPARTURES: dict[str, tuple[str, str]] = {}
+COUNTRY_DEPARTURES: dict[str, tuple[str, str]] = {}
+
 # GeoNames' ASCII names for two Israeli towns end in or contain an apostrophe,
 # which would reach the city id (also a file-name stem). Each takes its common
 # romanization without one. geonameid -> (GeoNames asciiname, manifest name).
@@ -139,6 +153,9 @@ NAME_DEPARTURES = {
 FIXED_GRID_M = 6000
 FIXED_SIDE_OVER_M = 15_000  # the rule FIXED_GRIDS follows; the test re-derives the set from it
 VET = os.path.join(EXP, "mapillary-discovery-round3_vet.csv")
+# The world scan's per-city validation rows, copied verbatim from the scorer's
+# validation.csv; the split of its walked catalog cities by country is read here.
+WORLD_VALIDATION = os.path.join(EXP, "mapillary-discovery-round3_world_validation.csv")
 PRICED = (
     "gsv_points",
     "gsv_streets_samples",
@@ -178,7 +195,7 @@ def select(record):
     """(US arm, international arm), each in record order, one shared uploader cap."""
     us, intl, per_user = [], [], {}
     for row in record:
-        if int(row["pop"]) >= SMALL_POP_BELOW:
+        if not 0 < int(row["pop"]) < SMALL_POP_BELOW:  # 0 is GeoNames' missing value
             continue
         arm, cap = (us, US_N) if row["cc"] == "US" else (intl, INTL_N)
         if len(arm) == cap or per_user.get(row["user"], 0) >= PER_UPLOADER_CAP:
@@ -222,8 +239,8 @@ def manifest_row(geonameid, cities, admin, countries):
         admin,
         countries,
         name_departures=NAME_DEPARTURES,
-        admin_departures={},
-        country_departures={},
+        admin_departures=ADMIN_DEPARTURES,
+        country_departures=COUNTRY_DEPARTURES,
         query_overrides=QUERY_OVERRIDES,
     )
 
@@ -333,8 +350,21 @@ def parse_args(argv=None):
         default=os.path.join(EXP, "mapillary-discovery-round3_metrics.json"),
     )
     p.add_argument("--vet", default=VET, help="the vetting pass's CSV")
+    p.add_argument("--world-validation", default=WORLD_VALIDATION)
+    p.add_argument(
+        "--first-pass",
+        action="store_true",
+        help="write the manifest only, before vetting exists (vetting reads the manifest)",
+    )
     p.add_argument("--data-sources", default=DATA_SOURCES)
     return p.parse_args(argv)
+
+
+def _write_manifest(path, rows):
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=_MANIFEST_HEADER)
+        w.writeheader()
+        w.writerows(rows)
 
 
 def _read(path):
@@ -362,15 +392,19 @@ def main(argv=None) -> int:
 
     us, intl = select(record)
     manifest_rows = [manifest_row(r["geonameid"], cities, admin, countries) for r in us + intl]
-    with open(args.manifest_out, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=_MANIFEST_HEADER)
-        w.writeheader()
-        w.writerows(manifest_rows)
+    if args.first_pass:
+        _write_manifest(args.manifest_out, manifest_rows)
+        print(f"first pass: {len(manifest_rows)} manifest rows, no metrics", file=sys.stderr)
+        return 0
     fixed, total_price, price_parts = fixed_grids_and_price(
         [{k: str(v) for k, v in r.items()} for r in manifest_rows], _read(args.vet)
     )
 
     hits, walked = out_of_sample_record()
+    by_country = {}
+    for r in _read(args.world_validation):
+        country = r["city_id"].rsplit("--", 1)[-1]
+        by_country[country] = by_country.get(country, 0) + 1
     in_both = len({r["geonameid"] for r in us_ranked} & {r["geonameid"] for r in world_ranked})
     metrics = {
         "generated_by": "scripts/build_mapillary_discovery_round3.py",
@@ -396,7 +430,11 @@ def main(argv=None) -> int:
                 )
             ),
         },
+        "world_scan_validation_by_country": dict(
+            sorted(by_country.items(), key=lambda kv: (-kv[1], kv[0]))
+        ),
         "rules": {
+            "population_0": "GeoNames' missing value: excluded from both arms",
             "us_n": US_N,
             "intl_n": INTL_N,
             "small_pop_below": SMALL_POP_BELOW,
@@ -413,6 +451,8 @@ def main(argv=None) -> int:
         "rows": [record_row("us", r, listed) for r in us]
         + [record_row("intl", r, listed) for r in intl],
     }
+    # written only now, after every check above, so a refusal leaves neither file
+    _write_manifest(args.manifest_out, manifest_rows)
     with open(args.metrics_out, "w", encoding="utf-8") as f:
         json.dump(metrics, f, indent=1)
         f.write("\n")

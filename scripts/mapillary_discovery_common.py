@@ -64,8 +64,18 @@ EXTRA_REGIONS: dict[str, tuple[float, float, float, float]] = {
     "taiwan": (119.5, 21.5, 122.5, 25.5),
     "turkey": (25.0, 35.0, 45.0, 43.0),
 }
-# The round-3 regions, in one name so a fetch can ask for exactly them.
-ROUND3_REGIONS = tuple(sorted(set(EXTRA_REGIONS) - {"europe"}))
+# The round-3 regions, in one name so a fetch can ask for exactly them. Seven
+# literal names, never derived from EXTRA_REGIONS: a later round's region added
+# beside them must not join round 3.
+ROUND3_REGIONS = (
+    "japan",
+    "mexico",
+    "new_zealand",
+    "se_australia",
+    "south_south_america",
+    "taiwan",
+    "turkey",
+)
 ALL_REGIONS: dict[str, tuple[float, float, float, float]] = {**REGIONS, **EXTRA_REGIONS}
 
 # Pacing, as the production Mapillary channels run (#292): mean 40/min, gaps

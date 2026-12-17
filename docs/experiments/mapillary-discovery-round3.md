@@ -4,6 +4,7 @@ Measured 2026-12-16 from a laptop (#503).
 **Record:**
 [`_us_metrics.json`](mapillary-discovery-round3_us_metrics.json) and [`_world_metrics.json`](mapillary-discovery-round3_world_metrics.json) (each scan's funnel, validation and collection, `generated_by` `scripts/mapillary_discovery_score.py`),
 [`_us_ranked.csv`](mapillary-discovery-round3_us_ranked.csv) and [`_world_ranked.csv`](mapillary-discovery-round3_world_ranked.csv) (the ranked places),
+[`_world_validation.csv`](mapillary-discovery-round3_world_validation.csv) (the world scan's walked catalog cities and their scores, the scorer's `validation.csv` verbatim),
 [`_metrics.json`](mapillary-discovery-round3_metrics.json) (the tranche, its prediction, fixed grids and price, `generated_by` `scripts/build_mapillary_discovery_round3.py`),
 [`_vet.csv`](mapillary-discovery-round3_vet.csv) (vetting),
 and [`_panoramax_layer.json`](mapillary-discovery-round3_panoramax_layer.json) (`generated_by` `scripts/panoramax_world_screen_compare.py`).
@@ -44,7 +45,8 @@ From each metrics file's `validation`:
 | US | 1,182 | 0.832 | 45 of 73 | 14 of 1,109 |
 | New regions | 248 | 0.798 | 3 of 7 | 4 of 241 |
 
-Most of the new regions' 248 catalog cities are US cities the Mexico box's tiles reach, and only a handful lie in the new countries, so that row says little about Japan, Brazil or Israel.
+222 of the new regions' 248 walked catalog cities are US cities the Mexico box's tiles reach (`world_scan_validation_by_country`, counted from `_world_validation.csv`).
+The other 26 are Chile 4, Mexico 4, Australia 3, New Zealand 3, Brazil 2, Israel 2, South Korea 2, Taiwan 2, Turkey 2, Greece 1 and Lebanon 1, and none is in Japan, so that row says little about Japan, Brazil or Israel.
 
 ## Candidates
 
@@ -61,7 +63,8 @@ Two arms, places under 100,000 people, at most two per top uploader across both 
 - **US (15 places, the arm the prediction covers):** Mount Vernon NY, Rancho Cordova CA, Altadena CA, Redwood City CA, Galveston TX, Conway AR, Albert Lea MN, Closter NJ, Lincoln CA, Eldorado IL, Jefferson City TN, Saint Johns MI, Concord MA, Arcata CA, Mexia TX.
   13 uploaders; 10 of the 15 belong to an uploader with a walked catalog city (`us_arm_with_an_uploader_record`).
 - **International (10 places, exploratory):** Raanana and Kafr Qara (Israel), Cambui, Palmeira das Missoes, Tupancireta and Centenario do Sul (Brazil), Winkler and New Glasgow (Canada), Atarasquillo (Mexico), Anamizu (Japan).
-  One has an uploader with a walked catalog city (`intl_arm_with_an_uploader_record`).
+  One has an uploader with a walked catalog city (`intl_arm_with_an_uploader_record`): Raanana's, with one walked city and no strict hit.
+  An uploader's record counts only the walked catalog cities inside that scan's own tiles, so it is scan-scoped: rking reads 39 walked cities (13 strict) in the US scan and 9 (2 strict) in the world scan, and a place in both scans takes the US scan's row.
   Canada falls here because the arms split on the US, not on the frame the score was tested in.
 
 Two names depart from GeoNames' ASCII names so no apostrophe reaches a city id: Ra'anana is `Raanana` and Kafr Qari' is `Kafr Qara`.
@@ -73,7 +76,7 @@ Written before any place is registered (`advance_prediction_us_arm`).
 The rate pools the two out-of-sample tests of V4 ≥ 0.7: tranche 3, 20 of 25, and the first European tranche's small arm, 17 of 20 — 37 of 45 (0.822).
 At that rate 15 places give 12.3 expected strict hits, and "the screen's rate holds on a fresh US scan" is **falsified below 10 strict hits** on the US arm's first Mapillary drive walks (the largest count whose lower tail is at most 5%; the tail below 10 is 0.037).
 Strict is the same bar as everywhere here: at least 50% of street-km covered by 360° imagery at a median age of at most two years.
-No prediction is made for the international arm: no uploader there has a record, and the score is untested outside the US and Europe.
+No prediction is made for the international arm: one uploader there has a record, of one walked city that missed the strict bar, and the score is untested outside the US and Europe.
 
 ### Vetting and the fixed grids
 
@@ -115,7 +118,7 @@ The 360° candidates of [`panoramax-world-screen.md`](panoramax-world-screen.md)
 - **Screening signal, never coverage.** A road walk is the only measurement.
 - **The fixed grids are squares, not towns.** A 6 × 6 km square around a GeoNames point can cut a town or hold farmland; it is what the score saw, not what the municipality is.
 - **The US arm repeats uploaders the score has rewarded before** (rking, marker_geo1): a hit there is partly a repeat of their record, and the prediction's rate already contains it.
-- **Population 0 is GeoNames' missing value.**
+- **Population 0 is GeoNames' missing value**, so a place with it joins neither arm (`rules.population_0`); the one such place in the record, Gaziemir, ranked too low to be selected either way.
 - **The prod snapshot** is the catalog of 2026-12-16 (`makelab2`, commit `87d7aed`), exported read-only.
 
 ## Replicate
@@ -130,6 +133,9 @@ python scripts/mapillary_discovery_collect.py catalog-snapshot --db data/streets
 python scripts/mapillary_discovery_score.py ...   # exact arguments: each metrics file's _about.generated_by (first without --creators)
 python scripts/mapillary_discovery_collect.py resolve-creators --out-dir $E/round3 --max-requests 35 --ids-from $E/round3/score/places_ranked.csv:user:49
 python scripts/mapillary_discovery_collect.py resolve-creators --out-dir $E/us --max-requests 40 --ids-from $E/us/score/places_ranked.csv:user:95
+cp $E/round3/score/validation.csv docs/experiments/mapillary-discovery-round3_world_validation.csv
+# vetting reads the manifest and the full build reads vetting, so the manifest comes first
+python scripts/build_mapillary_discovery_round3.py --first-pass
 python scripts/vet_manifest_geometry.py --manifest mapillary_discovery_cities_round3.csv --max-center-km 10 --csv docs/experiments/mapillary-discovery-round3_vet.csv
 python scripts/build_mapillary_discovery_round3.py
 python scripts/panoramax_world_screen_collect.py --raw-dir $E/panoramax-world-2026-12-16 --execute

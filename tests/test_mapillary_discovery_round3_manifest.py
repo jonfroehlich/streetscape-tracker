@@ -104,7 +104,7 @@ def test_selection_rederives_from_the_two_ranked_records(manifest_rows, metrics)
     assert len({r["geonameid"] for r in record}) == 128  # a place once
     us, intl, held = [], [], {}
     for r in record:
-        if int(r["pop"]) >= 100_000 or held.get(r["user"], 0) >= 2:
+        if not 0 < int(r["pop"]) < 100_000 or held.get(r["user"], 0) >= 2:
             continue
         arm, n = (us, US_N) if r["cc"] == "US" else (intl, INTL_N)
         if len(arm) < n:
@@ -222,3 +222,74 @@ def test_tranche_price_is_the_vetted_price_with_the_fixed_grids_swapped_in(metri
     assert "the 24 rows vetting priced would cost 1,751 tiles" in text
     readme = (EXP / "README.md").read_text(encoding="utf-8")
     assert "8 rows on 6 × 6 km squares (132 tiles) and 17 on their vetted grids (503)" in readme
+
+
+def test_population_0_is_missing_and_never_counts_as_small():
+    """GeoNames writes 0 for an unknown population; such a place joins neither arm."""
+    row = {"pop": "0", "cc": "TR", "user": "u", "v4": "1.0", "geonameid": "1"}
+    assert gen.select([row]) == ([], [])
+    assert gen.select([{**row, "pop": "99999"}]) == ([], [{**row, "pop": "99999"}])
+    # the one population-0 place in the record (Gaziemir) would not have been selected anyway
+    world = _read_csv(gen.WORLD_RANKED)
+    assert [r["name"] for r in world if r["pop"] == "0"] == ["Gaziemir"]
+
+
+def test_main_writes_nothing_when_the_vet_record_does_not_match(tmp_path):
+    """Everything is computed before anything is written, so a refusal leaves no half."""
+    vet = tmp_path / "vet.csv"
+    lines = VET.read_text(encoding="utf-8").splitlines(keepends=True)
+    vet.write_text("".join(lines[:-1]), encoding="utf-8")  # one row short
+    m, j = tmp_path / "m.csv", tmp_path / "m.json"
+    with pytest.raises(AssertionError, match="vet CSV != manifest"):
+        gen.main(["--vet", str(vet), "--manifest-out", str(m), "--metrics-out", str(j)])
+    assert not m.exists() and not j.exists()
+
+
+def test_first_pass_writes_only_the_manifest_vetting_reads(tmp_path):
+    """From a clean state the manifest comes first: vetting reads it, the full build reads vetting."""
+    m, j = tmp_path / "m.csv", tmp_path / "m.json"
+    argv = ["--first-pass", "--vet", str(tmp_path / "absent.csv")]
+    assert gen.main([*argv, "--manifest-out", str(m), "--metrics-out", str(j)]) == 0
+    assert m.read_bytes() == MANIFEST.read_bytes()
+    assert not j.exists()
+    assert "build_mapillary_discovery_round3.py --first-pass" in WRITEUP.read_text(encoding="utf-8")
+
+
+def test_manifest_row_passes_this_tranches_tables_through(monkeypatch):
+    """A non-default override and admin departure reach the row, so neither is europe1's."""
+    from scripts.build_worldwide_frame import load_admin1, load_cities, load_countries
+
+    ds = REPO_ROOT / "data_sources"
+    cities = {c.geonameid: c for c in load_cities(str(ds / "cities15000.txt"))}
+    admin = load_admin1(str(ds / "admin1CodesASCII.txt"))
+    countries = load_countries(str(ds / "countryInfo.txt"))
+    gid = "5127835"  # Mount Vernon, NY
+    monkeypatch.setattr(gen, "QUERY_OVERRIDES", {gid: "Mount Vernon, Westchester County"})
+    monkeypatch.setattr(gen, "ADMIN_DEPARTURES", {gid: ("New York", "NY state")})
+    monkeypatch.setattr(gen, "COUNTRY_DEPARTURES", {"US": ("United States", "USA")})
+    row = gen.manifest_row(gid, cities, admin, countries)
+    assert row["query_string"] == "Mount Vernon, Westchester County"
+    assert (row["admin"], row["country"]) == ("NY state", "USA")
+
+
+def test_world_validation_split_traces_to_the_committed_validation_rows(metrics):
+    rows = _read_csv(EXP / "mapillary-discovery-round3_world_validation.csv")
+    world = json.loads((EXP / "mapillary-discovery-round3_world_metrics.json").read_text())
+    split = metrics["world_scan_validation_by_country"]
+    assert (
+        sum(split.values()) == len(rows) == world["validation"]["catalog_cities_in_scanned_tiles"]
+    )
+    assert split["united-states"] == 222 and "japan" not in split
+    assert sum(r["strict"] == "True" for r in rows) == world["validation"]["strict_hits"]
+    assert "222 of the new regions' 248 walked catalog cities are US cities" in WRITEUP.read_text(
+        encoding="utf-8"
+    )
+
+
+def test_the_international_arm_has_exactly_one_uploader_record_and_says_so(metrics):
+    intl = [r for r in metrics["rows"] if r["arm"] == "intl"]
+    with_record = [r["name"] for r in intl if int(r["uploader_walked"]) > 0]
+    assert with_record == ["Ra'anana"] and metrics["intl_arm_with_an_uploader_record"] == 1
+    text = WRITEUP.read_text(encoding="utf-8")
+    assert "no uploader there has a record" not in text
+    assert "No uploader here has a walked catalog city" not in (gen.__doc__ or "")

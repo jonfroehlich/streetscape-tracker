@@ -203,7 +203,7 @@ Of the four places flagged above for a screen median age over 1.7 years, Kontich
 The uploader record did not predict: of the four small places whose uploader had 0 strict hits in the catalog, three were strict hits (Wilten, Sankt Johann in Tirol, Boom) and only Kontich missed, on age.
 
 **The large arm, which no prediction covers, scored 2 of 5** (`outside_arm`): Gomel (68.4% at 1.40 yr, on its resized grid) and Hoofddorp (52.0% at 0.26 yr) met the bar; Salzburg (39.0%), Heilbronn (29.1%) and Cologne (8.0%) missed on coverage.
-That is the 3 km-core caveat measured: a score read off a city's centre says little about a grid of 700–4,700 street-km.
+That is the 3 km-core caveat measured: a score read off a city's centre says little about a grid of 600–4,700 street-km (616 at Hoofddorp to 4,679 at Cologne).
 
 What this does and does not show:
 the US rate carried to small European places, on 20 places from 10 countries;
