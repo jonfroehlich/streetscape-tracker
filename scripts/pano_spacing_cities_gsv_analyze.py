@@ -506,6 +506,8 @@ def main(argv: list | None = None) -> int:
     }
     out_dir = args.docs_dir or args.in_dir
     prefix = f"{TOPIC}_tiles_" if args.docs_dir else "working_tiles_"
+    # The documented --gsv-only --in-dir <path> names a fresh working dir.
+    os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, prefix + "metrics.json"), "w") as f:
         json.dump(record, f, indent=1)
         f.write("\n")

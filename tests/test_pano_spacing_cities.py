@@ -626,6 +626,14 @@ def test_gsv_only_refuses_to_write_the_record(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+def test_gsv_only_creates_a_missing_in_dir(tmp_path):
+    """The documented ``--gsv-only --in-dir <path>`` must not need ``mkdir -p`` first."""
+    out = tmp_path / "not" / "yet" / "there"
+    assert gsv.main(["--gsv-only", "--in-dir", str(out)]) == 0
+    assert (out / "working_tiles_metrics.json").is_file()
+    assert (out / "working_tiles_summary.csv").is_file()
+
+
 def test_lattice_index_rounds_to_the_nearest_node():
     # Projection round trips land a millimetre either side of a node.
     lat, lon = _utm_to_latlon(
