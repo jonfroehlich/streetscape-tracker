@@ -550,6 +550,7 @@ Each step is +25% and one knob at a time.
 **Revert triggers, mechanical:**
 
 - a `refused` row in `host_refusals` → revert the newest step in the next PR (the 36 h cooldown already holds the host meanwhile), and record that level here as the ceiling;
+  one exception, decided 2026-12-17: after volume step 1, a refusal on night 5 or 6 of a consecutive active run reverts step 3 as well, until two clean Fri+Sat pairs lift that clause (see "Volume step 1", "Revert triggers");
 - any 429 or 5xx in a week's summed tile statuses → hold the step a further 15 nights;
 - the Mapillary-only-due population growing week over week while enrolments stand still → the pool is too small for the rest schedule (the sizing falsifier above), and the next step is step 3 rather than a volume step.
 
@@ -791,15 +792,14 @@ The 11-30 night ran under the old config, but Monday was never a rest night, so 
 **Step 3's first night is 2026-12-01**, the first nightly `run-due` under the new config, so volume step 1's gate (at least 15 active nights, at least 4 of every 5 at the design point) is read with `--since 2026-12-01`, as long as the pool still binds; if step 3's first nights serve below the design volume, the choice reverts to the Maintainer, as on 11-29.
 The first un-rested Wednesday is 2026-12-02, and Mon 11-30..Sat 12-05 is the first six-night run step 3 allows, so **Fri 12-04 and Sat 12-05 are the first nights the H1 signature can appear on**.
 
-**Added 2026-12-08, facts only; the two questions they raise are the Maintainer's and are still open.**
+**Added 2026-12-08, facts; the two questions they raised were answered by the Maintainer on 2026-12-17** (each answer follows its fact).
 
 - **Those two nights ran below the design volume**: 12-04 served 622 and 12-05 served 800 of the 1,200 pool (52% and 67%), every tile answered 200, and the cause was our own rolling-window carry-over, not the host ("Volume step 1", "Two short nights").
   So the one six-night run completed so far carried the design volume on nights 1–4 only; nights 5 and 6, the ones H1 is about, did not test it at that volume.
-  Whether a refusal on a 5th or 6th consecutive night after volume step 1 reverts that step alone or both steps is open (see "Volume step 1", "Revert triggers").
+  **Answered 2026-12-17 (option B′):** after volume step 1, a refusal on night 1–4 of a consecutive active run reverts step 1 alone, and one on night 5 or 6 reverts step 1 and this step together, until two clean Fri+Sat pairs at the design volume lift that clause (see "Volume step 1", "Revert triggers").
 - **The paragraph above expected the first-nights conflict not to recur for the next volume step, and it did**: two of step 3's first five active nights served below the design volume.
-  The rule above ("if step 3's first nights serve below the design volume, the choice reverts to the Maintainer") and the mechanical criterion in "Volume step 1", "The gate" now both claim that gate; which one governs is open.
-
-TODO before merge: rewrite this block with the Maintainer's answers to both questions (see the two TODOs in "Volume step 1").
+  The rule above ("if step 3's first nights serve below the design volume, the choice reverts to the Maintainer") and the mechanical criterion in "Volume step 1", "The gate" both claimed that gate.
+  **Answered 2026-12-17 (option A, pure):** the mechanical criterion governs, short nights included, with no hand-read exclusion (see "Volume step 1", "Which rule governs this gate").
 
 Because `config/scheduler.makelab1.toml` is tracked, a config change reaches prod with whatever deploy comes next, so #485 was merged on 2026-11-29, only after the criterion was met.
 
@@ -812,7 +812,8 @@ No forum thread between 10-27 and 11-26 is about tile limits, IP blocks or login
 "Inconsistent API error states" (10-28) is about the Graph API's `ids=` batching, and the "Maps 2.0" thread is about map layers, not the tile API.
 
 **Revert triggers:** the first two above are unchanged; the third is spent by this step, and the falsifier below replaces it.
-A tile-CDN `refused` row puts `rest_weekdays` back to `["Wed", "Sun"]` in the next PR, and six consecutive active nights become the recorded ceiling, **while this is the newest step**; once volume step 1 is deployed, a refusal reverts that step alone (the staged schedule's "revert the newest step", and "Volume step 1" below).
+A tile-CDN `refused` row puts `rest_weekdays` back to `["Wed", "Sun"]` in the next PR, and six consecutive active nights become the recorded ceiling, **while this is the newest step**.
+Once volume step 1 is deployed, a refusal on night 1–4 of a consecutive active run reverts that step alone, and one on night 5 or 6 reverts both that step and this one, until the sunset in "Volume step 1", "Revert triggers" below (decided 2026-12-17, option B′).
 Volume steps 1 and 2 stay where they were: step 1 needs the criterion (at least 15 active nights, at least 4 of every 5 at the design point) over the nights after this step, and step 2 the same after step 1, and they never share a step with it.
 **Falsifier for this step:** if the weekly mean of the per-night pool deferrals keeps rising across three weeks at six nights, the extra night was not enough, and the next move is step 1.
 Compare weekly means, not first and last nights: dropping the Wednesday rest removes one post-rest night a week, the highest-deferral kind (11-26 read 273), so a single night can fall mechanically.
@@ -836,7 +837,7 @@ This is +25% on one knob, the first volume step of the staged schedule above.
 At the full pool it adds about 7.5 minutes of fetching to a night: 300 requests at 40/min.
 
 **The gate.**
-Under the mechanical rule (whether it governs this gate is open; see below), merge only once `scripts/mapillary_night_report.py --config config/scheduler.makelab1.toml --since 2026-12-01` reads `criterion met: yes`; 2026-12-01 is step 3's first night.
+The mechanical rule governs (decided 2026-12-17; see below): merge only once `scripts/mapillary_night_report.py --config config/scheduler.makelab1.toml --since 2026-12-01` reads `criterion met: yes`; 2026-12-01 is step 3's first night.
 Run it on prod, whose config still holds the 1,200 pool, never from this branch: the script judges every night against the pool in the config it is given, so this branch's 1,500 would move the design point from 900 to 1,125 and count a 900–1,124 night as short.
 Read on 2026-12-08 after that night finished: 5 of 7 active nights at the design point, 0 refusals, 0 429/5xx, 0 3xx, `criterion met: no`.
 At least 15 active nights are needed, with at least 4 of every 5 at the design point, so the earliest night it can read `yes` is **2026-12-17**, and only if at most one more night runs short.
@@ -844,22 +845,26 @@ At least 15 active nights are needed, with at least 4 of every 5 at the design p
 
 Two things are done in this PR before it merges, so the merged record shows what the step was taken on:
 
-- **The passing read is recorded here** (as "Step 3 first" records its 11-28 read): the date it was read, N of M active nights at the design point, refusals, 429/5xx, 3xx, and `criterion met: yes`; or, if the Maintainer decides the gate under the other rule (next paragraph), that decision and the read it rests on.
+- **The passing read is recorded here** (as "Step 3 first" records its 11-28 read): the date it was read, N of M active nights at the design point, refusals, 429/5xx, 3xx, and `criterion met: yes`.
   TODO before merge: add that read; until it is here, this section says only that the gate was not met.
 - **Mapillary's API documentation (the rate-limits section and the changelog) and the forum are re-read on the merge day**, and the dated re-read below is updated to that date.
   The 12-08 re-read will be at least 9 days old at the earliest merge, and the 11-19 read-out places that re-read at deploy time.
   TODO before merge: re-read and update the date.
 
-**Which rule governs this gate is open, pending the Maintainer's decision before merge.**
+**Which rule governs this gate: the mechanical criterion, short nights included (the Maintainer, 2026-12-17, option A, pure).**
 "Step 3 first" says that if step 3's first nights serve below the design volume, the choice reverts to the Maintainer, and 12-04 and 12-05 did.
 This section states the mechanical criterion instead.
 The criterion is cumulative over the window (design nights at least 80% of active nights, `scripts/mapillary_night_report.py`), and the window already holds 5 of 7.
 If two short nights in each six-night week recur, every further week adds 4 of 6 (67%), so the criterion does not pass for as long as that pattern holds, on nights "Two short nights" below calls uninformative about the CDN.
 Under the mechanical rule the earliest date stays 12-17, the night 15 active nights since 12-01 are first reached.
-TODO before merge: record the Maintainer's answer here, and update every place that states or holds open the current rule:
-this paragraph and the opening sentence of "The gate" above;
-"Step 3 first", its block "Added 2026-12-08" (which holds this question open);
-and in `config/scheduler.makelab1.toml`, the comment over `[hosts.mapillary_tiles]` ("Taken only once ... read `criterion met: yes`").
+**Decided:** merge only when the read on prod says `criterion met: yes`, with no night set aside by hand.
+The alternative considered was an exclusion: a short night with 0 refusals, 0 429/5xx/3xx and only pool deferrals carried over from the previous night's spend would leave the 80% clause but still count toward the 15 active nights.
+It was rejected for two reasons.
+As proposed, the clause had no floor: an excluded night still counted toward the 15, so 5 design nights plus 10 excluded ones would have passed at 5 of 5.
+And it rested on reading the scheduler log by hand, since the report does not classify deferrals.
+A second opinion from Gemini 4 Neon raised the floor problem.
+If the pool carry-over ever stalls a later gate, the fix is at the source, #497's Step B (a late pass over the night's pool deferrals), never in the gate.
+**Timing:** deploy as soon as that read passes (the earliest is the 2026-12-17 night), with no hold for another Fri/Sat pair, because the revert rule below already covers the uncertainty about nights 5 and 6.
 
 **Why this step, and why now.**
 On 2026-12-08 the Mapillary-only-due population was 268 cities (197 grid-due, 71 walk-only), priced at up to 16,193 requests.
@@ -901,21 +906,26 @@ As with step 3, fast-forward prod only after that day's `run-due` has finished, 
 Record step 1's first night here when it is deployed, and read step 2's gate (at least 15 active nights, at least 4 of every 5 at the design point) with `--since` that date.
 The script takes the pool from the config it is given, so a window that spans the deploy would judge nights served under 1,200 against a 1,125 design point.
 
-**What the short nights mean for a refusal after this step (facts; the rule for it is open).**
+**What the short nights mean for a refusal after this step, and the rule decided for it (2026-12-17).**
 12-04 and 12-05 were nights 5 and 6 of Mon 11-30..Sat 12-05, the only six-night run completed before this PR's review, so no six-night run has yet carried the design volume on its nights 5 and 6.
 Before the earliest gate night, 12-17, at most one more six-night run completes (Mon 12-07..Sat 12-12), and it carries the design volume on nights 5 and 6 only if the carry-over does not recur on 12-11 and 12-12.
 So after this step, a refusal on a 5th or 6th consecutive active night has two live causes: the run length step 3 introduced, and this step's +25% volume.
-Whether such a refusal reverts this step alone (the first trigger below, the staged schedule's "revert the newest step") or both this step and step 3, and whether a refusal's position in the run is recorded as part of the trigger, is pending the Maintainer's decision before merge.
-TODO before merge: record the answer here, and update every place that states or holds open the current rule (option A in the PR, "revert this step alone"):
-the first trigger below;
-"Step 3 first", its "Revert triggers" paragraph ("once volume step 1 is deployed, a refusal reverts that step alone");
-"Step 3 first", its block "Added 2026-12-08" (which holds this question open);
-and in `config/scheduler.makelab1.toml`, the step-3 comment ("a refusal reverts step 1 alone") and the comment over `[hosts.mapillary_tiles]` ("Revert this step ALONE").
+The Maintainer chose option B′ on 2026-12-17: the PR's option B (a night-5/6 refusal reverts both steps) with two amendments, the refused combination as the ceiling and a sunset, both raised by a second opinion from Gemini 4 Neon.
+Plain "revert the newest step" assumes the state before it is known clean, and the last state known clean at the design volume is the 1,200 pool with the Wednesday rest (15 of 15 through 11-28); six-night runs at 1,200 are not known clean on nights 5 and 6.
+The cost is one night a week of drain after a late refusal, while the backlog grows, until the combination is re-tested.
+The rule is the first trigger below.
 
 **Revert triggers** (unchanged in kind from the staged schedule above):
 
-- a tile-CDN `refused` row → revert the whole step (pool 1,200, fill ceiling 600, `[providers.mapillary]` 1,500) in the next PR, and record 1,500 here as the ceiling.
-  Once this step is deployed it is the newest step, so it reverts **alone**, per the staged schedule's "revert the newest step": step 3's own trigger (`rest_weekdays` back to `["Wed", "Sun"]`) no longer fires on the same row;
+- a tile-CDN `refused` row → a revert in the next PR, chosen by the refused night's position in its run of consecutive active Mapillary nights (option B′, decided 2026-12-17):
+  - **night 1–4 of the run** → revert this step alone (pool 1,200, fill ceiling 600, `[providers.mapillary]` 1,500), and record 1,500 here as the ceiling; step 3's rest schedule stays;
+  - **night 5 or 6 of the run** → revert this step AND step 3 together (the three values above, and `rest_weekdays` back to `["Wed", "Sun"]`), and record the refused **combination** as the ceiling: pool 1,500 with six-night runs.
+    Never record either axis alone from such a refusal, so it locks out neither 1,500 at five-night runs nor six-night runs at 1,200;
+  - **every refusal records** its position in the run and the served volume (`mapillary_night_report.py`'s served column) of each earlier night in that run, because a Fri/Sat refusal after a short Wed/Thu is not a design-volume streak;
+  - **the sunset:** the night-5/6 clause applies only until six-night runs have completed **two clean Fri+Sat pairs at the design volume**, at either pool size.
+    A pair counts when the Friday and the Saturday of one six-night run each served at or over the design point (75% of the pool in force that night), with 0 refusals and 0 429/5xx/3xx in its summed tile statuses; the pairs need not be consecutive weeks.
+    Count them from `scripts/mapillary_night_report.py --config config/scheduler.makelab1.toml --since <step 1's first night>` on prod, one row per UTC night, and record each pair here when it completes.
+    After the second, a refusal reverts the newest step alone, the staged schedule's plain rule;
 - any 429 or 5xx in a week's summed tile statuses → hold step 2 a further 15 nights.
 
 Step 2 (pool 1,875, fill ceiling 940) needs the same criterion over the nights since this step's first, and it moves both channel budgets, since 1,875 exceeds the walk channel's 1,750.
