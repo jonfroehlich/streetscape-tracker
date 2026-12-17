@@ -11277,12 +11277,14 @@ def cmd_run_due(
                 break
             city_channels = providers_for_city[city.city_id]
             city_holds = _city_holds(cfg, city, city_channels, holds)[0]
-            if city_channels and all(_held_by(p, city) for p in city_channels):
+            # Asked ONCE per channel (PR #506 review): `city_holds` is this
+            # city's snapshot and nothing below changes it, so every reading
+            # of a channel's gate answer is this one.
+            held = {p: _held_by(p, city) for p in city_channels}
+            if city_channels and all(held[p] for p in city_channels):
                 # Counted by reason (review round 3, finding 4): a city held
                 # by nothing but a spent night allowance is #464's, not #444's.
-                if all(
-                    h.reason == HOLD_ALLOWANCE for p in city_channels for h in _held_by(p, city)
-                ):
+                if all(h.reason == HOLD_ALLOWANCE for p in city_channels for h in held[p]):
                     passed_over_allowance += 1
                 else:
                     passed_over += 1
@@ -11300,12 +11302,9 @@ def cmd_run_due(
             unfinishable = {
                 p
                 for p in city_channels
-                if not _held_by(p, city)
-                and _city_channel_unfinishable(cfg, conn, city, p) is not None
+                if not held[p] and _city_channel_unfinishable(cfg, conn, city, p) is not None
             }
-            slot_channels = [
-                p for p in city_channels if not _held_by(p, city) and p not in unfinishable
-            ]
+            slot_channels = [p for p in city_channels if not held[p] and p not in unfinishable]
             if city_channels and not slot_channels:
                 passed_over_unfinishable += 1
             else:
@@ -11315,7 +11314,7 @@ def cmd_run_due(
             # The reasons each channel held at the gate was held for.
             held_reasons: dict[str, set[str]] = {}
             for provider in city_channels:
-                held_by = _held_by(provider, city)
+                held_by = held[provider]
                 if held_by:
                     held_reasons[provider] = {h.reason for h in held_by}
                     # The live gate's answer, asked of the same instance: a held
