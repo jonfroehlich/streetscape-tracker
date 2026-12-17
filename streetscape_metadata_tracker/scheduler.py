@@ -11294,12 +11294,17 @@ def cmd_run_due(
             # review): live, nothing is attempted and `processed` does not
             # move, so the night reaches the next city. Its rows still print
             # below, as the live loop logs the skips.
-            slot_channels = [
+            # Kept by name, not just filtered out, so a city passed over at
+            # the fallthrough below is counted under the reason that is true
+            # of it (issue #487).
+            unfinishable = {
                 p
                 for p in city_channels
-                if not (
-                    _held_by(p, city) or _city_channel_unfinishable(cfg, conn, city, p) is not None
-                )
+                if not _held_by(p, city)
+                and _city_channel_unfinishable(cfg, conn, city, p) is not None
+            }
+            slot_channels = [
+                p for p in city_channels if not _held_by(p, city) and p not in unfinishable
             ]
             if city_channels and not slot_channels:
                 passed_over_unfinishable += 1
@@ -11307,9 +11312,12 @@ def cmd_run_due(
                 previewed += 1
             # The channels the fallthrough below holds after all (issue #477).
             fell_held: set[str] = set()
+            # The reasons each channel held at the gate was held for.
+            held_reasons: dict[str, set[str]] = {}
             for provider in city_channels:
                 held_by = _held_by(provider, city)
                 if held_by:
+                    held_reasons[provider] = {h.reason for h in held_by}
                     # The live gate's answer, asked of the same instance: a held
                     # channel launches nothing and spends nothing. It is due
                     # and unattempted, so -- the live rule -- it holds the fill.
@@ -11445,7 +11453,16 @@ def cmd_run_due(
                 # at the fallthrough (issue #477): live, nothing is attempted,
                 # so the slot goes to the next city, as for a held city.
                 previewed -= 1
-                passed_over_allowance += 1
+                # Counted where the same city would be counted had its
+                # fell-held channels been held at the gate (issue #487): the
+                # allowance's line only when nothing else stood its other
+                # channels down, never for a channel skipped as unfinishable.
+                if unfinishable:
+                    passed_over_unfinishable += 1
+                elif all(r == HOLD_ALLOWANCE for rs in held_reasons.values() for r in rs):
+                    passed_over_allowance += 1
+                else:
+                    passed_over += 1
         if passed_over:
             print(
                 f"  ({passed_over:,} due city(ies) HELD on every channel passed over, as the "
@@ -15560,7 +15577,8 @@ def _allowance_summary_note(breaker: HostBreaker, sep: str = "; ") -> str:
     ``; ALLOWANCE the KartaView API (api.kartaview.org): 372 of 360 min in
     launches, 12 min over the allowance (fresh 157 min over 6 launch(es);
     resumes 215 min over 9), 212 launch(es) left for a later night, 3
-    city(ies) exempt with a checkpoint or cached census there, cities stay due``.
+    city(ies) exempt with a live checkpoint or cached census there, cities stay
+    due``.
 
     "Over the allowance" is charged minus allowance (issue #477): the tail of
     the launch that spent it plus every exempt launch that ran after -- the
@@ -15587,7 +15605,7 @@ def _allowance_summary_note(breaker: HostBreaker, sep: str = "; ") -> str:
             f"{usage.over_s / 60:.0f} min over the allowance (fresh {usage.fresh_s / 60:.0f} "
             f"min over {usage.fresh_n} launch(es); resumes {usage.paid_s / 60:.0f} min over "
             f"{usage.paid_n}), {skipped} launch(es) left for a later night, {exempt} city(ies) "
-            f"exempt with a checkpoint or cached census there, cities stay due"
+            f"exempt with a live checkpoint or cached census there, cities stay due"
         )
     return "".join(f"{sep}{part}" for part in parts)
 

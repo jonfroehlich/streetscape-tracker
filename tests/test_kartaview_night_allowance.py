@@ -842,7 +842,7 @@ def test_an_unhoisted_resumer_still_runs_behind_a_held_fresh_city(
     assert launches == [(r1, "kartaview"), (r2, "kartaview")], launches
     # A spent allowance is never announced as a whole-run hold.
     assert _messages(caplog, "for this run", logging.WARNING) == []
-    assert "1 city(ies) exempt with a checkpoint or cached census there" in _done_line(caplog)
+    assert "1 city(ies) exempt with a live checkpoint or cached census there" in _done_line(caplog)
 
 
 def _resumers_spend_the_night(conn, monkeypatch, tmp_path, caplog):
@@ -909,7 +909,7 @@ def test_the_done_clause_reports_the_minutes_over_the_allowance(
     assert (
         f"; ALLOWANCE {LABEL}: 75 of 50 min in launches, 25 min over the allowance (fresh "
         f"30 min over 1 launch(es); resumes 45 min over 2), 1 launch(es) left for a later "
-        f"night, 1 city(ies) exempt with a checkpoint or cached census there, cities stay due"
+        f"night, 1 city(ies) exempt with a live checkpoint or cached census there, cities stay due"
     ) in _done_line(caplog)
 
 
@@ -1104,6 +1104,89 @@ def test_the_dry_run_and_the_night_hold_the_same_cities(
     assert "60 of 50 min in launches, 10 min over the allowance" in _done_line(caplog)
 
 
+def _preview_rows(out, ids):
+    """The dry run's per-channel rows for ``ids``, keyed by city id."""
+    rows = {}
+    for ln in out.splitlines():
+        parts = ln.split()
+        if ln.startswith("  ") and len(parts) > 2 and parts[0] in ids:
+            rows.setdefault(parts[0], []).append(ln)
+    return rows
+
+
+def test_a_fell_held_city_gives_its_preview_slot_to_the_next_city(
+    conn, monkeypatch, tmp_path, capsys, caplog
+):
+    """Issue #487, item 1: the city cap binds just after a fell-held city.
+    Cap 4, allowance 60 min, every launch 30 requests = 20 min at 1.5/min:
+    Albany, Bend and Corvallis are fresh and spend it, Dalles has a dead
+    checkpoint that fits, so it falls through to the launch plan and is then
+    HELD, and Eugene's census is cached, so it is exempt from the spent
+    allowance. Live, Dalles is attempted on nothing and takes no slot, so
+    Eugene is the night's fourth city and launches; the preview must reach
+    it too. (Dalles is the hoist's resumer, so the reservation of 4 takes
+    it and the first three fresh cities, and Eugene sits behind them: the
+    order this test needs.) Mutation: drop the fell-held block's
+    `previewed -= 1` (the preview stops at Dalles and never prints Eugene)."""
+    cfg = _cfg(tmp_path, 60, schedule="max_cities_per_day = 4\nopt_in_cities_per_day = 4")
+    names = ("Albany", "Bend", "Corvallis", "Dalles", "Eugene")
+    ids = a, b, c, d, e = tuple(_kv_only(conn, cfg, n) for n in names)
+    _aged(monkeypatch, {d: DEAD_AGE_S})
+    _cached(monkeypatch, {(e, "kartaview")})
+    _kv_estimates(monkeypatch, {}, 30)
+
+    rc, launches, _ = _night(monkeypatch, conn, cfg, dry_run=True)
+    out = capsys.readouterr().out
+    assert rc == 0 and launches == []
+    rows = _preview_rows(out, ids)
+    assert list(rows) == [a, b, c, d, e], out
+    assert "HELD (night allowance spent)" in rows[d][0], out
+    assert "ok (cached census" in rows[e][0], out
+
+    with caplog.at_level(logging.INFO, logger="streetscape_scheduler"):
+        _rc, launches, _ = _night(monkeypatch, conn, cfg, minutes=lambda cid, p: 20)
+    assert [cid for cid, _p in launches] == [a, b, c, e], launches
+    assert _messages(caplog, f"{d} [kartaview]: left for a later night")
+
+
+def test_a_fell_held_city_with_an_unfinishable_walk_is_never_the_allowances(
+    conn, monkeypatch, tmp_path, capsys
+):
+    """Issue #487, item 3: a 30-minute allowance, which Albany's grid (45
+    requests = 30 min at 1.5/min) spends. Bend is due on the KartaView pair:
+    its grid has a dead checkpoint that fits (held at the fallthrough once the
+    allowance is spent) and its walk is a fresh crawl the per-city ceiling
+    cannot finish (5,000 requests). Nothing launches and it takes no slot,
+    but the walk was skipped as unfinishable, not held by the allowance, so
+    it is counted on the unfinishable line, and the allowance's line counts
+    only Corvallis, held on both channels. Mutation: count every fell-held
+    city under `passed_over_allowance` again (`if unfinishable:` ->
+    `if False:`)."""
+    cfg = _cfg(tmp_path, 30, channels=KV_PAIR)
+    a, b, c = (_kv_only(conn, cfg, n, channels=KV_PAIR) for n in ("Albany", "Bend", "Corvallis"))
+    _aged(monkeypatch, {b: DEAD_AGE_S})
+    _cached(monkeypatch, set())
+    real = sched._channel_estimate
+    monkeypatch.setattr(
+        sched,
+        "_channel_estimate",
+        lambda cfg_, city, provider, conn_=None, **kw: (
+            {"kartaview": 45, "kartaview_streets": 5_000 if city.city_id == b else 10}[provider]
+            if provider in KV_PAIR
+            else real(cfg_, city, provider, conn_, **kw)
+        ),
+    )
+
+    rc, launches, _ = _night(monkeypatch, conn, cfg, dry_run=True)
+    out = capsys.readouterr().out
+    assert rc == 0 and launches == []
+    rows = _preview_rows(out, (a, b, c))
+    assert any("HELD (night allowance spent)" in ln and " kartaview " in ln for ln in rows[b]), out
+    assert c not in rows, out
+    assert "(1 due city(ies) left for a later night by the spent night allowance" in out
+    assert "(1 due city(ies) skipped as unfinishable under the per-city ceiling" in out
+
+
 def test_the_done_clause_carries_the_numbers_and_never_the_held_token(
     conn, monkeypatch, tmp_path, caplog
 ):
@@ -1128,7 +1211,7 @@ def test_the_done_clause_carries_the_numbers_and_never_the_held_token(
     assert (
         f"; ALLOWANCE {LABEL}: 56 of 40 min in launches, 16 min over the allowance (fresh "
         f"31 min over 1 launch(es); resumes 25 min over 1), 1 launch(es) left for a later "
-        f"night, 0 city(ies) exempt with a checkpoint or cached census there, cities stay due"
+        f"night, 0 city(ies) exempt with a live checkpoint or cached census there, cities stay due"
     ) in done
     assert "HELD" not in done
     assert report._HELD_RE.search(done) is None
@@ -1217,7 +1300,7 @@ def test_an_exempt_city_run_twice_is_counted_once(conn, monkeypatch, tmp_path):
         assert launches == ["kartaview_streets"]
     assert breaker.allowance_exempt == {HOST_KARTAVIEW: {a}}
     assert (
-        "1 city(ies) exempt with a checkpoint or cached census there"
+        "1 city(ies) exempt with a live checkpoint or cached census there"
         in sched._allowance_summary_note(breaker)
     )
 
