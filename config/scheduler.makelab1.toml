@@ -918,36 +918,42 @@ network_type = "drive"
 # (Thu-Sat) to 6 (Mon-Sat), the count at which October's blocks began (H1);
 # a refusal on a Fri/Sat is that signature. Revert to ["Wed", "Sun"] on the
 # first tile-CDN `refused` row WHILE step 3 is the newest step. Once volume
-# step 1 (below) is deployed, a refusal on night 1-4 of a consecutive active
-# run reverts step 1 alone, and one on night 5 or 6 reverts step 1 AND this
-# step together (option B', decided 2026-12-17), until two clean Fri+Sat
-# pairs at the design volume lift that clause (the doc's "Revert triggers").
+# step 1 (below) is deployed, a refusal at run position 1-4 reverts step 1
+# alone, and one at run position 5 or 6 reverts step 1 AND this step
+# together and records the refused COMBINATION (1,500 with six-night runs) as
+# the ceiling, not either level alone (decided 2026-12-17), until two clean
+# Fri+Sat pairs at the design volume lift that clause. Run position, design
+# point and pairs are defined in the doc's "Volume step 1", "Revert
+# triggers": the position counts consecutive non-rest UTC dates with
+# Mapillary tile work attempted, refused or zero-served nights included, and
+# a rest or held night resets it (NOT the night report's `served > 0`).
 #
 # 1,200 -> 1,500: #444's volume step 1 (docs/provider-access.md, "Volume
 # step 1"), +25% and one knob, with the fill ceiling 600 -> 750 and
 # [providers.mapillary] 1,500 -> 1,750 so this pool stays the binding term.
 # Taken only once `scripts/mapillary_night_report.py --since 2026-12-01`
 # (step 3's first night) read `criterion met: yes` on prod, short nights
-# included and none set aside by hand (decided 2026-12-17). Pace (40/min at CV 0.6),
-# the Sunday rest and the 36 h cooldown are unchanged, so each night is longer
-# on the host, by ~7.5 min of fetching at the full pool. At one rest night
-# the ~930/night #385 steady state is 62% of this pool, leaving ~570 a night
-# for the backlog; but against the ~9,300/week of Mapillary work the 11-19
-# inflow projection puts due through early January, six nights at 1,500
-# serve 9,000, so the backlog still GROWS at this step, more slowly (the doc's
-# conclusion). On the first tile-CDN `refused` row, revert by the refused
-# night's position in its run of consecutive active nights (option B',
-# decided 2026-12-17): night 1-4 reverts this step ALONE (step 3's rest
-# schedule stays) and records 1,500 as the ceiling; night 5 or 6 reverts this
-# step AND step 3 (rest_weekdays back to ["Wed", "Sun"]) and records the
-# COMBINATION (1,500 with six-night runs) as the ceiling, never either axis
-# alone. The night-5/6 clause lapses after two clean Fri+Sat pairs at the
-# design volume; then a refusal reverts the newest step alone. Either way,
-# revert all three of this step's values together: this pool to 1,200,
-# `fill_host_ceilings.mapillary_tiles` to 600 and
-# [providers.mapillary].daily_request_budget to 1,500 (the suite passes a
-# pool-only revert, so nothing else catches a partial one). Any 429/5xx in a
-# week holds step 2 (1,875) a further 15 nights.
+# included and none set aside by hand (decided 2026-12-17). Pace (40/min at
+# CV 0.6), the Sunday rest and the 36 h cooldown are unchanged, so each
+# night is longer on the host, by ~7.5 min of fetching at the full pool. At
+# one rest night the ~930/night #385 steady state is 62% of this pool,
+# leaving ~570 a night for the backlog; but against the ~9,300/week of
+# Mapillary work the 11-19 inflow projection puts due through early
+# January, six nights at 1,500 serve 9,000, so the backlog still GROWS at
+# this step, more slowly (the doc's conclusion). On the first tile-CDN
+# `refused` row, revert by the refused night's run position (defined in the
+# doc's "Revert triggers"; decided 2026-12-17): position 1-4 reverts this
+# step ALONE (step 3's rest schedule stays) and records 1,500 as the
+# ceiling; position 5 or 6 reverts this step AND step 3 (rest_weekdays back
+# to ["Wed", "Sun"]) and records the refused COMBINATION (1,500 with
+# six-night runs) as the ceiling, not either level alone. The position-5/6
+# clause lapses after two clean Fri+Sat pairs at the design volume (the
+# design point is 1,125 at this pool, 900 at 1,200); then a refusal reverts
+# the newest step alone. Either way, revert all three of this step's values
+# together: this pool to 1,200, `fill_host_ceilings.mapillary_tiles` to 600
+# and [providers.mapillary].daily_request_budget to 1,500 (the suite passes
+# a pool-only revert, so nothing else catches a partial one). Any 429/5xx in
+# a week holds step 2 (1,875) a further 15 nights.
 [hosts.mapillary_tiles]
 rolling_24h_request_budget = 1500
 rest_weekdays = ["Sun"]
