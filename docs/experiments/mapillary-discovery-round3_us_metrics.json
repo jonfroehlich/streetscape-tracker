@@ -1,0 +1,224 @@
+{
+ "_about": {
+  "generated_by": "scripts/mapillary_discovery_score.py --raw-dir experiments/mapillary-discovery-503/us --places experiments/mapillary-discovery-383/cities500.txt --prod-snapshot experiments/mapillary-discovery-503/prod_snapshot_2026-12-16.csv --scan-date 2026-12-16 --creators experiments/mapillary-discovery-503/us/creators.json --out-dir experiments/mapillary-discovery-503/us/score",
+  "scan_date": "2026-12-16",
+  "requests": 0
+ },
+ "scan": {
+  "regions": {
+   "conus_scanada": [
+    -125.0,
+    24.5,
+    -66.5,
+    50.5
+   ],
+   "se_alaska": [
+    -136.0,
+    55.0,
+    -130.0,
+    59.5
+   ],
+   "anchorage_fairbanks": [
+    -151.5,
+    60.5,
+    -146.5,
+    65.5
+   ],
+   "hawaii": [
+    -160.5,
+    18.8,
+    -154.7,
+    22.4
+   ]
+  },
+  "zoom": 6,
+  "tiles": 97,
+  "rows": 3071853,
+  "finished_at": "2026-12-16T22:50:18+00:00"
+ },
+ "samples": {
+  "n": 4327027,
+  "km": 724832.0
+ },
+ "collection": {
+  "by_host_and_status": {
+   "graph:200": 34,
+   "tiles:200": 97
+  },
+  "tile_bytes": 325634376,
+  "largest_tile_bytes": 22282481,
+  "token_vars": [
+   "MAPILLARY_DISCOVERY_ACCESS_TOKEN"
+  ]
+ },
+ "calibration": {},
+ "v4_of_scored_places": {
+  "p50": 0.0,
+  "p90": 0.1857,
+  "p99": 0.8455,
+  "p99.9": 1.1141
+ },
+ "rules": {
+  "v4_min": 0.7,
+  "top_share_min": 0.6,
+  "foot_share_max": 0.5,
+  "med_age_max": 2.0,
+  "catalog_km_min": 5.0,
+  "thin_km": 5.0,
+  "pop_max": null,
+  "countries": null
+ },
+ "funnel": {
+  "places_scored": 27284,
+  "places_v4_at_least_min": 472,
+  "of_which_inside_a_catalog_grid": 302,
+  "outside_grids_and_beyond_catalog_km_min": 148,
+  "pass_all_rules": 101,
+  "after_thinning": 95
+ },
+ "validation": {
+  "catalog_cities_in_scanned_tiles": 1182,
+  "walked_catalog_cities_in_scanned_tiles": 1182,
+  "strict_hits": 59,
+  "spearman_v4_vs_walk_coverage": 0.832,
+  "spearman_v0_vs_walk_coverage": 0.721,
+  "at_or_above_v4_min": {
+   "n": 73,
+   "strict_hits": 45
+  },
+  "below_v4_min": {
+   "n": 1109,
+   "strict_hits": 14
+  }
+ },
+ "ranked_uploader_record": {
+  "FeetAndInches": {
+   "ranked_places": 7,
+   "walked_cities": 4,
+   "strict_hits": 3
+  },
+  "GEdwardJohnson": {
+   "ranked_places": 1,
+   "walked_cities": 3,
+   "strict_hits": 0
+  },
+  "Lanka6359": {
+   "ranked_places": 4,
+   "walked_cities": 9,
+   "strict_hits": 2
+  },
+  "LowestPotential": {
+   "ranked_places": 1,
+   "walked_cities": 9,
+   "strict_hits": 0
+  },
+  "UAS_ISG": {
+   "ranked_places": 1,
+   "walked_cities": 2,
+   "strict_hits": 1
+  },
+  "giblet": {
+   "ranked_places": 1,
+   "walked_cities": 2,
+   "strict_hits": 0
+  },
+  "henryu": {
+   "ranked_places": 1,
+   "walked_cities": 1,
+   "strict_hits": 0
+  },
+  "inlandurbanist": {
+   "ranked_places": 1,
+   "walked_cities": 3,
+   "strict_hits": 2
+  },
+  "mapillary01730": {
+   "ranked_places": 2,
+   "walked_cities": 11,
+   "strict_hits": 2
+  },
+  "marker_geo1": {
+   "ranked_places": 27,
+   "walked_cities": 21,
+   "strict_hits": 12
+  },
+  "noahheffron": {
+   "ranked_places": 1,
+   "walked_cities": 2,
+   "strict_hits": 0
+  },
+  "pixelpete": {
+   "ranked_places": 1,
+   "walked_cities": 4,
+   "strict_hits": 4
+  },
+  "rking": {
+   "ranked_places": 25,
+   "walked_cities": 39,
+   "strict_hits": 13
+  },
+  "tdbowthorpe_AKDOT": {
+   "ranked_places": 1,
+   "walked_cities": 2,
+   "strict_hits": 0
+  },
+  "treestryder": {
+   "ranked_places": 1,
+   "walked_cities": 3,
+   "strict_hits": 0
+  },
+  "uwrapid": {
+   "ranked_places": 1,
+   "walked_cities": 3,
+   "strict_hits": 0
+  },
+  "vgxhc": {
+   "ranked_places": 1,
+   "walked_cities": 2,
+   "strict_hits": 0
+  },
+  "watmildon": {
+   "ranked_places": 1,
+   "walked_cities": 5,
+   "strict_hits": 0
+  }
+ },
+ "ranked_by_country": {
+  "US": 93,
+  "CA": 2
+ },
+ "ranked_by_uploader": {
+  "marker_geo1": 27,
+  "rking": 25,
+  "FeetAndInches": 7,
+  "Lanka6359": 4,
+  "Dale_Hat": 2,
+  "mapillary01730": 2,
+  "uwrapid": 1,
+  "pixelpete": 1,
+  "jangjlee91": 1,
+  "noahheffron": 1,
+  "pbraun": 1,
+  "TNG_Engineering": 1,
+  "paulyarin": 1,
+  "CycleMaster": 1,
+  "treestryder": 1,
+  "MEW-Utilities": 1,
+  "UAS_ISG": 1,
+  "ryanm1986": 1,
+  "jarielj": 1,
+  "1335": 1,
+  "giblet": 1,
+  "CM-FDC": 1,
+  "henryu": 1,
+  "vgxhc": 1,
+  "GEdwardJohnson": 1
+ },
+ "ranked_population": {
+  "p10": 1422.8,
+  "p25": 3270.0,
+  "p50": 7865.0,
+  "p75": 18127.5,
+  "p90": 50010.8
+ }
+}

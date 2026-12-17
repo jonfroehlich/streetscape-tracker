@@ -43,6 +43,152 @@
  "us_arm_uploaders": 13,
  "us_arm_with_an_uploader_record": 10,
  "intl_arm_with_an_uploader_record": 1,
+ "fixed_grids": [
+  {
+   "geonameid": "4692883",
+   "city": "Galveston",
+   "center_lat": 29.30135,
+   "center_lon": -94.7977,
+   "width_m": 6000,
+   "height_m": 6000,
+   "vetted_grid_m": [
+    40000,
+    40000
+   ],
+   "reason": "boundary 84.2 x 66.7 km, capped at 40 x 40",
+   "price": {
+    "gsv_points": 90601,
+    "gsv_streets_samples": 17880,
+    "mapillary_z14_tiles": 16,
+    "kartaview_requests": 45,
+    "panoramax_z15_tiles": 49
+   }
+  },
+  {
+   "geonameid": "4106458",
+   "city": "Conway",
+   "center_lat": 35.0887,
+   "center_lon": -92.4421,
+   "width_m": 6000,
+   "height_m": 6000,
+   "vetted_grid_m": [
+    18743,
+    16327
+   ],
+   "reason": "city limits 18.7 x 16.3 km",
+   "price": {
+    "gsv_points": 90601,
+    "gsv_streets_samples": 17880,
+    "mapillary_z14_tiles": 16,
+    "kartaview_requests": 45,
+    "panoramax_z15_tiles": 49
+   }
+  },
+  {
+   "geonameid": "3467956",
+   "city": "Cambui",
+   "center_lat": -22.61222,
+   "center_lon": -46.0575,
+   "width_m": 6000,
+   "height_m": 6000,
+   "vetted_grid_m": [
+    22318,
+    22145
+   ],
+   "reason": "municipality 22.3 x 22.1 km around a town of 30,000",
+   "price": {
+    "gsv_points": 90601,
+    "gsv_streets_samples": 17880,
+    "mapillary_z14_tiles": 16,
+    "kartaview_requests": 45,
+    "panoramax_z15_tiles": 36
+   }
+  },
+  {
+   "geonameid": "3455416",
+   "city": "Palmeira das Missoes",
+   "center_lat": -27.89944,
+   "center_lon": -53.31361,
+   "width_m": 6000,
+   "height_m": 6000,
+   "vetted_grid_m": [
+    40000,
+    40000
+   ],
+   "reason": "municipality 51.5 x 55.7 km, capped at 40 x 40, 6.9 km off",
+   "price": {
+    "gsv_points": 90601,
+    "gsv_streets_samples": 17880,
+    "mapillary_z14_tiles": 16,
+    "kartaview_requests": 45,
+    "panoramax_z15_tiles": 49
+   }
+  },
+  {
+   "geonameid": "3445939",
+   "city": "Tupancireta",
+   "center_lat": -29.08056,
+   "center_lon": -53.83583,
+   "width_m": 6000,
+   "height_m": 6000,
+   "vetted_grid_m": null,
+   "reason": "geocoded 19 km off the town; vetting refused it",
+   "price": {
+    "gsv_points": 90601,
+    "gsv_streets_samples": 17880,
+    "mapillary_z14_tiles": 16,
+    "kartaview_requests": 45,
+    "panoramax_z15_tiles": 49
+   }
+  },
+  {
+   "geonameid": "1865312",
+   "city": "Anamizu",
+   "center_lat": 37.23333,
+   "center_lon": 136.9,
+   "width_m": 6000,
+   "height_m": 6000,
+   "vetted_grid_m": [
+    38009,
+    15590
+   ],
+   "reason": "town area 38.0 x 15.6 km, geocoded 9.1 km off the town",
+   "price": {
+    "gsv_points": 90601,
+    "gsv_streets_samples": 17880,
+    "mapillary_z14_tiles": 20,
+    "kartaview_requests": 45,
+    "panoramax_z15_tiles": 56
+   }
+  },
+  {
+   "geonameid": "3466470",
+   "city": "Centenario do Sul",
+   "center_lat": -22.82111,
+   "center_lon": -51.59528,
+   "width_m": 6000,
+   "height_m": 6000,
+   "vetted_grid_m": [
+    18173,
+    30248
+   ],
+   "reason": "municipality 18.2 x 30.2 km around a town of 11,000",
+   "price": {
+    "gsv_points": 90601,
+    "gsv_streets_samples": 17880,
+    "mapillary_z14_tiles": 16,
+    "kartaview_requests": 45,
+    "panoramax_z15_tiles": 42
+   }
+  }
+ ],
+ "tranche_price": {
+  "gsv_points": 3745924,
+  "gsv_streets_samples": 741951,
+  "mapillary_z14_tiles": 628,
+  "kartaview_requests": 1628,
+  "panoramax_z15_tiles": 2057
+ },
  "rows": [
   {
    "arm": "us",

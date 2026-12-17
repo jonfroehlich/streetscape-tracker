@@ -481,3 +481,40 @@ def test_no_population_is_published(record):
     metrics, rows, places = record
     assert "pop" not in rows[0] and "pop" not in places[0]
     assert all("pop" not in m for m in metrics["top_new"] + metrics["tracked"])
+
+
+# ── Comparing two passes of the layer (scripts/panoramax_world_screen_compare.py, #503) ──
+
+
+def test_compare_matches_hexes_by_id_and_tiles_by_xy():
+    from scripts.panoramax_world_screen_compare import compare
+
+    before = {"a": (10, 4), "b": (3, 0), "c": (5, 0)}
+    after = {"a": (12, 6), "d": (1, 1)}
+    got = compare(before, after, {(1, 2): 200, (3, 4): 200}, {(1, 2): 204, (3, 4): 200})
+    assert (got["shared"], got["only_before"], got["only_after"]) == (1, 2, 1)
+    assert got["pictures_360"] == {"before": 4, "after": 7}
+    assert got["only_before_detail"] == {
+        "pictures": 8,
+        "pictures_360": 0,
+        "with_any_360": 0,
+        "median_pictures": 4.0,
+    }
+    assert got["tiles"] == {"before_204": 0, "after_204": 1, "status_changed": ["1,2:200->204"]}
+
+
+def test_committed_layer_comparison_is_self_consistent_and_quoted():
+    exp = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "experiments"
+    )
+    got = json.loads(
+        open(os.path.join(exp, "mapillary-discovery-round3_panoramax_layer.json")).read()
+    )
+    assert got["shared"] + got["only_before"] == got["hexes"]["before"] == 261_913
+    assert got["shared"] + got["only_after"] == got["hexes"]["after"] == 164_427
+    t = got["tiles"]
+    assert t["after_204"] - t["before_204"] == len(t["status_changed"]) == 12
+    assert all(s.endswith(":200->204") for s in t["status_changed"])
+    text = open(os.path.join(exp, "mapillary-discovery-round3.md"), encoding="utf-8").read()
+    for n in ("51,980,094", "54,906,293", "102,330", "391"):
+        assert n in text

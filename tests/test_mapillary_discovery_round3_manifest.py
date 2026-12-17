@@ -1,0 +1,181 @@
+"""
+Pins ``mapillary_discovery_cities_round3.csv``, discovery round 3's tranche
+(#503; ``docs/experiments/mapillary-discovery-round3.md``), to the committed
+records it was drawn from. Zero network.
+"""
+
+import csv
+import json
+import math
+from pathlib import Path
+
+import pytest
+
+from scripts import build_mapillary_discovery_round3 as gen
+from scripts.build_worldwide_frame import _MANIFEST_HEADER
+from scripts.register_frame import frame_identity
+from streetscape_metadata_tracker import db
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = REPO_ROOT / "mapillary_discovery_cities_round3.csv"
+EXP = REPO_ROOT / "docs" / "experiments"
+METRICS = EXP / "mapillary-discovery-round3_metrics.json"
+VET = EXP / "mapillary-discovery-round3_vet.csv"
+WRITEUP = EXP / "mapillary-discovery-round3.md"
+
+# The slugs registration will freeze, in manifest order: the US arm, then the
+# international arm.
+EXPECTED_CITY_IDS = {
+    "5127835": "mount-vernon--new-york--united-states",
+    "5385941": "rancho-cordova--california--united-states",
+    "5323525": "altadena--california--united-states",
+    "5386834": "redwood-city--california--united-states",
+    "4692883": "galveston--texas--united-states",
+    "4106458": "conway--arkansas--united-states",
+    "5016024": "albert-lea--minnesota--united-states",
+    "5096742": "closter--new-jersey--united-states",
+    "5366375": "lincoln--california--united-states",
+    "4237767": "eldorado--illinois--united-states",
+    "4632959": "jefferson-city--tennessee--united-states",
+    "5008278": "saint-johns--michigan--united-states",
+    "4933743": "concord--massachusetts--united-states",
+    "5558953": "arcata--california--united-states",
+    "4710963": "mexia--texas--united-states",
+    "293807": "raanana--central-district--israel",
+    "3467956": "cambui--minas-gerais--brazil",
+    "3455416": "palmeira-das-missoes--rio-grande-do-sul--brazil",
+    "6183204": "winkler--manitoba--canada",
+    "6087579": "new-glasgow--nova-scotia--canada",
+    "294605": "kafr-qara--haifa--israel",
+    "3517284": "atarasquillo--mexico--mexico",
+    "3445939": "tupancireta--rio-grande-do-sul--brazil",
+    "1865312": "anamizu--ishikawa--japan",
+    "3466470": "centenario-do-sul--parana--brazil",
+}
+US_N, INTL_N = 15, 10
+
+
+def _read_csv(path):
+    with open(path, encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+@pytest.fixture(scope="module")
+def manifest_rows():
+    return _read_csv(MANIFEST)
+
+
+@pytest.fixture(scope="module")
+def metrics():
+    return json.loads(METRICS.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def vetted():
+    return {r["geonameid"]: r for r in _read_csv(VET)}
+
+
+def test_manifest_and_metrics_are_what_the_generator_writes(tmp_path):
+    m, j = tmp_path / "m.csv", tmp_path / "m.json"
+    assert gen.main(["--manifest-out", str(m), "--metrics-out", str(j)]) == 0
+    assert m.read_bytes() == MANIFEST.read_bytes()
+    assert j.read_bytes() == METRICS.read_bytes()
+
+
+def test_header_rows_and_city_ids(manifest_rows):
+    assert list(manifest_rows[0]) == _MANIFEST_HEADER
+    assert [r["geonameid"] for r in manifest_rows] == list(EXPECTED_CITY_IDS)
+    for row in manifest_rows:
+        city_id = db.derive_city_id(*frame_identity(row))
+        assert city_id == EXPECTED_CITY_IDS[row["geonameid"]]
+        # a city id is a file-name stem: no apostrophe (Ra'anana, Kafr Qari') reaches it
+        assert city_id.isascii() and city_id.replace("-", "").isalnum(), city_id
+
+
+def test_selection_rederives_from_the_two_ranked_records(manifest_rows, metrics):
+    """Written without the generator's ``merge``/``select``."""
+    us_scan = _read_csv(gen.US_RANKED)
+    world_scan = _read_csv(gen.WORLD_RANKED)
+    in_us = {r["geonameid"] for r in us_scan}
+    record = us_scan + [r for r in world_scan if r["geonameid"] not in in_us]
+    record.sort(key=lambda r: -float(r["v4"]))
+    assert len(record) == metrics["record"]["merged_rows"] == 128
+    assert len({r["geonameid"] for r in record}) == 128  # a place once
+    us, intl, held = [], [], {}
+    for r in record:
+        if int(r["pop"]) >= 100_000 or held.get(r["user"], 0) >= 2:
+            continue
+        arm, n = (us, US_N) if r["cc"] == "US" else (intl, INTL_N)
+        if len(arm) < n:
+            held[r["user"]] = held.get(r["user"], 0) + 1
+            arm.append(r["geonameid"])
+    assert [r["geonameid"] for r in manifest_rows] == us + intl
+    assert [r["arm"] for r in metrics["rows"]] == ["us"] * US_N + ["intl"] * INTL_N
+    # the tie at V4 0.935 goes to scan order: Mexia (US scan) before New London
+    names = {r["geonameid"]: r["name"] for r in record}
+    assert names[us[-1]] == "Mexia"
+
+
+def test_advance_prediction_pools_the_two_out_of_sample_outcomes(metrics):
+    hits = walked = 0
+    for name in (
+        "mapillary-discovery-screen_tranche3_outcome.json",
+        "mapillary-europe-screen_tranche1_outcome.json",
+    ):
+        o = json.loads((EXP / name).read_text())
+        hits, walked = hits + o["strict_hits"], walked + o["walked"]
+    assert (hits, walked) == (37, 45)
+    rate = hits / walked
+
+    def tail(k):
+        return sum(math.comb(15, i) * rate**i * (1 - rate) ** (15 - i) for i in range(k))
+
+    pred = metrics["advance_prediction_us_arm"]
+    assert pred["basis"].endswith("37/45 strict hits")
+    assert (pred["n"], pred["falsified_below"]) == (US_N, 10)
+    assert tail(10) <= 0.05 < tail(11)  # the floor is the largest count inside the 5% tail
+    assert pred["p_below_floor_at_rate"] == round(tail(10), 3)
+    assert pred["expected_strict_hits"] == round(15 * rate, 1) == 12.3
+    assert "falsified below 10" in WRITEUP.read_text(encoding="utf-8")
+
+
+def test_fixed_grids_are_exactly_the_rows_vetting_failed_or_oversized(
+    manifest_rows, metrics, vetted
+):
+    """Re-derived from the vetting record: failed, or a side over 15 km."""
+    assert set(vetted) == set(EXPECTED_CITY_IDS)
+    expect = {
+        gid
+        for gid, v in vetted.items()
+        if not v["width_m"] or max(int(v["width_m"]), int(v["height_m"])) > gen.FIXED_SIDE_OVER_M
+    }
+    assert set(gen.FIXED_GRIDS) == expect and len(expect) == 7
+    # and the rule has room: no kept row's side is near the line
+    kept = [
+        max(int(v["width_m"]), int(v["height_m"])) for g, v in vetted.items() if g not in expect
+    ]
+    assert max(kept) < 15_000
+    by_id = {r["geonameid"]: r for r in manifest_rows}
+    for f in metrics["fixed_grids"]:
+        row = by_id[f["geonameid"]]
+        assert (f["center_lat"], f["center_lon"]) == (float(row["lat"]), float(row["lon"]))
+        assert (f["width_m"], f["height_m"]) == (6000, 6000)
+
+
+def test_every_query_is_the_one_vetting_geocoded(manifest_rows, vetted):
+    for row in manifest_rows:
+        v = vetted[row["geonameid"]]
+        if v["geocode_query"]:  # a refused row records none
+            assert v["geocode_query"] == row["query_string"], row["city"]
+        else:
+            assert row["geonameid"] in gen.FIXED_GRIDS
+
+
+def test_tranche_price_is_the_vetted_price_with_the_fixed_grids_swapped_in(metrics, vetted):
+    fixed = {f["geonameid"]: f["price"] for f in metrics["fixed_grids"]}
+    for key in gen.PRICED:
+        total = sum(fixed[g][key] if g in fixed else int(v[key]) for g, v in vetted.items())
+        assert metrics["tranche_price"][key] == total, key
+    assert metrics["tranche_price"]["mapillary_z14_tiles"] == 628
+    text = WRITEUP.read_text(encoding="utf-8")
+    assert "628 Mapillary z14 tiles" in text

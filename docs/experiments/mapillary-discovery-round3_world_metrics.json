@@ -1,0 +1,185 @@
+{
+ "_about": {
+  "generated_by": "scripts/mapillary_discovery_score.py --raw-dir experiments/mapillary-discovery-503/round3 --places experiments/mapillary-discovery-383/cities500.txt --prod-snapshot experiments/mapillary-discovery-503/prod_snapshot_2026-12-16.csv --scan-date 2026-12-16 --creators experiments/mapillary-discovery-503/round3/creators.json --out-dir experiments/mapillary-discovery-503/round3/score",
+  "scan_date": "2026-12-16",
+  "requests": 0
+ },
+ "scan": {
+  "regions": {
+   "japan": [
+    129.0,
+    30.0,
+    146.0,
+    46.0
+   ],
+   "mexico": [
+    -118.0,
+    14.0,
+    -86.0,
+    33.0
+   ],
+   "new_zealand": [
+    166.0,
+    -47.5,
+    179.0,
+    -34.0
+   ],
+   "se_australia": [
+    138.0,
+    -39.0,
+    154.0,
+    -27.0
+   ],
+   "south_south_america": [
+    -75.0,
+    -42.0,
+    -47.0,
+    -22.0
+   ],
+   "taiwan": [
+    119.5,
+    21.5,
+    122.5,
+    25.5
+   ],
+   "turkey": [
+    25.0,
+    35.0,
+    45.0,
+    43.0
+   ]
+  },
+  "zoom": 6,
+  "tiles": 125,
+  "rows": 2662011,
+  "finished_at": "2026-12-16T22:46:28+00:00"
+ },
+ "samples": {
+  "n": 2684868,
+  "km": 460803.7
+ },
+ "collection": {
+  "by_host_and_status": {
+   "graph:200": 29,
+   "tiles:200": 125
+  },
+  "tile_bytes": 279861994,
+  "largest_tile_bytes": 18917539,
+  "token_vars": [
+   "MAPILLARY_DISCOVERY_ACCESS_TOKEN"
+  ]
+ },
+ "calibration": {},
+ "v4_of_scored_places": {
+  "p50": 0.0,
+  "p90": 0.0348,
+  "p99": 0.4824,
+  "p99.9": 0.935
+ },
+ "rules": {
+  "v4_min": 0.7,
+  "top_share_min": 0.6,
+  "foot_share_max": 0.5,
+  "med_age_max": 2.0,
+  "catalog_km_min": 5.0,
+  "thin_km": 5.0,
+  "pop_max": null,
+  "countries": null
+ },
+ "funnel": {
+  "places_scored": 47412,
+  "places_v4_at_least_min": 186,
+  "of_which_inside_a_catalog_grid": 77,
+  "outside_grids_and_beyond_catalog_km_min": 109,
+  "pass_all_rules": 57,
+  "after_thinning": 49
+ },
+ "validation": {
+  "catalog_cities_in_scanned_tiles": 248,
+  "walked_catalog_cities_in_scanned_tiles": 248,
+  "strict_hits": 7,
+  "spearman_v4_vs_walk_coverage": 0.798,
+  "spearman_v0_vs_walk_coverage": 0.585,
+  "at_or_above_v4_min": {
+   "n": 7,
+   "strict_hits": 3
+  },
+  "below_v4_min": {
+   "n": 241,
+   "strict_hits": 4
+  }
+ },
+ "ranked_uploader_record": {
+  "inlandurbanist": {
+   "ranked_places": 1,
+   "walked_cities": 3,
+   "strict_hits": 2
+  },
+  "marker_geo1": {
+   "ranked_places": 5,
+   "walked_cities": 1,
+   "strict_hits": 0
+  },
+  "noahheffron": {
+   "ranked_places": 1,
+   "walked_cities": 2,
+   "strict_hits": 0
+  },
+  "rking": {
+   "ranked_places": 6,
+   "walked_cities": 9,
+   "strict_hits": 2
+  },
+  "trigSkarim": {
+   "ranked_places": 1,
+   "walked_cities": 1,
+   "strict_hits": 0
+  }
+ },
+ "ranked_by_country": {
+  "US": 16,
+  "BR": 7,
+  "IL": 6,
+  "JP": 6,
+  "GR": 4,
+  "MX": 3,
+  "CL": 3,
+  "TW": 2,
+  "TR": 1,
+  "BG": 1
+ },
+ "ranked_by_uploader": {
+  "rking": 6,
+  "marker_geo1": 5,
+  "Territorial_Lerma": 3,
+  "kukuri": 3,
+  "Kaart_Local": 3,
+  "CAROA_TOPOGRAFIA_AGRIMENSURA": 2,
+  "fjgeoformation": 2,
+  "yumechan": 2,
+  "Sicart360": 2,
+  "katagrafes": 2,
+  "trigSkarim": 1,
+  "IGTECH": 1,
+  "jangjlee91": 1,
+  "noahheffron": 1,
+  "gaziemircbs": 1,
+  "MEW-Utilities": 1,
+  "WTI360": 1,
+  "humiergis": 1,
+  "jarielj": 1,
+  "jmfaria": 1,
+  "cedionysis": 1,
+  "inlandurbanist": 1,
+  "intertown_survey": 1,
+  "irvinfly": 1,
+  "kojiroucircle": 1
+ },
+ "ranked_population": {
+  "p10": 3141.8,
+  "p25": 7406.0,
+  "p50": 19018.0,
+  "p75": 50180.0,
+  "p90": 99911.80000000003
+ }
+}

@@ -1,0 +1,137 @@
+# Discovery round 3: a US re-scan, seven new regions, and a 25-place tranche
+
+Measured 2026-12-16 from a laptop (#503).
+**Record:**
+[`_us_metrics.json`](mapillary-discovery-round3_us_metrics.json) and [`_world_metrics.json`](mapillary-discovery-round3_world_metrics.json) (each scan's funnel, validation and collection, `generated_by` `scripts/mapillary_discovery_score.py`),
+[`_us_ranked.csv`](mapillary-discovery-round3_us_ranked.csv) and [`_world_ranked.csv`](mapillary-discovery-round3_world_ranked.csv) (the ranked places),
+[`_metrics.json`](mapillary-discovery-round3_metrics.json) (the tranche, its prediction, fixed grids and price, `generated_by` `scripts/build_mapillary_discovery_round3.py`),
+[`_vet.csv`](mapillary-discovery-round3_vet.csv) (vetting),
+and [`_panoramax_layer.json`](mapillary-discovery-round3_panoramax_layer.json) (`generated_by` `scripts/panoramax_world_screen_compare.py`).
+Instrument: the Mapillary discovery screen of [`mapillary-discovery-screen.md`](mapillary-discovery-screen.md) and [`mapillary-europe-screen.md`](mapillary-europe-screen.md), unchanged.
+
+## Verdict
+
+**The screen found 128 uncatalogued places that pass every rule: 93 in the US and 35 in ten other countries.**
+A 25-place tranche is drawn from them: 15 US places, which carry an advance prediction, and 10 international places, which are exploratory.
+Seven rows are registered on a fixed 6 × 6 km grid rather than their municipal boundary, which brings one collection of the tranche to **628 Mapillary z14 tiles** and 3,745,924 GSV grid points.
+Nothing is registered by this writeup: registration waits on the production Mapillary tile pool (#495), whose due backlog was growing on 2026-12-16.
+
+## The question
+
+Earlier screens found the catalog's best open 360° cities, and their candidates are largely registered.
+Two things could hold more: sweeps uploaded in the US since the 2026-10-02 scan, and regions never scanned at all.
+The score had by then been tested out of sample twice, so a fresh scan could be selected on with a stated expectation.
+
+## What ran
+
+Before any request, Mapillary's API documentation and forum were re-read: nothing about the tile API had changed since 2026-11-25 (the documented tile limit is still 50,000 a day per app, and staff still describe an undocumented per-IP layer).
+Every request used the discovery app's token from a home network, never the production host, at the collectors' unchanged pacing.
+
+| Scan | Regions | z6 tiles | Graph lookups | Statuses |
+|---|---|---|---|---|
+| US re-scan | the 2026-10-02 frame (`REGIONS`) | 97 | 34 | all 200 |
+| New regions | Japan, Mexico, New Zealand, south-east Australia, southern South America, Taiwan, Turkey (`ROUND3_REGIONS`) | 125 | 29 | all 200 |
+
+The tiles decoded to 3,071,853 and 2,662,011 sequence rows.
+No z6-versus-z10 recall calibration was run this round: it was measured on 16 towns in the US and Europe, and is not measured in the new regions.
+
+## Validation against walked catalog cities
+
+From each metrics file's `validation`:
+
+| Scan | Walked catalog cities in the tiles | Spearman V4 vs walk coverage | At V4 ≥ 0.7: strict hits | Below 0.7: strict hits |
+|---|---|---|---|---|
+| US | 1,182 | 0.832 | 45 of 73 | 14 of 1,109 |
+| New regions | 248 | 0.798 | 3 of 7 | 4 of 241 |
+
+Most of the new regions' 248 catalog cities are US cities the Mexico box's tiles reach, and only a handful lie in the new countries, so that row says little about Japan, Brazil or Israel.
+
+## Candidates
+
+From each `funnel`: the US scan scored 27,284 places, 472 at V4 ≥ 0.7, 95 passing every rule after thinning; the new regions scored 47,412, 186 at V4 ≥ 0.7, 49 after thinning.
+The world scan's list includes 16 US places that the US scan also lists (`record.in_both_scans`), so the merged record holds 128 places (`record.merged_rows`), by country (`merged_by_country`): US 93, Brazil 7, Israel 6, Japan 6, Greece 4, Chile 3, Mexico 3, Canada 2, Taiwan 2, Bulgaria 1, Turkey 1.
+Of the 93 US places, 61 were already in the 2026-11-05 re-score's list (`us_rows_listed_2026_11_05`), so 32 are new.
+
+## The tranche
+
+[`mapillary_discovery_cities_round3.csv`](../../mapillary_discovery_cities_round3.csv) is written by `scripts/build_mapillary_discovery_round3.py` from the two ranked records.
+The record is the US scan's rows, then the world scan's rows not already listed, stably sorted by V4; a tie keeps scan order, which is why Mexia, TX (US scan) is the 15th US place and New London, WI, tied with it at 0.935, is not.
+Two arms, places under 100,000 people, at most two per top uploader across both arms:
+
+- **US (15 places, the arm the prediction covers):** Mount Vernon NY, Rancho Cordova CA, Altadena CA, Redwood City CA, Galveston TX, Conway AR, Albert Lea MN, Closter NJ, Lincoln CA, Eldorado IL, Jefferson City TN, Saint Johns MI, Concord MA, Arcata CA, Mexia TX.
+  13 uploaders; 10 of the 15 belong to an uploader with a walked catalog city (`us_arm_with_an_uploader_record`).
+- **International (10 places, exploratory):** Raanana and Kafr Qara (Israel), Cambui, Palmeira das Missoes, Tupancireta and Centenario do Sul (Brazil), Winkler and New Glasgow (Canada), Atarasquillo (Mexico), Anamizu (Japan).
+  One has an uploader with a walked catalog city (`intl_arm_with_an_uploader_record`).
+  Canada falls here because the arms split on the US, not on the frame the score was tested in.
+
+Two names depart from GeoNames' ASCII names so no apostrophe reaches a city id: Ra'anana is `Raanana` and Kafr Qari' is `Kafr Qara`.
+Eight rows are too small for `cities15000` and are joined from `data_sources/geonames_supplement.txt`.
+
+### Advance prediction
+
+Written before any place is registered (`advance_prediction_us_arm`).
+The rate pools the two out-of-sample tests of V4 ≥ 0.7: tranche 3, 20 of 25, and the first European tranche's small arm, 17 of 20 — 37 of 45 (0.822).
+At that rate 15 places give 12.3 expected strict hits, and "the screen's rate holds on a fresh US scan" is **falsified below 10 strict hits** on the US arm's first Mapillary drive walks (the largest count whose lower tail is at most 5%; the tail below 10 is 0.037).
+Strict is the same bar as everywhere here: at least 50% of street-km covered by 360° imagery at a median age of at most two years.
+No prediction is made for the international arm: no uploader there has a record, and the score is untested outside the US and Europe.
+
+### Vetting and the fixed grids
+
+`scripts/vet_manifest_geometry.py` geocoded every row on 2026-12-16 ([`_vet.csv`](mapillary-discovery-round3_vet.csv)).
+It refused one row and gave six a grid with a side over 15 km; no other row's side exceeds 14.6 km:
+
+| Place | Vetted | Reason |
+|---|---|---|
+| Galveston, TX | 40 × 40 km | boundary 84.2 × 66.7 km, capped |
+| Palmeira das Missoes, BR | 40 × 40 km | municipality 51.5 × 55.7 km, capped, 6.9 km off |
+| Anamizu, JP | 38.0 × 15.6 km | town area, 9.1 km off |
+| Centenario do Sul, BR | 18.2 × 30.2 km | municipality around a town of 11,000 |
+| Cambui, BR | 22.3 × 22.1 km | municipality around a town of 30,000 |
+| Conway, AR | 18.7 × 16.3 km | city limits |
+| Tupancireta, BR | refused | geocoded 19 km off the town |
+
+Each is registered on a 6 × 6 km square centred on its GeoNames point (`fixed_grids`): the largest disc V4 scores, so the grid measures what the score predicted.
+As with the first European tranche's district rows, the runbook stamps each with `scripts/resize_city.py` after the boundary audit.
+One collection of the whole tranche is then 628 Mapillary z14 tiles, 3,745,924 GSV grid points, 741,951 GSV walk samples (the area proxy), 2,057 Panoramax z15 tiles and 1,628 KartaView requests (`tranche_price`); as vetted it would have been 1,751 tiles and 15,980,690 points.
+
+## Panoramax: the world re-screen
+
+The 2026-10-01 Panoramax world screen ([`panoramax-world-screen.md`](panoramax-world-screen.md)) was re-run over its identical 235-tile plan: complete, no refusal.
+**Its 360° signal grew and its sparse flat cells vanished** (`_panoramax_layer.json`):
+
+- 360° pictures in the hexagons rose from 51,980,094 to 54,906,293 (+5.6%); all pictures from 116,562,471 to 120,994,404.
+- The layer returned 164,427 hexagons against 261,913: 102,330 present on 2026-10-01 are gone, 4,844 are new.
+  The gone ones held 548,750 pictures (a median of 4 each) and only 391 of them any 360° picture, so they are almost all sparse, flat-only cells.
+- 12 tiles that answered 200 on 2026-10-01 now answer 204 (empty): 46 empty tiles against 34.
+
+**Flagged, unexplained:** nothing in Panoramax's documentation describes the change, and whether it is a display threshold or deleted pictures is unknown.
+It matters to the weekly growth screen (#316), whose flat-imagery bounds read the same layer: a city whose only Panoramax imagery was a few flat pictures may now screen as empty.
+The 360° candidates of [`panoramax-world-screen.md`](panoramax-world-screen.md), and the vetted `panoramax_360_cities.csv`, are unaffected; those 40 cities are this round's next registration batch, after this tranche.
+
+## Caveats
+
+- **Screening signal, never coverage.** A road walk is the only measurement.
+- **The fixed grids are squares, not towns.** A 6 × 6 km square around a GeoNames point can cut a town or hold farmland; it is what the score saw, not what the municipality is.
+- **The US arm repeats uploaders the score has rewarded before** (rking, marker_geo1): a hit there is partly a repeat of their record, and the prediction's rate already contains it.
+- **Population 0 is GeoNames' missing value.**
+- **The prod snapshot** is the catalog of 2026-12-16 (`makelab2`, commit `87d7aed`), exported read-only.
+
+## Replicate
+
+```bash
+# raw outputs go to gitignored experiments/, never data/
+E=experiments/mapillary-discovery-503
+python scripts/mapillary_discovery_collect.py fetch --out-dir $E/round3 --regions japan mexico new_zealand se_australia south_south_america taiwan turkey --max-requests 130 --seed 503
+python scripts/mapillary_discovery_collect.py fetch --out-dir $E/us --regions conus_scanada se_alaska anchorage_fairbanks hawaii --max-requests 100 --seed 503
+# read-only catalog export, run on production and captured locally
+python scripts/mapillary_discovery_collect.py catalog-snapshot --db data/streetscape_tracker.db --out /dev/stdout > $E/prod_snapshot_2026-12-16.csv
+python scripts/mapillary_discovery_score.py ...   # exact arguments: each metrics file's _about.generated_by (first without --creators)
+python scripts/mapillary_discovery_collect.py resolve-creators --out-dir $E/round3 --max-requests 35 --ids-from $E/round3/score/places_ranked.csv:user:49
+python scripts/mapillary_discovery_collect.py resolve-creators --out-dir $E/us --max-requests 40 --ids-from $E/us/score/places_ranked.csv:user:95
+python scripts/vet_manifest_geometry.py --manifest mapillary_discovery_cities_round3.csv --max-center-km 10 --csv docs/experiments/mapillary-discovery-round3_vet.csv
+python scripts/build_mapillary_discovery_round3.py
+python scripts/panoramax_world_screen_collect.py --raw-dir $E/panoramax-world-2026-12-16 --execute
+python scripts/panoramax_world_screen_compare.py ...   # exact arguments: _panoramax_layer.json's generated_by
+```
+
+Related: `mapillary-discovery-screen.md` (the instrument and tranches 1–3), `mapillary-europe-screen.md` (the first European tranche and its outcome), `panoramax-world-screen.md`.

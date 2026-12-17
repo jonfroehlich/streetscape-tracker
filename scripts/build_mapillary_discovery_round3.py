@@ -53,6 +53,19 @@ Each kept row is joined to vendored GeoNames by geonameid (cities15000 plus
 ``data_sources/geonames_supplement.txt``). Identity (and so the frozen
 ``city_id``) comes from the GeoNames columns, except the named ``*_DEPARTURES``.
 
+THE FIXED GRIDS
+---------------
+Vetting (``scripts/vet_manifest_geometry.py``, the committed ``_vet.csv``)
+refused one row (geocoded 19 km off) and gave six a grid with a side over
+``FIXED_SIDE_OVER_M`` -- rural municipalities and town areas, two of them at the
+40 km cap -- where no other row's side exceeds 14.6 km. Each is registered on a
+``FIXED_GRID_M`` square centred on its GeoNames point -- the largest disc V4
+scores (``best of 1/2/3 km``), so the grid measures what the score predicted --
+and the runbook stamps it with ``scripts/resize_city.py`` after the boundary
+audit, as the first European tranche's district rows were. The metrics carry
+each fixed grid, its vetted grid, the reason, and the scheduler's price for it;
+the tranche's total price is the vetted price of every other row plus those.
+
 No network. Reads committed files only, so re-running it reproduces the
 committed manifest and metrics byte for byte.
 """
@@ -116,6 +129,28 @@ ROUND3_SUPPLEMENT_IDS = frozenset(
 NAME_DEPARTURES = {
     "293807": ("Ra'anana", "Raanana"),
     "294605": ("Kafr Qari'", "Kafr Qara"),
+}
+
+FIXED_GRID_M = 6000
+FIXED_SIDE_OVER_M = 15_000  # the rule FIXED_GRIDS follows; the test re-derives the set from it
+VET = os.path.join(EXP, "mapillary-discovery-round3_vet.csv")
+PRICED = (
+    "gsv_points",
+    "gsv_streets_samples",
+    "mapillary_z14_tiles",
+    "kartaview_requests",
+    "panoramax_z15_tiles",
+)
+
+# The seven rows registered on a fixed grid. geonameid -> why the vetted grid is wrong.
+FIXED_GRIDS = {
+    "1865312": "town area 38.0 x 15.6 km, geocoded 9.1 km off the town",  # Anamizu, JP
+    "3445939": "geocoded 19 km off the town; vetting refused it",  # Tupancireta, BR
+    "3455416": "municipality 51.5 x 55.7 km, capped at 40 x 40, 6.9 km off",  # Palmeira das Missoes, BR
+    "3466470": "municipality 18.2 x 30.2 km around a town of 11,000",  # Centenario do Sul, BR
+    "3467956": "municipality 22.3 x 22.1 km around a town of 30,000",  # Cambui, BR
+    "4106458": "city limits 18.7 x 16.3 km",  # Conway, AR
+    "4692883": "boundary 84.2 x 66.7 km, capped at 40 x 40",  # Galveston, TX
 }
 
 # Geocode-query overrides found by scripts/vet_manifest_geometry.py (the _vet
@@ -185,6 +220,65 @@ def manifest_row(geonameid, cities, admin, countries):
     )
 
 
+def fixed_grid_price(lat, lon):
+    """The scheduler's price for a FIXED_GRID_M square, as vetting prices a geometry."""
+    from scripts import register_frame as rf
+    from scripts.vet_manifest_geometry import price_geometry
+
+    geometry = rf.FrameGeometry(
+        geocode_query="",
+        center_lat=lat,
+        center_lon=lon,
+        geocoded_offset_km=0.0,
+        width_m=FIXED_GRID_M,
+        height_m=FIXED_GRID_M,
+        uncapped_width_m=FIXED_GRID_M,
+        uncapped_height_m=FIXED_GRID_M,
+        center_from_geonames=True,
+    )
+    price = price_geometry(geometry, 20)
+    return {
+        "gsv_points": price["gsv"],
+        "gsv_streets_samples": price["gsv_streets"],
+        "mapillary_z14_tiles": price["mapillary"],
+        "kartaview_requests": price["kartaview"],
+        "panoramax_z15_tiles": price["panoramax"],
+    }
+
+
+def fixed_grids_and_price(manifest_rows, vet_rows):
+    """(the fixed-grid records, the tranche's total price) -- see THE FIXED GRIDS."""
+    vet = {r["geonameid"]: r for r in vet_rows}
+    assert set(vet) == {r["geonameid"] for r in manifest_rows}, "vet CSV != manifest"
+    fixed, total = [], dict.fromkeys(PRICED, 0)
+    for row in manifest_rows:
+        gid = row["geonameid"]
+        if gid in FIXED_GRIDS:
+            lat, lon = float(row["lat"]), float(row["lon"])
+            price = fixed_grid_price(lat, lon)
+            v = vet[gid]
+            fixed.append(
+                {
+                    "geonameid": gid,
+                    "city": row["city"],
+                    "center_lat": lat,
+                    "center_lon": lon,
+                    "width_m": FIXED_GRID_M,
+                    "height_m": FIXED_GRID_M,
+                    "vetted_grid_m": [int(v["width_m"]), int(v["height_m"])]
+                    if v["width_m"]
+                    else None,
+                    "reason": FIXED_GRIDS[gid],
+                    "price": price,
+                }
+            )
+        else:
+            price = {k: int(vet[gid][k]) for k in PRICED}
+        for k in PRICED:
+            total[k] += price[k]
+    return fixed, total
+
+
 def record_row(arm, row, listed):
     """What the selection knew about one kept place, copied from the record."""
     keep = ("geonameid", "name", "cc", "user", "uploader_walked", "uploader_strict")
@@ -211,6 +305,7 @@ def parse_args(argv=None):
         "--metrics-out",
         default=os.path.join(EXP, "mapillary-discovery-round3_metrics.json"),
     )
+    p.add_argument("--vet", default=VET, help="the vetting pass's CSV")
     p.add_argument("--data-sources", default=DATA_SOURCES)
     return p.parse_args(argv)
 
@@ -239,11 +334,14 @@ def main(argv=None) -> int:
     listed = {r["geonameid"] for r in _read(TRANCHE3_RANKED)}
 
     us, intl = select(record)
+    manifest_rows = [manifest_row(r["geonameid"], cities, admin, countries) for r in us + intl]
     with open(args.manifest_out, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=_MANIFEST_HEADER)
         w.writeheader()
-        for row in us + intl:
-            w.writerow(manifest_row(row["geonameid"], cities, admin, countries))
+        w.writerows(manifest_rows)
+    fixed, total_price = fixed_grids_and_price(
+        [{k: str(v) for k, v in r.items()} for r in manifest_rows], _read(args.vet)
+    )
 
     hits, walked = out_of_sample_record()
     in_both = len({r["geonameid"] for r in us_ranked} & {r["geonameid"] for r in world_ranked})
@@ -282,6 +380,8 @@ def main(argv=None) -> int:
         "us_arm_uploaders": len({r["user"] for r in us}),
         "us_arm_with_an_uploader_record": sum(int(r["uploader_walked"]) > 0 for r in us),
         "intl_arm_with_an_uploader_record": sum(int(r["uploader_walked"]) > 0 for r in intl),
+        "fixed_grids": fixed,
+        "tranche_price": total_price,
         "rows": [record_row("us", r, listed) for r in us]
         + [record_row("intl", r, listed) for r in intl],
     }
