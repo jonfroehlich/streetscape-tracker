@@ -81,14 +81,14 @@ No prediction is made for the international arm: one uploader there has a record
 ### Vetting and the fixed grids
 
 `scripts/vet_manifest_geometry.py` geocoded every row on 2026-12-16 ([`_vet.csv`](mapillary-discovery-round3_vet.csv)).
-It refused one row, gave six a grid with a side over 15 km (no other row's side exceeds 14.6 km), and matched Atarasquillo to a village 6.0 km off whose grid does not contain the GeoNames point the score measured (every other vetted grid holds its point with more than 1.2 km to spare):
+It refused one row, gave six a grid with a side over 15 km (no other row's side exceeds 14.6 km), and matched Atarasquillo to a village 6.0 km off whose grid does not contain the GeoNames point the score measured (every other vetted grid holds its point with more than 1.2 km to spare, the six oversized ones with more than 5 km):
 
 | Place | Vetted | Reason |
 |---|---|---|
 | Galveston, TX | 40 × 40 km | boundary 84.2 × 66.7 km, capped |
 | Palmeira das Missoes, BR | 40 × 40 km | municipality 51.5 × 55.7 km, capped, 6.9 km off |
 | Anamizu, JP | 38.0 × 15.6 km | town area, 9.1 km off |
-| Atarasquillo, MX | 4.2 × 4.4 km | a village 6.0 km off; the scored point lies about 2.2 km outside the grid |
+| Atarasquillo, MX | 4.2 × 4.4 km | a village 6.0 km off; the scored point lies outside the grid on both axes (about 2.1 km south and east of its edges), about 3.0 km from the grid's nearest corner |
 | Centenario do Sul, BR | 18.2 × 30.2 km | municipality around a town of 11,000 |
 | Cambui, BR | 22.3 × 22.1 km | municipality around a town of 30,000 |
 | Conway, AR | 18.7 × 16.3 km | city limits |
@@ -130,16 +130,29 @@ python scripts/mapillary_discovery_collect.py fetch --out-dir $E/round3 --region
 python scripts/mapillary_discovery_collect.py fetch --out-dir $E/us --regions conus_scanada se_alaska anchorage_fairbanks hawaii --max-requests 100 --seed 503
 # read-only catalog export, run on production and captured locally
 python scripts/mapillary_discovery_collect.py catalog-snapshot --db data/streetscape_tracker.db --out /dev/stdout > $E/prod_snapshot_2026-12-16.csv
-python scripts/mapillary_discovery_score.py ...   # exact arguments: each metrics file's _about.generated_by (first without --creators)
+# cities500.txt is the GeoNames download of 2026-10-02, kept from #383's round
+# first score: numeric uploader ids, which the next step resolves (zero requests)
+python scripts/mapillary_discovery_score.py --raw-dir $E/round3 --places experiments/mapillary-discovery-383/cities500.txt --prod-snapshot $E/prod_snapshot_2026-12-16.csv --scan-date 2026-12-16 --out-dir $E/round3/score
+python scripts/mapillary_discovery_score.py --raw-dir $E/us --places experiments/mapillary-discovery-383/cities500.txt --prod-snapshot $E/prod_snapshot_2026-12-16.csv --scan-date 2026-12-16 --out-dir $E/us/score
+# network: Mapillary's graph API, writing each scan's creators.json
 python scripts/mapillary_discovery_collect.py resolve-creators --out-dir $E/round3 --max-requests 35 --ids-from $E/round3/score/places_ranked.csv:user:49
 python scripts/mapillary_discovery_collect.py resolve-creators --out-dir $E/us --max-requests 40 --ids-from $E/us/score/places_ranked.csv:user:95
+# second score, with usernames: these are the runs each metrics file's _about.generated_by names
+python scripts/mapillary_discovery_score.py --raw-dir $E/round3 --places experiments/mapillary-discovery-383/cities500.txt --prod-snapshot $E/prod_snapshot_2026-12-16.csv --scan-date 2026-12-16 --creators $E/round3/creators.json --out-dir $E/round3/score
+python scripts/mapillary_discovery_score.py --raw-dir $E/us --places experiments/mapillary-discovery-383/cities500.txt --prod-snapshot $E/prod_snapshot_2026-12-16.csv --scan-date 2026-12-16 --creators $E/us/creators.json --out-dir $E/us/score
+# the committed records are byte-identical copies of the second score's outputs
+cp $E/us/score/places_ranked.csv docs/experiments/mapillary-discovery-round3_us_ranked.csv
+cp $E/us/score/metrics.json docs/experiments/mapillary-discovery-round3_us_metrics.json
+cp $E/round3/score/places_ranked.csv docs/experiments/mapillary-discovery-round3_world_ranked.csv
+cp $E/round3/score/metrics.json docs/experiments/mapillary-discovery-round3_world_metrics.json
 cp $E/round3/score/validation.csv docs/experiments/mapillary-discovery-round3_world_validation.csv
 # vetting reads the manifest and the full build reads vetting, so the manifest comes first
 python scripts/build_mapillary_discovery_round3.py --first-pass
+# network: Nominatim, laptop only
 python scripts/vet_manifest_geometry.py --manifest mapillary_discovery_cities_round3.csv --max-center-km 10 --csv docs/experiments/mapillary-discovery-round3_vet.csv
 python scripts/build_mapillary_discovery_round3.py
 python scripts/panoramax_world_screen_collect.py --raw-dir $E/panoramax-world-2026-12-16 --execute
-python scripts/panoramax_world_screen_compare.py ...   # exact arguments: _panoramax_layer.json's generated_by
+python scripts/panoramax_world_screen_compare.py --before experiments/candidate-360-cities-2026-10-01 --after $E/panoramax-world-2026-12-16 --out docs/experiments/mapillary-discovery-round3_panoramax_layer.json
 ```
 
 Related: `mapillary-discovery-screen.md` (the instrument and tranches 1–3), `mapillary-europe-screen.md` (the first European tranche and its outcome), `panoramax-world-screen.md`.

@@ -755,8 +755,11 @@ def test_round3_regions_are_extra_and_priced_in_z6_tiles():
     (node,) = [
         n
         for n in tree.body
-        if isinstance(n, ast.Assign)
-        and [getattr(t, "id", None) for t in n.targets] == ["ROUND3_REGIONS"]
+        if (
+            isinstance(n, ast.Assign)
+            and [getattr(t, "id", None) for t in n.targets] == ["ROUND3_REGIONS"]
+        )
+        or (isinstance(n, ast.AnnAssign) and getattr(n.target, "id", None) == "ROUND3_REGIONS")
     ]
     assert isinstance(node.value, ast.Tuple)
     assert [e.value for e in node.value.elts] == sorted(expected)

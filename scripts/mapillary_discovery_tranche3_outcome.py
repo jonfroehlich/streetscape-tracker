@@ -171,7 +171,7 @@ def main(argv=None) -> int:
     spec = TRANCHES[args.tranche]
     with spec["manifest"].open(newline="") as f:
         rows = list(csv.DictReader(f))
-    metrics = json.loads(spec["metrics"].read_text())
+    metrics = json.loads(spec["metrics"].read_text(encoding="utf-8"))
     prediction = metrics[spec["prediction_key"]]
     predicted = predicted_rows(rows, metrics, spec["arm"])
     if len(predicted) != prediction["n"]:

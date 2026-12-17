@@ -7,6 +7,7 @@ records it was drawn from. Zero network.
 import csv
 import json
 import math
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -123,7 +124,7 @@ def test_advance_prediction_pools_the_two_out_of_sample_outcomes(metrics):
         "mapillary-discovery-screen_tranche3_outcome.json",
         "mapillary-europe-screen_tranche1_outcome.json",
     ):
-        o = json.loads((EXP / name).read_text())
+        o = json.loads((EXP / name).read_text(encoding="utf-8"))
         hits, walked = hits + o["strict_hits"], walked + o["walked"]
     assert (hits, walked) == (37, 45)
     rate = hits / walked
@@ -141,7 +142,12 @@ def test_advance_prediction_pools_the_two_out_of_sample_outcomes(metrics):
 
 
 def _point_margin_m(vet_row, manifest_row):
-    """How far inside the vetted grid the GeoNames point sits (negative: outside)."""
+    """
+    How far inside the vetted grid the GeoNames point sits, the nearer axis's
+    distance to its edge. Exact for a point inside; for a point outside only the
+    SIGN is used (negative), since a corner overhang's true distance is the
+    hypotenuse of both axes' overhangs, which ``_corner_overhang_km`` computes.
+    """
     south, north, west, east = frozen_rect_bounds(
         float(vet_row["center_lat"]),
         float(vet_row["center_lon"]),
@@ -152,6 +158,20 @@ def _point_margin_m(vet_row, manifest_row):
     m_lat = min(lat - south, north - lat) * 110_540.0
     m_lon = min(lon - west, east - lon) * 111_320.0 * math.cos(math.radians(lat))
     return min(m_lat, m_lon)
+
+
+def _corner_overhang_km(vet_row, manifest_row):
+    """How far outside the vetted grid the point sits, both axes combined."""
+    south, north, west, east = frozen_rect_bounds(
+        float(vet_row["center_lat"]),
+        float(vet_row["center_lon"]),
+        int(vet_row["width_m"]),
+        int(vet_row["height_m"]),
+    )
+    lat, lon = float(manifest_row["lat"]), float(manifest_row["lon"])
+    d_lat = max(south - lat, lat - north, 0.0) * 110.540
+    d_lon = max(west - lon, lon - east, 0.0) * 111.320 * math.cos(math.radians(lat))
+    return math.hypot(d_lat, d_lon)
 
 
 def test_fixed_grids_are_exactly_the_rows_vetting_failed_oversized_or_moved_off_the_point(
@@ -175,11 +195,18 @@ def test_fixed_grids_are_exactly_the_rows_vetting_failed_oversized_or_moved_off_
     assert off_point == {"3517284"}  # Atarasquillo: a village 6.0 km off, the point outside
     expect = refused | oversized | off_point
     assert set(gen.FIXED_GRIDS) == expect and len(expect) == 8
+    # outside on both axes, so about 3.0 km from the grid's nearest corner
+    assert round(_corner_overhang_km(vetted["3517284"], by_id["3517284"]), 1) == 3.0
+    assert "about 3.0 km from the grid's nearest corner" in WRITEUP.read_text(encoding="utf-8")
     kept = {g: v for g, v in vetted.items() if g not in expect}
     # the side rule has 405 m of room: the largest kept side is Rancho Cordova's
     assert max(max(int(v["width_m"]), int(v["height_m"])) for v in kept.values()) == 14_595
-    # and every kept grid holds its GeoNames point with at least 1.2 km to spare
-    assert min(_point_margin_m(v, by_id[g]) for g, v in kept.items()) > 1_200
+    # every other vetted grid, kept or oversized, holds its point with at least 1.2 km
+    # to spare, and the oversized ones with at least 5 km (Conway's 5.5 km is the least)
+    held = {g: v for g, v in vetted.items() if g not in refused | off_point}
+    assert len(held) == 23  # 17 kept + 6 oversized
+    assert min(_point_margin_m(v, by_id[g]) for g, v in held.items()) > 1_200
+    assert min(_point_margin_m(vetted[g], by_id[g]) for g in oversized) > 5_000
     for f in metrics["fixed_grids"]:
         row = by_id[f["geonameid"]]
         assert (f["center_lat"], f["center_lon"]) == (float(row["lat"]), float(row["lon"]))
@@ -232,6 +259,8 @@ def test_population_0_is_missing_and_never_counts_as_small():
     # the one population-0 place in the record (Gaziemir) would not have been selected anyway
     world = _read_csv(gen.WORLD_RANKED)
     assert [r["name"] for r in world if r["pop"] == "0"] == ["Gaziemir"]
+    # and the US scan's record holds none
+    assert [r["name"] for r in _read_csv(gen.US_RANKED) if r["pop"] == "0"] == []
 
 
 def test_main_writes_nothing_when_the_vet_record_does_not_match(tmp_path):
@@ -274,12 +303,17 @@ def test_manifest_row_passes_this_tranches_tables_through(monkeypatch):
 
 def test_world_validation_split_traces_to_the_committed_validation_rows(metrics):
     rows = _read_csv(EXP / "mapillary-discovery-round3_world_validation.csv")
-    world = json.loads((EXP / "mapillary-discovery-round3_world_metrics.json").read_text())
+    world = json.loads(
+        (EXP / "mapillary-discovery-round3_world_metrics.json").read_text(encoding="utf-8")
+    )
     split = metrics["world_scan_validation_by_country"]
     assert (
         sum(split.values()) == len(rows) == world["validation"]["catalog_cities_in_scanned_tiles"]
     )
     assert split["united-states"] == 222 and "japan" not in split
+    # recounted country by country from the rows, so a mis-split cannot hide in the totals
+    recount = Counter(r["city_id"].rsplit("--", 1)[-1] for r in rows)
+    assert split == dict(recount) and list(split) == sorted(recount, key=lambda c: (-recount[c], c))
     assert sum(r["strict"] == "True" for r in rows) == world["validation"]["strict_hits"]
     assert "222 of the new regions' 248 walked catalog cities are US cities" in WRITEUP.read_text(
         encoding="utf-8"

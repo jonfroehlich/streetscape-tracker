@@ -490,7 +490,9 @@ def test_the_default_tranche_is_still_tranche3_so_its_committed_command_reproduc
 
     from scripts import mapillary_discovery_tranche3_outcome as oc
 
-    t3 = json.loads((EXP / "mapillary-discovery-screen_tranche3_outcome.json").read_text())
+    t3 = json.loads(
+        (EXP / "mapillary-discovery-screen_tranche3_outcome.json").read_text(encoding="utf-8")
+    )
     assert "--tranche" not in t3["_about"]["generated_by"]
     walks = pd.DataFrame(
         [
@@ -509,7 +511,7 @@ def test_the_default_tranche_is_still_tranche3_so_its_committed_command_reproduc
     oc.main(
         ["--prod-snapshot", "x", "--snapshot-label", "x", "--walk-counts", "1", "--out", str(out)]
     )
-    got = json.loads(out.read_text())
+    got = json.loads(out.read_text(encoding="utf-8"))
     assert got["_about"]["tranche"] == "tranche3"
     assert (got["n"], got["strict_hits"], got["verdict"]) == (25, 20, "held")
     assert "outside_arm" not in got
@@ -526,6 +528,12 @@ def test_the_arm_split_refuses_a_duplicated_manifest_id_and_an_extra_metrics_row
     assert len(swapped) == len(metrics["rows"])
     with pytest.raises(SystemExit, match="twice"):
         oc.predicted_rows(swapped, metrics, "small")
+    # every id unique and the counts equal, but one manifest id is absent from the
+    # metrics: [A, B, D] against {A, B, C}, which only a set comparison refuses
+    renamed = [*manifest_rows[:-1], {**manifest_rows[-1], "geonameid": "0"}]
+    assert len(renamed) == len(metrics["rows"])
+    with pytest.raises(SystemExit, match=r"manifest ids absent from metrics: \['0'\]"):
+        oc.predicted_rows(renamed, metrics, "small")
     extra = {**metrics, "rows": [*metrics["rows"], {"geonameid": "0", "arm": "small"}]}
     with pytest.raises(SystemExit, match="disagree"):
         oc.predicted_rows(manifest_rows, extra, "small")
