@@ -384,26 +384,31 @@ zfs list -H -o name,mountpoint | grep makeabilitylab
 # zfs list -H -t snapshot -o name -s creation DATASET_FROM_ABOVE | tail -1
 ```
 
-If 2b or 2c failed and 2d has never run, clear the partial backups and re-paste the block (a 2d that refused for want of backups writes no start marker, so it does not block this; a log that exists but cannot be read stops it):
+If 2b or 2c failed and 2d has never run, clear the partial backups and re-paste the block (a 2d that refused for want of backups writes no start marker, so it does not block this).
+It clears only when it can see there is no log, or read one with no start marker: a `logs/` it cannot search, or a log (a dangling link included) it cannot read, stops it.
 
 ```bash
-L=/projects/makeabilitylab/streetscape-tracker/logs/rediff_394.log
-if test -e "$L"; then grep -q '^== rediff_394 start' "$L"; rc=$?; else rc=1; fi
+( set -euo pipefail
+D=/projects/makeabilitylab/streetscape-tracker/logs; L=$D/rediff_394.log; rc=0
+if ! { test -d "$D" && test -x "$D"; }; then rc=2
+elif test -e "$L" || test -L "$L"; then grep -q '^== rediff_394 start' "$L" || rc=$?
+else rc=1; fi
 case $rc in
   0) echo "STOP: 2d has run; keep the backups" ;;
   1) rm -v /projects/makeabilitylab/streetscape-tracker/backups/pre_rediff_394* ;;
   *) echo "STOP: cannot read $L; keep the backups" ;;
 esac
+)
 ```
 
 **Step 2d runs in the FOREGROUND inside `tmux new -s rediff394`** (or `screen`), so an ssh drop detaches it rather than killing it, and its exit status lands in the log.
-It refuses unless both backups exist and 2c wrote its `backups/pre_rediff_394.ok` sentinel (so a tar that failed partway is not taken for a backup), writes its start marker only once it proceeds and runs nothing if that write fails, and `-u` keeps the aggregate tail's stderr from splitting the summary line the gate matches:
+It refuses unless both backups and the pre-pass file list exist and 2c wrote its `backups/pre_rediff_394.ok` sentinel (so a tar that failed partway is not taken for a backup), writes its start marker only once it proceeds and runs nothing if that write fails, and `-u` keeps the aggregate tail's stderr from splitting the summary line the gate matches:
 
 ```bash
 # 2d. Apply to the catalog and the detail files, and rebuild the affected per-run JSONs.
 cd /projects/makeabilitylab/streetscape-tracker
 if test -s backups/pre_rediff_394.db && test -s backups/pre_rediff_394_files.tar.gz \
-    && test -e backups/pre_rediff_394.ok; then
+    && test -s backups/pre_rediff_394_files.txt && test -e backups/pre_rediff_394.ok; then
   echo "== rediff_394 start $(date -u '+%F %T') UTC" >> logs/rediff_394.log &&
   .venv-makelab2/bin/python -B -u scripts/recompute_run_diffs.py --data-dir "$PWD/data" --provider gsv \
       --execute --regenerate-json >> logs/rediff_394.log 2>&1
@@ -425,6 +430,7 @@ The script prints the detail files it REMOVED only at its very end, after the ag
 So any 2d that ended without printing that list (an aggregate-rebuild crash, a kill, an out-of-memory exit) loses it, and the web server keeps those files (below).
 Recover it with the block below, in a shell where `rediff_394_names` is defined: it lists each pre-pass name that `rediff_394_names` no longer finds AND that is gone from `data/`, so a stray the pass KEPT (its row repointed, its file still on disk) is never listed.
 Cross-check the list against the log's `KEPT, NOT DELETED:` lines before deleting anything on the web server; no kept name should appear in it.
+The list is relative to THIS host's pre-pass list, and the web server's copy can differ (a name may already be gone there, and a file only it holds was never in the list, so it is never recovered), so delete there with `rm -f` or another removal that tolerates a missing file.
 
 ```bash
 # Recover the list of detail files 2d removed. Prints nothing but a STOP line if any step fails.
