@@ -703,7 +703,7 @@ So this change reduces KartaView's volume and launch minutes; it is never to be 
 It applies the same fallthrough: a stamped dead checkpoint gets its launch-plan verdict (an age-wall refusal prints as the plan's label), and only one the plan would launch prints `HELD`, taking no preview slot.
 The preview can differ from the night in either direction: the night charges measured wall clock, and the preview charges a fresh pair's walk as a second crawl where the night collects it free from its grid's cache.
 A city passed over because the spent allowance holds every channel it is due on is counted on its own line, `left for a later night by the spent night allowance`, never in #444's `HELD on every channel passed over` count.
-A city passed over because the fallthrough held its only launching channel is counted where it would be had that channel been held outright (#487): on that line only when the allowance stood down every other channel too, on the unfinishable line when another channel was skipped as unfinishable, and otherwise on #444's.
+A city passed over because the fallthrough held all of its launching channels is counted where it would be had those channels been held outright (#487): on that line only when the allowance stood down every other channel too, on the unfinishable line when another channel was skipped as unfinishable, and otherwise on #444's.
 `scheduler status` names the setting; usage is per run and in memory, so it is on each night's `Done:` line only.
 
 **It is a soft bound.**

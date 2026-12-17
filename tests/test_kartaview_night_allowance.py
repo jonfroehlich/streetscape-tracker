@@ -1214,6 +1214,47 @@ def test_a_fell_held_city_also_held_by_a_rest_night_is_the_held_lines(
     assert "left for a later night by the spent night allowance" not in out
 
 
+def test_a_fell_held_city_whose_walk_the_allowance_held_at_the_gate_is_the_allowances(
+    conn, monkeypatch, tmp_path, capsys
+):
+    """Issue #487, item 3, the commonest fell-held case (PR #506 review 1):
+    the setup of the unfinishable-walk test, but Bend's walk is a cheap fresh
+    crawl (10 requests), so the spent allowance holds it at the gate. Its grid
+    is held at the fallthrough, and the only reason any of its channels was
+    held is the allowance, so it is counted on the allowance's line beside
+    Corvallis, never on #444's HELD line or the unfinishable one. Pins the
+    `all(r == HOLD_ALLOWANCE ...)` arm with a NON-EMPTY `held_reasons`.
+    Mutations: `elif not held_reasons:`, and an always-false `all(...)` (both
+    send Bend to the HELD line)."""
+    cfg = _cfg(tmp_path, 30, channels=KV_PAIR)
+    a, b, c = (_kv_only(conn, cfg, n, channels=KV_PAIR) for n in ("Albany", "Bend", "Corvallis"))
+    _aged(monkeypatch, {b: DEAD_AGE_S})
+    _cached(monkeypatch, set())
+    real = sched._channel_estimate
+    monkeypatch.setattr(
+        sched,
+        "_channel_estimate",
+        lambda cfg_, city, provider, conn_=None, **kw: (
+            {"kartaview": 45, "kartaview_streets": 10}[provider]
+            if provider in KV_PAIR
+            else real(cfg_, city, provider, conn_, **kw)
+        ),
+    )
+
+    rc, launches, _ = _night(monkeypatch, conn, cfg, dry_run=True)
+    out = capsys.readouterr().out
+    assert rc == 0 and launches == []
+    rows = _preview_rows(out, (a, b, c))
+    assert any("HELD (night allowance spent)" in ln and " kartaview " in ln for ln in rows[b]), out
+    assert any(
+        "HELD (night allowance spent)" in ln and " kartaview_streets " in ln for ln in rows[b]
+    ), out
+    assert c not in rows, out
+    assert "(2 due city(ies) left for a later night by the spent night allowance" in out
+    assert "HELD on every channel" not in out
+    assert "skipped as unfinishable" not in out
+
+
 def test_the_done_clause_carries_the_numbers_and_never_the_held_token(
     conn, monkeypatch, tmp_path, caplog
 ):
