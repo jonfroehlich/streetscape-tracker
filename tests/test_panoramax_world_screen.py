@@ -503,6 +503,16 @@ def test_compare_matches_hexes_by_id_and_tiles_by_xy():
     assert got["tiles"] == {"before_204": 0, "after_204": 1, "status_changed": ["1,2:200->204"]}
 
 
+def test_compare_sees_a_tile_present_in_only_one_pass():
+    """Both directions: a tile only the after pass asked is a change, not invisible."""
+    from scripts.panoramax_world_screen_compare import compare
+
+    got = compare({}, {}, {(1, 2): 200}, {(1, 2): 200, (5, 6): 204})
+    assert got["tiles"]["status_changed"] == ["5,6:None->204"]
+    got = compare({}, {}, {(1, 2): 200, (5, 6): 200}, {(1, 2): 200})
+    assert got["tiles"]["status_changed"] == ["5,6:200->None"]
+
+
 def test_committed_layer_comparison_is_self_consistent_and_quoted():
     exp = os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "experiments"

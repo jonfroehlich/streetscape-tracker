@@ -43,10 +43,11 @@ def load_tiles(raw_dir):
 def compare(before, after, tiles_before, tiles_after):
     """The comparison record (see the module docstring)."""
     lost = [before[h] for h in before if h not in after]
+    # over the union, so a tile only one pass asked shows as a change (None on the other side)
     flips = sorted(
-        f"{x},{y}:{tiles_before[(x, y)]}->{tiles_after.get((x, y))}"
-        for (x, y) in tiles_before
-        if tiles_before[(x, y)] != tiles_after.get((x, y))
+        f"{x},{y}:{tiles_before.get((x, y))}->{tiles_after.get((x, y))}"
+        for (x, y) in tiles_before.keys() | tiles_after.keys()
+        if tiles_before.get((x, y)) != tiles_after.get((x, y))
     )
     return {
         "hexes": {"before": len(before), "after": len(after)},
