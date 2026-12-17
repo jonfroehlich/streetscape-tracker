@@ -148,7 +148,7 @@ Two reading rules generalize: Kakao nodes are dated from `shot_date`, never from
 
 Issue #503 — a re-scan of the US frame (97 z6 tiles) and seven new regions (125: Japan, Mexico, New Zealand, south-east Australia, southern South America, Taiwan, Turkey), all requests 200, from a laptop: 128 uncatalogued places pass every rule, 93 in the US and 35 in ten other countries, and a 25-place tranche (15 US with an advance prediction, falsified below 10 strict hits; 10 international, exploratory) is drawn from them.
 Two things generalize.
-**(1) Vet before you price.** Municipal boundaries in rural Brazil and Japan, and a US city limit reaching across a bay, are many times the place a 3 km score saw; registered as vetted the tranche would cost 1,751 Mapillary tiles, and on 6 × 6 km squares around each scored point it costs 628.
+**(1) Vet before you price.** Municipal boundaries in rural Brazil and Japan, and a US city limit reaching across a bay, are many times the place a 3 km score saw; registered as vetted, the 24 rows vetting priced would cost 1,751 Mapillary tiles, while the tranche as registered costs 635: 8 rows on 6 × 6 km squares (132 tiles) and 17 on their vetted grids (503).
 **(2) Re-run a screen before trusting its old numbers.** The Panoramax world screen's layer lost 102,330 of 261,913 hexagons in eleven weeks, almost all sparse flat-only cells, while its 360° total grew 5.6%; nothing in the provider's documentation announced it.
 
 ### `mapillary-discovery-screen.md`

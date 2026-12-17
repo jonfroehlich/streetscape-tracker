@@ -56,15 +56,20 @@ Each kept row is joined to vendored GeoNames by geonameid (cities15000 plus
 THE FIXED GRIDS
 ---------------
 Vetting (``scripts/vet_manifest_geometry.py``, the committed ``_vet.csv``)
-refused one row (geocoded 19 km off) and gave six a grid with a side over
+refused one row (geocoded 19 km off), gave six a grid with a side over
 ``FIXED_SIDE_OVER_M`` -- rural municipalities and town areas, two of them at the
-40 km cap -- where no other row's side exceeds 14.6 km. Each is registered on a
+40 km cap -- where no other row's side exceeds 14.6 km, and matched one
+(Atarasquillo) to a village 6.0 km off whose grid does not contain the GeoNames
+point V4 was scored on. Every other vetted grid holds its point with more than
+1.2 km to spare. Each of the eight is registered on a
 ``FIXED_GRID_M`` square centred on its GeoNames point -- the largest disc V4
 scores (``best of 1/2/3 km``), so the grid measures what the score predicted --
 and the runbook stamps it with ``scripts/resize_city.py`` after the boundary
 audit, as the first European tranche's district rows were. The metrics carry
 each fixed grid, its vetted grid, the reason, and the scheduler's price for it;
-the tranche's total price is the vetted price of every other row plus those.
+the tranche's total price is the vetted price of every other row plus those
+(``price_breakdown`` gives both parts, and the vetted price of the rows vetting
+priced, which is every row but the refused one).
 
 No network. Reads committed files only, so re-running it reproduces the
 committed manifest and metrics byte for byte.
@@ -142,12 +147,15 @@ PRICED = (
     "panoramax_z15_tiles",
 )
 
-# The seven rows registered on a fixed grid. geonameid -> why the vetted grid is wrong.
+# The eight rows registered on a fixed grid: refused, a vetted side over
+# FIXED_SIDE_OVER_M, or a vetted grid that misses the GeoNames point (the test
+# re-derives the set from that rule). geonameid -> why the vetted grid is wrong.
 FIXED_GRIDS = {
     "1865312": "town area 38.0 x 15.6 km, geocoded 9.1 km off the town",  # Anamizu, JP
     "3445939": "geocoded 19 km off the town; vetting refused it",  # Tupancireta, BR
     "3455416": "municipality 51.5 x 55.7 km, capped at 40 x 40, 6.9 km off",  # Palmeira das Missoes, BR
     "3466470": "municipality 18.2 x 30.2 km around a town of 11,000",  # Centenario do Sul, BR
+    "3517284": "geocoded to a village 6.0 km off; its grid misses the scored point",  # Atarasquillo, MX
     "3467956": "municipality 22.3 x 22.1 km around a town of 30,000",  # Cambui, BR
     "4106458": "city limits 18.7 x 16.3 km",  # Conway, AR
     "4692883": "boundary 84.2 x 66.7 km, capped at 40 x 40",  # Galveston, TX
@@ -247,10 +255,25 @@ def fixed_grid_price(lat, lon):
 
 
 def fixed_grids_and_price(manifest_rows, vet_rows):
-    """(the fixed-grid records, the tranche's total price) -- see THE FIXED GRIDS."""
+    """
+    (the fixed-grid records, the tranche's total price, its breakdown) -- see
+    THE FIXED GRIDS. The breakdown sums the fixed squares, the rows that keep
+    their vetted grids, and every row vetting priced at its vetted grid.
+    """
     vet = {r["geonameid"]: r for r in vet_rows}
     assert set(vet) == {r["geonameid"] for r in manifest_rows}, "vet CSV != manifest"
     fixed, total = [], dict.fromkeys(PRICED, 0)
+    parts = {
+        "fixed_squares": {"rows": 0, **dict.fromkeys(PRICED, 0)},
+        "kept_vetted_grids": {"rows": 0, **dict.fromkeys(PRICED, 0)},
+        "all_vetted_grids_as_vetted": {"rows": 0, **dict.fromkeys(PRICED, 0)},
+    }
+
+    def add(part, price):
+        parts[part]["rows"] += 1
+        for k in PRICED:
+            parts[part][k] += price[k]
+
     for row in manifest_rows:
         gid = row["geonameid"]
         if gid in FIXED_GRIDS:
@@ -272,11 +295,15 @@ def fixed_grids_and_price(manifest_rows, vet_rows):
                     "price": price,
                 }
             )
+            add("fixed_squares", price)
         else:
             price = {k: int(vet[gid][k]) for k in PRICED}
+            add("kept_vetted_grids", price)
+        if vet[gid]["width_m"]:  # a refused row has no vetted price
+            add("all_vetted_grids_as_vetted", {k: int(vet[gid][k]) for k in PRICED})
         for k in PRICED:
             total[k] += price[k]
-    return fixed, total
+    return fixed, total, parts
 
 
 def record_row(arm, row, listed):
@@ -339,7 +366,7 @@ def main(argv=None) -> int:
         w = csv.DictWriter(f, fieldnames=_MANIFEST_HEADER)
         w.writeheader()
         w.writerows(manifest_rows)
-    fixed, total_price = fixed_grids_and_price(
+    fixed, total_price, price_parts = fixed_grids_and_price(
         [{k: str(v) for k, v in r.items()} for r in manifest_rows], _read(args.vet)
     )
 
@@ -382,6 +409,7 @@ def main(argv=None) -> int:
         "intl_arm_with_an_uploader_record": sum(int(r["uploader_walked"]) > 0 for r in intl),
         "fixed_grids": fixed,
         "tranche_price": total_price,
+        "price_breakdown": price_parts,
         "rows": [record_row("us", r, listed) for r in us]
         + [record_row("intl", r, listed) for r in intl],
     }

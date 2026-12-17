@@ -13,7 +13,7 @@ Instrument: the Mapillary discovery screen of [`mapillary-discovery-screen.md`](
 
 **The screen found 128 uncatalogued places that pass every rule: 93 in the US and 35 in ten other countries.**
 A 25-place tranche is drawn from them: 15 US places, which carry an advance prediction, and 10 international places, which are exploratory.
-Seven rows are registered on a fixed 6 × 6 km grid rather than their municipal boundary, which brings one collection of the tranche to **628 Mapillary z14 tiles** and 3,745,924 GSV grid points.
+Eight rows are registered on a fixed 6 × 6 km grid rather than their vetted geometry, which brings one collection of the tranche to **635 Mapillary z14 tiles** and 3,789,683 GSV grid points.
 Nothing is registered by this writeup: registration waits on the production Mapillary tile pool (#495), whose due backlog was growing on 2026-12-16.
 
 ## The question
@@ -78,13 +78,14 @@ No prediction is made for the international arm: no uploader there has a record,
 ### Vetting and the fixed grids
 
 `scripts/vet_manifest_geometry.py` geocoded every row on 2026-12-16 ([`_vet.csv`](mapillary-discovery-round3_vet.csv)).
-It refused one row and gave six a grid with a side over 15 km; no other row's side exceeds 14.6 km:
+It refused one row, gave six a grid with a side over 15 km (no other row's side exceeds 14.6 km), and matched Atarasquillo to a village 6.0 km off whose grid does not contain the GeoNames point the score measured (every other vetted grid holds its point with more than 1.2 km to spare):
 
 | Place | Vetted | Reason |
 |---|---|---|
 | Galveston, TX | 40 × 40 km | boundary 84.2 × 66.7 km, capped |
 | Palmeira das Missoes, BR | 40 × 40 km | municipality 51.5 × 55.7 km, capped, 6.9 km off |
 | Anamizu, JP | 38.0 × 15.6 km | town area, 9.1 km off |
+| Atarasquillo, MX | 4.2 × 4.4 km | a village 6.0 km off; the scored point lies about 2.2 km outside the grid |
 | Centenario do Sul, BR | 18.2 × 30.2 km | municipality around a town of 11,000 |
 | Cambui, BR | 22.3 × 22.1 km | municipality around a town of 30,000 |
 | Conway, AR | 18.7 × 16.3 km | city limits |
@@ -92,7 +93,8 @@ It refused one row and gave six a grid with a side over 15 km; no other row's si
 
 Each is registered on a 6 × 6 km square centred on its GeoNames point (`fixed_grids`): the largest disc V4 scores, so the grid measures what the score predicted.
 As with the first European tranche's district rows, the runbook stamps each with `scripts/resize_city.py` after the boundary audit.
-One collection of the whole tranche is then 628 Mapillary z14 tiles, 3,745,924 GSV grid points, 741,951 GSV walk samples (the area proxy), 2,057 Panoramax z15 tiles and 1,628 KartaView requests (`tranche_price`); as vetted it would have been 1,751 tiles and 15,980,690 points.
+One collection of the whole tranche is then 635 Mapillary z14 tiles, 3,789,683 GSV grid points, 750,592 GSV walk samples (the area proxy), 2,068 Panoramax z15 tiles and 1,652 KartaView requests (`tranche_price`): 132 tiles on the 8 squares and 503 on the 17 vetted grids kept (`price_breakdown`).
+As vetted, the 24 rows vetting priced would cost 1,751 tiles and 15,980,690 points; the refused row has no vetted price.
 
 ## Panoramax: the world re-screen
 

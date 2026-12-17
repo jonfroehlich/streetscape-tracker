@@ -15,6 +15,7 @@ from scripts import build_mapillary_discovery_round3 as gen
 from scripts.build_worldwide_frame import _MANIFEST_HEADER
 from scripts.register_frame import frame_identity
 from streetscape_metadata_tracker import db
+from streetscape_metadata_tracker.boundary_audit import frozen_rect_bounds
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = REPO_ROOT / "mapillary_discovery_cities_round3.csv"
@@ -139,27 +140,53 @@ def test_advance_prediction_pools_the_two_out_of_sample_outcomes(metrics):
     assert "falsified below 10" in WRITEUP.read_text(encoding="utf-8")
 
 
-def test_fixed_grids_are_exactly_the_rows_vetting_failed_or_oversized(
+def _point_margin_m(vet_row, manifest_row):
+    """How far inside the vetted grid the GeoNames point sits (negative: outside)."""
+    south, north, west, east = frozen_rect_bounds(
+        float(vet_row["center_lat"]),
+        float(vet_row["center_lon"]),
+        int(vet_row["width_m"]),
+        int(vet_row["height_m"]),
+    )
+    lat, lon = float(manifest_row["lat"]), float(manifest_row["lon"])
+    m_lat = min(lat - south, north - lat) * 110_540.0
+    m_lon = min(lon - west, east - lon) * 111_320.0 * math.cos(math.radians(lat))
+    return min(m_lat, m_lon)
+
+
+def test_fixed_grids_are_exactly_the_rows_vetting_failed_oversized_or_moved_off_the_point(
     manifest_rows, metrics, vetted
 ):
-    """Re-derived from the vetting record: failed, or a side over 15 km."""
+    """
+    Re-derived from the vetting record: refused, a side over 15 km, or a vetted
+    grid that does not contain the GeoNames point V4 was scored on.
+    """
     assert set(vetted) == set(EXPECTED_CITY_IDS)
-    expect = {
-        gid
-        for gid, v in vetted.items()
-        if not v["width_m"] or max(int(v["width_m"]), int(v["height_m"])) > gen.FIXED_SIDE_OVER_M
-    }
-    assert set(gen.FIXED_GRIDS) == expect and len(expect) == 7
-    # and the rule has room: no kept row's side is near the line
-    kept = [
-        max(int(v["width_m"]), int(v["height_m"])) for g, v in vetted.items() if g not in expect
-    ]
-    assert max(kept) < 15_000
     by_id = {r["geonameid"]: r for r in manifest_rows}
+    refused = {g for g, v in vetted.items() if not v["width_m"]}
+    oversized = {
+        g
+        for g, v in vetted.items()
+        if g not in refused and max(int(v["width_m"]), int(v["height_m"])) > gen.FIXED_SIDE_OVER_M
+    }
+    off_point = {
+        g for g, v in vetted.items() if g not in refused and _point_margin_m(v, by_id[g]) < 0
+    }
+    assert off_point == {"3517284"}  # Atarasquillo: a village 6.0 km off, the point outside
+    expect = refused | oversized | off_point
+    assert set(gen.FIXED_GRIDS) == expect and len(expect) == 8
+    kept = {g: v for g, v in vetted.items() if g not in expect}
+    # the side rule has 405 m of room: the largest kept side is Rancho Cordova's
+    assert max(max(int(v["width_m"]), int(v["height_m"])) for v in kept.values()) == 14_595
+    # and every kept grid holds its GeoNames point with at least 1.2 km to spare
+    assert min(_point_margin_m(v, by_id[g]) for g, v in kept.items()) > 1_200
     for f in metrics["fixed_grids"]:
         row = by_id[f["geonameid"]]
         assert (f["center_lat"], f["center_lon"]) == (float(row["lat"]), float(row["lon"]))
         assert (f["width_m"], f["height_m"]) == (6000, 6000)
+    assert [f["geonameid"] for f in metrics["fixed_grids"]] == [
+        r["geonameid"] for r in manifest_rows if r["geonameid"] in expect
+    ]
 
 
 def test_every_query_is_the_one_vetting_geocoded(manifest_rows, vetted):
@@ -173,9 +200,25 @@ def test_every_query_is_the_one_vetting_geocoded(manifest_rows, vetted):
 
 def test_tranche_price_is_the_vetted_price_with_the_fixed_grids_swapped_in(metrics, vetted):
     fixed = {f["geonameid"]: f["price"] for f in metrics["fixed_grids"]}
+    parts = metrics["price_breakdown"]
     for key in gen.PRICED:
         total = sum(fixed[g][key] if g in fixed else int(v[key]) for g, v in vetted.items())
         assert metrics["tranche_price"][key] == total, key
-    assert metrics["tranche_price"]["mapillary_z14_tiles"] == 628
+        # the total is its two parts, and the as-vetted figure leaves the refused row out
+        on_squares = sum(p[key] for p in fixed.values())
+        kept = sum(int(v[key]) for g, v in vetted.items() if g not in fixed)
+        assert (parts["fixed_squares"][key], parts["kept_vetted_grids"][key]) == (on_squares, kept)
+        as_vetted = sum(int(v[key]) for v in vetted.values() if v["width_m"])
+        assert parts["all_vetted_grids_as_vetted"][key] == as_vetted, key
+    assert [parts[k]["rows"] for k in parts] == [8, 17, 24]
+    assert metrics["tranche_price"]["mapillary_z14_tiles"] == 635
+    assert (
+        parts["fixed_squares"]["mapillary_z14_tiles"],
+        parts["kept_vetted_grids"]["mapillary_z14_tiles"],
+        parts["all_vetted_grids_as_vetted"]["mapillary_z14_tiles"],
+    ) == (132, 503, 1751)
     text = WRITEUP.read_text(encoding="utf-8")
-    assert "628 Mapillary z14 tiles" in text
+    assert "635 Mapillary z14 tiles" in text
+    assert "the 24 rows vetting priced would cost 1,751 tiles" in text
+    readme = (EXP / "README.md").read_text(encoding="utf-8")
+    assert "8 rows on 6 × 6 km squares (132 tiles) and 17 on their vetted grids (503)" in readme

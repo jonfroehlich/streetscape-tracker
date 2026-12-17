@@ -125,6 +125,26 @@
    }
   },
   {
+   "geonameid": "3517284",
+   "city": "Atarasquillo",
+   "center_lat": 19.32831,
+   "center_lon": -99.46899,
+   "width_m": 6000,
+   "height_m": 6000,
+   "vetted_grid_m": [
+    4202,
+    4427
+   ],
+   "reason": "geocoded to a village 6.0 km off; its grid misses the scored point",
+   "price": {
+    "gsv_points": 90601,
+    "gsv_streets_samples": 17880,
+    "mapillary_z14_tiles": 16,
+    "kartaview_requests": 45,
+    "panoramax_z15_tiles": 36
+   }
+  },
+  {
    "geonameid": "3445939",
    "city": "Tupancireta",
    "center_lat": -29.08056,
@@ -183,11 +203,37 @@
   }
  ],
  "tranche_price": {
-  "gsv_points": 3745924,
-  "gsv_streets_samples": 741951,
-  "mapillary_z14_tiles": 628,
-  "kartaview_requests": 1628,
-  "panoramax_z15_tiles": 2057
+  "gsv_points": 3789683,
+  "gsv_streets_samples": 750592,
+  "mapillary_z14_tiles": 635,
+  "kartaview_requests": 1652,
+  "panoramax_z15_tiles": 2068
+ },
+ "price_breakdown": {
+  "fixed_squares": {
+   "rows": 8,
+   "gsv_points": 724808,
+   "gsv_streets_samples": 143040,
+   "mapillary_z14_tiles": 132,
+   "kartaview_requests": 360,
+   "panoramax_z15_tiles": 366
+  },
+  "kept_vetted_grids": {
+   "rows": 17,
+   "gsv_points": 3064875,
+   "gsv_streets_samples": 607552,
+   "mapillary_z14_tiles": 503,
+   "kartaview_requests": 1292,
+   "panoramax_z15_tiles": 1702
+  },
+  "all_vetted_grids_as_vetted": {
+   "rows": 24,
+   "gsv_points": 15980690,
+   "gsv_streets_samples": 3170899,
+   "mapillary_z14_tiles": 1751,
+   "kartaview_requests": 6198,
+   "panoramax_z15_tiles": 6552
+  }
  },
  "rows": [
   {
