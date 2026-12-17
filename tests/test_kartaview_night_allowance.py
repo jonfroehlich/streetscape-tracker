@@ -1187,6 +1187,33 @@ def test_a_fell_held_city_with_an_unfinishable_walk_is_never_the_allowances(
     assert "(1 due city(ies) skipped as unfinishable under the per-city ceiling" in out
 
 
+def test_a_fell_held_city_also_held_by_a_rest_night_is_the_held_lines(
+    conn, monkeypatch, tmp_path, capsys
+):
+    """Issue #487, item 3, the other arm: a Mapillary rest night with a
+    20-minute KartaView allowance, which Albany's grid (30 requests) spends.
+    Bend's grid has a dead checkpoint that fits, so it is held at the
+    fallthrough, and its Mapillary pair is held by the rest night: held on
+    every channel, but not all by the allowance, so it is counted on #444's
+    HELD line beside Corvallis (fresh, allowance and rest), as a city held at
+    the gate on the same mix is. Mutation: `elif all(...)` -> `elif True:` in
+    the fell-held block (Bend counted as the allowance's)."""
+    cfg = _cfg(tmp_path, 20, mapillary=True, mapillary_rest=True)
+    a, b, c = (_kv_only(conn, cfg, n) for n in ("Albany", "Bend", "Corvallis"))
+    _aged(monkeypatch, {b: DEAD_AGE_S})
+    _cached(monkeypatch, set())
+    _kv_estimates(monkeypatch, {}, 30)
+
+    rc, launches, _ = _night(monkeypatch, conn, cfg, dry_run=True, today=WEDNESDAY)
+    out = capsys.readouterr().out
+    assert rc == 0 and launches == []
+    rows = _preview_rows(out, (a, b, c))
+    assert any("HELD (night allowance spent)" in ln and " kartaview " in ln for ln in rows[b]), out
+    assert c not in rows, out
+    assert "(2 due city(ies) HELD on every channel passed over" in out
+    assert "left for a later night by the spent night allowance" not in out
+
+
 def test_the_done_clause_carries_the_numbers_and_never_the_held_token(
     conn, monkeypatch, tmp_path, caplog
 ):
