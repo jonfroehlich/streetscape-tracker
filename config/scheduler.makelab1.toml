@@ -70,7 +70,8 @@ max_cities_per_day = 80    # cities/day (a city runs all enabled providers)
 # from 40: the derived quarter would grow with every step (20 at 80), a faster
 # opt-in widening nobody decided on. 10 keeps the rate #282 has been running at.
 #
-# 10 -> 20 on 2026-10-27 (#444, the stage after Stage 1), config only. Since
+# 10 -> 20 in #455 (#444, the stage after Stage 1), config only: merged
+# 2026-10-28, in effect from the 10-29 night at the earliest. Since
 # Stage 1 the Mapillary work that is DUE has migrated out of the gsv-ordered
 # slate: a rest night, a rolling-pool deferral or a block collects a city's
 # gsv half and leaves its Mapillary half due on mapillary and not on gsv --
