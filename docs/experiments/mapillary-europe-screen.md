@@ -188,6 +188,28 @@ At that rate 20 places give 16.0 expected strict hits, and "the US rate carries 
 Strict is the same bar as everywhere here: at least 50% of street-km covered by 360° imagery at a median age of at most two years.
 Four of the 20 already sit at a screen median age above 1.7 years (Rixensart, Boom, Kontich and Sint-Amandsberg), and both of tranche 3's age misses were places like that.
 
+### Outcome (2026-12-16): the prediction held, 17 of 20
+
+Every number here traces to [`mapillary-europe-screen_tranche1_outcome.json`](mapillary-europe-screen_tranche1_outcome.json) (`generated_by`: `scripts/mapillary_discovery_tranche3_outcome.py --tranche europe1`, over a read-only production snapshot labelled `makelab2-prod-87d7aed-2026-12-16`; #503).
+All 25 places were walked between 2026-12-02 and 2026-12-07, and each had exactly one Mapillary drive walk when the snapshot was taken, so its latest walk is its first (a count read on the catalog host and passed to the script).
+
+**17 of the 20 small places** met the strict bar, against a falsification line of fewer than 13 and an expectation of 16.0; 19 of the 20 reached 50% coverage.
+The three misses, by reason:
+
+- **Coverage under 50%** (`missed_on_coverage`): Leguevin (48.2% at 0.23 yr).
+- **Age over two years, coverage met** (`missed_on_age_only`): Kontich (83.6% at 2.37 yr) and Caselle Torinese (68.3% at 2.23 yr).
+
+Of the four places flagged above for a screen median age over 1.7 years, Kontich is the one that crossed two years by its walk; Rixensart, Boom and Sint-Amandsberg held.
+The uploader record did not predict: of the four small places whose uploader had 0 strict hits in the catalog, three were strict hits (Wilten, Sankt Johann in Tirol, Boom) and only Kontich missed, on age.
+
+**The large arm, which no prediction covers, scored 2 of 5** (`outside_arm`): Gomel (68.4% at 1.40 yr, on its resized grid) and Hoofddorp (52.0% at 0.26 yr) met the bar; Salzburg (39.0%), Heilbronn (29.1%) and Cologne (8.0%) missed on coverage.
+That is the 3 km-core caveat measured: a score read off a city's centre says little about a grid of 600–4,700 street-km (616 at Hoofddorp to 4,679 at Cologne).
+
+What this does and does not show:
+the US rate carried to small European places, on 20 places from 10 countries;
+like tranche 3 it says nothing about places below V4 0.7, since none was walked;
+and the large-city result argues against selecting big cities on this score until it is computed over the whole grid.
+
 ### Vetting
 
 `scripts/vet_manifest_geometry.py` geocoded every row on 2026-11-25 ([`_tranche1_vet.csv`](mapillary-europe-screen_tranche1_vet.csv), re-vetted rows in [`_tranche1_vet_retry.csv`](mapillary-europe-screen_tranche1_vet_retry.csv)).

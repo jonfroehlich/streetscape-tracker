@@ -144,6 +144,13 @@ The 2026-12-15 probe of Naver Street View and Kakao Road View, which are not cat
 Naver and Kakao each cover 97% of Cheongju's points and 100% of Seoul's within 50 m, against GSV's 11.3% (almost all third-party) and 97.7%, and their newest imagery is from 2024–2026 where GSV's Seoul imagery is 98.6% from 2018 or older; Naver keeps a median of 22 capture dates per Seoul point, Kakao 2.
 Two reading rules generalize: Kakao nodes are dated from `shot_date`, never from the `img_path` stamp `streetlevel` reads (UTC, and on old nodes not a date at all), and a GSV walk's third-party dates need the plausibility mask (Seoul's carries 1482 and 1970).
 
+### `mapillary-discovery-round3.md`
+
+Issue #503 — a re-scan of the US frame (97 z6 tiles) and seven new regions (125: Japan, Mexico, New Zealand, south-east Australia, southern South America, Taiwan, Turkey), all requests 200, from a laptop: 128 uncatalogued places pass every rule, 93 in the US and 35 in ten other countries, and a 25-place tranche (15 US with an advance prediction, falsified below 10 strict hits; 10 international, exploratory) is drawn from them.
+Two things generalize.
+**(1) Vet before you price.** Municipal boundaries in rural Brazil and Japan, and a US city limit reaching across a bay, are many times the place a 3 km score saw; registered as vetted, the 24 rows vetting priced would cost 1,751 Mapillary tiles, while the tranche as registered costs 635: 8 rows on 6 × 6 km squares (132 tiles) and 17 on their vetted grids (503).
+**(2) Re-run a screen before trusting its old numbers.** The Panoramax world screen's layer lost 102,330 of 261,913 hexagons in eleven weeks, almost all sparse flat-only cells, while its 360° total grew 5.6%; nothing in the provider's documentation announced it.
+
 ### `mapillary-discovery-screen.md`
 
 Issue #383 — finding fresh, systematic 360° Mapillary capture OUTSIDE the catalog, since road walks can only evaluate cities already in it.
