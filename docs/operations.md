@@ -362,8 +362,9 @@ done
 ps -eo pid=,args= | awk '/streetscape_metadata_tracker[.]scheduler/ && /run-due/ {print; f=1} END {exit f}' \
   || { echo "STOP: a run-due is in flight (above); wait, then re-paste"; exit 1; }
 # 2b. Back up the catalog; refuses to overwrite an earlier pre-pass copy.
-declare -F rediff_394_names >/dev/null || { echo "STOP: define rediff_394_names first"; exit 1; }
+typeset -f rediff_394_names >/dev/null || { echo "STOP: define rediff_394_names first"; exit 1; }
 test ! -e backups/pre_rediff_394.db || { echo "STOP: backups/pre_rediff_394.db exists"; exit 1; }
+test ! -e backups/pre_rediff_394.ok || { echo "STOP: backups/pre_rediff_394.ok exists"; exit 1; }
 test -s data/streetscape_tracker.db || { echo "STOP: no catalog here; wrong directory?"; exit 1; }
 sqlite3 data/streetscape_tracker.db ".backup backups/pre_rediff_394.db"
 test -s backups/pre_rediff_394.db || { echo "STOP: the catalog backup is empty"; exit 1; }
@@ -373,6 +374,9 @@ test ! -e backups/pre_rediff_394_files.tar.gz || { echo "STOP: backups/pre_redif
 rediff_394_names > backups/pre_rediff_394_files.txt
 test -s backups/pre_rediff_394_files.txt || { echo "STOP: the file list is empty"; exit 1; }
 tar -czf backups/pre_rediff_394_files.tar.gz -C data -T backups/pre_rediff_394_files.txt
+# The sentinel 2d checks: written only after every line above succeeded, since a tar that could not
+# read a listed file (or ran out of disk) still leaves a non-empty archive behind.
+touch backups/pre_rediff_394.ok
 echo "backups OK"
 )
 # Then record the newest snapshot: find the dataset holding the checkout, and list its snapshots.
@@ -380,16 +384,32 @@ zfs list -H -o name,mountpoint | grep makeabilitylab
 # zfs list -H -t snapshot -o name -s creation DATASET_FROM_ABOVE | tail -1
 ```
 
-If 2b or 2c failed and 2d has never run, clear the partial backups and re-paste the block: `grep -qs '^== rediff_394 start' logs/rediff_394.log || rm -v backups/pre_rediff_394*`.
+If 2b or 2c failed and 2d has never run, clear the partial backups and re-paste the block (a 2d that refused for want of backups writes no start marker, so it does not block this).
+It clears only when it can see there is no log, or read one with no start marker: a `logs/` it cannot search, or a log (a dangling link included) it cannot read, stops it.
+
+```bash
+( set -euo pipefail
+D=/projects/makeabilitylab/streetscape-tracker/logs; L=$D/rediff_394.log; rc=0
+if ! { test -d "$D" && test -x "$D"; }; then rc=2
+elif test -e "$L" || test -L "$L"; then grep -q '^== rediff_394 start' "$L" || rc=$?
+else rc=1; fi
+case $rc in
+  0) echo "STOP: 2d has run; keep the backups" ;;
+  1) rm -v /projects/makeabilitylab/streetscape-tracker/backups/pre_rediff_394* ;;
+  *) echo "STOP: cannot read $L; keep the backups" ;;
+esac
+)
+```
 
 **Step 2d runs in the FOREGROUND inside `tmux new -s rediff394`** (or `screen`), so an ssh drop detaches it rather than killing it, and its exit status lands in the log.
-It refuses without both backups, and `-u` keeps the aggregate tail's stderr from splitting the summary line the gate matches:
+It refuses unless both backups and the pre-pass file list exist and 2c wrote its `backups/pre_rediff_394.ok` sentinel (so a tar that failed partway is not taken for a backup), writes its start marker only once it proceeds and runs nothing if that write fails, and `-u` keeps the aggregate tail's stderr from splitting the summary line the gate matches:
 
 ```bash
 # 2d. Apply to the catalog and the detail files, and rebuild the affected per-run JSONs.
 cd /projects/makeabilitylab/streetscape-tracker
-echo "== rediff_394 start $(date -u '+%F %T') UTC" >> logs/rediff_394.log
-if test -s backups/pre_rediff_394.db && test -s backups/pre_rediff_394_files.tar.gz; then
+if test -s backups/pre_rediff_394.db && test -s backups/pre_rediff_394_files.tar.gz \
+    && test -s backups/pre_rediff_394_files.txt && test -e backups/pre_rediff_394.ok; then
+  echo "== rediff_394 start $(date -u '+%F %T') UTC" >> logs/rediff_394.log &&
   .venv-makelab2/bin/python -B -u scripts/recompute_run_diffs.py --data-dir "$PWD/data" --provider gsv \
       --execute --regenerate-json >> logs/rediff_394.log 2>&1
 else
@@ -405,6 +425,24 @@ Exit 1 with neither line, and a traceback after the summary, is a crash in the a
 A row that fails on every re-run can never pass the gate; the operator may accept it as failed and run steps 3 and 4 by hand.
 Exit 64 is a refusal that changed nothing (the catalog's schema, an unknown `--city`, or a `run-due` in flight).
 **Resuming a pass 2d has started re-runs 2d only**: never re-paste 2a–2c, whose guards refuse anyway, because the backups must stay the PRE-pass state.
+
+The script prints the detail files it REMOVED only at its very end, after the aggregate rebuild, and a re-run removes nothing it already removed.
+So any 2d that ended without printing that list (an aggregate-rebuild crash, a kill, an out-of-memory exit) loses it, and the web server keeps those files (below).
+Recover it with the block below, in a shell where `rediff_394_names` is defined: it lists each pre-pass name that `rediff_394_names` no longer finds AND that is gone from `data/`, so a stray the pass KEPT (its row repointed, its file still on disk) is never listed.
+Cross-check the list against the log's `KEPT, NOT DELETED:` lines before deleting anything on the web server; no kept name should appear in it.
+The list is relative to THIS host's pre-pass list, and the web server's copy can differ (a name may already be gone there, and a file only it holds was never in the list, so it is never recovered), so delete there with `rm -f` or another removal that tolerates a missing file.
+
+```bash
+# Recover the list of detail files 2d removed. Prints nothing but a STOP line if any step fails.
+( set -euo pipefail
+cd /projects/makeabilitylab/streetscape-tracker
+typeset -f rediff_394_names >/dev/null || { echo "STOP: define rediff_394_names first"; exit 1; }
+removed=$(rediff_394_names | LC_ALL=C comm -23 backups/pre_rediff_394_files.txt - \
+  | while IFS= read -r n; do test -e "data/$n" || echo "$n"; done) \
+  || { echo "STOP: the list failed; nothing printed is trustworthy"; exit 1; }
+printf '%s\n' "${removed:-(none removed)}"
+)
+```
 
 ```bash
 ( set -euo pipefail
@@ -443,7 +481,7 @@ cd /projects/makeabilitylab/streetscape-tracker && .venv-makelab2/bin/python -m 
 The dry run and step 2d each load two GSV CSVs per diff row over every series, so budget hours rather than minutes for EACH; drive them into a file, never a pipe.
 Run no hand collect, `assess-city` or `import-bundle` from step 2a to step 4.
 The timer is disabled whatever the estimate says: the script checks for an in-flight `run-due` only when it starts (`--execute` is refused then), and the nightly batch never checks for this script, so a pass still running at 02:00 would race a night that catalogs new runs and diffs beside a half re-diffed series.
-The publish never passes rsync `--delete`, so a detail file the pass REMOVES stays on the web server until removed there; the pass lists those names.
+The publish never passes rsync `--delete`, so a detail file the pass REMOVES stays on the web server until removed there; the pass lists those names, and when 2d ended without printing them, the recovery block after step 2d lists them.
 
 **Rollback is valid only until step 4 re-enables a timer.**
 Once any night or hand run has written the catalog, roll FORWARD (fix the cause, re-run 2d), never restore `pre_rediff_394.db`: it would silently drop every run, diff, walk and `schedule_state` change since.
@@ -456,10 +494,16 @@ With both timers still disabled:
    They are exactly the names `rediff_394_names` finds now that the pre-pass list lacks (the pass adds no row, so the restored catalog names the same candidates):
 
    ```bash
-   # 4i. List them, and read the list before 4ii.
+   # 4i. List them, and read the list before 4ii. Without the function an empty list would read as "the pass created nothing".
+   ( set -euo pipefail
    cd /projects/makeabilitylab/streetscape-tracker
-   rediff_394_names | LC_ALL=C comm -13 backups/pre_rediff_394_files.txt - > backups/rediff_394_created.txt
+   rm -f backups/rediff_394_created.txt backups/rediff_394_created.txt.tmp   # never leave a stale list for 4ii
+   typeset -f rediff_394_names >/dev/null || { echo "STOP: define rediff_394_names first"; exit 1; }
+   rediff_394_names | LC_ALL=C comm -13 backups/pre_rediff_394_files.txt - > backups/rediff_394_created.txt.tmp \
+     || { echo "STOP: the list failed"; rm -f backups/rediff_394_created.txt.tmp; exit 1; }
+   mv backups/rediff_394_created.txt.tmp backups/rediff_394_created.txt
    cat backups/rediff_394_created.txt
+   )
    ```
 
    ```bash
