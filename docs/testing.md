@@ -1432,6 +1432,11 @@ Each docstring names the one-line mutation that turns it red; all were run red b
   - `test_the_dry_run_and_the_night_hold_the_same_cities`: one slate previewed and then run, at a pace that makes the preview's charges the night's; the held, priced and age-wall cities agree.
   - `test_a_held_dead_checkpoint_never_logs_that_it_is_launching_capped` (added in #481's review; spent and unspent arms): a dead checkpoint the age-wall arm lets through and the plan would launch capped, then held by the spent allowance, logs only `left for a later night`, never the plan's `launching capped` line.
     The unspent arm asserts the capped line IS logged, so the spent arm cannot pass on a message that never exists; killed by dropping `and not allowance_fallthrough` from the plan-message log.
+- Issue #487 (follow-ups from #481's review) added four dry-run tests (the fourth in PR #506's review) and changed the `Done:` clause's golden strings to say `live checkpoint`.
+  - `test_a_fell_held_city_gives_its_preview_slot_to_the_next_city`: a city cap of 4 binds just after a city held at the fallthrough, and the city behind it (a cached census, exempt) is previewed and launched by the night; killed by dropping the fell-held block's `previewed -= 1`, which no test caught before.
+  - `test_a_fell_held_city_with_an_unfinishable_walk_is_never_the_allowances`: a city whose grid is held at the fallthrough and whose walk is skipped as unfinishable is counted on the unfinishable line, not the allowance's; killed by counting every fell-held city under `passed_over_allowance` again.
+  - `test_a_fell_held_city_also_held_by_a_rest_night_is_the_held_lines`: the same city with its other channels held by a Mapillary rest night is counted on #444's HELD line, as a city held at the gate on that mix is; killed by counting it as the allowance's whatever the other holds.
+  - `test_a_fell_held_city_whose_walk_the_allowance_held_at_the_gate_is_the_allowances`: a city whose grid is held at the fallthrough and whose walk the spent allowance holds at the gate is counted on the allowance's line, the arm's one case with a non-empty `held_reasons`; killed by `elif not held_reasons:` and by an always-false `all(...)`.
 
 ## The Mapillary night report (issue #444)
 
