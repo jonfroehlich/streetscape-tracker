@@ -1356,7 +1356,27 @@ def prune_census_cache(max_age_s: float = CENSUS_REUSE_MAX_AGE_S) -> int:
     return removed
 
 
-# TEMPORARY (#508, commit 1 of 3): the scheduler still reads this until the
-# next commit replaces its age wall with the progress and superseded holds.
-# No loader or cache reads it any more.
-CHECKPOINT_MAX_AGE_S = 7 * 24 * 3600
+def orphaned_checkpoint_lines(city_ids) -> list[str]:
+    """
+    One WARNING line per checkpoint a geometry change to ``city_ids`` would orphan.
+
+    The three geometry scripts print these before they write (issue #508):
+    the next crawl derives its checkpoint path from the NEW bbox and never
+    reads the old store, and since #508 nothing ages it away, so an operator
+    must delete it -- or knowingly keep it -- by name. Empty when no city has
+    a checkpoint on this host.
+
+    Example::
+
+        for line in orphaned_checkpoint_lines(["seattle--wa"]):
+            print(line)
+    """
+    lines = []
+    for city_id in city_ids:
+        for path in checkpoints_for_city(city_id):
+            lines.append(
+                f"WARNING: {city_id}: a geometry change orphans the checkpoint {path} "
+                f"(the next crawl starts fresh on the new bbox and never reads it; "
+                f"nothing deletes it for age since #508, so remove it by hand)."
+            )
+    return lines

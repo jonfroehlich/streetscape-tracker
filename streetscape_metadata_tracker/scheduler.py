@@ -71,9 +71,9 @@ from .alerting import AlertConfig, send_alert, should_alert
 from .checkpointing import (
     CENSUS_PROVIDERS,
     CENSUS_REUSE_MAX_AGE_S,
-    CHECKPOINT_MAX_AGE_S,
     census_cache_probe,
     checkpoint_path_for,
+    checkpoints_for_city,
     frozen_bbox,
     prune_census_cache,
     sweep_progress,
@@ -577,35 +577,15 @@ def _host_holds(
 def _allowance_checkpoint(cfg: "SchedulerConfig", city: db.CityRow, channel: str) -> bool:
     """Does ``channel`` have a checkpoint tonight's launch would RESUME? (issue #464)
 
-    :func:`_sweep_checkpoint_progress`, less one aged past
-    ``CHECKPOINT_MAX_AGE_S`` or carrying no first-commit stamp (a KartaView v1
-    store, #272): the child discards either and crawls fresh, so it is neither
-    exempt from a spent allowance nor charged as paid. The CHARGE class and
-    the hold's exemption (:func:`_paid_for_on_host`) both read this (issue
-    #477), so a city is exempt exactly when its launch would resume.
+    :func:`_sweep_checkpoint_progress`, less one carrying no first-commit stamp
+    (a KartaView v1 store, #272), which the child discards on format and
+    crawls fresh. Since #508 no checkpoint is discarded for its age, so every
+    STAMPED one is live, however old. The CHARGE class and the hold's
+    exemption (:func:`_paid_for_on_host`) both read this (issue #477), so a
+    city is exempt exactly when its launch would resume.
     """
     progress = _sweep_checkpoint_progress(cfg, city, channel)
-    age_s = None if progress is None else progress.get("age_s")
-    return age_s is not None and age_s < CHECKPOINT_MAX_AGE_S
-
-
-def _stamped_dead_checkpoint(cfg: "SchedulerConfig", city: db.CityRow, channel: str) -> bool:
-    """Does ``channel`` have a readable, STAMPED checkpoint that is NOT live? (issue #477)
-
-    Stamped: it carries a first-commit stamp, so the launch plan's age-wall
-    arm can judge it (the arm skips a store with no stamp). Not live: not
-    :func:`_allowance_checkpoint`, so the child would discard it. Such a
-    channel is held as the fresh crawl it is when the allowance is spent, but
-    only after the age-wall arm has had its say: the held branch of
-    ``_run_city_channels`` lets it fall through (``allowance_fallthrough``),
-    so a checkpoint the arm refuses still records the failure that feeds the
-    alert and the quarantine (#468 review round 3, finding 1). Written as
-    "stamped and not live", never as a second age threshold, so it cannot
-    drift from the exemption's own predicate.
-    """
-    progress = _sweep_checkpoint_progress(cfg, city, channel)
-    stamped = progress is not None and progress.get("age_s") is not None
-    return stamped and not _allowance_checkpoint(cfg, city, channel)
+    return progress is not None and progress.get("age_s") is not None
 
 
 def _paid_for_on_host(
@@ -614,20 +594,16 @@ def _paid_for_on_host(
     """Is ``city`` exempt from a spent allowance on ``host`` tonight? (issue #464)
 
     True when any of ``channels`` touching ``host`` has a LIVE checkpoint
-    (:func:`_allowance_checkpoint`: stamped and younger than
-    ``CHECKPOINT_MAX_AGE_S``) or a cached census (a walk that collects for 0
-    requests, #290). Judged per city and host, never per channel, so a city's
-    two KartaView channels are always held or exempted together.
+    (:func:`_allowance_checkpoint`: any stamped one, #508) or a cached census
+    (a walk that collects for 0 requests, #290). Judged per city and host,
+    never per channel, so a city's two KartaView channels are always held or
+    exempted together.
 
-    A live checkpoint 6 to 7 days old is exempt and reaches
-    :func:`_sweep_launch_plan`'s age-wall arm, which refuses it with a
-    recorded failure or lets it resume as paid. A DEAD checkpoint (past
-    ``CHECKPOINT_MAX_AGE_S``, or with no first-commit stamp) is not exempt
-    (issue #477): the child would crawl from zero, so it is held as the fresh
-    crawl it is. One that is stamped still reaches the age-wall arm first,
-    through the held branch's fallthrough (:func:`_stamped_dead_checkpoint`),
-    so a refusal there is still recorded (#468 review round 3, finding 1);
-    one with no stamp is held outright, since the arm cannot judge it.
+    An UNSTAMPED checkpoint is not exempt (issue #477): the child would crawl
+    from zero, so it is held as the fresh crawl it is. Until #508 a checkpoint
+    past the 7-day wall was "dead" in the same way and reached the age-wall
+    arm through a fallthrough; with the wall retired, every stamped checkpoint
+    is paid-for work.
     """
     window_s = _census_reuse_window_s(cfg)
     for channel in channels:
@@ -646,10 +622,9 @@ def _city_holds(
     """The holds in force for ONE city, and the hosts it is exempt on (issue #464).
 
     ``holds.current()``, less a spent night allowance on a host where the
-    city is paid-for work (:func:`_paid_for_on_host`): a live checkpoint must
-    be resumed on consecutive nights or it ages out at the 7-day wall as a
-    recorded failure, a live one near the wall is the age-wall arm's to judge,
-    and a cached census costs no requests at all. THE ONE
+    city is paid-for work (:func:`_paid_for_on_host`): a live checkpoint is
+    collection already paid for, and holding it would only lengthen its
+    observation window (#508), and a cached census costs no requests at all. THE ONE
     reading the launch gate, the dry run and the fill all take, so none of
     them can disagree about which city is held.
 
@@ -3014,7 +2989,7 @@ _MIN_RADIUS_SWEEP_LAUNCH_REQUESTS = len(RADIUS_LADDER_M) * (
 # on one tile against a CDN that 404s transiently (the Chicago tile that failed
 # every retry and served 2.1M features the next day). A cap under that can
 # therefore spend its whole self on one tile, commit nothing, and still cost a
-# night and a day of the checkpoint's seven -- which is exactly the "clearing
+# night (and, since #508, a stalled pause toward the crawl's hold) -- which is exactly the "clearing
 # calibration with nothing left to sweep" case the `+1` above is written
 # against, arriving by a different route.
 #
@@ -3088,8 +3063,11 @@ class _CrawlPricing:
 # The ceiling bounds the TIMEOUT a launch is sized against, so the request cap
 # and the child's own clock stop (`--kartaview-max-seconds`) shrink with it:
 # a city bigger than one ceiling checkpoints, exits 83 (amnestied) and resumes
-# the next night. Nothing is lost but calendar time, which the 7-day
-# CHECKPOINT_MAX_AGE_S wall bounds -- an open decision for Jon in PR #456.
+# the next night. Nothing is lost but calendar time: since #508 no checkpoint
+# is discarded for its age, so a crawl bigger than one launch resumes until it
+# completes, however many nights that takes. A stalled one (three pauses with
+# no new unit) gets a doubled, then quadrupled ceiling before it is held; see
+# `_STALL_CEILING_FACTOR_MAX`.
 #
 # 60 minutes is the smallest round value above what funds the radius sweep's
 # launch floor at the anonymous pace: (34 requests / (1.5/min x 0.5)) + the
@@ -3210,12 +3188,13 @@ def _crawl_city_ceiling_floor_s(channel: str, pc: ProviderConfig | None) -> int:
 
 
 class CeilingWindow(NamedTuple):
-    """What a crawl held to its per-city ceiling can spend before the age wall.
+    """What a crawl held to its per-city ceiling can spend in one collection cadence.
 
     ``per_night`` is the request cap ONE launch at the ceiling affords and
-    ``nights`` how many launches a checkpoint gets before the age wall refuses
-    it; ``total`` is their product, the most a fresh crawl can spend before
-    ``CHECKPOINT_MAX_AGE_S`` discards it (#456 review).
+    ``nights`` the launches one cadence (``cycle_days - grace_days``) holds;
+    ``total`` is their product (issue #508). Until #508 ``nights`` was the six
+    launches before the 7-day checkpoint wall, and the total 222 at prod's
+    defaults; it is now 83 nights and 3,071 requests.
     """
 
     ceiling_s: int
@@ -3227,19 +3206,22 @@ class CeilingWindow(NamedTuple):
         return self.per_night * self.nights
 
 
-def _ceiling_window(channel: str, pc: ProviderConfig | None) -> CeilingWindow | None:
+def _ceiling_window(
+    cfg: "SchedulerConfig", channel: str, pc: ProviderConfig | None
+) -> CeilingWindow | None:
     """
     The requests a FRESH crawl of ``channel`` can spend under its per-city
-    ceiling before the checkpoint wall discards it, or None when the channel
-    has no ceiling or its pace makes the figure unknowable (#456 review).
+    ceiling in one collection cadence, or None when the channel has no
+    ceiling or its pace makes the figure unknowable (#456 review, #508).
 
-    The wall fires at ``CHECKPOINT_MAX_AGE_S - _CHECKPOINT_AGE_WALL_MARGIN_S``
-    of age, so a checkpoint committed on night 1 is resumed on nights 2 to 6
-    and refused on night 7: six launches at the 7-day wall. Example (KartaView
-    at the anonymous 1.5/min)::
+    The cadence is ``cycle_days - grace_days`` nights: a crawl that needs more
+    than that at one ceiling a night would still be paused when its pair fell
+    due again, holding a reserved opt-in slot for a whole cycle. Until #508
+    the bar was the six launches before the 7-day checkpoint wall. Example
+    (KartaView at the anonymous 1.5/min, a 90-day cycle with 7 days' grace)::
 
-        _ceiling_window("kartaview", None)   # CeilingWindow(3600, 37, 6): total 222
-        _ceiling_window("mapillary", None)   # None -- a tile census has no ceiling
+        _ceiling_window(cfg, "kartaview", None)   # CeilingWindow(3600, 37, 83): total 3,071
+        _ceiling_window(cfg, "mapillary", None)   # None -- a tile census has no ceiling
     """
     ceiling_s = _crawl_city_ceiling_s(channel, pc)
     if ceiling_s is None:
@@ -3247,12 +3229,17 @@ def _ceiling_window(channel: str, pc: ProviderConfig | None) -> CeilingWindow | 
     per_night = _sweep_requests_within_timeout(ceiling_s, channel, pc)
     if per_night is None:
         return None
-    nights = int((CHECKPOINT_MAX_AGE_S - _CHECKPOINT_AGE_WALL_MARGIN_S) // 86400)
+    nights = cfg.cycle_days - cfg.grace_days
     return CeilingWindow(ceiling_s, per_night, max(1, nights))
 
 
 def _fresh_crawl_unfinishable(
-    channel: str, pc: ProviderConfig | None, *, est: int, has_checkpoint: bool
+    cfg: "SchedulerConfig",
+    channel: str,
+    pc: ProviderConfig | None,
+    *,
+    est: int,
+    has_checkpoint: bool,
 ) -> CeilingWindow | None:
     """
     The ceiling window a FRESH crawl of ``est`` requests cannot finish inside,
@@ -3263,12 +3250,12 @@ def _fresh_crawl_unfinishable(
     slate must agree about which cities are skipped, or a city the slate
     reserves a slot for is skipped at launch and holds that slot every night
     (the exact starvation the exclusion exists to prevent). A crawl with a
-    live checkpoint is paid-for work and is never unfinishable here: the age
-    wall arm judges it, with the progress it has actually made.
+    checkpoint is paid-for work and is never unfinishable here: it resumes
+    until it completes, and only the crawl holds (#508) can stop it.
     """
     if est <= 0 or has_checkpoint or not is_resumable_channel(channel):
         return None
-    window = _ceiling_window(channel, pc)
+    window = _ceiling_window(cfg, channel, pc)
     if window is None or est <= window.total:
         return None
     return window
@@ -3287,24 +3274,31 @@ def _city_channel_unfinishable(
     if not is_resumable_channel(channel):
         return None
     pc = (cfg.providers or {}).get(channel)
-    if _ceiling_window(channel, pc) is None:
+    if _ceiling_window(cfg, channel, pc) is None:
         return None
     if _sweep_checkpoint_progress(cfg, city, channel) is not None:
         return None
     est = _channel_estimate(cfg, city, channel, conn)
-    return _fresh_crawl_unfinishable(channel, pc, est=est, has_checkpoint=False)
+    return _fresh_crawl_unfinishable(cfg, channel, pc, est=est, has_checkpoint=False)
 
 
 def _unfinishable_on_every_channel(
     cfg: "SchedulerConfig", conn, city: db.CityRow, channels: Sequence[str]
 ) -> bool:
-    """Is EVERY one of ``channels`` a fresh crawl the ceiling cannot finish? (#456 review)
+    """Will the launch site skip EVERY one of ``channels`` without spending? (#456 review, #508)
+
+    Each channel is either a fresh crawl the ceiling cannot finish in a
+    cadence (:func:`_city_channel_unfinishable`) or a walk deferred behind its
+    HELD grid sibling (:func:`_walk_waits_on_held_grid`, issue #508) -- the
+    launch arms' own predicates, so the slate and the launch cannot disagree.
 
     "Every", never "any": a city due on an unfinishable grid sweep and a
     finishable walk still launches the walk, so it keeps its slot.
     """
     return bool(channels) and all(
-        _city_channel_unfinishable(cfg, conn, city, c) is not None for c in channels
+        _city_channel_unfinishable(cfg, conn, city, c) is not None
+        or _walk_waits_on_held_grid(cfg, conn, city, c)
+        for c in channels
     )
 
 
@@ -4037,37 +4031,61 @@ def city_timeout_estimate_seconds(
 # The skip tokens double as the dry run's short label, so a skip cannot be
 # rendered under a name the live path does not use.
 _SWEEP_SKIP_SIBLING = "sibling sweep in flight"
-_SWEEP_SKIP_AGE_WALL = "checkpoint at the age wall"
+# A crawl the scheduler HOLDS rather than launches (issue #508): stalled (three
+# launches in a row that paused with no new unit) or superseded (its first
+# commit predates the pair's last completed run). Replaces the retired
+# "checkpoint at the age wall" skip, which recorded a failure; a hold records
+# no failure, keeps the checkpoint, and is released by `reset-failures`.
+_SWEEP_SKIP_HELD = "crawl held"
 # "launch floor", not "calibration floor": calibration is KartaView's reason for
 # having one, and since #318 a tile census has this skip too, where the floor
 # buys one tile's retries and there is no ladder to calibrate. The provider's own
 # wording rides in `_CRAWL_PRICING.floor_buys` and reaches the message; this
 # token is the label both share, so it must not name either one's mechanism.
 _SWEEP_SKIP_FLOOR = "under the launch floor"
-# A FRESH crawl the per-city ceiling cannot finish before the age wall (#456
-# review; Jon's decision, 2026-10-28). Held to `max_city_minutes`, one launch
-# spends at most `CeilingWindow.per_night` requests, and a checkpoint is resumed
-# on at most `CeilingWindow.nights` nights before `_SWEEP_SKIP_AGE_WALL` refuses
-# it -- so a sweep estimated above their product would take a reserved opt-in
-# slot on each of those nights and be thrown away at the wall, every cycle,
-# until #421 quarantined the pair (~35 nights of slots per city at the
-# defaults). Skipped at the FIRST launch instead, before a checkpoint exists:
-# not a failure, the pair stays due, and `_collect_due` leaves such a city out
-# of the opt-in reservation so it holds no slot either. `est` is a floor, so
-# the bar errs the right way: a city it skips certainly cannot finish; one it
-# admits may still meet the wall (a Yogyakarta sweep ran 3.0x its estimate).
+# A FRESH crawl the per-city ceiling cannot finish in one collection cadence
+# (#456 review, re-based by #508). Held to `max_city_minutes`, one launch spends
+# at most `CeilingWindow.per_night` requests, and a crawl that needs more than
+# `cycle_days - grace_days` such launches would still be paused when its pair
+# fell due again, holding a reserved opt-in slot for a whole cycle. Skipped at
+# the FIRST launch instead, before a checkpoint exists: not a failure, the pair
+# stays due, and `_collect_due` leaves such a city out of the opt-in
+# reservation so it holds no slot either. `est` is a floor, so the bar errs the
+# right way: a city it skips certainly cannot finish in a cadence. Until #508
+# the bar was the six launches before the 7-day checkpoint wall (222 requests
+# at prod's defaults); it is now 83 launches (3,071).
 _SWEEP_SKIP_UNFINISHABLE = "unfinishable under the per-city ceiling"
 
-# How close to CHECKPOINT_MAX_AGE_S a checkpoint may get before the scheduler
-# refuses to add another night to it: ONE night. The wall is measured from the
-# checkpoint's first commit, so a sweep still short of the lattice when it is
-# within a night of the wall is one resume away from having the whole crawl
-# discarded (download_kartaview.load_checkpoint) and re-swept from root 0 -- and
-# the re-sweep commits a FRESH created_at, so the cycle repeats weekly, forever.
-# One night rather than zero because the check runs BEFORE the launch: at zero
-# margin the refusal would arrive on the night the child has already thrown the
-# spend away.
-_CHECKPOINT_AGE_WALL_MARGIN_S = 86400
+# The crawl holds (issue #508), which replaced the 7-day checkpoint age wall.
+#
+# NO CALENDAR CLOCK HOLDS A CRAWL, and that is a measured decision rather than
+# an omission. The prod read of 2026-12-20 found 20 Mapillary checkpoints, seven
+# of them never resumed since their first night (12-10 to 12-12) because the
+# tile-CDN pool deferred 520 to 583 Mapillary launches a night: a due crawl can
+# go a week or more without a launch through no fault of its own (pool
+# deferral, rest night, cooldown, latched host, deadline, the city cap). A clock
+# would hold every one of those and need an operator reset for each. So the
+# stall rule counts LAUNCHES, and only a launched pause moves it; the one
+# abandonment case that yields a wrong artifact -- a checkpoint that outlived a
+# recorded success -- is caught exactly by the superseded rule.
+#
+# Three consecutive exit-83 pauses that committed no new unit hold the pair as
+# STALLED. The likely cause is a KartaView root whose subtree costs more than
+# one launch's cap: the finally-commit rewinds to the last root boundary, so
+# such a root re-pays every night and never commits. Each stalled pause raises
+# the next launch's per-city ceiling (x2, then x4, see below) so a root under
+# about 127 requests at prod's pace is cured rather than held.
+_STALL_PAUSE_LIMIT = 3
+# The per-city ceiling of a pair with N stalled pauses is multiplied by
+# min(2**N, this). The ceiling only ever SHORTENS the derived timeout, so the
+# escalated launch is min(ceiling x k, derived timeout, deadline clamp): at
+# prod's values 60, 120, then 180 minutes (the derived timeout's 180-minute
+# floor clips the third), capping 37, 82 and 127 requests.
+_STALL_CEILING_FACTOR_MAX = 4
+# A paused crawl whose first commit is older than this is logged at WARNING
+# with its progress on every pause (issue #508 D11). A notice only: no email,
+# no hold, and no clock that could ever stop the crawl.
+_LONG_CRAWL_WARN_S = 45 * 86400
 
 
 class SweepLaunchPlan(NamedTuple):
@@ -4076,6 +4094,8 @@ class SweepLaunchPlan(NamedTuple):
     ``skip`` is None for a launch and otherwise one of the ``_SWEEP_SKIP_*``
     tokens; ``message`` is a full clause for the log (the caller prefixes
     ``city [channel]:``) and ``label`` its short form for the dry run's table.
+    ``progress`` is the checkpoint as it stood when the plan was made, and
+    ``hold_reason`` the reason a ``_SWEEP_SKIP_HELD`` plan records (#508).
     ``request_cap`` and ``timeout_s`` are the two numbers the child receives,
     and they are decided together deliberately -- see
     :func:`_sweep_requests_within_timeout`. ``max_seconds`` is the third, the
@@ -4095,6 +4115,12 @@ class SweepLaunchPlan(NamedTuple):
     label: str
     max_seconds: int | None = None
     ceiling_caps: bool = False
+    # The checkpoint as read at planning time (`sweep_progress`'s dict), or
+    # None. The pause branch compares it with the post-pause read to decide
+    # whether the launch committed a unit (issue #508).
+    progress: dict | None = None
+    # For a `_SWEEP_SKIP_HELD` plan, the `db.CRAWL_HOLD_*` reason to record.
+    hold_reason: str | None = None
 
 
 # The window a [hosts.*] budget is counted over (issue #385).
@@ -4109,10 +4135,10 @@ class HostWindow(NamedTuple):
 
     ``still_in_window_at_batch_end`` is the part of ``used`` that will NOT have
     aged out by the end of the batch -- everything stamped at or after
-    ``batch_end - 24h`` (issue #385 review). It is what the age-wall ceiling
-    subtracts: spend that leaves the window before the night ends is credit the
-    night can still use, spend that does not is not. Equal to ``used`` when the
-    caller has no batch end (an operator run), which is the conservative case.
+    ``batch_end - 24h`` (issue #385 review). Equal to ``used`` when the caller
+    has no batch end, which every scheduler caller is since #508 retired the
+    age-wall ceiling that read it; the field stays for the window's readers
+    outside the scheduler.
     """
 
     host: str
@@ -4166,13 +4192,6 @@ def _host_windows(
     return windows
 
 
-def _batch_end_utc(batch_deadline: float | None) -> datetime | None:
-    """The monotonic ``batch_deadline`` as a UTC wall-clock instant, or None."""
-    if batch_deadline is None:
-        return None
-    return clock.utc_now() + timedelta(seconds=max(0.0, batch_deadline - time.monotonic()))
-
-
 class BudgetRemainder(NamedTuple):
     """What one channel may spend at one launch (issue #385).
 
@@ -4182,21 +4201,8 @@ class BudgetRemainder(NamedTuple):
     channel -- or is None when the channel's own daily budget is the binding
     term (always, with no ``[hosts.*]`` configured).
 
-    ``ceiling`` is what tonight could plausibly grant this channel at most: the
-    minimum of the channel's daily remainder and, per budgeted host, its budget
-    minus the spend that will STILL be in the window when the batch ends (stamped
-    at or after ``batch_end - 24h``). The window frees during a night -- last
-    night's per-crawl stamps age out -- while a daily remainder does not refill
-    until the next UTC date, so at 09:00 UTC after a full night ``remaining`` is
-    53 while most of the 3,000 comes back before the night ends. But only what
-    ages out BEFORE the batch ends comes back: late in a night that has itself
-    spent 2,947, the full budget would promise a crawl credit the night never
-    gets, the crawl would launch capped, never finish, and be discarded past
-    the checkpoint age with no failure recorded -- the silent re-sweep the age
-    wall exists to alert on. With no batch end (assess-city, any operator run)
-    the ceiling is the momentary remainder, the conservative pre-fix reading.
-    ``ceiling_host`` names the host that sets that minimum (strictly under the
-    channel's), else None.
+    Until #508 it also carried ``ceiling``, what tonight could plausibly grant
+    the channel by the batch's end, which only the retired age-wall arm read.
     """
 
     remaining: int
@@ -4205,8 +4211,6 @@ class BudgetRemainder(NamedTuple):
     host_used: int
     host_budget: int
     window_start: datetime
-    ceiling: int
-    ceiling_host: str | None
 
     def host_clause(self) -> str:
         """The governing host's wording, or ``""`` when the channel governs."""
@@ -4240,18 +4244,12 @@ def _combine_remainder(
     named term, and a skip lands in ``skipped_budget``.
     """
     remaining, governing = channel_remaining, None
-    ceiling, ceiling_host = channel_remaining, None
     for window in windows:
         if window.remaining < remaining:
             remaining, governing = window.remaining, window
-        grantable = window.budget - window.still_in_window_at_batch_end
-        if grantable < ceiling:
-            ceiling, ceiling_host = grantable, window.host
     if governing is None:
         start = windows[0].window_start if windows else window_start
-        return BudgetRemainder(
-            remaining, channel_remaining, None, 0, 0, start, ceiling, ceiling_host
-        )
+        return BudgetRemainder(remaining, channel_remaining, None, 0, 0, start)
     return BudgetRemainder(
         remaining,
         channel_remaining,
@@ -4259,8 +4257,6 @@ def _combine_remainder(
         governing.used,
         governing.budget,
         governing.window_start,
-        ceiling,
-        ceiling_host,
     )
 
 
@@ -4270,7 +4266,6 @@ def _budget_remainder(
     today: date,
     provider: str,
     now: datetime | None = None,
-    batch_end: datetime | None = None,
 ) -> BudgetRemainder:
     """The effective remainder for ``provider`` right now (issue #385).
 
@@ -4300,9 +4295,7 @@ def _budget_remainder(
     channel_remaining = cfg.providers[provider].daily_request_budget - db.get_api_usage(
         conn, today, provider
     )
-    windows = _host_windows(
-        cfg, conn, CHANNEL_HOSTS.get(provider, ()), now=now, batch_end=batch_end
-    )
+    windows = _host_windows(cfg, conn, CHANNEL_HOSTS.get(provider, ()), now=now)
     return _combine_remainder(channel_remaining, windows, now - HOST_BUDGET_WINDOW)
 
 
@@ -4340,6 +4333,87 @@ def _sweep_checkpoint_progress(cfg: SchedulerConfig, city: db.CityRow, channel: 
         return None
 
 
+class _CrawlState(NamedTuple):
+    """One pair's crawl-hold columns (issue #508), as the launch plan reads them."""
+
+    stalled_pauses: int
+    crawl_hold: str | None
+    last_success_at: str | None
+
+
+def _crawl_state(conn, city_id: str, channel: str) -> _CrawlState:
+    """The pair's ``stalled_pauses``, ``crawl_hold`` and ``last_success_at``.
+
+    A missing row (or no catalog handle) reads as a pair that has never
+    paused, is not held and has never succeeded.
+    """
+    row = None if conn is None else db.get_crawl_state(conn, city_id, channel)
+    if row is None:
+        return _CrawlState(0, None, None)
+    return _CrawlState(int(row["stalled_pauses"] or 0), row["crawl_hold"], row["last_success_at"])
+
+
+def _checkpoint_superseded(progress: dict | None, last_success_at: str | None) -> bool:
+    """Did this checkpoint's crawl start BEFORE the pair's last completed run? (issue #508)
+
+    Then a newer complete run already exists, and resuming would publish a run
+    whose window overlaps it -- the one way an abandoned checkpoint yields a
+    wrong artifact, now that age discards nothing. Compared as instants (both
+    UTC ISO-8601); an unreadable or missing stamp on either side is False,
+    since a hold on a guess would strand a crawl that may be fine.
+    """
+    if not progress or not progress.get("created_at") or not last_success_at:
+        return False
+    try:
+        started = datetime.fromisoformat(progress["created_at"])
+        succeeded = datetime.fromisoformat(last_success_at)
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=UTC)
+        if succeeded.tzinfo is None:
+            succeeded = succeeded.replace(tzinfo=UTC)
+        return started < succeeded
+    except (TypeError, ValueError):
+        return False
+
+
+def _crawl_hold_wording(reason: str | None) -> str:
+    """How every operator surface names a held crawl -- never as a failure count."""
+    if reason == db.CRAWL_HOLD_SUPERSEDED:
+        return "held: checkpoint predates the last completed run"
+    return f"held: no new unit in {_STALL_PAUSE_LIMIT} launches"
+
+
+def _walk_waits_on_held_grid(cfg: SchedulerConfig, conn, city: db.CityRow, channel: str) -> bool:
+    """Is ``channel`` a road walk whose GRID sibling is held with a checkpoint? (issue #508)
+
+    True when the sibling has a checkpoint over the same frozen bbox and is
+    held (``crawl_hold``) or quarantined (``consecutive_failures`` at the
+    cap). Such a grid is not on any slate, so the sibling arm's "is it on
+    tonight's slate" test would let the walk start a second crawl of the same
+    lattice -- one ``reconcile_cache_hit`` discards the moment the grid is
+    released and completes. THE ONE predicate the launch arm and
+    ``_collect_due``'s reservation share, so a deferred walk takes no reserved
+    slot. Releasing the grid with ``reset-failures`` makes it due again and the
+    walk follows it.
+    """
+    if conn is None or not is_street_channel(channel):
+        return False
+    sibling = STREET_CHANNELS[channel]
+    if _sweep_checkpoint_progress(cfg, city, sibling) is None:
+        return False
+    row = conn.execute(
+        "SELECT crawl_hold, consecutive_failures FROM schedule_state "
+        "WHERE city_id = ? AND provider = ?",
+        (city.city_id, sibling),
+    ).fetchone()
+    if row is None:
+        return False
+    return (
+        row["crawl_hold"] is not None
+        or (row["consecutive_failures"] or 0) >= cfg.max_consecutive_failures
+    )
+
+
 def _sweep_launch_plan(
     cfg: SchedulerConfig,
     city: db.CityRow,
@@ -4351,8 +4425,6 @@ def _sweep_launch_plan(
     remaining_s: float | None,
     city_channels: Sequence[str],
     host_clause: str = "",
-    age_wall_remaining: int | None = None,
-    age_wall_host: str | None = None,
 ) -> SweepLaunchPlan:
     """
     Launch, or skip and why, for one resumable channel of one city tonight.
@@ -4368,15 +4440,8 @@ def _sweep_launch_plan(
     ``BudgetRemainder.host_clause``), so the log says which ceiling bound.
     Empty leaves every message byte-identical to the pre-#385 wording.
 
-    ``age_wall_remaining`` is what the AGE-WALL arm projects against in place
-    of ``remaining`` (``BudgetRemainder.ceiling``): the most tonight could
-    plausibly grant, not what the rolling window holds at this instant. The
-    window frees as the night goes on, so at 09:00 UTC after a full night it can
-    hold 53 while the night will get most of 3,000 -- and the age wall is the
-    one arm that RECORDS A FAILURE, so it must not fire on a momentary figure a
-    capped launch or a floor deferral would ride out. ``age_wall_host`` names
-    the host whose full budget is that ceiling, so the refusal names the lever
-    that would actually help. None for both leaves the arm exactly as it was.
+    ``conn`` is read for the pair's crawl-hold columns (issue #508); with no
+    catalog handle the pair reads as never paused and not held.
 
     THE CAP IS THE SMALLER OF TWO CEILINGS, and WHICH one binds is not a
     constant -- it moves with the config, which is exactly why this is a
@@ -4392,6 +4457,11 @@ def _sweep_launch_plan(
     per-city ceiling bounds it further (see `_KARTAVIEW_CITY_CEILING_S`). Sizing the cap to what BOTH afford makes the
     deliberate pause the arm a healthy child takes (#273).
 
+    A STALLED pair's ceiling is raised: with N stalled pauses recorded it is
+    multiplied by ``min(2**N, _STALL_CEILING_FACTOR_MAX)`` (issue #508), so a
+    KartaView root that costs more than one launch's cap gets a launch big
+    enough to commit it. The ceiling still only shortens the derived timeout.
+
     THE FOUR SKIPS, in the order they are asked, which is the order of how much
     each one costs to get wrong:
 
@@ -4405,25 +4475,24 @@ def _sweep_launch_plan(
       ``reconcile_cache_hit`` then discards the walk's older checkpoint and
       everything it spent.
       Deferring costs a night and buys the pairing back: once the grid finishes,
-      the walk prices at 0.
-    * ``_SWEEP_SKIP_AGE_WALL`` -- the checkpoint is within a night of
-      ``CHECKPOINT_MAX_AGE_S`` and tonight cannot finish it. See
-      ``_CHECKPOINT_AGE_WALL_MARGIN_S``: resuming buys one more night of spend
-      that the child then throws away. The caller records this as a FAILURE, on
-      purpose and unlike every other skip here, because it is the only one that
-      is not self-correcting -- a pause records nothing, so without a failure
-      the five-night backstop, the nightly alert and the operator all stay
-      unaware while ~60k requests a cycle are discarded.
+      the walk prices at 0. Asked when the sibling is on tonight's slate, or
+      held or quarantined with its checkpoint (:func:`_walk_waits_on_held_grid`,
+      #508) -- a held grid is on no slate, and its walk must wait for the
+      release rather than start the second crawl.
+    * ``_SWEEP_SKIP_HELD`` -- the pair's checkpoint is HELD (issue #508):
+      stalled (``_STALL_PAUSE_LIMIT`` launches in a row paused with no new
+      unit; normally the pair is filtered from the due list before it gets
+      here, so this is a race guard) or superseded (the checkpoint's first
+      commit predates the pair's ``last_success_at``). The caller records the
+      hold, not a failure, and keeps the checkpoint. It replaced the age-wall
+      arm, which refused a checkpoint near seven days old with a recorded
+      failure and let the child discard it.
     * ``_SWEEP_SKIP_UNFINISHABLE`` -- there is NO checkpoint yet, and the crawl
-      is bigger than the per-city ceiling can finish before the age wall
+      is bigger than the per-city ceiling can finish in one collection cadence
       (:func:`_fresh_crawl_unfinishable`: ``est`` over the ceiling's cap times
-      the nights a checkpoint gets). Started, it would take a reserved opt-in
-      slot on each of those nights and then meet the arm above -- a failure,
-      a discarded checkpoint, and the same again next cycle until the pair is
-      quarantined (#421). Skipped before any of that is spent: NOT a failure,
-      the pair stays due, and ``_collect_due`` keeps such a city out of the
-      reservation. The levers are the ceiling, the grid, or ``enroll-city
-      --remove`` (#456 review).
+      ``cycle_days - grace_days``). NOT a failure, the pair stays due, and
+      ``_collect_due`` keeps such a city out of the reservation. The levers are
+      the ceiling, the grid, or ``enroll-city --remove`` (#456 review).
     * ``_SWEEP_SKIP_FLOOR`` -- the cap cannot clear what this provider's crawl
       needs to make ANY durable progress. Per provider, because the failure is a
       different failure: a radius sweep cannot clear its calibration ladder, and
@@ -4437,10 +4506,11 @@ def _sweep_launch_plan(
       from ``_CRAWL_PRICING`` rather than from this list.
 
     ``est == 0`` means a census already in the shared cache, and it exempts a
-    channel from the sibling and floor arms both. Nothing is being crawled: the
-    ladder is never walked, so its cost is not a reason to skip (#274 review),
-    and there is no second sweep of the lattice to avoid because there is no
-    sweep at all.
+    channel from the sibling, hold and floor arms all three. Nothing is being
+    crawled: the ladder is never walked, so its cost is not a reason to skip
+    (#274 review), there is no second sweep of the lattice to avoid, and a
+    cache hit supersedes the pair's own older checkpoint in the child
+    (``reconcile_cache_hit``) rather than resuming it.
     """
     timeout_s = city_timeout_seconds(cfg, city, channel, conn=conn, remaining_s=remaining_s)
     # `.get`, matching _channel_estimate and city_timeout_seconds: a channel
@@ -4448,6 +4518,8 @@ def _sweep_launch_plan(
     # same way on every path, and this one also runs under the dry run, which
     # must never raise over a config shape the live path tolerates.
     pc = (cfg.providers or {}).get(channel)
+    crawl = _crawl_state(conn, city.city_id, channel)
+    progress = _sweep_checkpoint_progress(cfg, city, channel)
     # THE PER-CITY CEILING (#452 review): applied to the TIMEOUT, before the
     # cap and the clock stop are derived from it, so all three shrink together
     # and a launch holds the sequential city loop at most this long. Sized
@@ -4455,6 +4527,11 @@ def _sweep_launch_plan(
     # the loop for ~6 h while every later city's Mapillary and GSV lanes waited.
     # Only ever shortens: a deadline-clamped timeout already under it stands.
     ceiling_s = _crawl_city_ceiling_s(channel, pc)
+    if ceiling_s is not None and crawl.stalled_pauses > 0:
+        # A STALLED pair's escalation (issue #508): x2 after one pause that
+        # committed nothing, x4 after two. Still a ceiling, so `min` with the
+        # derived timeout below keeps it from ever lengthening a launch past it.
+        ceiling_s *= min(2**crawl.stalled_pauses, _STALL_CEILING_FACTOR_MAX)
     ceiling_binds = ceiling_s is not None and ceiling_s < timeout_s
     if ceiling_binds:
         timeout_s = ceiling_s
@@ -4480,13 +4557,22 @@ def _sweep_launch_plan(
         + f"{'unpaced' if affordable is None else f'{affordable:,}'} "
         f"inside a {timeout_s // 60:,}-minute timeout"
         + (
-            f" (the per-city ceiling, [providers.{channel}].max_city_minutes)"
+            f" (the per-city ceiling, [providers.{channel}].max_city_minutes"
+            + (
+                f", raised x{min(2**crawl.stalled_pauses, _STALL_CEILING_FACTOR_MAX)} after "
+                f"{crawl.stalled_pauses} launch(es) that committed nothing"
+                if crawl.stalled_pauses > 0
+                else ""
+            )
+            + ")"
             if ceiling_binds
             else ""
         )
     )
 
-    def plan(skip: str | None, message: str, label: str) -> SweepLaunchPlan:
+    def plan(
+        skip: str | None, message: str, label: str, hold_reason: str | None = None
+    ) -> SweepLaunchPlan:
         return SweepLaunchPlan(
             timeout_s,
             request_cap,
@@ -4498,6 +4584,8 @@ def _sweep_launch_plan(
             # The ceiling SIZED the cap only when the clock term is the one
             # the min took; a budget remainder under it is the budget's cap.
             ceiling_caps=ceiling_binds and affordable is not None and request_cap == affordable,
+            progress=progress,
+            hold_reason=hold_reason,
         )
 
     if est > 0 and is_street_channel(channel):
@@ -4510,11 +4598,10 @@ def _sweep_launch_plan(
         # unmapped street channel is a KeyError rather than a silent "no
         # sibling" (test_a_resumable_walk_names_its_grid_sibling pins the set).
         sibling = STREET_CHANNELS[channel]
-        # Only when the sibling is actually on tonight's slate for this city.
-        # A checkpoint left by a channel nothing is going to run tonight will
-        # not complete tonight either, so deferring behind it would be a wait
-        # with no end -- which is the very shape of failure the age wall arm
-        # below exists to stop.
+        # When the sibling is on tonight's slate for this city, or is HELD
+        # with its checkpoint (#508). A checkpoint left by a channel nothing is
+        # going to run and nothing holds will not complete tonight either, so
+        # deferring behind it would be a wait with no end.
         if sibling in city_channels and _sweep_checkpoint_progress(cfg, city, sibling) is not None:
             return plan(
                 _SWEEP_SKIP_SIBLING,
@@ -4524,133 +4611,66 @@ def _sweep_launch_plan(
                 f"sweep completes (#290). Not a failure; it stays due.",
                 f"deferred ({sibling} sweep in flight)",
             )
+        if _walk_waits_on_held_grid(cfg, conn, city, channel):
+            return plan(
+                _SWEEP_SKIP_SIBLING,
+                f"deferring — {sibling} is held with a checkpoint over the same frozen "
+                f"bbox (issue #508), so this walk waits for it: releasing the grid with "
+                f"`reset-failures {city.city_id} --channel {sibling}` makes it due again, "
+                f"and once its census completes this walk reads it for free (#290). Not a "
+                f"failure; it stays due and takes no reserved slot.",
+                f"deferred ({sibling} held)",
+            )
 
-    progress = _sweep_checkpoint_progress(cfg, city, channel)
-    age_s = None if progress is None else progress["age_s"]
-    # `est > 0` for the same reason the launch floor below carries it, and it is
-    # the one arm here that RECORDS A FAILURE, so it is the one that must not
-    # fire on a crawl that will spend nothing. With a cached census (`est == 0`)
-    # the projection is 0, which clears any positive cap -- but `request_cap` is
-    # `remaining` when the ledger is the binding term, and a capped night ends
-    # OVER its budget on purpose, so `remaining` is legitimately negative. `0 >
-    # -200` is true, and the city takes a consecutive_failure for declining to
-    # spend anything. The floor arm and the child's own budget gate both learned
-    # this; this arm is the third place the same zero has to be let through.
-    if (
-        est > 0
-        and age_s is not None
-        and age_s >= CHECKPOINT_MAX_AGE_S - _CHECKPOINT_AGE_WALL_MARGIN_S
-    ):
+    # THE HOLD ARM (issue #508), in the age wall's old position and, like it,
+    # only for a crawl that will spend something: with a cached census
+    # (`est == 0`) the child's `reconcile_cache_hit` supersedes an older
+    # checkpoint itself, for no requests.
+    if est > 0 and progress is not None:
         done, total = progress["units_done"], progress["unit_count"]
         units = progress["unit_name"]
-        # What is LEFT, priced by the share of the lattice still unvisited.
-        # Root cells are not uniform, and `est` is a floor rather than a budget
-        # (a Yogyakarta sweep ran 3.0x its geometry estimate), so this is a
-        # lower bound on the remaining cost -- which is the safe direction for
-        # the question being asked: "could tonight plausibly finish it?" A
-        # nonsense unit count cannot be projected from at all, so it prices the
-        # whole crawl, and a checkpoint that has answered every unit is already
-        # finished and only needs its finalize.
-        #
-        # A tile census divides more honestly than a radius sweep does: its
-        # tiles ARE uniform and its `est` is an exact TILE count rather than a
-        # geometric floor, so for the two Mapillary channels this projection
-        # carries much less slack (#318). It is still a lower bound, not the
-        # real remaining cost: the projection counts tiles and the cap counts
-        # REQUESTS, and one tile can spend up to TILE_MAX_TRIES of them -- which
-        # is the whole reason that constant is also this provider's launch
-        # floor, a few lines below. The arithmetic is unchanged either way.
-        projected = est if total <= 0 else int(est * max(0, total - done) / total)
-        # Against what TONIGHT can grant (issue #385 review), not the momentary
-        # remainder: see ``age_wall_remaining`` above. With no host budget the
-        # two are the same number and the arm reads exactly as it did.
-        wall_remaining = remaining if age_wall_remaining is None else age_wall_remaining
-        wall_cap = wall_remaining if affordable is None else min(wall_remaining, affordable)
-        host_walls = age_wall_host is not None and wall_cap == wall_remaining
-        # When the CLOCK is the smaller term, no budget is the lever: tonight's
-        # timeout is (issue #385 review). Strictly smaller, so a tie keeps
-        # naming the budget exactly as before.
-        clock_walls = affordable is not None and affordable < wall_remaining
-        if wall_remaining == remaining:
-            wall_note = clock_note
-        else:
-            wall_note = (
-                (
-                    f"{wall_remaining:,} is the most the rolling-24h budget of "
-                    f"{HOST_LABELS[age_wall_host]} can free before the batch ends, "
-                    if age_wall_host is not None
-                    else f"{wall_remaining:,} left in the budget, "
-                )
-                + f"{'unpaced' if affordable is None else f'{affordable:,}'} "
-                f"inside a {timeout_s // 60:,}-minute timeout"
-            )
-        if clock_walls and ceiling_binds:
-            # A third clock (#452 review): the per-city ceiling, which is what
-            # keeps one city from holding the sequential loop for the night.
-            # Raising it trades every later city's lanes for this one's finish.
-            lever = (
-                f"[providers.{channel}].max_city_minutes, the per-city ceiling that held this "
-                f"launch to {timeout_s // 60:,} minutes so later cities' channels are not "
-                f"starved"
-            )
-        elif clock_walls:
-            # Two different clocks can be the binding term, with different
-            # levers: the batch deadline's clamp (a late launch), or the city's
-            # own derived timeout (a big grid on any launch). Tell them apart
-            # by re-deriving the unclamped value -- cheap, and only on this
-            # already-refusing arm.
-            unclamped_s = (
-                timeout_s
-                if remaining_s is None
-                else city_timeout_seconds(cfg, city, channel, conn=conn, remaining_s=None)
-            )
-            if timeout_s < unclamped_s:
-                lever = (
-                    f"the batch deadline, which clamped this launch's timeout to "
-                    f"{timeout_s // 60:,} minutes (raise [schedule].max_batch_hours, or run "
-                    f"the city earlier in the night)"
-                )
-            else:
-                lever = (
-                    f"the city's own {timeout_s // 60:,}-minute derived timeout "
-                    f"([schedule].city_timeout_minutes is its floor; the derivation grows "
-                    f"it with the city's grid)"
-                )
-        elif host_walls:
-            lever = f"[hosts.{age_wall_host}].{_HOST_BUDGET_KEY}"
-        else:
-            lever = f"[providers.{channel}].daily_request_budget"
-        if projected > wall_cap:
+        if crawl.crawl_hold is not None or crawl.stalled_pauses >= _STALL_PAUSE_LIMIT:
+            reason = crawl.crawl_hold or db.CRAWL_HOLD_STALLED
             return plan(
-                _SWEEP_SKIP_AGE_WALL,
-                f"refusing to resume — its checkpoint is {age_s / 86400:.1f} days old "
-                f"(discarded past {CHECKPOINT_MAX_AGE_S / 86400:.0f}) at "
-                f"{done}/{total} {units}, and the ~{projected:,} requests "
-                f"left will not fit tonight's {wall_cap:,} ({wall_note}). Another night "
-                f"would be thrown away with the checkpoint. RECORDED AS A FAILURE so this "
-                f"is alerted rather than re-swept from zero every week: raise "
-                f"{lever}, shrink the city's grid, or "
-                f"delete the checkpoint to start the crawl over deliberately.",
-                f"REFUSED (checkpoint {age_s / 86400:.1f} d old, {done}/{total})",
+                _SWEEP_SKIP_HELD,
+                f"HOLDING the crawl ({_crawl_hold_wording(reason)}) at {done}/{total} {units}. "
+                f"Its checkpoint is KEPT and no failure is recorded; release it with "
+                f"`reset-failures {city.city_id} --channel {channel} --execute`, which resumes "
+                f"it with the first ceiling again.",
+                f"HELD ({_crawl_hold_wording(reason)}, {done}/{total})",
+                hold_reason=reason,
+            )
+        if _checkpoint_superseded(progress, crawl.last_success_at):
+            return plan(
+                _SWEEP_SKIP_HELD,
+                f"HOLDING the crawl ({_crawl_hold_wording(db.CRAWL_HOLD_SUPERSEDED)}): its "
+                f"first commit ({progress['created_at']}) is older than this pair's last "
+                f"success ({crawl.last_success_at}), so resuming it at {done}/{total} {units} "
+                f"would publish a run whose window overlaps a newer complete one. Its "
+                f"checkpoint is KEPT and no failure is recorded: delete it to start a fresh "
+                f"crawl, then `reset-failures {city.city_id} --channel {channel} --execute`.",
+                f"HELD ({_crawl_hold_wording(db.CRAWL_HOLD_SUPERSEDED)})",
+                hold_reason=db.CRAWL_HOLD_SUPERSEDED,
             )
 
-    # THE FOURTH SKIP (#456 review): a crawl with no checkpoint that the ceiling
-    # cannot finish before the age wall. Asked AFTER the age-wall arm, which
+    # THE THIRD SKIP (#456 review): a crawl with no checkpoint that the ceiling
+    # cannot finish in one collection cadence. Asked AFTER the hold arm, which
     # owns every crawl that has started, and BEFORE the floor, which would
     # otherwise defer the same city for budget and hide the real reason.
-    window = _fresh_crawl_unfinishable(channel, pc, est=est, has_checkpoint=progress is not None)
+    window = _fresh_crawl_unfinishable(
+        cfg, channel, pc, est=est, has_checkpoint=progress is not None
+    )
     if window is not None:
         return plan(
             _SWEEP_SKIP_UNFINISHABLE,
             f"skipping — ~{est:,} estimated requests is more than the ~{window.total:,} a "
             f"crawl held to the {window.ceiling_s // 60:,}-minute per-city ceiling can spend "
-            f"before the {CHECKPOINT_MAX_AGE_S / 86400:.0f}-day checkpoint wall "
-            f"({window.per_night:,} a launch over {window.nights} nights), so a checkpoint "
-            f"started tonight would be refused at the wall with every night spent on it "
-            f"thrown away. Not a failure, and it stays due: raise "
-            f"[providers.{channel}].max_city_minutes, shrink the city's grid, or "
+            f"in one collection cadence ({window.per_night:,} a launch over {window.nights} "
+            f"nights), so it would still be paused when the pair fell due again. Not a "
+            f"failure, and it stays due: raise [providers.{channel}].max_city_minutes, "
+            f"shrink the city's grid, or "
             f"`enroll-city {city.city_id} --channel {channel} --remove`.",
-            f"skipped (~{est:,} req over the {window.total:,} the ceiling finishes by the wall)",
+            f"skipped (~{est:,} req over the {window.total:,} the ceiling spends in a cadence)",
         )
 
     pricing = _crawl_pricing(channel)
@@ -5198,7 +5218,12 @@ def cmd_status(cfg: SchedulerConfig) -> int:
     # `db.get_quarantined`'s -- the same query the nightly `Done:` line counts
     # -- rather than `failures >= max` re-derived here, which would also mark a
     # disabled city or a non-member that dueness never considers.
-    quarantined = {(r["city_id"], r["provider"]) for r in _quarantined_pairs(cfg, conn)}
+    #
+    # A HELD crawl (issue #508) is in that set too but recorded no failure, so
+    # it gets its own list below instead of hiding behind a zero failure count.
+    quarantine_rows = _quarantined_pairs(cfg, conn)
+    quarantined = {(r["city_id"], r["provider"]) for r in quarantine_rows}
+    held_rows = [r for r in quarantine_rows if _is_held(r)]
     failing = [
         [
             r["city_id"],
@@ -5222,11 +5247,27 @@ def cmd_status(cfg: SchedulerConfig) -> int:
         )
         if len(failing) > _STATUS_MAX_FAILURES:
             print(f"... and {len(failing) - _STATUS_MAX_FAILURES} more.")
+    if held_rows:
+        print(
+            f"\n{len(held_rows)} HELD crawl(s) (issue #508; no failure recorded, checkpoint kept):"
+        )
+        print(
+            tabulate(
+                [
+                    [r["city_id"], r["provider"], _crawl_hold_wording(r["crawl_hold"])]
+                    for r in held_rows
+                ],
+                headers=["city", "provider", "hold"],
+                tablefmt="simple",
+            )
+        )
     if quarantined:
         print(
             f"{len(quarantined)} pair(s) QUARANTINED at [schedule].max_consecutive_failures = "
-            f"{cfg.max_consecutive_failures}: run-due skips them until cleared with "
-            f"`reset-failures CITY --channel C --execute`."
+            f"{cfg.max_consecutive_failures}"
+            + (f" or HELD ({len(held_rows)})" if held_rows else "")
+            + ": run-due skips them until cleared with "
+            "`reset-failures CITY --channel C --execute`."
         )
 
     n_cities = conn.execute("SELECT COUNT(*) FROM cities").fetchone()[0]
@@ -6621,8 +6662,17 @@ def cmd_reset_failures(
     :func:`db.reset_consecutive_failures` for why ``last_success_at`` and
     ``last_error`` are left alone).
 
+    A HELD crawl (issue #508) is released the same way, with or without a
+    failure count: the reset clears ``crawl_hold`` and ``stalled_pauses`` too,
+    so the next launch resumes the kept checkpoint at the FIRST per-city
+    ceiling. The preview names the hold's reason and every checkpoint on this
+    host for the city (``checkpoints_for_city``), with its age and progress; a
+    SUPERSEDED hold tells the operator to delete its checkpoint first, since a
+    checkpoint that still predates the last success is held again at its next
+    launch. The reset never deletes a checkpoint itself.
+
     Exits ``USAGE_EXIT_CODE`` (64), writing nothing, for an unknown channel, an
-    unresolvable city, and a pair with no failure to clear -- the last because
+    unresolvable city, and a pair with no failure and no hold to clear -- the last because
     a reset that changes nothing and exits 0 is the silent no-op that
     ``enroll-city --clear`` already refuses for the same reason. A disabled
     city or a non-member is allowed and noted: the counter is still what will
@@ -6658,29 +6708,64 @@ def cmd_reset_failures(
         return USAGE_EXIT_CODE
     row = conn.execute(
         "SELECT consecutive_failures, last_error, last_attempt_at, member, "
-        "quarantine_alerted_at FROM schedule_state WHERE city_id = ? AND provider = ?",
+        "quarantine_alerted_at, crawl_hold, stalled_pauses "
+        "FROM schedule_state WHERE city_id = ? AND provider = ?",
         (city.city_id, channel),
     ).fetchone()
     failures = row["consecutive_failures"] if row is not None else 0
-    if not failures:
+    hold = row["crawl_hold"] if row is not None else None
+    stalled = (row["stalled_pauses"] or 0) if row is not None else 0
+    if not failures and hold is None and not stalled:
         logger.error(
-            f"{city.city_id} [{channel}]: no consecutive failures recorded, so there is "
-            f"nothing to reset. Nothing was written."
+            f"{city.city_id} [{channel}]: no consecutive failures, crawl hold or stalled "
+            f"pauses recorded, so there is nothing to reset. Nothing was written."
         )
         return USAGE_EXIT_CODE
 
     member = row["member"]
     is_member = (CHANNEL_DEFAULT_MEMBERSHIP[channel] if member is None else member) == 1
-    state = (
-        f"QUARANTINED (at or over [schedule].max_consecutive_failures = "
-        f"{cfg.max_consecutive_failures}, so run-due skips it)"
-        if failures >= cfg.max_consecutive_failures
-        else f"not yet quarantined (that happens at {cfg.max_consecutive_failures})"
-    )
+    if hold is not None:
+        state = f"HELD ({_crawl_hold_wording(hold)}, issue #508), so run-due skips it"
+    elif failures >= cfg.max_consecutive_failures:
+        state = (
+            f"QUARANTINED (at or over [schedule].max_consecutive_failures = "
+            f"{cfg.max_consecutive_failures}, so run-due skips it)"
+        )
+    else:
+        state = f"not yet quarantined (that happens at {cfg.max_consecutive_failures})"
     print(f"{city.city_id} [{channel}]: {failures} consecutive failure(s); {state}.")
     print(f"  last attempt: {row['last_attempt_at'] or '—'}")
     print(f"  last error:   {row['last_error'] or 'none recorded'}")
     print(f"  alerted:      {row['quarantine_alerted_at'] or 'never'}")
+    print(f"  stalled pauses: {stalled} (held at {_STALL_PAUSE_LIMIT})")
+    # Every checkpoint this host holds for the city, so the operator sees what
+    # a release resumes -- and, for a superseded hold, which one to delete.
+    checkpoints = checkpoints_for_city(city.city_id)
+    for path in checkpoints:
+        progress = sweep_progress(path)
+        if progress is None:
+            print(f"  checkpoint:   {path} (unreadable)")
+            continue
+        age = progress.get("age_s")
+        age_note = "no first-commit stamp" if age is None else f"{age / 86400:.1f} days old"
+        print(
+            f"  checkpoint:   {path} ({age_note}, {progress['units_done']}/"
+            f"{progress['unit_count']} {progress['unit_name']})"
+        )
+    if not checkpoints:
+        print("  checkpoint:   none on this host")
+    if hold == db.CRAWL_HOLD_SUPERSEDED:
+        print(
+            "  note: this checkpoint predates the pair's last completed run. DELETE the "
+            f"{channel} checkpoint named above before --execute, or the next launch holds "
+            "it again; with it gone the pair crawls fresh."
+        )
+    elif hold is not None or stalled:
+        print(
+            "  note: the reset RESUMES the kept checkpoint at the first per-city ceiling; "
+            "if the same root still costs more than a launch, raise "
+            f"[providers.{channel}].max_city_minutes first."
+        )
     if not city.enabled:
         print("  note: the city is disabled, so it is not due on any channel until enabled.")
     elif not is_member:
@@ -6689,14 +6774,16 @@ def cmd_reset_failures(
     if not execute:
         print(
             "DRY RUN: nothing written. Fix the cause first, then re-run with --execute "
-            "to reset the count to 0."
+            "to reset the count to 0 and release any hold."
         )
         return 0
     previous = db.reset_consecutive_failures(conn, city.city_id, channel)
     print(
-        f"Reset {city.city_id} [{channel}]: consecutive_failures {previous} -> 0 and the "
-        f"alert stamp cleared, so a re-quarantine alerts again. It is due again on its "
-        f"usual clock (last success and last error are unchanged)."
+        f"Reset {city.city_id} [{channel}]: consecutive_failures {previous} -> 0"
+        + (f", hold '{hold}' released" if hold is not None else "")
+        + (f", stalled pauses {stalled} -> 0" if stalled else "")
+        + " and the alert stamp cleared, so a re-quarantine alerts again. It is due "
+        "again on its usual clock (last success and last error are unchanged)."
     )
     return 0
 
@@ -9932,10 +10019,10 @@ def _collect_due(
     #     paced ~11,520 and the budget was the smaller term; at the anonymous
     #     1.5/min (#452) the clock binds, held to the per-city ceiling.
     #     A pause records no consecutive_failure, so the five-night bound
-    #     below does not bind it at all -- what bounds it instead is
-    #     CHECKPOINT_MAX_AGE_S, seven days from the checkpoint's FIRST commit,
-    #     after which its rows would be spliced into a snapshot dated today and
-    #     it is discarded.
+    #     below does not bind it at all. Since #508 nothing ages it out either:
+    #     it resumes until it completes, and only the crawl holds -- three
+    #     launches in a row with no new unit, or a checkpoint older than the
+    #     pair's last success -- stop it, keeping the checkpoint.
     #   * A SIGKILL at the per-city timeout. Since #344 a resumable child
     #     running SLOWER than the assumed rate x _SWEEP_ACHIEVED_RATE_FRACTION
     #     pauses itself on its forwarded wall-clock budget instead. What still
@@ -10033,18 +10120,18 @@ def _collect_due(
         # mid-sweep still has NULL there -- it never succeeded -- so it sorts
         # ALPHABETICALLY among every never-run enrolled city, which during a
         # widening is the whole enrolled set. Enrol 200 at a reservation of 5
-        # and a killed city sorting late is not reached for ~40 nights, far past
-        # CHECKPOINT_MAX_AGE_S (7 days): its checkpoint is discarded,
-        # _SWEEP_SKIP_AGE_WALL records a real consecutive_failure, and the
-        # partial sweep is re-paid every cycle forever. The five failures stop
-        # being CONSECUTIVE, which is the property the whole amnesty design
-        # rests on and the reason docs/scheduler.md says the hoist buys it.
+        # and a killed city sorting late is not reached for ~40 nights. Until
+        # #508 that was past the 7-day checkpoint wall, so its checkpoint was
+        # discarded and the partial sweep re-paid every cycle; it now waits
+        # intact, but its observation window stretches by every night it
+        # waits, and its SIGKILL failures stop being CONSECUTIVE, which is the
+        # property the amnesty design rests on.
         #
         # So a live checkpoint takes a reserved slot first. That is the exact
         # population the invariant is about -- both unfinished-sweep arms leave
         # one, the deliberate pause and the SIGKILL -- and it is the only signal
-        # that distinguishes "this city has already been paid for and the
-        # payment expires" from "this city has never been touched".
+        # that distinguishes "this city has already been paid for and its
+        # window is open" from "this city has never been touched".
         # `consecutive_failures` would catch only the SIGKILL arm, and a
         # healthy multi-night pause records none.
         #
@@ -10116,7 +10203,7 @@ def _collect_due(
             # records no success, so a city whose gsv succeeded the same night
             # is stranded-with-a-live-checkpoint the next one, and a KartaView
             # widening at 502 enrolled cities makes ten at once plausible, with
-            # no drain inside a night (CHECKPOINT_MAX_AGE_S is seven days).
+            # no drain inside a night.
             #
             # Leaving one slot per OTHER non-empty SUB-QUEUE costs the resumers
             # nothing at the size that matters: at max_opt_in = 1 the floor
@@ -10131,10 +10218,10 @@ def _collect_due(
             # slots, kinds 0 and 2 non-empty, four stranded opt-in channels) 8
             # live KartaView checkpoints took 8 slots, kinds 0 and 2 one each,
             # and kartaview_streets, panoramax and panoramax_streets got 0 on
-            # every night those checkpoints stayed live -- up to seven days.
-            # Counted per sub-queue the floor there is 5, not 8: resumers drain
-            # slower, which they can afford (CHECKPOINT_MAX_AGE_S is seven
-            # days), and kind 1 keeps a rotation take every night.
+            # every night those checkpoints stayed live. Counted per sub-queue
+            # the floor there is 5, not 8: resumers drain slower, which they
+            # can afford (since #508 nothing ages a checkpoint out), and kind 1
+            # keeps a rotation take every night.
             #
             # Never more than `max_opt_in`, so a reservation of 0 -- which
             # _opt_in_reservation documents as switching promotion OFF, and
@@ -10158,8 +10245,9 @@ def _collect_due(
                 )
 
             # A city whose EVERY due channel is a fresh crawl the per-city
-            # ceiling cannot finish before the age wall takes no reserved slot
-            # (#456 review). The launch site skips it without a failure, so it
+            # ceiling cannot finish in a cadence (#456 review), or a walk
+            # waiting on its held grid (#508), takes no reserved slot. The
+            # launch site skips it without a failure, so it
             # stays due and never moves in this stalest-first order: hoisted,
             # it would hold the same slot every night, and once the finishable
             # cities ahead of it had run, its channel's sub-queue would hand
@@ -10173,10 +10261,12 @@ def _collect_due(
                     f"{left_out_unfinishable} stranded "
                     f"{'city' if left_out_unfinishable == 1 else 'cities'} left out of the "
                     f"opt-in reservation: every due channel is a fresh crawl too big to "
-                    f"finish before the checkpoint wall under its per-city ceiling "
-                    f"([providers.<channel>].max_city_minutes); first {first.city_id} "
+                    f"finish in one collection cadence under its per-city ceiling "
+                    f"([providers.<channel>].max_city_minutes), or a walk waiting on its "
+                    f"held grid (issue #508); first {first.city_id} "
                     f"[{', '.join(providers_for_city[first.city_id])}]. Raise the ceiling, "
-                    f"shrink the grid, or `enroll-city <city> --channel <channel> --remove`."
+                    f"shrink the grid, `enroll-city <city> --channel <channel> --remove`, or "
+                    f"release a held grid with `reset-failures`."
                 )
                 dropped = set(unfinishable)
                 stranded = [i for i in stranded if i not in dropped]
@@ -10404,7 +10494,7 @@ def _collect_due(
                 else f"past the first {promoted_opt_in}, the deadline decides how many run"
             ) + (
                 f" ({left_out_unfinishable} of them left out of the reservation as "
-                f"unfinishable under the per-city ceiling)"
+                f"unfinishable under the per-city ceiling or waiting on a held grid)"
                 if left_out_unfinishable
                 else ""
             )
@@ -11206,14 +11296,7 @@ def cmd_run_due(
         # stamps release as it goes, so the preview can list deferrals the
         # night itself will launch.
         preview_now = clock.utc_now()
-        # The age-wall ceiling needs a batch end; a preview has no night, so it
-        # assumes one starting now and running its full max_batch_hours.
-        windows = _host_windows(
-            cfg,
-            conn,
-            now=preview_now,
-            batch_end=preview_now + timedelta(hours=cfg.max_batch_hours),
-        )
+        windows = _host_windows(cfg, conn, now=preview_now)
         host_spent: Counter[str] = Counter()
         preview_unfinished: Counter[str] = Counter()
         if windows:
@@ -11250,15 +11333,11 @@ def cmd_run_due(
                 and found
                 and city is not None
                 and all(h.reason == HOLD_ALLOWANCE for h in found)
-                and (
-                    _city_channel_unfinishable(cfg, conn, city, provider) is not None
-                    or _stamped_dead_checkpoint(cfg, city, provider)
-                )
+                and _city_channel_unfinishable(cfg, conn, city, provider) is not None
             ):
                 # The live gate's `allowance_fallthrough`: the #456
-                # unfinishable skip takes it, or (issue #477) a stamped dead
-                # checkpoint reaches the age-wall arm, and only a launch the
-                # plan lets through is then held, below.
+                # unfinishable skip takes it, and only a launch the plan lets
+                # through is then held, below.
                 return []
             return found
 
@@ -11309,14 +11388,9 @@ def cmd_run_due(
                 passed_over_unfinishable += 1
             else:
                 previewed += 1
-            # The channels the fallthrough below holds after all (issue #477).
-            fell_held: set[str] = set()
-            # The reasons each channel held at the gate was held for.
-            held_reasons: dict[str, set[str]] = {}
             for provider in city_channels:
                 held_by = held[provider]
                 if held_by:
-                    held_reasons[provider] = {h.reason for h in held_by}
                     # The live gate's answer, asked of the same instance: a held
                     # channel launches nothing and spends nothing. It is due
                     # and unattempted, so -- the live rule -- it holds the fill.
@@ -11348,12 +11422,7 @@ def cmd_run_due(
                     [
                         # The preview's own spend happens tonight, so it is
                         # still in the window at batch end too.
-                        w._replace(
-                            used=w.used + host_spent[w.host],
-                            still_in_window_at_batch_end=(
-                                w.still_in_window_at_batch_end + host_spent[w.host]
-                            ),
-                        )
+                        w._replace(used=w.used + host_spent[w.host])
                         for w in windows
                         if w.host in wanted
                     ],
@@ -11384,8 +11453,6 @@ def cmd_run_due(
                         remaining_s=None,
                         city_channels=providers_for_city[city.city_id],
                         host_clause=remainder.host_clause(),
-                        age_wall_remaining=remainder.ceiling,
-                        age_wall_host=remainder.ceiling_host,
                     )
                     fits = plan.label
                     # The live path's attribution test, `host_bound`, so the
@@ -11421,14 +11488,14 @@ def cmd_run_due(
                         else f"{fits} (cached census from {payer})"
                     )
                 if fell_through and launches:
-                    # The live gate's last word on a fallthrough (issue #477):
-                    # the launch plan neither refused nor skipped it, so the
-                    # spent allowance holds it, as the fresh crawl it is.
-                    # Nothing is spent or charged; it stays due, so it holds
-                    # the fill.
+                    # The live gate's last word on a fallthrough, mirrored: the
+                    # launch plan neither refused nor skipped it, so the spent
+                    # allowance holds it. DEFENSIVE since #508 retired the
+                    # stamped-dead checkpoint (#477) that used to reach it: a
+                    # fallthrough is now a channel the unfinishable predicate
+                    # names, which the plan skips. Nothing is spent or charged.
                     print(f"  {city.city_id:60s} {provider:16s} {'':>14s}  HELD ({HOLD_ALLOWANCE})")
                     preview_unfinished[provider] += 1
-                    fell_held.add(provider)
                     continue
                 print(f"  {city.city_id:60s} {provider:16s} ~{est:>9,} req  {fits}")
                 # The night allowance (issue #464), charged the preview's way.
@@ -11447,21 +11514,6 @@ def cmd_run_due(
                     # channel unfinished, which holds it in the fill (issue
                     # #404) -- unless no night could run it, the live rule.
                     preview_unfinished[provider] += 1
-            if slot_channels and set(slot_channels) <= fell_held:
-                # Every channel that would have taken this city's slot was held
-                # at the fallthrough (issue #477): live, nothing is attempted,
-                # so the slot goes to the next city, as for a held city.
-                previewed -= 1
-                # Counted where the same city would be counted had its
-                # fell-held channels been held at the gate (issue #487): the
-                # allowance's line only when nothing else stood its other
-                # channels down, never for a channel skipped as unfinishable.
-                if unfinishable:
-                    passed_over_unfinishable += 1
-                elif all(r == HOLD_ALLOWANCE for rs in held_reasons.values() for r in rs):
-                    passed_over_allowance += 1
-                else:
-                    passed_over += 1
         if passed_over:
             print(
                 f"  ({passed_over:,} due city(ies) HELD on every channel passed over, as the "
@@ -11664,8 +11716,8 @@ def cmd_run_due(
         )
         # Apart from every deferral above (#456 review): tonight's budget and
         # clock are not the reason and tomorrow's will not change it -- the
-        # crawl is bigger than its per-city ceiling can finish before the
-        # checkpoint wall. Not a failure; the pair stays due and the WARNING
+        # crawl is bigger than its per-city ceiling can finish in one
+        # collection cadence. Not a failure; the pair stays due and the WARNING
         # per city names the levers.
         + (
             f"; {sum(ceiling_skipped.values())} channel(s) skipped as unfinishable under "
@@ -11794,53 +11846,126 @@ def _sweep_progress_note(progress: dict | None) -> str:
     and a hardcoded noun here would mislabel every tile census (#318).
 
     Takes the dict :func:`_sweep_checkpoint_progress` returns, because the
-    caller needs it for the age-wall warning too and reading the state file
-    twice is how two reports of one pause come to disagree.
+    caller needs it for the stall count and the long-crawl warning too, and
+    reading the state file twice is how two reports of one pause come to
+    disagree.
 
     A pause is amnestied and consumes no city-cap slot, so without this a
     multi-night sweep is invisible: the log says "resumes on the next run" every
     night whether or not any root cell was answered, and the two failure modes
     it hides look identical from outside.
 
-    Deliberately NO age-wall warning in here any more. It used to be appended as
-    the substring "WARNING:" inside a record logged at INFO — invisible to every
-    level filter, every handler that splits by severity and every operator
-    grepping for warnings, on the one line that says a sweep is about to have
-    its whole spend thrown away. It is its own ``logger.warning`` record now;
-    see :func:`_warn_if_checkpoint_near_the_age_wall`.
+    Deliberately NO warning in here. One used to be appended as the substring
+    "WARNING:" inside a record logged at INFO — invisible to every level
+    filter, every handler that splits by severity and every operator grepping
+    for warnings. Each warning is its own ``logger.warning`` record; see
+    :func:`_warn_if_crawl_is_long` and :func:`_count_pause_progress`.
     """
     if progress is None:
         return ""
     return f" {progress['units_done']}/{progress['unit_count']} {progress['unit_name']}."
 
 
-def _warn_if_checkpoint_near_the_age_wall(
-    city_id: str, provider: str, progress: dict | None
-) -> None:
+def _warn_if_crawl_is_long(city_id: str, provider: str, progress: dict | None) -> None:
     """
-    A WARNING record — its own, not a substring of one — when a paused sweep's
-    checkpoint is within a night of ``CHECKPOINT_MAX_AGE_S``.
+    A WARNING record when a paused crawl's first commit is more than
+    ``_LONG_CRAWL_WARN_S`` (45 days) old, with its progress and pace (#508 D11).
 
-    ``CHECKPOINT_MAX_AGE_S`` is measured from the checkpoint's FIRST commit, so
-    a city that cannot finish inside it has its checkpoint discarded mid-crawl
-    and re-sweeps from root 0 -- weekly and forever, because the re-sweep
-    commits a fresh ``created_at`` and every individual night then reads as
-    ordinary progress.
-
-    This fires the night BEFORE the discard, from the pause branch. It is the
-    early notice, not the guard: ``_sweep_launch_plan`` refuses the next night's
-    launch outright and records a failure, which is what reaches the alert path
-    (issue #274). Both exist because they answer different questions — this one
-    says a sweep is falling behind while there is still a night to act in.
+    A NOTICE, never a guard: since #508 no checkpoint is discarded or held for
+    its age, because a due crawl can sit unlaunched for a week or more through
+    no fault of its own. This says a crawl is taking long enough that an
+    operator may want to look -- raise its ceiling, shrink its grid, or
+    accept the long window its run will record as ``observed_from``.
     """
-    age_s = None if progress is None else progress["age_s"]
-    if age_s is None or age_s < CHECKPOINT_MAX_AGE_S - _CHECKPOINT_AGE_WALL_MARGIN_S:
+    age_s = None if progress is None else progress.get("age_s")
+    if age_s is None or age_s < _LONG_CRAWL_WARN_S:
         return
+    days = age_s / 86400
+    done, total = progress["units_done"], progress["unit_count"]
+    pace = done / days if days > 0 else 0.0
     logger.warning(
-        f"{city_id} [{provider}]: this checkpoint is {age_s / 86400:.1f} days old and is "
-        f"discarded past {CHECKPOINT_MAX_AGE_S / 86400:.0f}, which throws the whole sweep "
-        f"away — it is not finishing at this nightly budget, and the next run will refuse "
-        f"to resume it (and record a failure) rather than spend another night on it."
+        f"{city_id} [{provider}]: a long crawl — its first commit was {days:.1f} days ago "
+        f"and it is at {done}/{total} {progress['unit_name']} (~{pace:.1f} a day). It keeps "
+        f"resuming (nothing is discarded for age, issue #508); the run it publishes will "
+        f"record that whole window as observed_from."
+    )
+
+
+def _pause_made_progress(before: dict | None, after: dict | None) -> bool | None:
+    """Did a launch that paused (exit 83) commit anything? (issue #508)
+
+    True when there was no checkpoint before it (the launch made the first
+    commit), the checkpoint is a different crawl (a new ``created_at``), a unit
+    was committed (``units_done`` grew), or a failed KartaView cell recovered
+    (``failed_count`` shrank). False when none of those. None when the
+    post-pause checkpoint cannot be read: a guess either way would move a
+    counter that holds a crawl, so the caller leaves it alone.
+    """
+    if before is None:
+        return True
+    if after is None:
+        return None
+    if after.get("created_at") != before.get("created_at"):
+        return True
+    if after["units_done"] > before["units_done"]:
+        return True
+    return after.get("failed_count", 0) < before.get("failed_count", 0)
+
+
+def _count_pause_progress(
+    cfg: SchedulerConfig,
+    conn,
+    city: db.CityRow,
+    provider: str,
+    before: dict | None,
+    after: dict | None,
+) -> None:
+    """Move the pair's stall count after an exit-83 pause, holding it at the limit (#508).
+
+    THE ONLY WRITER of ``stalled_pauses`` besides a success and a reset, and
+    called only from the pause branch: every other exit family and a SIGKILL
+    leave the count alone, and a night the pair was not launched never gets
+    here at all -- which is what lets the rule count launches rather than
+    days. A pause that committed a unit zeroes the count (and with it the
+    escalated ceiling); one that committed nothing adds one, logged at WARNING
+    as ``n/3`` with the ceiling the next launch gets, and the third holds the
+    pair as ``stalled`` with its checkpoint kept.
+    """
+    progressed = _pause_made_progress(before, after)
+    if progressed is None:
+        return
+    if progressed:
+        db.clear_stalled_pauses(conn, city.city_id, provider)
+        return
+    count = db.record_stalled_pause(conn, city.city_id, provider)
+    where = "" if after is None else f" at {after['units_done']}/{after['unit_count']}"
+    if count >= _STALL_PAUSE_LIMIT:
+        db.hold_crawl(
+            conn,
+            city.city_id,
+            provider,
+            reason=db.CRAWL_HOLD_STALLED,
+            error=_crawl_hold_wording(db.CRAWL_HOLD_STALLED),
+        )
+        logger.warning(
+            f"{city.city_id} [{provider}]: paused with no new unit committed{where} "
+            f"({count}/{_STALL_PAUSE_LIMIT}) — HELD. The checkpoint is kept and no failure "
+            f"is recorded; tonight's alert names it, and "
+            f"`reset-failures {city.city_id} --channel {provider} --execute` resumes it."
+        )
+        return
+    pc = (cfg.providers or {}).get(provider)
+    ceiling_s = _crawl_city_ceiling_s(provider, pc)
+    next_ceiling = (
+        ""
+        if ceiling_s is None
+        else f"; its next launch's per-city ceiling is "
+        f"{ceiling_s * min(2**count, _STALL_CEILING_FACTOR_MAX) // 60:,} minutes (never past "
+        f"its derived timeout)"
+    )
+    logger.warning(
+        f"{city.city_id} [{provider}]: paused with no new unit committed{where} "
+        f"({count}/{_STALL_PAUSE_LIMIT}; held at {_STALL_PAUSE_LIMIT}){next_ceiling}."
     )
 
 
@@ -12103,13 +12228,18 @@ def _run_city_channels(
         blocked_hosts.allowance_exempt.setdefault(host, set()).add(city.city_id)
         logger.info(
             f"{city.city_id}: {HOST_LABELS.get(host, host)} night allowance is spent, but "
-            f"this city has a live checkpoint there (resumed, or judged at the age wall) "
+            f"this city has a live checkpoint there (resumed) "
             f"or a cached census, so it is not held (issue #464)."
         )
     # ...and the walks the batch deadline deferred (issue #373), stranded
     # below when their grid sibling landed in this same call.
     lost_to_deadline: list[str] = []
     succeeded_channels: set[str] = set()
+    # Each resumable channel's checkpoint as its launch plan read it, keyed by
+    # channel, so the pause branch can tell a launch that committed a unit
+    # from one that did not (issue #508). Written on this thread before the
+    # launch, read on this thread after it.
+    pre_launch_progress: dict[str, dict | None] = {}
     lanes = max(1, cfg.max_concurrent_channels)
     # `connection_limit` is a HOST budget, so it is divided across lanes rather
     # than handed to each child whole. The resource guard reads host-wide
@@ -12266,11 +12396,10 @@ def _run_city_channels(
                         # unfinishable under the per-city ceiling anyway (issue
                         # #464), so it falls through to the #456 skip, which
                         # names the operator's levers, rather than being called
-                        # "left for a later night" when no night can run it; or
-                        # it has a stamped checkpoint that is no longer live
-                        # (issue #477), so the age-wall arm can still refuse it
-                        # with a recorded failure. A fallthrough the plan lets
-                        # through is held further down, as the fresh crawl it is.
+                        # "left for a later night" when no night can run it. (Until
+                        # #508 a stamped checkpoint past the 7-day wall fell
+                        # through too, #477.) A fallthrough the plan lets through
+                        # is held further down, defensively.
                         allowance_fallthrough = False
                         # A host this channel needs already refused us during this
                         # run. A final skip (not a deferral): the other channels of
@@ -12318,9 +12447,7 @@ def _run_city_channels(
                             # counters, never `held_skipped`/`held_launches`
                             # (see HostBreaker.allowance_skipped). No attempt is
                             # recorded and no cap slot is taken; it stays due.
-                            if _city_channel_unfinishable(
-                                cfg, conn, city, provider
-                            ) is not None or _stamped_dead_checkpoint(cfg, city, provider):
+                            if _city_channel_unfinishable(cfg, conn, city, provider) is not None:
                                 allowance_fallthrough = True
                                 held = {}
                             else:
@@ -12389,13 +12516,7 @@ def _run_city_channels(
                         # channels never overlap (host lock + host-disjoint lanes),
                         # so nothing else spends on the host between here and the
                         # launch. See _budget_remainder.
-                        # `batch_end` sizes the age-wall ceiling: only spend that
-                        # ages out before the deadline is credit this night can
-                        # use. None on an operator run (assess-city), where the
-                        # ceiling is then the momentary remainder.
-                        remainder = _budget_remainder(
-                            cfg, conn, today, provider, batch_end=_batch_end_utc(batch_deadline)
-                        )
+                        remainder = _budget_remainder(cfg, conn, today, provider)
                         remaining = remainder.remaining
                         # A FILL launch is sized to the fill's own room as well
                         # (issue #404): its ceiling and tomorrow's reserve,
@@ -12473,41 +12594,34 @@ def _run_city_channels(
                                 ),
                                 city_channels=providers,
                                 host_clause=remainder.host_clause(),
-                                age_wall_remaining=remainder.ceiling,
-                                age_wall_host=remainder.ceiling_host,
                             )
                             timeout_s, request_cap = plan.timeout_s, plan.request_cap
+                            pre_launch_progress[provider] = plan.progress
                             # The child's own clock stop, sized from the SAME
                             # timeout (issue #344). None on every other channel.
                             max_seconds = plan.max_seconds
-                            if plan.skip == _SWEEP_SKIP_AGE_WALL:
-                                # THE ONE SKIP HERE THAT IS RECORDED AS A FAILURE, and
-                                # it has to be. Everything else on this path is
-                                # self-correcting: a budget skip retries tomorrow, a
-                                # pause is amnestied and resumes. A checkpoint at the
-                                # age wall corrects nothing -- the child would discard
-                                # it, re-commit a FRESH created_at on the same path and
-                                # start from root 0, weekly and forever, with no
-                                # failure counted, no `unhealthy` component set and no
-                                # email. `attempted` is what feeds
-                                # `failures = attempted - succeeded` in _finish_batch,
-                                # so incrementing it here is what buys both the nightly
-                                # alert and the five-night backstop that eventually
-                                # quarantines the city instead of burning ~60k requests
-                                # a cycle on a sweep that cannot finish.
+                            if plan.skip == _SWEEP_SKIP_HELD:
+                                # A HELD crawl (issue #508): stalled, or
+                                # superseded by a newer complete run. Recorded as
+                                # a hold, NEVER as a failure -- #421's invariant
+                                # is that no amnestied family can trip the
+                                # quarantine -- and with no `attempted += 1`, so
+                                # it takes no city-cap slot. `hold_crawl` NULLs
+                                # the alert stamp in the same compare-and-set, so
+                                # tonight's claim emails it exactly once; the
+                                # checkpoint is left exactly as it is.
                                 logger.warning(f"{city.city_id} [{provider}]: {plan.message}")
-                                attempted += 1
                                 if record_failures:
-                                    db.record_attempt(
+                                    db.hold_crawl(
                                         conn,
                                         city.city_id,
-                                        success=False,
-                                        error=(
-                                            f"checkpoint at the {CHECKPOINT_MAX_AGE_S / 86400:.0f}"
-                                            f"-day age wall and unfinishable at tonight's cap"
-                                        ),
-                                        provider=provider,
+                                        provider,
+                                        reason=plan.hold_reason or db.CRAWL_HOLD_STALLED,
+                                        error=_crawl_hold_wording(plan.hold_reason),
                                     )
+                                # Counted on the `Done:` line with the standing
+                                # quarantined set (`_quarantine_summary_note`),
+                                # which reads the catalog and so sees it.
                                 continue
                             if plan.skip == _SWEEP_SKIP_SIBLING:
                                 # Neither a failure nor a budget deferral: nothing is
@@ -12698,11 +12812,12 @@ def _run_city_channels(
                             timeout_s = city_timeout_seconds(cfg, city, provider, conn=conn)
                         if allowance_fallthrough:
                             # The launch plan neither refused nor skipped this
-                            # fallthrough, so a spent allowance still holds it:
-                            # a dead checkpoint the age-wall arm let through
-                            # (issue #477, the child would crawl from zero), or,
-                            # defensively, a channel the slate's unfinishable
-                            # predicate said the #456 skip would take (#464).
+                            # fallthrough, so a spent allowance still holds it.
+                            # Defensive: a fallthrough is a channel the slate's
+                            # unfinishable predicate said the #456 skip would
+                            # take (#464), so the plan normally skips it. Until
+                            # #508 a stamped checkpoint past the 7-day wall
+                            # reached here too (#477); that state is gone.
                             for host in blocked_hosts.holds.allowance_hosts() & wanted:
                                 blocked_hosts.allowance_skipped[host] += 1
                             logger.info(
@@ -12909,8 +13024,7 @@ def _run_city_channels(
                         # Fill-aware, as the 83 branch's `resumes` is: a fill
                         # city is not due, so "stays due" would be false.
                         throttled_resumes = (
-                            "it is NOT due, so the next night's fill resumes it first, "
-                            "before the checkpoint reaches its age wall."
+                            "it is NOT due, so the next night's fill resumes it first."
                             if fill
                             else "it stays due and resumes on the next run."
                         )
@@ -12921,11 +13035,10 @@ def _run_city_channels(
                             f"counted as a failure for this city; its checkpoint is kept and "
                             f"{throttled_resumes} ({reason})"
                         )
-                        # As the 83 branch does, and for the same reason: a
-                        # city that keeps being throttled keeps its checkpoint
-                        # while CHECKPOINT_MAX_AGE_S counts from the first
-                        # commit, so warn the night before the age wall.
-                        _warn_if_checkpoint_near_the_age_wall(
+                        # As the 83 branch does: a long crawl is named. The
+                        # stall count is NOT moved -- a throttle is the
+                        # host's condition, not the crawl's (issue #508).
+                        _warn_if_crawl_is_long(
                             city.city_id, provider, _sweep_checkpoint_progress(cfg, city, provider)
                         )
                         continue
@@ -13026,18 +13139,18 @@ def _run_city_channels(
                         # admitted, and a launch too short to be given a clock at
                         # all (_crawl_max_seconds) -- see _kartaview_timeout_seconds.
                         #
-                        # One read of the state file, two records out of it: the
-                        # progress line at INFO, and — only when the checkpoint is
-                        # running out of days — a WARNING of its own. The warning used
-                        # to be a substring inside this INFO line, which is invisible
-                        # to every severity filter there is.
+                        # One read of the state file, three records out of it: the
+                        # progress line at INFO, the stall count (issue #508)
+                        # against what the launch plan read before the launch,
+                        # and -- only for a long crawl -- a WARNING of its own.
+                        # A warning used to be a substring inside this INFO
+                        # line, which is invisible to every severity filter.
                         paused_progress = _sweep_checkpoint_progress(cfg, city, provider)
                         # A FILL city is not due on this channel (issue #404), so
                         # "stays due" would be false: nothing on the due path
                         # resumes it, and the next night's fill does instead.
                         resumes = (
-                            "it is NOT due, so the next night's fill resumes it first, "
-                            "before the checkpoint reaches its age wall."
+                            "it is NOT due, so the next night's fill resumes it first."
                             if fill
                             else "it stays due and resumes on the next run."
                         )
@@ -13047,9 +13160,16 @@ def _run_city_channels(
                             f"{resumes}"
                             f"{_sweep_progress_note(paused_progress)} ({reason})"
                         )
-                        _warn_if_checkpoint_near_the_age_wall(
-                            city.city_id, provider, paused_progress
-                        )
+                        if record_failures:
+                            _count_pause_progress(
+                                cfg,
+                                conn,
+                                city,
+                                provider,
+                                pre_launch_progress.get(provider),
+                                paused_progress,
+                            )
+                        _warn_if_crawl_is_long(city.city_id, provider, paused_progress)
                         continue
 
                     ok = bool(ok)
@@ -13731,7 +13851,8 @@ def _run_city_loop(
 #     GSV run, which un-pairs the snapshots; a fill city never does (#301, #341);
 #   * a fill crawl that pauses anyway (its spend outran its estimate) is not due
 #     on that channel, so nothing else would ever resume it: the next night's
-#     fill resumes such orphaned checkpoints FIRST, inside CHECKPOINT_MAX_AGE_S;
+#     fill resumes such orphaned checkpoints FIRST, looking back one cadence
+#     (`_fill_attempt_horizon_days`, #508);
 #   * it never adds Overpass traffic: a walk whose street network is not frozen
 #     declines the city;
 #   * it counts toward max_cities_per_day, which stays a ceiling on the night.
@@ -14190,7 +14311,7 @@ def _never_fits_tonight(
       either, every night, for the same reason.
 
     * a resumable channel whose FRESH crawl the per-city ceiling cannot finish
-      before the checkpoint wall (#456 review): the launch skips it, not a
+      in one collection cadence (#456 review): the launch skips it, not a
       failure, every night it stays that size -- held on it, the fill would
       be off for as long as the city is enrolled.
 
@@ -14213,7 +14334,7 @@ def _never_fits_tonight(
     if is_resumable_channel(channel):
         if _city_channel_unfinishable(cfg, conn, city, channel) is not None:
             return (
-                "a fresh crawl too big to finish before the checkpoint wall under its "
+                "a fresh crawl too big to finish in one collection cadence under its "
                 "per-city ceiling, which the launch skips (not a failure)"
             )
         return None
@@ -14282,10 +14403,17 @@ def _fill_backlog(
     return backlog, never
 
 
-# How far back a fill attempt can still have left a live checkpoint: the
-# checkpoint age wall, plus a day for the date arithmetic. The resumers look
-# this far back, and the fill prunes `fill_attempts` older than this.
-_FILL_ATTEMPT_HORIZON_DAYS = math.ceil(CHECKPOINT_MAX_AGE_S / 86400) + 1
+def _fill_attempt_horizon_days(cfg: "SchedulerConfig") -> int:
+    """How far back the fill's resumers look for an attempt that left a checkpoint.
+
+    One collection cadence (``cycle_days - grace_days``, 83 days at prod's
+    config), and the fill prunes ``fill_attempts`` older than this. Until #508
+    it was the 7-day checkpoint wall plus a day, because nothing older could
+    still be live; since no checkpoint is discarded for age, a fill crawl paused
+    longer than a week would otherwise be dropped from the resumers and orphaned.
+    By a cadence the pair is due again, and the due path resumes it.
+    """
+    return max(1, cfg.cycle_days - cfg.grace_days)
 
 
 def _fill_resumers(
@@ -14299,15 +14427,19 @@ def _fill_resumers(
 
     A fill city is not due on any channel, so when one of its resumable
     channels pauses (exit 83, its spend outran its estimate) the due path never
-    resumes it -- that channel is not due for weeks, and the checkpoint is
-    discarded at CHECKPOINT_MAX_AGE_S (7 days) with the spend thrown away.
+    resumes it -- that channel is not due for weeks. Until #508 the checkpoint
+    was then discarded at seven days with the spend thrown away; it now waits
+    intact, which is why the resume must still come first: its run's window
+    stretches by every night it waits.
 
-    The candidates are the cities the fill ATTEMPTED within that age
+    The candidates are the cities the fill ATTEMPTED within one cadence
+    (:func:`_fill_attempt_horizon_days`)
     (``fill_attempts``, written at admission -- not ``early_refreshes``, which
     needs some channel to have succeeded, so a city whose gsv failed while its
     mapillary paused would have been missed). Per city, the channels resumed
-    are its member, resumable channels with a live checkpoint and no failure
-    since their last success, which tonight's due slate does NOT hold (a due
+    are its member, resumable channels with a live checkpoint, no failure
+    since their last success and no crawl hold (#508), which tonight's due
+    slate does NOT hold (a due
     channel's checkpoint is the due path's to resume; the city's other
     channels are still the fill's).
 
@@ -14327,15 +14459,15 @@ def _fill_resumers(
     beside a paused Mapillary one) is NOT re-paid to realign one night.
 
     Returns ``(city, core, whole)`` -- ``core`` the paused channels and their
-    deferred walks, ``whole`` that plus the free realignments -- the checkpoint
-    nearest its age wall first. The fill tries ``whole`` and falls back to
-    ``core`` when the realignment does not fit tonight: the resume is what
-    must not wait, since the checkpoint expires.
+    deferred walks, ``whole`` that plus the free realignments -- the oldest
+    checkpoint first. The fill tries ``whole`` and falls back to ``core`` when
+    the realignment does not fit tonight: the resume is what must not wait,
+    since every night it waits widens its run's observation window.
     """
     out = []
     for city_id in sorted(
         db.get_recent_fill_attempt_city_ids(
-            conn, today - timedelta(days=_FILL_ATTEMPT_HORIZON_DAYS)
+            conn, today - timedelta(days=_fill_attempt_horizon_days(cfg))
         )
     ):
         city = db.resolve_city(conn, city_id)
@@ -14345,7 +14477,7 @@ def _fill_resumers(
         rows = {
             row["provider"]: row
             for row in conn.execute(
-                "SELECT provider, member, last_success_at, consecutive_failures "
+                "SELECT provider, member, last_success_at, consecutive_failures, crawl_hold "
                 "FROM schedule_state WHERE city_id = ?",
                 (city_id,),
             )
@@ -14396,14 +14528,18 @@ def _resumable_member(row, channel: str, due_tonight: set[str]) -> bool:
     A member (through the channel default when ``member`` is NULL), not held
     by tonight's due slate on that channel, and with no failure since its last
     success -- the candidates' own rule, so a resume can never run a failing
-    or quarantined channel.
+    or quarantined channel -- and no crawl hold (issue #508): a held crawl is
+    the operator's to release with ``reset-failures``, never the fill's to
+    resume around.
     """
     member = None if row is None else row["member"]
     if (CHANNEL_DEFAULT_MEMBERSHIP[channel] if member is None else member) != 1:
         return False
     if channel in due_tonight:
         return False
-    return row is None or row["consecutive_failures"] == 0
+    if row is None:
+        return True
+    return row["consecutive_failures"] == 0 and row["crawl_hold"] is None
 
 
 @dataclass
@@ -14555,13 +14691,17 @@ def _fill_leaves_to_due_schedule(
     declining the whole city (Jon's decision, 2026-10-28): declining lost the
     city's Mapillary and GSV refresh to its KartaView enrolment, and launching
     it capped would start a multi-night crawl the fill cannot promise to
-    resume on consecutive nights (it runs only on under-full nights), so the
-    checkpoint would likely age out. A crawl with a live checkpoint is not
-    left: it is paid-for work, and the fill resumes it first.
+    resume on consecutive nights (it runs only on under-full nights). Until
+    #508 the reason was that its checkpoint would likely age out at the
+    7-day wall; since #508 nothing ages out, and the rule stands for what is
+    left of it: the crawl's observation window would stretch over every
+    night the fill did not run, and the pair is resumed on its due schedule
+    anyway. A crawl with a live checkpoint is not left: it is paid-for work,
+    and the fill resumes it first.
     """
     if not is_resumable_channel(channel):
         return None
-    window = _ceiling_window(channel, (cfg.providers or {}).get(channel))
+    window = _ceiling_window(cfg, channel, (cfg.providers or {}).get(channel))
     if window is None or _sweep_checkpoint_progress(cfg, city, channel) is not None:
         return None
     est = _channel_estimate(cfg, city, channel, conn)
@@ -14695,7 +14835,8 @@ def _fill_judge(
     ceiled = [
         c
         for c in channels
-        if c not in ceiling_left and _ceiling_window(c, (cfg.providers or {}).get(c)) is not None
+        if c not in ceiling_left
+        and _ceiling_window(cfg, c, (cfg.providers or {}).get(c)) is not None
     ]
     held_left = tuple(c for c in ceiled if c in held)
     if holds is not None:
@@ -15338,7 +15479,7 @@ def _run_fill(
 
     try:
         ended: str | None = None
-        db.prune_fill_attempts(conn, today - timedelta(days=_FILL_ATTEMPT_HORIZON_DAYS))
+        db.prune_fill_attempts(conn, today - timedelta(days=_fill_attempt_horizon_days(cfg)))
         demand.update(_tomorrow_due_demand(cfg, conn, today, providers))
         reserved = _tomorrow_due_reserve(cfg, conn, today, providers, demand=demand)
         report.reserved = reserved
@@ -15348,8 +15489,8 @@ def _run_fill(
         resumers = _fill_resumers(cfg, conn, today, channels, providers_for_city)
         if resumers:
             logger.info(
-                f"Fill: resuming {len(resumers)} paused fill crawl(s) first, before their "
-                f"checkpoints reach the {CHECKPOINT_MAX_AGE_S / 86400:.0f}-day age wall"
+                f"Fill: resuming {len(resumers)} paused fill crawl(s) first, since no due "
+                f"run will resume them before their pair falls due again"
             )
         for city, core, whole in resumers:
             ended = attempt(city, whole, "fill resume", fallback=core if core != whole else None)
@@ -16014,21 +16155,39 @@ def _claim_quarantine_alerts(cfg: SchedulerConfig, conn) -> tuple[list | None, s
         return None, f"quarantine alert claim FAILED ({reason})"
     for row in claimed:
         logger.warning(
-            "Quarantine alert claimed: %s [%s] at %d consecutive failure(s); "
-            "stamped, and tonight's email is its only alert",
+            "Quarantine alert claimed: %s [%s] %s; stamped, and tonight's email is its only alert",
             row["city_id"],
             row["provider"],
-            row["consecutive_failures"],
+            _quarantine_state(row),
         )
     return claimed, None
+
+
+def _is_held(row) -> bool:
+    """Is this quarantined row a crawl HOLD (#508) rather than a failure streak?"""
+    return row["crawl_hold"] is not None
+
+
+def _quarantine_state(row) -> str:
+    """How one quarantined pair reads on every operator surface (#508).
+
+    A crawl hold is never rendered as a failure count -- it recorded none, and
+    "0 consecutive failure(s)" beside a quarantine would read as a bug.
+    Example: ``held: no new unit in 3 launches`` or ``at 5 consecutive failure(s)``.
+    """
+    if _is_held(row):
+        return _crawl_hold_wording(row["crawl_hold"])
+    return f"at {row['consecutive_failures']} consecutive failure(s)"
 
 
 def _quarantine_summary_note(quarantined: Sequence, alerted: Sequence) -> str:
     """The ``Done:`` line's quarantine clause, empty when nothing is quarantined.
 
-    Example: ``; quarantined: 3 (kartaview 2, panoramax 1, 1 alerted tonight)``.
+    Example: ``; quarantined: 3 (kartaview 2, panoramax 1, 1 held, 1 alerted tonight)``.
     ``alerted`` is the pairs this night CLAIMED (emailed), which can include a
     pair that crossed the cap between nights -- hence "alerted", not "new".
+    ``held`` counts the crawl holds among them (issue #508), which share the
+    quarantine's exclusion, alert and release but recorded no failure.
     The leading ``; `` is the only ``;`` in it: the ``Done:`` line is split
     on ``;`` by ``scripts/night_length_analyze.py``.
     """
@@ -16036,6 +16195,9 @@ def _quarantine_summary_note(quarantined: Sequence, alerted: Sequence) -> str:
         return ""
     per_channel = Counter(r["provider"] for r in quarantined)
     detail = ", ".join(f"{ch} {n}" for ch, n in sorted(per_channel.items()))
+    held = sum(1 for r in quarantined if _is_held(r))
+    if held:
+        detail += f", {held} held"
     if alerted:
         detail += f", {len(alerted)} alerted tonight"
     return f"; quarantined: {len(quarantined)} ({detail})"
@@ -16058,17 +16220,28 @@ def _reset_failures_command(cfg: SchedulerConfig, city_id: str, channel: str) ->
 def _quarantine_alert_note(cfg: SchedulerConfig, alerted: Sequence) -> str:
     """The [alerts] paragraph naming each pair this night claimed an alert for, or empty.
 
-    One line per pair -- city, channel, failure count, ``last_error`` and the
-    command that clears it -- because this is the only email the pair's failure
-    streak will ever produce (``schedule_state.quarantine_alerted_at``, #424):
-    it is not attempted again, so it cannot fail again.
+    One line per pair -- city, channel, failure count (or, for a crawl hold,
+    its reason, #508), ``last_error`` and the command that clears it --
+    because this is the only email the pair's failure streak or hold will ever
+    produce (``schedule_state.quarantine_alerted_at``, #424): it is not
+    attempted again, so it cannot fail again.
     """
     if not alerted:
         return ""
     lines = [
-        f"{r['city_id']} [{r['provider']}]: {r['consecutive_failures']} consecutive "
-        f"failure(s); last error: {(r['last_error'] or 'none recorded')[:200]}\n"
-        f"    clear with: {_reset_failures_command(cfg, r['city_id'], r['provider'])}"
+        (
+            f"{r['city_id']} [{r['provider']}]: {_crawl_hold_wording(r['crawl_hold'])} -- "
+            f"no failure recorded and its checkpoint is KEPT"
+            + (
+                "; delete the checkpoint first to start a fresh crawl"
+                if r["crawl_hold"] == db.CRAWL_HOLD_SUPERSEDED
+                else "; the reset resumes it with the first ceiling"
+            )
+            if _is_held(r)
+            else f"{r['city_id']} [{r['provider']}]: {r['consecutive_failures']} consecutive "
+            f"failure(s); last error: {(r['last_error'] or 'none recorded')[:200]}"
+        )
+        + f"\n    clear with: {_reset_failures_command(cfg, r['city_id'], r['provider'])}"
         for r in alerted
     ]
     return (
@@ -16078,7 +16251,9 @@ def _quarantine_alert_note(cfg: SchedulerConfig, alerted: Sequence) -> str:
         "produce -- every later night counts them on its `Done:` line instead (issues #421, "
         "#424). A pair that crossed the cap between nights (a lowered cap, a re-enabled "
         "city, an enrolment, a newly enabled provider block) is reported here the first "
-        "night after. Fix the cause first (the per-attempt "
+        "night after. A HELD crawl (issue #508) is quarantined the same way but recorded no "
+        "failure: its paused checkpoint made no progress in 3 launches, or predates the "
+        "pair's last completed run. Fix the cause first (the per-attempt "
         "logs/collect_<city>_<channel>_<date>.log holds each failure's full output), then "
         "clear the quarantine; without --execute the command only previews.\n  "
         + "\n  ".join(lines)
@@ -16548,7 +16723,13 @@ def _finish_batch(
         if rejected_argv:
             parts.append(f"{sum(rejected_argv.values())} launch(es) REJECTED by our own CLI")
         if quarantine_alerts:
-            parts.append(f"{len(quarantine_alerts)} QUARANTINED")
+            # A crawl hold (issue #508) is named as what it is, never folded
+            # into QUARANTINED: it recorded no failure.
+            held = sum(1 for r in quarantine_alerts if _is_held(r))
+            if len(quarantine_alerts) > held:
+                parts.append(f"{len(quarantine_alerts) - held} QUARANTINED")
+            if held:
+                parts.append(f"{held} crawl(s) HELD")
         if quarantine_error:
             parts.append("QUARANTINE CHECK FAILED")
         if sigterm_note:

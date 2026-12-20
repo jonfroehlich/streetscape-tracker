@@ -482,25 +482,23 @@ enabled = true
 # the live arm, and a kill records no api_usage at all, so the night's spend
 # vanishes from this ledger and the city burns a consecutive_failure.
 #
-# WHAT SETTING IT TOO LOW NOW COSTS (#274 review). A sweep that cannot finish
-# inside CHECKPOINT_MAX_AGE_S — seven days from its FIRST commit — has its
-# checkpoint discarded mid-crawl by the child, which then restarts at root 0
-# with a fresh stamp, weekly and forever. The scheduler refuses that: within a
-# night of the wall, and with more lattice left than the night can cover, it
-# logs at WARNING, declines to launch and records a real failure, so the run
-# alerts and the five-night backstop applies. An enrolled metro therefore needs
-# a budget that finishes it inside a week, not merely one that starts it. And a
-# FRESH crawl the per-city ceiling below cannot finish before that wall (more
-# than ~37 a launch over the 6 nights before it, 222 at the default) is skipped
-# at its first launch instead (#456 review): logged, not a failure, still due.
+# WHAT SETTING IT TOO LOW NOW COSTS. Since #508, only time: no checkpoint is
+# discarded or refused for its age (until then the 7-day wall discarded one and
+# the scheduler refused it with a failure, #274 review), so a sweep resumes
+# until it completes, and its run records the whole window as observed_from.
+# A crawl that pauses three launches in a row with no new unit is HELD (no
+# failure, emailed once, reset-failures releases it). A FRESH crawl the
+# per-city ceiling below cannot finish in one collection cadence (~37 a launch
+# over cycle_days - grace_days = 83 nights, 3,071 at the default) is skipped at
+# its first launch instead (#456 review): logged, not a failure, still due.
 daily_request_budget = 10000
 # DEFAULT_SWEEP_REQUESTS_PER_MINUTE — 1.5/min = 90/h, under the documented
 # 100/h ANONYMOUS ceiling (issue #452). The authenticated 1,000/h tier (16/min
 # was the pace until then) is unverifiable since 2026-10-22: the API moved to
 # api.kartaview.org, which validates no token. At this pace a 12 h night paces
 # at most ~1,080 requests, so the clock term, not this budget, binds; a
-# Singapore-class sweep (~9,974 requests) takes ~111 h, past the 7-day
-# checkpoint wall. Load-bearing beyond pacing: _kartaview_timeout_seconds
+# Singapore-class sweep (~9,974 requests) takes ~111 h, ~270 launches at the
+# per-city ceiling. Load-bearing beyond pacing: _kartaview_timeout_seconds
 # derives the per-city timeout from this rate, so changing it here without
 # re-reading that function silently moves every sweep's timeout too.
 max_requests_per_minute = 1.5
@@ -510,11 +508,12 @@ max_requests_per_minute = 1.5
 # 1.5/min a 12 h remainder afforded ~540 requests, spent in ~6 h. Bounded here,
 # the request cap (~37 at 60 min, priced at the 0.5 achieved fraction) and the
 # child's own clock stop (50 min) follow from it; a bigger city pauses (exit 83,
-# amnestied) and resumes the next night, which the 7-day checkpoint wall bounds.
+# amnestied) and resumes the next night; a stalled one gets 2x, then 4x (#508).
 # A child at the full pace spends its cap in ~25 min. Never applied below what
 # funds the calibration ladder at this pace (~55.3 min at 1.5/min), so a smaller
 # value is raised rather than skipping every city. 60 is also the code default.
-# A fresh crawl over 6 launches' worth (222 at the default) is skipped at its
+# A fresh crawl over one cadence of launches (3,071 at the default; 222 before
+# #508) is skipped at its
 # first launch, not failed, and takes no reserved slot (#456 review); the fill
 # leaves a fresh crawl over ONE launch's cap (~37), or a channel a due backlog
 # holds, to this channel's own due schedule and refreshes the city's other

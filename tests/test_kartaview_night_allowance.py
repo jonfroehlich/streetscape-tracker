@@ -5,8 +5,9 @@ An optional bound on the minutes of KartaView launches one ``run-due`` charges
 before FRESH crawls are held. Since issue #477 resumes of live checkpoints
 count toward it (there is no reserve) and are never held themselves; a city
 that is paid-for work on the host (a LIVE checkpoint, a cached census) is
-exempt from a spent allowance, and a dead checkpoint is held as the fresh
-crawl it is once the age-wall arm has judged it. A held launch
+exempt from a spent allowance, and since #508 every STAMPED checkpoint is
+live whatever its age; only an unstamped (KartaView v1) store is held as the
+fresh crawl it is. A held launch
 behaves like a #444 hold -- no attempt, no failure, no alert, no cap slot, the
 pair stays due -- but is counted apart from the HELD clause, which the
 Mapillary night report reads.
@@ -237,9 +238,6 @@ def _city_channels(monkeypatch, conn, cfg, city_id, providers, breaker, *, minut
     return launches, counters
 
 
-DEAD_AGE_S = sched.CHECKPOINT_MAX_AGE_S + 3600.0  # 7 days + 1 h: discarded by the child
-
-
 def _aged(monkeypatch, ages):
     """Fake `_sweep_checkpoint_progress`: a kartaview checkpoint at 1/2 root cells per city.
 
@@ -420,9 +418,8 @@ def test_an_unset_allowance_with_kartaview_enabled_leaves_the_night_as_it_was(
     so an unset run classes each KartaView launch (`_allowance_checkpoint`
     then raises); or call `_note_night_allowances` without its caller's
     `has_allowance()` gate (the patch raises). `_city_holds` is gated twice
-    (`has_allowance()` at the caller and inside), and
-    `_stamped_dead_checkpoint` is asked only of a channel a spent allowance
-    holds, so no one-line mutation of either reaches this night."""
+    (`has_allowance()` at the caller and inside), so no one-line mutation of
+    it reaches this night."""
 
     def boom(*args, **kwargs):
         raise AssertionError("a #464 helper the unset night must not reach")
@@ -430,7 +427,6 @@ def test_an_unset_allowance_with_kartaview_enabled_leaves_the_night_as_it_was(
     for name in (
         "_paid_for_on_host",
         "_allowance_checkpoint",
-        "_stamped_dead_checkpoint",
         "_note_night_allowances",
     ):
         monkeypatch.setattr(sched, name, boom)
@@ -718,36 +714,24 @@ def test_an_allowance_as_long_as_the_batch_window_is_warned_as_bounding_nothing(
         assert f"{LABEL} night allowance 720 min is at least the 12 h batch window" in found[0]
 
 
-@pytest.mark.parametrize("est", [400, 20], ids=["unfinishable", "fits"])
-@pytest.mark.parametrize(
-    "age_s",
-    [6.5 * 86400, sched.CHECKPOINT_MAX_AGE_S + 3600.0],
-    ids=["inside-the-wall-margin", "past-the-discard"],
-)
-def test_a_checkpoint_at_the_age_wall_reaches_the_age_wall_arm(
-    conn, monkeypatch, tmp_path, caplog, age_s, est
+@pytest.mark.parametrize("est", [400, 20], ids=["over-one-launch", "fits"])
+@pytest.mark.parametrize("days", [6.5, 8, 20], ids=lambda d: f"{d}d")
+def test_a_twenty_day_checkpoint_is_exempt_from_a_spent_allowance(
+    conn, monkeypatch, tmp_path, caplog, days, est
 ):
-    """#468 review round 3, finding 1: a spent allowance never keeps a
-    checkpoint from the launch plan's age-wall arm, which records the failure
-    that feeds the alert and the quarantine. Held before the arm, a
-    checkpoint the arm would refuse is "left for a later night" every night
-    the allowance is spent, and nothing alerts.
-    Checkpoint at 1/2 roots, 6.5 days (inside the arm's one-night margin, not
-    yet discarded) or 7 days + 1 h (past `CHECKPOINT_MAX_AGE_S`, discarded by
-    the child). Unfinishable (~200 requests left against one 60-minute launch
-    at 1.5/min): at BOTH ages the arm refuses it and records a
-    consecutive_failure. Fits (~10 left): at 6.5 days the city is exempt and
-    resumes, charged as PAID. Past the discard (issue #477) the checkpoint is
-    dead, so the city is NOT exempt: it falls through to the arm, which
-    refuses the unfinishable one, and the one that fits is then held as the
-    fresh crawl it is (was: launched, charged fresh).
-    Mutations: drop `_stamped_dead_checkpoint` from the held branch's
-    fallthrough -- past-the-discard/unfinishable is held, no failure; restore
-    `_paid_for_on_host`'s any-readable-checkpoint test -- both past-the-discard
-    arms are exempt again (fits launches)."""
+    """Issue #508 (replacing #468's age-wall-arm test): a stamped checkpoint
+    is paid-for work at ANY age, so a spent allowance never holds it. Albany's
+    checkpoint is 1/2 roots at 6.5, 8 or 20 days, ~400 or ~20 requests left.
+    Every arm: exempt, launched (capped when over one launch's cap), charged
+    as PAID, and no failure -- where until #508 the 8- and 20-day stores were
+    "dead" (the child discarded them), not exempt, and the 400 one was refused
+    with a recorded failure. Mutations: restore a 7-day literal in
+    `_allowance_checkpoint` (8 d and 20 d held); restore the age-wall refusal
+    (a failure at 400)."""
     cfg = _cfg(tmp_path, 30)
     a = _kv_only(conn, cfg, "Albany")
     _cached(monkeypatch, set())
+    age_s = days * 86400
     monkeypatch.setattr(
         sched,
         "_sweep_checkpoint_progress",
@@ -765,31 +749,17 @@ def test_a_checkpoint_at_the_age_wall_reaches_the_age_wall_arm(
             est if provider == "kartaview" else real(cfg_, city, provider, conn_, **kw)
         ),
     )
+    assert sched._allowance_checkpoint(cfg, db.resolve_city(conn, a), "kartaview") is True
     breaker = _spent_breaker(cfg, 30)
     with caplog.at_level(logging.INFO, logger="streetscape_scheduler"):
         launches, _ = _city_channels(monkeypatch, conn, cfg, a, KV_GRID, breaker, minutes=25)
-    live = age_s < sched.CHECKPOINT_MAX_AGE_S
-    assert breaker.allowance_exempt == ({HOST_KARTAVIEW: {a}} if live else {})
-    usage = breaker.holds.usage(HOST_KARTAVIEW)
-    if est == 400:
-        assert launches == []
-        assert _failures(conn)[(a, "kartaview")] == 1
-        assert len(_messages(caplog, "refusing to resume", logging.WARNING)) == 1
-        assert breaker.allowance_skipped[HOST_KARTAVIEW] == 0
-        assert "left for a later night" not in caplog.text
-        assert (usage.fresh_n, usage.paid_n) == (1, 0)  # the pre-spend alone
-        return
+    assert breaker.allowance_exempt == {HOST_KARTAVIEW: {a}}
+    assert launches == ["kartaview"]
     assert _failures(conn)[(a, "kartaview")] == 0
-    if live:
-        assert launches == ["kartaview"]
-        assert breaker.allowance_skipped[HOST_KARTAVIEW] == 0
-        assert "left for a later night" not in caplog.text
-        assert (usage.fresh_n, usage.paid_n) == (1, 1)
-    else:
-        assert launches == []
-        assert breaker.allowance_skipped[HOST_KARTAVIEW] == 1
-        assert len(_messages(caplog, f"{a} [kartaview]: left for a later night")) == 1
-        assert (usage.fresh_n, usage.paid_n) == (1, 0)
+    assert breaker.allowance_skipped[HOST_KARTAVIEW] == 0
+    assert "left for a later night" not in caplog.text
+    usage = breaker.holds.usage(HOST_KARTAVIEW)
+    assert (usage.fresh_n, usage.paid_n) == (1, 1)
 
 
 def test_a_resume_spends_the_allowance_with_the_fresh_crawls(conn, monkeypatch, tmp_path, caplog):
@@ -914,61 +884,35 @@ def test_the_done_clause_reports_the_minutes_over_the_allowance(
 
 
 @pytest.mark.parametrize("spent", [True, False], ids=["spent", "not-spent"])
-def test_a_dead_checkpoint_that_fits_is_held_as_the_fresh_crawl_it_is(
+def test_a_held_fallthrough_never_logs_that_it_is_launching_capped(
     conn, monkeypatch, tmp_path, caplog, spent
 ):
-    """Issue #477, a whole night: Bend's checkpoint is 7 days + 1 h old, so the
-    child would crawl from zero, and its ~10 remaining requests fit one
-    launch. Albany (fresh, no checkpoint) runs first: 31 min spends the 30,
-    5 min does not. Spent: Bend falls through to the launch plan, which lets
-    it through, and is then HELD as the fresh crawl it is (was: launched past
-    the spent allowance) -- no attempt, no failure. Not spent: it launches and
-    is charged FRESH. Mutations: `_paid_for_on_host` taking any readable
-    checkpoint again (spent: Bend launches); `_allowance_charge` testing
-    `progress is not None` (not spent: Bend charged as a resume)."""
+    """Round-1 review, finding 3, re-based by #508: the fallthrough is now
+    reached only DEFENSIVELY, when the slate's unfinishable predicate and the
+    launch plan disagree (#508 retired the stamped-dead checkpoint that used
+    to reach it). Bend is fresh with ~60 requests estimated, which the plan
+    launches capped (60 is over one launch's cap), while the predicate is
+    faked to call it unfinishable. Spent, the allowance then holds it after
+    the plan, and only "left for a later night" may be logged: the plan's line
+    would claim a launch that never happens. Not spent, it launches and the
+    same line IS logged, which is what keeps the spent arm from passing on a
+    message that never exists. Mutation: drop `and not allowance_fallthrough`
+    from the plan-message log in `_run_city_channels` (spent: both lines are
+    logged)."""
     cfg = _cfg(tmp_path, 30)
     a = _kv_only(conn, cfg, "Albany")
     b = _kv_only(conn, cfg, "Bend")
-    _aged(monkeypatch, {b: DEAD_AGE_S})
-    _cached(monkeypatch, set())
-    _kv_estimates(monkeypatch, {}, 20)
-    times = {a: 31 if spent else 5, b: 25}
-    with caplog.at_level(logging.INFO, logger="streetscape_scheduler"):
-        rc, launches, alerts = _night(monkeypatch, conn, cfg, minutes=lambda cid, p: times[cid])
-    assert rc == 0 and alerts == []
-    assert set(_failures(conn).values()) == {0}
-    done = _done_line(caplog)
-    if spent:
-        assert launches == [(a, "kartaview")], launches
-        assert (
-            len(_messages(caplog, f"{b} [kartaview]: left for a later night — night allowance"))
-            == 1
-        )
-        assert "1 launch(es) left for a later night, 0 city(ies) exempt" in done
-        return
-    assert launches == [(a, "kartaview"), (b, "kartaview")], launches
-    assert "(fresh 30 min over 2 launch(es); resumes 0 min over 0)" in done
-
-
-@pytest.mark.parametrize("spent", [True, False], ids=["spent", "not-spent"])
-def test_a_held_dead_checkpoint_never_logs_that_it_is_launching_capped(
-    conn, monkeypatch, tmp_path, caplog, spent
-):
-    """Round-1 review, finding 3: Bend's checkpoint is 7 days + 1 h old, half
-    done, ~60 requests estimated, so the age-wall arm lets it through (~30
-    left fit tonight) and the plan says it is "launching capped" (60 is over
-    one launch's cap). Spent, the allowance then holds it, and only "left for
-    a later night" may be logged: the plan's line would claim a launch that
-    never happens. Not spent, it launches and the same line IS logged, which
-    is what keeps the spent arm from passing on a message that never exists.
-    Mutation: drop `and not allowance_fallthrough` from the plan-message log
-    in `_run_city_channels` (spent: both lines are logged)."""
-    cfg = _cfg(tmp_path, 30)
-    a = _kv_only(conn, cfg, "Albany")
-    b = _kv_only(conn, cfg, "Bend")
-    _aged(monkeypatch, {b: DEAD_AGE_S})
+    _aged(monkeypatch, {})
     _cached(monkeypatch, set())
     _kv_estimates(monkeypatch, {b: 60}, 20)
+    window = sched.CeilingWindow(3600, 37, 1)
+    monkeypatch.setattr(
+        sched,
+        "_city_channel_unfinishable",
+        lambda cfg_, conn_, city, channel: (
+            window if city.city_id == b and channel == "kartaview" else None
+        ),
+    )
     times = {a: 31 if spent else 5, b: 25}
     with caplog.at_level(logging.INFO, logger="streetscape_scheduler"):
         rc, launches, alerts = _night(monkeypatch, conn, cfg, minutes=lambda cid, p: times[cid])
@@ -986,33 +930,6 @@ def test_a_held_dead_checkpoint_never_logs_that_it_is_launching_capped(
     assert len(capped) == 1 and "launching capped" in capped[0]
 
 
-def test_a_dead_checkpoint_that_cannot_finish_records_the_age_wall_failure(
-    conn, monkeypatch, tmp_path, caplog
-):
-    """Issue #477, guarding #468 review round 3, finding 1, through a whole
-    night: Albany spends the 30 minutes; Bend's checkpoint is 7 days + 1 h old
-    with ~200 requests left, which one 60-minute launch cannot finish. Not
-    exempt, but the held branch lets it fall through, so the age-wall arm
-    refuses it and records the consecutive_failure that feeds the alert and
-    the quarantine; it is never called "left for a later night". Mutation:
-    drop `_stamped_dead_checkpoint` from the held branch's fallthrough (Bend is
-    held silently, no failure)."""
-    cfg = _cfg(tmp_path, 30)
-    a = _kv_only(conn, cfg, "Albany")
-    b = _kv_only(conn, cfg, "Bend")
-    _aged(monkeypatch, {b: DEAD_AGE_S})
-    _cached(monkeypatch, set())
-    _kv_estimates(monkeypatch, {b: 400}, 20)
-    with caplog.at_level(logging.INFO, logger="streetscape_scheduler"):
-        _rc, launches, _ = _night(monkeypatch, conn, cfg, minutes=lambda cid, p: 31)
-    assert launches == [(a, "kartaview")], launches
-    assert _failures(conn)[(b, "kartaview")] == 1
-    assert len(_messages(caplog, f"{b} [kartaview]", logging.WARNING)) == 1
-    assert "refusing to resume" in _messages(caplog, f"{b} [kartaview]", logging.WARNING)[0]
-    assert _messages(caplog, f"{b} [kartaview]: left for a later night") == []
-    assert "0 launch(es) left for a later night, 0 city(ies) exempt" in _done_line(caplog)
-
-
 @pytest.mark.parametrize("spent", [True, False], ids=["spent", "not-spent"])
 def test_a_checkpoint_with_no_first_commit_stamp_is_held_not_crashed(
     conn, monkeypatch, tmp_path, caplog, spent
@@ -1021,10 +938,10 @@ def test_a_checkpoint_with_no_first_commit_stamp_is_held_not_crashed(
     `sweep_progress` reports `age_s = None` for a store with no `created_at`
     (a KartaView v1 record, #272, which the child discards). The age test once
     read `progress.get("age_s", 0.0)`, None for a PRESENT key, and raised
-    TypeError in the city loop. The child crawls it from zero and the
-    age-wall arm cannot judge it, so it is not exempt and does not fall
-    through: with the allowance spent it is held outright (was: exempt and
-    launched); unspent, it launches and is charged FRESH.
+    TypeError in the city loop. The child crawls it from zero, so it is not
+    exempt and does not fall through: with the allowance spent it is held
+    outright (was: exempt and launched); unspent, it launches and is charged
+    FRESH. Since #508 it is the ONLY checkpoint a spent allowance holds.
     Mutations: drop `age_s is not None and` from `_allowance_checkpoint`
     (TypeError); `_paid_for_on_host` taking any readable checkpoint (spent:
     Bend launches)."""
@@ -1036,7 +953,6 @@ def test_a_checkpoint_with_no_first_commit_stamp_is_held_not_crashed(
     _kv_estimates(monkeypatch, {}, 20)
     city = db.resolve_city(conn, b)
     assert sched._allowance_checkpoint(cfg, city, "kartaview") is False
-    assert sched._stamped_dead_checkpoint(cfg, city, "kartaview") is False
     times = {a: 31 if spent else 5, b: 25}
     with caplog.at_level(logging.INFO, logger="streetscape_scheduler"):
         rc, launches, alerts = _night(monkeypatch, conn, cfg, minutes=lambda cid, p: times[cid])
@@ -1059,19 +975,19 @@ def test_the_dry_run_and_the_night_hold_the_same_cities(
     minutes in the night set to its requests at the configured 1.5/min (30
     requests = 20 min), so the preview charges what the night does. 50 min:
     Albany resumes (live), Bend and Corvallis are fresh (60 >= 50 after
-    Corvallis), Dalles is fresh, Eugene has a dead checkpoint that fits,
-    Florence a dead checkpoint the age wall refuses (400 requests).
-    Both: Albany, Bend and Corvallis run; Dalles and Eugene are held and take
-    no slot; Florence is the age-wall arm's (a recorded failure live, its skip
-    label in the preview, never HELD). `opt_in_cities_per_day = 10` keeps the
-    union order (no resumer-first choice). Mutations: the preview charging
-    fresh crawls only (Dalles priced); dropping the preview's post-plan hold
-    of a fallthrough (Eugene priced); dropping `_stamped_dead_checkpoint` from
-    the preview's `_held_by` (Florence HELD)."""
+    Corvallis), Dalles is fresh, Eugene has an UNSTAMPED checkpoint (the
+    child crawls it from zero), Florence a 20-day stamped one (#508: paid-for
+    work at any age) with 400 requests left.
+    Both: Florence, Albany, Bend and Corvallis run (Florence exempt, launched
+    capped, no failure); Dalles and Eugene are held at the gate and take no
+    slot. `opt_in_cities_per_day = 10` keeps the union order (no
+    resumer-first choice). Mutations: the preview charging fresh crawls only
+    (Dalles priced); a 7-day literal back in `_allowance_checkpoint` (Florence
+    HELD)."""
     cfg = _cfg(tmp_path, 50, schedule="max_cities_per_day = 20\nopt_in_cities_per_day = 10")
     names = ("Albany", "Bend", "Corvallis", "Dalles", "Eugene", "Florence")
     a, b, c, d, e, f = (_kv_only(conn, cfg, n) for n in names)
-    _aged(monkeypatch, {a: 3600.0, e: DEAD_AGE_S, f: DEAD_AGE_S})
+    _aged(monkeypatch, {a: 3600.0, e: None, f: 20 * 86400.0})
     _cached(monkeypatch, set())
     _kv_estimates(monkeypatch, {f: 400}, 30)
 
@@ -1083,12 +999,9 @@ def test_the_dry_run_and_the_night_hold_the_same_cities(
         parts = ln.split()
         if ln.startswith("  ") and len(parts) > 2 and parts[0] in (a, b, c, d, e, f):
             rows[parts[0]] = ln
-    priced = {cid for cid, ln in rows.items() if " req  ok" in ln}
-    held = {cid for cid, ln in rows.items() if "HELD (night allowance spent)" in ln}
-    assert priced == {a, b, c}, out
-    assert held == {e}, out
-    assert d not in rows, out
-    assert f in rows and "HELD" not in rows[f] and " req  " in rows[f], out
+    priced = {cid for cid, ln in rows.items() if " req  " in ln and "HELD" not in ln}
+    assert priced == {a, b, c, f}, out
+    assert d not in rows and e not in rows, out
     assert "(2 due city(ies) left for a later night by the spent night allowance" in out
 
     with caplog.at_level(logging.INFO, logger="streetscape_scheduler"):
@@ -1100,8 +1013,7 @@ def test_the_dry_run_and_the_night_hold_the_same_cities(
         if _messages(caplog, f"{cid} [kartaview]: left for a later night")
     }
     assert left == {d, e}
-    assert _failures(conn)[(f, "kartaview")] == 1
-    assert "60 of 50 min in launches, 10 min over the allowance" in _done_line(caplog)
+    assert set(_failures(conn).values()) == {0}
 
 
 def _preview_rows(out, ids):
@@ -1112,147 +1024,6 @@ def _preview_rows(out, ids):
         if ln.startswith("  ") and len(parts) > 2 and parts[0] in ids:
             rows.setdefault(parts[0], []).append(ln)
     return rows
-
-
-def test_a_fell_held_city_gives_its_preview_slot_to_the_next_city(
-    conn, monkeypatch, tmp_path, capsys, caplog
-):
-    """Issue #487, item 1: the city cap binds just after a fell-held city.
-    Cap 4, allowance 60 min, every launch 30 requests = 20 min at 1.5/min:
-    Albany, Bend and Corvallis are fresh and spend it, Dalles has a dead
-    checkpoint that fits, so it falls through to the launch plan and is then
-    HELD, and Eugene's census is cached, so it is exempt from the spent
-    allowance. Live, Dalles is attempted on nothing and takes no slot, so
-    Eugene is the night's fourth city and launches; the preview must reach
-    it too. (Dalles is the hoist's resumer, so the reservation of 4 takes
-    it and the first three fresh cities, and Eugene sits behind them: the
-    order this test needs.) Mutation: drop the fell-held block's
-    `previewed -= 1` (the preview stops at Dalles and never prints Eugene)."""
-    cfg = _cfg(tmp_path, 60, schedule="max_cities_per_day = 4\nopt_in_cities_per_day = 4")
-    names = ("Albany", "Bend", "Corvallis", "Dalles", "Eugene")
-    ids = a, b, c, d, e = tuple(_kv_only(conn, cfg, n) for n in names)
-    _aged(monkeypatch, {d: DEAD_AGE_S})
-    _cached(monkeypatch, {(e, "kartaview")})
-    _kv_estimates(monkeypatch, {}, 30)
-
-    rc, launches, _ = _night(monkeypatch, conn, cfg, dry_run=True)
-    out = capsys.readouterr().out
-    assert rc == 0 and launches == []
-    rows = _preview_rows(out, ids)
-    assert list(rows) == [a, b, c, d, e], out
-    assert "HELD (night allowance spent)" in rows[d][0], out
-    assert "ok (cached census" in rows[e][0], out
-
-    with caplog.at_level(logging.INFO, logger="streetscape_scheduler"):
-        _rc, launches, _ = _night(monkeypatch, conn, cfg, minutes=lambda cid, p: 20)
-    assert [cid for cid, _p in launches] == [a, b, c, e], launches
-    assert _messages(caplog, f"{d} [kartaview]: left for a later night")
-
-
-def test_a_fell_held_city_with_an_unfinishable_walk_is_never_the_allowances(
-    conn, monkeypatch, tmp_path, capsys
-):
-    """Issue #487, item 3: a 30-minute allowance, which Albany's grid (45
-    requests = 30 min at 1.5/min) spends. Bend is due on the KartaView pair:
-    its grid has a dead checkpoint that fits (held at the fallthrough once the
-    allowance is spent) and its walk is a fresh crawl the per-city ceiling
-    cannot finish (5,000 requests). Nothing launches and it takes no slot,
-    but the walk was skipped as unfinishable, not held by the allowance, so
-    it is counted on the unfinishable line, and the allowance's line counts
-    only Corvallis, held on both channels. Mutation: count every fell-held
-    city under `passed_over_allowance` again (`if unfinishable:` ->
-    `if False:`)."""
-    cfg = _cfg(tmp_path, 30, channels=KV_PAIR)
-    a, b, c = (_kv_only(conn, cfg, n, channels=KV_PAIR) for n in ("Albany", "Bend", "Corvallis"))
-    _aged(monkeypatch, {b: DEAD_AGE_S})
-    _cached(monkeypatch, set())
-    real = sched._channel_estimate
-    monkeypatch.setattr(
-        sched,
-        "_channel_estimate",
-        lambda cfg_, city, provider, conn_=None, **kw: (
-            {"kartaview": 45, "kartaview_streets": 5_000 if city.city_id == b else 10}[provider]
-            if provider in KV_PAIR
-            else real(cfg_, city, provider, conn_, **kw)
-        ),
-    )
-
-    rc, launches, _ = _night(monkeypatch, conn, cfg, dry_run=True)
-    out = capsys.readouterr().out
-    assert rc == 0 and launches == []
-    rows = _preview_rows(out, (a, b, c))
-    assert any("HELD (night allowance spent)" in ln and " kartaview " in ln for ln in rows[b]), out
-    assert c not in rows, out
-    assert "(1 due city(ies) left for a later night by the spent night allowance" in out
-    assert "(1 due city(ies) skipped as unfinishable under the per-city ceiling" in out
-
-
-def test_a_fell_held_city_also_held_by_a_rest_night_is_the_held_lines(
-    conn, monkeypatch, tmp_path, capsys
-):
-    """Issue #487, item 3, the other arm: a Mapillary rest night with a
-    20-minute KartaView allowance, which Albany's grid (30 requests) spends.
-    Bend's grid has a dead checkpoint that fits, so it is held at the
-    fallthrough, and its Mapillary pair is held by the rest night: held on
-    every channel, but not all by the allowance, so it is counted on #444's
-    HELD line beside Corvallis (fresh, allowance and rest), as a city held at
-    the gate on the same mix is. Mutation: `elif all(...)` -> `elif True:` in
-    the fell-held block (Bend counted as the allowance's)."""
-    cfg = _cfg(tmp_path, 20, mapillary=True, mapillary_rest=True)
-    a, b, c = (_kv_only(conn, cfg, n) for n in ("Albany", "Bend", "Corvallis"))
-    _aged(monkeypatch, {b: DEAD_AGE_S})
-    _cached(monkeypatch, set())
-    _kv_estimates(monkeypatch, {}, 30)
-
-    rc, launches, _ = _night(monkeypatch, conn, cfg, dry_run=True, today=WEDNESDAY)
-    out = capsys.readouterr().out
-    assert rc == 0 and launches == []
-    rows = _preview_rows(out, (a, b, c))
-    assert any("HELD (night allowance spent)" in ln and " kartaview " in ln for ln in rows[b]), out
-    assert c not in rows, out
-    assert "(2 due city(ies) HELD on every channel passed over" in out
-    assert "left for a later night by the spent night allowance" not in out
-
-
-def test_a_fell_held_city_whose_walk_the_allowance_held_at_the_gate_is_the_allowances(
-    conn, monkeypatch, tmp_path, capsys
-):
-    """Issue #487, item 3, the commonest fell-held case (PR #506 review 1):
-    the setup of the unfinishable-walk test, but Bend's walk is a cheap fresh
-    crawl (10 requests), so the spent allowance holds it at the gate. Its grid
-    is held at the fallthrough, and the only reason any of its channels was
-    held is the allowance, so it is counted on the allowance's line beside
-    Corvallis, never on #444's HELD line or the unfinishable one. Pins the
-    `all(r == HOLD_ALLOWANCE ...)` arm with a NON-EMPTY `held_reasons`.
-    Mutations: `elif not held_reasons:`, and an always-false `all(...)` (both
-    send Bend to the HELD line)."""
-    cfg = _cfg(tmp_path, 30, channels=KV_PAIR)
-    a, b, c = (_kv_only(conn, cfg, n, channels=KV_PAIR) for n in ("Albany", "Bend", "Corvallis"))
-    _aged(monkeypatch, {b: DEAD_AGE_S})
-    _cached(monkeypatch, set())
-    real = sched._channel_estimate
-    monkeypatch.setattr(
-        sched,
-        "_channel_estimate",
-        lambda cfg_, city, provider, conn_=None, **kw: (
-            {"kartaview": 45, "kartaview_streets": 10}[provider]
-            if provider in KV_PAIR
-            else real(cfg_, city, provider, conn_, **kw)
-        ),
-    )
-
-    rc, launches, _ = _night(monkeypatch, conn, cfg, dry_run=True)
-    out = capsys.readouterr().out
-    assert rc == 0 and launches == []
-    rows = _preview_rows(out, (a, b, c))
-    assert any("HELD (night allowance spent)" in ln and " kartaview " in ln for ln in rows[b]), out
-    assert any(
-        "HELD (night allowance spent)" in ln and " kartaview_streets " in ln for ln in rows[b]
-    ), out
-    assert c not in rows, out
-    assert "(2 due city(ies) left for a later night by the spent night allowance" in out
-    assert "HELD on every channel" not in out
-    assert "skipped as unfinishable" not in out
 
 
 def test_the_done_clause_carries_the_numbers_and_never_the_held_token(

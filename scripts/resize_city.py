@@ -44,6 +44,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from streetscape_metadata_tracker import db  # noqa: E402
+from streetscape_metadata_tracker.checkpointing import orphaned_checkpoint_lines  # noqa: E402
 from streetscape_metadata_tracker.paths import get_default_data_dir  # noqa: E402
 
 logger = logging.getLogger("resize_city")
@@ -167,6 +168,9 @@ def main() -> int:
     print(
         f"  runs:   {baseline_ct} baseline, {len(real_runs)} real{' (FORCED)' if real_runs else ''}"
     )
+
+    for line in orphaned_checkpoint_lines([city.city_id]):
+        print(line)
 
     if not args.execute:
         print("\nDRY RUN — no catalog changes. Re-run with --execute to apply.")
