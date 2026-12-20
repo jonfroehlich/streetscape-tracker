@@ -4082,7 +4082,7 @@ _STALL_PAUSE_LIMIT = 3
 # deadline clamp): at prod's values 60, 120, then 180 minutes, capping 37, 82
 # and 127 requests, AT ANY ESTIMATE. The clip is explicit (3, not 4) because
 # the decision (#508 D10) bounded a stalled launch's hold on the sequential
-# city loop at 3 h: with 4, the third launch of any city estimated over
+# city loop at 3x `max_city_minutes` (3 h at the default 60): with 4, the third launch of any city estimated over
 # ~120 requests -- whose derived timeout exceeds 240 min -- ran 240 min and
 # 172 requests, and only cities at the 180-min timeout floor got 3 h (review 1).
 _STALL_CEILING_FACTOR_MAX = 3
@@ -4387,7 +4387,9 @@ def _crawl_hold_wording(reason: str | None) -> str:
     return f"held: no new unit in {_STALL_PAUSE_LIMIT} launches"
 
 
-def _walk_waits_on_held_grid(cfg: SchedulerConfig, conn, city: db.CityRow, channel: str) -> bool:
+def _walk_waits_on_held_grid(
+    cfg: SchedulerConfig, conn, city: db.CityRow, channel: str, *, est: int | None = None
+) -> bool:
     """Is ``channel`` a road walk whose GRID sibling is held with a checkpoint? (issue #508)
 
     True when the sibling has a checkpoint over the same frozen bbox and is
@@ -4419,7 +4421,9 @@ def _walk_waits_on_held_grid(cfg: SchedulerConfig, conn, city: db.CityRow, chann
     # A walk whose census is already cached (est 0) launches for free whatever
     # its grid's state -- the launch arm only defers a walk that would spend --
     # so the slate and the fill must not count it as waiting either (review 1).
-    return _channel_estimate(cfg, city, channel, conn) > 0
+    # `est` is the launch arm's own figure when it has one, so the arm and
+    # this predicate read ONE estimate; the slate and the fill price it here.
+    return (_channel_estimate(cfg, city, channel, conn) if est is None else est) > 0
 
 
 def _sweep_launch_plan(
@@ -4619,7 +4623,7 @@ def _sweep_launch_plan(
                 f"sweep completes (#290). Not a failure; it stays due.",
                 f"deferred ({sibling} sweep in flight)",
             )
-        if _walk_waits_on_held_grid(cfg, conn, city, channel):
+        if _walk_waits_on_held_grid(cfg, conn, city, channel, est=est):
             return plan(
                 _SWEEP_SKIP_SIBLING,
                 f"deferring — {sibling} is held with a checkpoint over the same frozen "
@@ -6166,13 +6170,15 @@ def cmd_enroll_city(
     # the stamp means "this failure streak was emailed", and enrolling does not
     # change the streak. The operator at the keyboard is told instead.
     failures = row["consecutive_failures"] if row else 0
+    # The claim gates on exactly these three (db.claim_quarantine_alerts), so
+    # "the next run-due emails it" is true only when all three hold -- and both
+    # notes below (a quarantine, a #508 hold) say "run-due skips it until
+    # reset-failures" only then; otherwise it is skipped for THAT reason first.
+    member = after if after is not None else CHANNEL_DEFAULT_MEMBERSHIP[channel]
+    claimable = bool(member) and city.enabled and channel in cfg.enabled_providers()
+    reset = _reset_failures_command(cfg, city.city_id, channel)
     if failures >= cfg.max_consecutive_failures:
         stamp = row["quarantine_alerted_at"]
-        # The claim gates on exactly these three (db.claim_quarantine_alerts),
-        # so "the next run-due emails it" is true only when all three hold.
-        member = after if after is not None else CHANNEL_DEFAULT_MEMBERSHIP[channel]
-        claimable = bool(member) and city.enabled and channel in cfg.enabled_providers()
-        reset = _reset_failures_command(cfg, city.city_id, channel)
         if claimable:
             skip_note = f"QUARANTINED, so run-due skips this pair until `{reset}`."
         else:
@@ -6193,10 +6199,15 @@ def cmd_enroll_city(
     # with no failure count to show for it, so it is named on its own line.
     hold = row["crawl_hold"] if row else None
     if hold is not None:
-        print(
-            f"  NOTE  {_crawl_hold_wording(hold)}: run-due skips this pair, its checkpoint "
-            f"kept, until `{_reset_failures_command(cfg, city.city_id, channel)}`."
-        )
+        if claimable:
+            held_note = f"run-due skips this pair, its checkpoint kept, until `{reset}`."
+        else:
+            # Excluded, disabled or unconfigured, as the quarantine note above.
+            held_note = (
+                "its checkpoint is kept; once the city is enabled, a member of this channel "
+                f"and the channel is configured, run-due still skips it until `{reset}`."
+            )
+        print(f"  NOTE  {_crawl_hold_wording(hold)}: {held_note}")
     if not city.enabled:
         # Reached only on the --remove/--clear path, which is allowed here on
         # purpose. Say so, or "I excluded it and nothing changed" reads as the

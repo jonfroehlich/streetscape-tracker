@@ -812,6 +812,7 @@ One #424 mutant survives by construction: dropping `quarantine_alerted_at IS NUL
   - `test_the_plan_holds_a_pair_already_held_or_at_the_limit`: the race guard (replaced by `if False:`).
   - `test_a_walk_behind_a_held_grid_never_holds_the_fill` (KartaView and Mapillary): `_never_fits_tonight` names the wait (its held-sibling arm dropped); `test_a_walk_behind_a_quarantined_grid_waits_too` (5 and 4 failures: the `consecutive_failures` clause dropped, or `>` for `>=`); `test_a_cached_walk_behind_a_held_grid_is_not_counted_as_waiting` (the estimate test dropped).
   - `test_the_fill_names_a_held_opt_in_channel_as_realign_blocked` and `test_enroll_city_names_a_held_pair`.
+  - Review 2: `test_enroll_city_does_not_promise_a_reset_for_a_held_pair_it_excludes` (`--remove` on a held pair gets the gated wording, like the quarantine note; the held note printed ungated) and `test_the_launch_arm_hands_its_own_estimate_to_the_held_grid_predicate` (the `est=est` pass-through dropped, so the predicate re-prices the walk).
   - `test_a_stalled_pause_raises_the_next_launchs_ceiling_up_to_the_derived_timeout` (`tests/test_scheduler.py`) now runs a 12 km city whose derived timeout is over 240 minutes beside the 1 km one at the floor, so the explicit ×3 clip is pinned at any estimate (the factor back at 4 gives 240 min / 172 requests there).
 
 ## Concurrent channel lanes (issue #240)

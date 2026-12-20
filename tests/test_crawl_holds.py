@@ -880,3 +880,51 @@ def test_enroll_city_names_a_held_pair(conn, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "held: checkpoint predates the last completed run" in out
     assert "reset-failures" in out
+
+
+# ── Review 2 (PR #509) ─────────────────────────────────────────────────────
+
+
+def test_enroll_city_does_not_promise_a_reset_for_a_held_pair_it_excludes(
+    conn, monkeypatch, capsys
+):
+    """`enroll-city --remove` on a held pair: run-due skips it for the
+    exclusion first, so the held note must not say "skips this pair until
+    reset-failures" -- it is gated like the quarantine note above it.
+    Mutation: the held note printed ungated (the claimable wording)."""
+    city = _kv_city(conn)
+    db.hold_crawl(conn, city.city_id, "kartaview", reason="stalled", error="held")
+    monkeypatch.setattr(sched.db, "connect", lambda path: conn)
+    assert sched.cmd_enroll_city(_cfg(), city.city_id, channel="kartaview", remove=True) == 0
+    out = capsys.readouterr().out
+    assert "held: no new unit in 3 launches" in out
+    assert "run-due skips this pair, its checkpoint kept, until" not in out
+    assert "once the city is enabled, a member of this channel" in out
+
+
+def test_the_launch_arm_hands_its_own_estimate_to_the_held_grid_predicate(
+    conn, cp_dir, monkeypatch
+):
+    """The walk's launch plan and `_walk_waits_on_held_grid` read ONE estimate:
+    the plan's `est` is passed through rather than re-priced. Mutation: the
+    `est=est` pass-through dropped (the predicate re-prices, which raises here)."""
+    city = _held_grid_city(conn)
+
+    def no_repricing(*a, **k):
+        raise AssertionError("re-priced the walk instead of reading the plan's est")
+
+    monkeypatch.setattr(sched, "_channel_estimate", no_repricing)
+    assert (
+        sched._walk_waits_on_held_grid(_pair_cfg(), conn, city, "kartaview_streets", est=0) is False
+    )
+    plan = sched._sweep_launch_plan(
+        _pair_cfg(),
+        city,
+        "kartaview_streets",
+        conn,
+        est=400,
+        remaining=20_000,
+        remaining_s=None,
+        city_channels=["kartaview_streets"],
+    )
+    assert plan.skip == sched._SWEEP_SKIP_SIBLING
