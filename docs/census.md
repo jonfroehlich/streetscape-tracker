@@ -491,7 +491,7 @@ Reading the floor before `est` was the version of this that skipped the cheapest
 **A checkpoint is never refused for its age; a crawl that stops progressing is HELD (#508).**
 Until #508, `load_checkpoint` discarded a checkpoint older than seven days and the sweep re-committed from root 0, and `_sweep_launch_plan` refused one near that age with a recorded failure (#274 review) so the weekly re-sweep would at least alert; both are gone.
 `_sweep_launch_plan` now reads the checkpoint before launching for two other questions: has the pair paused three launches in a row without committing a unit (`stalled_pauses`, counted only at an exit-83 pause), and does the checkpoint's first commit predate the pair's last success (superseded).
-Either one is a hold — no launch, no failure, the checkpoint kept, emailed once, released by `reset-failures` — and a stalled pair's ceiling is doubled, then quadrupled, before it is held, so a KartaView root costing more than one launch is cured rather than stopped.
+Either one is a hold — no launch, no failure, the checkpoint kept, emailed once, released by `reset-failures` — and a stalled pair's ceiling is doubled, then tripled (three hours at most), before it is held, so a KartaView root costing more than one launch is cured rather than stopped.
 
 **A road walk never sweeps a lattice its grid sibling is already sweeping.**
 `kartaview_streets` ranks immediately after `kartaview` for the same city, and a PAUSED grid sweep leaves a *checkpoint*, not a cache entry — so the walk prices at full, and with the budget gates gone for resumable channels it would launch a second, independently checkpointed sweep of the same bbox against the same per-IP host.

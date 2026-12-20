@@ -10425,32 +10425,44 @@ def test_a_deadline_clamp_under_the_per_city_ceiling_still_stands(conn):
     assert plan.timeout_s == 1800
 
 
+@pytest.mark.parametrize("side_m", [1000, 12_000], ids=["at-the-timeout-floor", "est-over-120"])
 @pytest.mark.parametrize(
     "stalls,minutes,cap", [(0, 60, 37), (1, 120, 82), (2, 180, 127), (5, 180, 127)]
 )
 def test_a_stalled_pause_raises_the_next_launchs_ceiling_up_to_the_derived_timeout(
-    conn, tmp_path, monkeypatch, stalls, minutes, cap
+    conn, tmp_path, monkeypatch, stalls, minutes, cap, side_m
 ):
-    """Issue #508: each stalled pause doubles the next launch's per-city
-    ceiling, to x4 at most, and the ceiling still only SHORTENS the derived
-    timeout -- 180 minutes here (`city_timeout_minutes`), which clips the x4.
-    So at 0, 1 and 2 stalls a launch runs 60, 120 and 180 minutes and caps 37,
-    82 and 127 requests at the anonymous 1.5/min. (The plan is asked of a pair
-    already at 5, as a race guard would see it, with no checkpoint, so the
-    hold arm cannot answer.) Mutations: no escalation (37 every row);
-    `2**stalls` unbounded or the derived-timeout `min` dropped (240 at 2)."""
-    from streetscape_metadata_tracker.scheduler import _sweep_launch_plan
+    """Issue #508 D10: each stalled pause raises the next launch's per-city
+    ceiling, x2 then x3 at most, so at 0, 1 and 2 stalls a launch runs 60, 120
+    and 180 minutes and caps 37, 82 and 127 requests at the anonymous 1.5/min.
 
-    cid = _register(conn, "Bend", width=1000, height=1000, step=20)
+    Two cities, because the bound must not depend on the derived timeout:
+    the 1 km city sits at the 180-minute `city_timeout_minutes` floor, while
+    the 12 km city's derived timeout is over 240 minutes (its estimate is
+    over ~120 requests). Review 1 found x4 giving the second one 240 minutes
+    and 172 requests on its third launch. (The plan is asked of a pair already
+    at 5, as a race guard would see it, with no checkpoint, so the hold arm
+    cannot answer.) Mutations: no escalation (37 every row); the factor back
+    at 4 or `2**stalls` unbounded (240/172 for the 12 km city)."""
+    from streetscape_metadata_tracker.scheduler import (
+        _sweep_launch_plan,
+        city_timeout_estimate_seconds,
+    )
+
+    cid = _register(conn, "Bend", width=side_m, height=side_m, step=20)
     _enroll_kartaview(conn, cid)
     monkeypatch.setenv("STREETSCAPE_CHECKPOINT_DIR", str(tmp_path))
     for _ in range(stalls):
         db.record_stalled_pause(conn, cid, "kartaview")
     cfg = _sweep_cfg(publish_enabled=False)
     assert cfg.city_timeout_minutes == 180
+    city = db.resolve_city(conn, cid)
+    derived = city_timeout_estimate_seconds(cfg, city, "kartaview", conn=conn)
+    if side_m == 12_000:
+        assert derived > 240 * 60  # the x4 ceiling would have bound in full
     plan = _sweep_launch_plan(
         cfg,
-        db.resolve_city(conn, cid),
+        city,
         "kartaview",
         conn,
         est=1_000,

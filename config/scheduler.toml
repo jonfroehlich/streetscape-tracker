@@ -508,7 +508,7 @@ max_requests_per_minute = 1.5
 # 1.5/min a 12 h remainder afforded ~540 requests, spent in ~6 h. Bounded here,
 # the request cap (~37 at 60 min, priced at the 0.5 achieved fraction) and the
 # child's own clock stop (50 min) follow from it; a bigger city pauses (exit 83,
-# amnestied) and resumes the next night; a stalled one gets 2x, then 4x (#508).
+# amnestied) and resumes the next night; a stalled one gets 2x, then 3x (#508).
 # A child at the full pace spends its cap in ~25 min. Never applied below what
 # funds the calibration ladder at this pace (~55.3 min at 1.5/min), so a smaller
 # value is raised rather than skipping every city. 60 is also the code default.

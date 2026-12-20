@@ -806,6 +806,13 @@ One #424 mutant survives by construction: dropping `quarantine_alerted_at IS NUL
 - A resize names the checkpoint it orphans, in the helper and in `resize_city.py`'s dry run.
 - The v22 → v23 migration adds both columns, including on a catalog stamped v23 without them (the fixture drops the columns), and a success clears both.
 - `test_a_pool_deferred_crawl_that_sat_thirty_days_unlaunched_is_launched`: the 2026-12-20 prod shape, a Mapillary checkpoint thirty days old that the tile-CDN pool kept deferring, launches with no hold — the reason no calendar clock holds a crawl.
+- Added by PR #509's review 1, each with the mutation it was written to kill:
+  - The pause predicate's three arms: a new first-commit stamp with fewer units is progress (`created_at` arm deleted), a recovered KartaView cell is progress (`failed_count` arm replaced by `return False`), and an unreadable post-pause checkpoint leaves the count where it was (`after is None` returning False).
+  - `test_a_hold_found_at_launch_takes_no_city_cap_slot`: at a city cap of 1 the superseded pair the reservation reaches first is held and the next city still launches (`attempted += 1` in the live hold branch).
+  - `test_the_plan_holds_a_pair_already_held_or_at_the_limit`: the race guard (replaced by `if False:`).
+  - `test_a_walk_behind_a_held_grid_never_holds_the_fill` (KartaView and Mapillary): `_never_fits_tonight` names the wait (its held-sibling arm dropped); `test_a_walk_behind_a_quarantined_grid_waits_too` (5 and 4 failures: the `consecutive_failures` clause dropped, or `>` for `>=`); `test_a_cached_walk_behind_a_held_grid_is_not_counted_as_waiting` (the estimate test dropped).
+  - `test_the_fill_names_a_held_opt_in_channel_as_realign_blocked` and `test_enroll_city_names_a_held_pair`.
+  - `test_a_stalled_pause_raises_the_next_launchs_ceiling_up_to_the_derived_timeout` (`tests/test_scheduler.py`) now runs a 12 km city whose derived timeout is over 240 minutes beside the 1 km one at the floor, so the explicit ×3 clip is pinned at any estimate (the factor back at 4 gives 240 min / 172 requests there).
 
 ## Concurrent channel lanes (issue #240)
 

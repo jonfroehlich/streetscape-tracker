@@ -942,8 +942,8 @@ def test_a_checkpoint_with_no_first_commit_stamp_is_held_not_crashed(
     exempt and does not fall through: with the allowance spent it is held
     outright (was: exempt and launched); unspent, it launches and is charged
     FRESH. Since #508 it is the ONLY checkpoint a spent allowance holds.
-    Mutations: drop `age_s is not None and` from `_allowance_checkpoint`
-    (TypeError); `_paid_for_on_host` taking any readable checkpoint (spent:
+    Mutations: `_allowance_checkpoint` reduced to `progress is not None` (the
+    unstamped store reads as live: spent, Bend launches); `_paid_for_on_host` taking any readable checkpoint (spent:
     Bend launches)."""
     cfg = _cfg(tmp_path, 30)
     a = _kv_only(conn, cfg, "Albany")

@@ -9,8 +9,8 @@ cases:
 * STALLED: three consecutive exit-83 pauses that committed no new unit. Only a
   launched pause moves the count, so a night the pair was not launched (a pool
   deferral, a rest night, a latched host, the deadline, the city cap) changes
-  nothing. Each stalled pause doubles the next launch's per-city ceiling (to
-  x4), so a KartaView root costing more than one launch is cured, not held.
+  nothing. Each stalled pause raises the next launch's per-city ceiling (x2,
+  then x3), so a KartaView root costing more than one launch is cured, not held.
 * SUPERSEDED: the checkpoint's first commit predates the pair's
   ``last_success_at``, so resuming would publish a run overlapping a newer
   complete one.
@@ -694,15 +694,6 @@ def test_the_superseded_test_compares_instants_and_refuses_guesses():
     assert sched._checkpoint_superseded(None, "2026-03-01T05:00:00+00:00") is False
 
 
-def test_the_long_crawl_constant_is_a_notice_not_a_hold():
-    """Guard: the 45-day notice is the only age the scheduler reads, and the
-    stall limit is three launches."""
-    assert sched._LONG_CRAWL_WARN_S == 45 * 86400
-    assert sched._STALL_PAUSE_LIMIT == 3
-    assert sched._STALL_CEILING_FACTOR_MAX == 4
-    assert timedelta(seconds=sched._LONG_CRAWL_WARN_S).days == 45
-
-
 def test_a_pool_deferred_crawl_that_sat_thirty_days_unlaunched_is_launched(conn, cp_dir):
     """The prod read of 2026-12-20: seven Mapillary checkpoints never resumed
     since their first night, because the tile-CDN pool deferred them. One
@@ -724,3 +715,168 @@ def test_a_pool_deferred_crawl_that_sat_thirty_days_unlaunched_is_launched(conn,
     )
     assert plan.skip is None
     assert plan.progress["units_done"] == 4
+
+
+# ── Review 1 (PR #509) ─────────────────────────────────────────────────────
+
+
+def _mapillary_pair_cfg():
+    return SchedulerConfig(
+        providers={
+            "mapillary": ProviderConfig(enabled=True, daily_request_budget=20_000),
+            "mapillary_streets": ProviderConfig(enabled=True, daily_request_budget=20_000),
+        },
+        publish_enabled=False,
+    )
+
+
+@pytest.mark.parametrize("grid", ["kartaview", "mapillary"])
+def test_a_walk_behind_a_held_grid_never_holds_the_fill(conn, cp_dir, grid):
+    """A held grid is on no slate, so its walk is deferred every night until an
+    operator releases the grid. The fill's "never fits tonight" predicate must
+    say so, or `_fill_backlog` counts the walk as a standing backlog and the
+    fill declines every other city that would run that walk channel (review
+    1, finding 1; KartaView's walk was spared only by the ceiling exception).
+    Mutation: the held-sibling arm dropped from `_never_fits_tonight`."""
+    walk = f"{grid}_streets"
+    city = _kv_city(conn)
+    db.set_channel_membership(conn, city.city_id, grid, True, cycle_days=90)
+    db.set_channel_membership(conn, city.city_id, walk, True, cycle_days=90)
+    _write_checkpoint(city, grid, done=3, total=800, created_at="2026-06-20T00:00:00+00:00")
+    db.hold_crawl(conn, city.city_id, grid, reason="stalled", error="held")
+    cfg = _pair_cfg() if grid == "kartaview" else _mapillary_pair_cfg()
+    why = sched._never_fits_tonight(cfg, conn, city, walk, ["gsv", walk])
+    assert why is not None and "held grid sibling" in why
+
+
+@pytest.mark.parametrize("failures, waits", [(5, True), (4, False)])
+def test_a_walk_behind_a_quarantined_grid_waits_too(conn, cp_dir, failures, waits):
+    """The predicate's second half: a grid QUARANTINED (failures at the cap,
+    no hold) with its checkpoint on disk holds its walk the same way, and one
+    failure under the cap does not. This is the deploy-time effect on the
+    pairs the old age-wall arm quarantined (review 1, finding 3). Mutation: the
+    `consecutive_failures` clause dropped (or `>` for `>=`)."""
+    city = _kv_city(conn)
+    db.set_channel_membership(conn, city.city_id, "kartaview_streets", True, cycle_days=90)
+    _write_checkpoint(city, "kartaview", done=3, total=800, created_at="2026-06-20T00:00:00+00:00")
+    conn.execute(
+        "UPDATE schedule_state SET consecutive_failures = ? "
+        "WHERE city_id = ? AND provider = 'kartaview'",
+        (failures, city.city_id),
+    )
+    conn.commit()
+    cfg = _pair_cfg()
+    assert cfg.max_consecutive_failures == 5
+    assert sched._walk_waits_on_held_grid(cfg, conn, city, "kartaview_streets") is waits
+
+
+def test_a_cached_walk_behind_a_held_grid_is_not_counted_as_waiting(conn, cp_dir, monkeypatch):
+    """A walk whose census is cached (est 0) launches for free -- the launch
+    arm only defers a walk that would spend -- so the slate and the fill must
+    not count it as waiting either. Mutation: the estimate test dropped from
+    `_walk_waits_on_held_grid`."""
+    city = _held_grid_city(conn)
+    cfg = _pair_cfg()
+    assert sched._walk_waits_on_held_grid(cfg, conn, city, "kartaview_streets") is True
+    monkeypatch.setattr(sched, "_channel_estimate", lambda *a, **k: 0)
+    assert sched._walk_waits_on_held_grid(cfg, conn, city, "kartaview_streets") is False
+    assert sched._unfinishable_on_every_channel(cfg, conn, city, ["kartaview_streets"]) is False
+
+
+def _progress(done, *, created="2026-06-20T00:00:00+00:00", failed=0):
+    return {"units_done": done, "unit_count": 800, "created_at": created, "failed_count": failed}
+
+
+def test_a_pause_on_a_new_crawl_is_progress_even_with_fewer_units():
+    """A different first-commit stamp is a different crawl, whatever its unit
+    count. Mutation: the `created_at` arm deleted (fewer units reads as a stall)."""
+    before = _progress(10)
+    after = _progress(2, created="2026-07-01T00:00:00+00:00")
+    assert sched._pause_made_progress(before, after) is True
+
+
+def test_a_recovered_kartaview_cell_is_progress():
+    """A failed cell re-probed and answered is progress though no root
+    committed. Mutation: the `failed_count` arm replaced by `return False`."""
+    assert sched._pause_made_progress(_progress(5, failed=3), _progress(5, failed=1)) is True
+    assert sched._pause_made_progress(_progress(5, failed=3), _progress(5, failed=3)) is False
+
+
+def test_an_unreadable_post_pause_checkpoint_moves_nothing(conn):
+    """None is not a stall: the count is left exactly where it was. Mutation:
+    `after is None` returning False (an unreadable store counts a stall)."""
+    city = _kv_city(conn)
+    db.record_stalled_pause(conn, city.city_id, "kartaview")
+    assert sched._pause_made_progress(_progress(5), None) is None
+    sched._count_pause_progress(_cfg(), conn, city, "kartaview", _progress(5), None)
+    assert _state(conn, city.city_id)["stalled_pauses"] == 1
+
+
+def test_a_hold_found_at_launch_takes_no_city_cap_slot(conn, cp_dir, monkeypatch):
+    """The discovery night: with a city cap of 1, a superseded pair the
+    reservation reaches first (it has a live checkpoint) is held and the next
+    city still launches. Mutation: `attempted += 1` in the live hold branch
+    (the held city spends the one slot and nothing launches)."""
+    cfg = dataclasses.replace(_cfg(), max_cities_per_day=1)
+    held = _kv_city(conn, "Aaa")
+    other = _kv_city(conn, "Bbb")
+    for cid in (held.city_id, other.city_id):
+        db.record_attempt(conn, cid, success=True, provider="kartaview")
+        conn.execute(
+            "UPDATE schedule_state SET last_success_at = '2026-03-15T04:00:00+00:00' "
+            "WHERE city_id = ? AND provider = 'kartaview'",
+            (cid,),
+        )
+    conn.commit()
+    _write_checkpoint(held, "kartaview", done=3, total=800, created_at="2026-03-01T00:00:00+00:00")
+    _rc, launches = _night(monkeypatch, conn, cfg, lambda c, p: _paused_sweep_outcome())
+    assert _state(conn, held.city_id)["crawl_hold"] == "superseded"
+    assert launches == [(other.city_id, "kartaview")]
+
+
+@pytest.mark.parametrize("hold, stalls", [("stalled", 0), ("superseded", 0), (None, 3)])
+def test_the_plan_holds_a_pair_already_held_or_at_the_limit(conn, cp_dir, hold, stalls):
+    """The race guard: a plan asked of a pair already held (or with the count
+    at the limit but no hold written) holds it again under the same reason
+    rather than launching it. Mutation: the guard arm replaced by `if False:`."""
+    city = _kv_city(conn)
+    _write_checkpoint(city, "kartaview", done=3, total=800, created_at="2026-06-20T00:00:00+00:00")
+    if hold:
+        db.hold_crawl(conn, city.city_id, "kartaview", reason=hold, error="held")
+    for _ in range(stalls):
+        db.record_stalled_pause(conn, city.city_id, "kartaview")
+    plan = sched._sweep_launch_plan(
+        _cfg(),
+        city,
+        "kartaview",
+        conn,
+        est=400,
+        remaining=20_000,
+        remaining_s=None,
+        city_channels=["kartaview"],
+    )
+    assert plan.skip == sched._SWEEP_SKIP_HELD
+    assert plan.hold_reason == (hold or "stalled")
+
+
+def test_the_fill_names_a_held_opt_in_channel_as_realign_blocked(conn):
+    """`get_fill_candidates` drops a held opt-in channel as it drops a failing
+    one, so `_failing_opt_in` names it. Mutation: the hold missing from that
+    predicate (the channel silently left out)."""
+    city = _kv_city(conn)
+    db.hold_crawl(conn, city.city_id, "kartaview", reason="stalled", error="held")
+    assert sched._failing_opt_in(conn, city.city_id, ["gsv", "kartaview"], {"gsv"}, None) == [
+        "kartaview"
+    ]
+
+
+def test_enroll_city_names_a_held_pair(conn, monkeypatch, capsys):
+    """Enrolling a held pair says it is held and how to release it, as it says
+    so for a quarantined one. Mutation: the held note removed."""
+    city = _kv_city(conn)
+    db.hold_crawl(conn, city.city_id, "kartaview", reason="superseded", error="held")
+    monkeypatch.setattr(sched.db, "connect", lambda path: conn)
+    assert sched.cmd_enroll_city(_cfg(), city.city_id, channel="kartaview") == 0
+    out = capsys.readouterr().out
+    assert "held: checkpoint predates the last completed run" in out
+    assert "reset-failures" in out

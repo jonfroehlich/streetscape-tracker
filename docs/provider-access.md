@@ -958,7 +958,7 @@ Set it outside #405's measurement window, or record it there as a confounder.
 
 **#508 retired the 7-day checkpoint wall (decided 2026-12-20).**
 It changes no pace: KartaView stays at the anonymous 1.5/min with one talker, and each launch stays held to the 60-minute ceiling.
-What changes is what the host sees across nights: a crawl longer than a week is no longer discarded and re-paid from zero every seven days, which REMOVES that weekly re-pay; the first-launch bar rises from 222 to 3,071, which admits the three cities on prod's queue over the old bar (about 297, 237 and 658 requests); and a STALLED pair (three pauses with no new unit) gets a doubled, then quadrupled ceiling, so one launch may run up to three hours, still at the same pace.
+What changes is what the host sees across nights: a crawl longer than a week is no longer discarded and re-paid from zero every seven days, which REMOVES that weekly re-pay; the first-launch bar rises from 222 to 3,071, which admits the three cities on prod's queue over the old bar (about 297, 237 and 658 requests); and a STALLED pair (three pauses with no new unit) gets a doubled, then tripled ceiling, so one launch may run up to three hours (clipped there explicitly), still at the same pace.
 There are no KartaView docs or forum to consult on any of this (the empty room above), so the change was judged against the one documented figure, which none of it approaches.
 
 ## Panoramax documents no limit at all, but is the one locked host with a staffed community (surveyed 2026-09-04, issue #316)

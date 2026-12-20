@@ -3066,7 +3066,7 @@ class _CrawlPricing:
 # the next night. Nothing is lost but calendar time: since #508 no checkpoint
 # is discarded for its age, so a crawl bigger than one launch resumes until it
 # completes, however many nights that takes. A stalled one (three pauses with
-# no new unit) gets a doubled, then quadrupled ceiling before it is held; see
+# no new unit) gets a doubled, then tripled ceiling before it is held; see
 # `_STALL_CEILING_FACTOR_MAX`.
 #
 # 60 minutes is the smallest round value above what funds the radius sweep's
@@ -4073,15 +4073,19 @@ _SWEEP_SKIP_UNFINISHABLE = "unfinishable under the per-city ceiling"
 # STALLED. The likely cause is a KartaView root whose subtree costs more than
 # one launch's cap: the finally-commit rewinds to the last root boundary, so
 # such a root re-pays every night and never commits. Each stalled pause raises
-# the next launch's per-city ceiling (x2, then x4, see below) so a root under
+# the next launch's per-city ceiling (x2, then x3, see below) so a root under
 # about 127 requests at prod's pace is cured rather than held.
 _STALL_PAUSE_LIMIT = 3
 # The per-city ceiling of a pair with N stalled pauses is multiplied by
-# min(2**N, this). The ceiling only ever SHORTENS the derived timeout, so the
-# escalated launch is min(ceiling x k, derived timeout, deadline clamp): at
-# prod's values 60, 120, then 180 minutes (the derived timeout's 180-minute
-# floor clips the third), capping 37, 82 and 127 requests.
-_STALL_CEILING_FACTOR_MAX = 4
+# min(2**N, this): x2, then x3. The ceiling only ever SHORTENS the derived
+# timeout, so the escalated launch is min(ceiling x k, derived timeout,
+# deadline clamp): at prod's values 60, 120, then 180 minutes, capping 37, 82
+# and 127 requests, AT ANY ESTIMATE. The clip is explicit (3, not 4) because
+# the decision (#508 D10) bounded a stalled launch's hold on the sequential
+# city loop at 3 h: with 4, the third launch of any city estimated over
+# ~120 requests -- whose derived timeout exceeds 240 min -- ran 240 min and
+# 172 requests, and only cities at the 180-min timeout floor got 3 h (review 1).
+_STALL_CEILING_FACTOR_MAX = 3
 # A paused crawl whose first commit is older than this is logged at WARNING
 # with its progress on every pause (issue #508 D11). A notice only: no email,
 # no hold, and no clock that could ever stop the crawl.
@@ -4408,10 +4412,14 @@ def _walk_waits_on_held_grid(cfg: SchedulerConfig, conn, city: db.CityRow, chann
     ).fetchone()
     if row is None:
         return False
-    return (
-        row["crawl_hold"] is not None
-        or (row["consecutive_failures"] or 0) >= cfg.max_consecutive_failures
-    )
+    if row["crawl_hold"] is None and (row["consecutive_failures"] or 0) < (
+        cfg.max_consecutive_failures
+    ):
+        return False
+    # A walk whose census is already cached (est 0) launches for free whatever
+    # its grid's state -- the launch arm only defers a walk that would spend --
+    # so the slate and the fill must not count it as waiting either (review 1).
+    return _channel_estimate(cfg, city, channel, conn) > 0
 
 
 def _sweep_launch_plan(
@@ -4529,7 +4537,7 @@ def _sweep_launch_plan(
     ceiling_s = _crawl_city_ceiling_s(channel, pc)
     if ceiling_s is not None and crawl.stalled_pauses > 0:
         # A STALLED pair's escalation (issue #508): x2 after one pause that
-        # committed nothing, x4 after two. Still a ceiling, so `min` with the
+        # committed nothing, x3 after two (`_STALL_CEILING_FACTOR_MAX`). Still a ceiling, so `min` with the
         # derived timeout below keeps it from ever lengthening a launch past it.
         ceiling_s *= min(2**crawl.stalled_pauses, _STALL_CEILING_FACTOR_MAX)
     ceiling_binds = ceiling_s is not None and ceiling_s < timeout_s
@@ -6142,8 +6150,8 @@ def cmd_enroll_city(
 
     after = db.get_channel_membership(conn, city.city_id, channel)
     row = conn.execute(
-        "SELECT day_of_cycle, last_success_at, consecutive_failures, quarantine_alerted_at "
-        "FROM schedule_state WHERE city_id = ? AND provider = ?",
+        "SELECT day_of_cycle, last_success_at, consecutive_failures, quarantine_alerted_at, "
+        "crawl_hold FROM schedule_state WHERE city_id = ? AND provider = ?",
         (city.city_id, channel),
     ).fetchone()
     print(f"{city.city_id} [{channel}]: {_describe(before)} -> {_describe(after)}")
@@ -6181,6 +6189,14 @@ def cmd_enroll_city(
         else:
             alert_note = "Not yet alerted; it is emailed once, the first night all three hold."
         print(f"  NOTE  {failures} consecutive failure(s): {skip_note} {alert_note}")
+    # A held crawl (#508) is skipped by run-due just as a quarantined pair is,
+    # with no failure count to show for it, so it is named on its own line.
+    hold = row["crawl_hold"] if row else None
+    if hold is not None:
+        print(
+            f"  NOTE  {_crawl_hold_wording(hold)}: run-due skips this pair, its checkpoint "
+            f"kept, until `{_reset_failures_command(cfg, city.city_id, channel)}`."
+        )
     if not city.enabled:
         # Reached only on the --remove/--clear path, which is allowed here on
         # purpose. Say so, or "I excluded it and nothing changed" reads as the
@@ -14302,7 +14318,9 @@ def _never_fits_tonight(
       ``max_batch_hours`` window (#373), which defers it every night;
     * a walk deferred behind its grid sibling's in-flight checkpoint (#274) --
       waiting on the sibling's multi-night sweep, which is itself the backlog
-      the hold already sees (the sibling's own pair is unattempted).
+      the hold already sees (the sibling's own pair is unattempted) -- or
+      behind a HELD or quarantined grid sibling (#508), which waits for an
+      operator, not a night.
 
     * any channel of a city whose FIRST channel is a non-resumable grid run
       that needs more than the whole window: the #373 gate defers the whole
@@ -14331,6 +14349,11 @@ def _never_fits_tonight(
         sibling = STREET_CHANNELS[channel]
         if sibling in city_channels and _sweep_checkpoint_progress(cfg, city, sibling) is not None:
             return "behind its grid sibling's in-flight sweep"
+        # A held or quarantined grid is on no slate, so the arm above cannot
+        # see it; the launch defers the walk behind it every night until an
+        # operator releases the grid (issue #508, review 1).
+        if _walk_waits_on_held_grid(cfg, conn, city, channel):
+            return "behind its held grid sibling, until reset-failures releases it"
     if is_resumable_channel(channel):
         if _city_channel_unfinishable(cfg, conn, city, channel) is not None:
             return (
@@ -15064,7 +15087,7 @@ def _fill_candidates(
 def _failing_opt_in(
     conn, city_id: str, channels: Sequence[str], run: Collection[str], ran_since: str | None
 ) -> list[str]:
-    """The member OPT-IN channels a fill city's run leaves out because they are failing.
+    """The member OPT-IN channels a fill city's run leaves out because they are failing or held.
 
     ``get_fill_candidates`` drops such a channel rather than the city (a
     failing KartaView must not freeze a city out of the fill for good); this
@@ -15075,11 +15098,17 @@ def _failing_opt_in(
         if CHANNEL_DEFAULT_MEMBERSHIP[channel] or channel in run:
             continue
         row = conn.execute(
-            "SELECT member, consecutive_failures, last_success_at FROM schedule_state "
-            "WHERE city_id = ? AND provider = ?",
+            "SELECT member, consecutive_failures, crawl_hold, last_success_at "
+            "FROM schedule_state WHERE city_id = ? AND provider = ?",
             (city_id, channel),
         ).fetchone()
-        if row is None or row["member"] != 1 or row["consecutive_failures"] == 0:
+        # A HELD channel (#508) is dropped by get_fill_candidates exactly as a
+        # failing one is, so it is named the same way.
+        if (
+            row is None
+            or row["member"] != 1
+            or (row["consecutive_failures"] == 0 and row["crawl_hold"] is None)
+        ):
             continue
         if ran_since is not None and (row["last_success_at"] or "") >= ran_since:
             continue
