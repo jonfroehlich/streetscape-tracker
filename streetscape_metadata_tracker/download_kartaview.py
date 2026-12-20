@@ -131,9 +131,6 @@ from .checkpointing import (
     CHECKPOINT_DIR_ENV as CHECKPOINT_DIR_ENV,
 )
 from .checkpointing import (
-    CHECKPOINT_MAX_AGE_S as CHECKPOINT_MAX_AGE_S,
-)
-from .checkpointing import (
     CHECKPOINT_STATE_FILENAME as CHECKPOINT_STATE_FILENAME,
 )
 from .checkpointing import (
@@ -1620,15 +1617,13 @@ class SweepCheckpoint:
     # KartaView's did not, leaving the path token as the only separation.
     variant: str | None = None
     # When the FIRST commit of this sweep landed, carried forward by every later
-    # one. The age cap is measured from here rather than from `updated_at`
-    # (issue #272), for the reason Mapillary's checkpoint already records: a
-    # night that commits NO progress still rewrites the record (the finally
-    # commit runs on a host block, a rejected credential, a budget stop), and a
-    # host-blocked night deliberately records no `consecutive_failures`, so the
-    # same stalest city is re-attempted the next night and the next. Aged from
-    # `updated_at`, such a city could refresh its own clock forever and splice
-    # rows fetched last quarter into a snapshot dated today -- which is the one
-    # way a checkpoint produces a WRONG artifact rather than wasted work.
+    # one. It is the START of the run's observation window (issue #508: the
+    # run's `census_fetched_at`, published as `observed_from`), and the
+    # scheduler compares it with the pair's `last_success_at` to hold a
+    # superseded checkpoint. Never `updated_at` (issue #272): a night that
+    # commits NO progress still rewrites the record (the finally commit runs on
+    # a host block, a rejected credential, a budget stop), so `updated_at` says
+    # nothing about how old the oldest row is.
     created_at: str | None = None
     roots_done: int = 0
     parts: int = 0
@@ -1838,25 +1833,16 @@ def load_checkpoint(
         cp.channel = channel
         cp.variant = variant
         cp.created_at = state["created_at"]
-        # MEASURED FROM created_at -- WHEN THE FIRST COMMIT LANDED -- NOT FROM
-        # updated_at (issue #272). The one guard here that protects an ARTIFACT
-        # rather than a night's work: frozen geometry never changes, so every
-        # other check above still passes months later, and resuming would splice
-        # last quarter's rows into a snapshot dated today. `updated_at` cannot
-        # carry it, because the finally-commit rewrites the record on nights
-        # that swept NOTHING -- a host block, a rejected credential, a budget
-        # stop at request 1 -- and a host-blocked night records no
-        # `consecutive_failures`, so the same stalest city is re-attempted
-        # nightly and would refresh its own clock indefinitely. See
-        # CHECKPOINT_MAX_AGE_S.
+        # THE FIRST-COMMIT STAMP MUST PARSE, and is no longer an age test
+        # (issue #508). It is the start of the run's observation window
+        # (`census_fetched_at`, published as `observed_from`), so a malformed
+        # one is refused as a corrupt record. A checkpoint is never discarded
+        # for its AGE: a multi-night crawl resumes however long it has waited,
+        # and is dated by the day it completes with its window recorded beside
+        # that date. What stops a crawl that is going nowhere is the
+        # scheduler's progress count, and what stops one a completed run has
+        # overtaken is its superseded hold -- both keep the checkpoint.
         age_s = (clock.utc_now() - datetime.fromisoformat(cp.created_at)).total_seconds()
-        if age_s > CHECKPOINT_MAX_AGE_S:
-            discard(
-                f"its first commit landed {age_s / 86400:.1f} days ago, past the "
-                f"{CHECKPOINT_MAX_AGE_S / 86400:.0f}-day limit; its rows would be spliced "
-                f"into a snapshot dated today"
-            )
-            return None
         root_count = len(cells_for_bbox(*bbox, cp.radius_m * math.sqrt(2)))
     except Exception as e:
         # Broad on purpose; see the NEVER RAISES note above. A checkpoint that
@@ -2029,8 +2015,9 @@ def _commit_checkpoint(
     """
     # Stamped by the FIRST commit of the sweep and carried forward by every
     # later one, including the ones that commit no progress (issue #272). It is
-    # what the age cap is measured against, so it must describe the oldest row
-    # this checkpoint holds rather than the last time anything touched the file.
+    # the start of the run's observation window (#508), so it must describe the
+    # oldest row this checkpoint holds rather than the last time anything
+    # touched the file.
     # `updated_at` still moves, for an operator reading the directory.
     created_at = cp.created_at or clock.utc_now().isoformat()
     frame = concat_census(frames)
@@ -2441,10 +2428,9 @@ async def _fetch_city_images(
             than preferences. One directory per (city, grid geometry, CHANNEL) --
             the channel is not optional, because a road walk sweeps the same
             frozen bbox at the same ipp and radius and would otherwise resume
-            the grid run's checkpoint. A mismatched bbox, ipp or radius, or a
-            checkpoint older than :data:`CHECKPOINT_MAX_AGE_S`, discards it and
-            sweeps afresh rather than resuming onto a lattice it does not
-            describe. ON A CLEAN SWEEP THE DIRECTORY SURVIVES: it is the
+            the grid run's checkpoint. A mismatched bbox, ipp or radius
+            discards it and sweeps afresh rather than resuming onto a lattice
+            it does not describe; its AGE never does (issue #508). ON A CLEAN SWEEP THE DIRECTORY SURVIVES: it is the
             caller's to :func:`discard_checkpoint` once the dated artifact is
             durable, which is what makes a crash in that tail recoverable.
         checkpoint_request_interval: requests between commits. Clamped to >= 1.

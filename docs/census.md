@@ -187,10 +187,11 @@ Its cadence is measured in **requests** (`DEFAULT_CHECKPOINT_REQUEST_INTERVAL` =
 — measured on this schema, a username of "NA" and a way_id of "null" both return as `<NA>`
 — so a resumed run would publish *different* rows than an uninterrupted one, in a repo whose census output is pinned byte-for-byte by a golden fixture (`keep_default_na=False` only mirrors the bug: every genuine null becomes `""`).
 Parts are also read strictly in **index order**, never by a directory glob, because index order is fetch order and `dedupe_census` keeps a repeated id at its **first** position — and the sweep re-sees ~π/2 of everything by construction.
-**The age cap is measured from `created_at` — when the FIRST commit landed — not from `updated_at` (issue #272), and the commit record is format v2 because of it.**
+**`created_at` records when the FIRST commit landed, never `updated_at` (issue #272), and the commit record is format v2 because of it.**
 The `finally` commit rewrites the record on nights that swept nothing: a host block, a rejected credential, a budget stop at request 1.
-A host-blocked night deliberately records no `consecutive_failures`, so the same stalest city is re-attempted the next night and the next — and ageing from the last write would let such a city refresh its own clock forever and hold rows from any distance in the past under the limit.
-That is the same fix Mapillary's checkpoint already carried; a v1 record has no first-commit stamp at all, and adopting `updated_at` in its place would be exactly the bug, so it is discarded by the ordinary format-mismatch arm and its sweep restarts once.
+So `updated_at` says nothing about how old the oldest row is, and `created_at` is what the run's observation window starts from (`census_fetched_at`, published as `observed_from`, #508) and what the scheduler's superseded hold compares with the pair's `last_success_at`.
+Until #508 it was also what the 7-day age cap was measured from; that cap is retired (below).
+That is the same stamp Mapillary's checkpoint already carried; a v1 record has no first-commit stamp at all, and adopting `updated_at` in its place would be exactly the bug, so it is discarded by the ordinary format-mismatch arm and its sweep restarts once.
 
 **(3) The radius is pinned in the checkpoint**, since a refusal is time-varying (Horace again) and a re-calibrating resume could land on a different rung, re-tiling the bbox so that `roots_done` indexes a lattice it was never recorded against.
 **(4) A commit always writes the sweep as of the last completed boundary — a root's, or a re-probed failed cell's**
@@ -209,9 +210,12 @@ Consequently `max_requests` stops meaning "destroy the night" and starts meaning
 A complete checkpoint with no failed cells is a **finalize-only resume**, costing zero requests — one carrying failed cells spends only their re-probes
 — which also recovers a crash in the caller's artifact-writing tail
 — and that last part is why **the caller, not this module, calls `discard_checkpoint`**: the census comes back as a DataFrame and the dated CSV, stats, `runs` row, JSON and diff are all written afterwards, so a delete before returning would cover every interruption except the ones happening after it.
-Two things bound a caller that forgets: `load_checkpoint` says `COMPLETE … discard_checkpoint` at WARNING, and `CHECKPOINT_MAX_AGE_S` (**7 days**) discards any checkpoint older than that rather than resuming it.
-That age bound is the one guard here protecting an *artifact* rather than a night's work: frozen geometry never changes, so every other check still passes months later, and a city interrupted and then sat out a long gap (a channel switched off after a per-IP block, `consecutive_failures` quarantining it for a 90-day cycle) would otherwise splice last quarter's rows into a snapshot dated today.
-Seven days is well above the worst legitimate multi-night sweep (~10.4 h) and well under the 80-day `min_days_since_last_run`.
+Two things bound a caller that forgets: `load_checkpoint` says `COMPLETE … discard_checkpoint` at WARNING, and the scheduler holds the pair as **superseded** when the leftover checkpoint's first commit predates the pair's `last_success_at` (#508).
+**No checkpoint is discarded or refused for its AGE (#508).**
+Until #508, `CHECKPOINT_MAX_AGE_S` (7 days from the first commit) discarded an older one, to keep a run dated today from splicing in rows fetched weeks earlier.
+That threw collected data away: Mount Vernon, OH reached 25 of 42 root cells twice and was restarted from zero both times, and seven Mapillary checkpoints starved by tile-CDN pool deferrals were past the wall before their second launch.
+The dating concern is answered by recording the window instead: a multi-night run is dated by the UTC day it completes, and its first commit is carried as `census_fetched_at` and published as `observed_from`.
+A crawl that is going nowhere is the scheduler's to catch, by counting **launches** that committed no new unit, never days (docs/scheduler.md, "Held crawls").
 This is what turns the whole-catalog pass the cost study calls "not affordable yet" into "a pass takes N nights".
 **Collectable by hand, not scheduled (#225 phase 3b).** `download_kartaview_metadata_async` is the grid-run wrapper
 — preamble → `census.build_grid` → the sweep → `census.write_census_grid_run`
@@ -252,11 +256,11 @@ A **zero-row tile gets a record and no file**: most tiles over a real bbox are e
 **Checkpointing here fails OPEN, which is a deliberate divergence from KartaView's fail-fast.**
 There the trade is right — ten hours of paid-for crawl is worth more than the night that loses it.
 The worst Mapillary city is ~15 minutes, so an unwritable directory or a failing commit logs one warning, latches, and lets the fetch carry on unprotected: a city must never fail over its own safety net.
-An unusable checkpoint (format, bbox, zoom, channel, variant, tile count, age, a missing or short part) is **discarded and refetched**, never raised on — and unlike KartaView's it is deleted rather than left, because tile-keyed part names are never overwritten by a crawl that does not resume them.
+An unusable checkpoint (format, bbox, zoom, channel, variant, tile count, an unparseable first-commit stamp, a missing or short part — never its age, #508) is **discarded and refetched**, never raised on — and unlike KartaView's it is deleted rather than left, because tile-keyed part names are never overwritten by a crawl that does not resume them.
 
 **Because the discard DELETES, the checkpoint is loaded before its directory is created, and that order is load-bearing.**
 Creating first means the directory the fresh handle is about to commit into is the one the discard just removed: every commit fails, `degraded` latches on the first tile, and the whole city fetches unprotected.
-The case that produces is the age cap, i.e. the first attempt after a multi-day block — so the one run that most needs the safety net would be the one running without it.
+The case that produces is any discard (a format this build does not read, a re-registered grid; until #508 also the age cap) — so the one run that most needs the safety net would be the one running without it.
 Creating afterwards still happens before the first request, which is the property that actually matters: an unwritable path must fail in a second rather than fifteen minutes in.
 
 **A part is fsynced before it is renamed, and the directory after**, the same four fsyncs per commit `download_kartaview._commit_checkpoint` spends and for the same reason.
@@ -267,9 +271,8 @@ What that leaves is not a wrong artifact, since the loader's footer check catche
 Without that, a resumed run's catalog row prices the city below what it actually cost, because those requests die with the process while the ledger keeps them.
 It is skipped when nothing was committed, so a city blocked on request 1 still leaves no directory behind.
 
-**That write is also why the age cap is measured from `created_at` — when the FIRST tile was committed — and never from the last write.**
-`_commit_spend` rewrites the record on a night that committed no tile at all, and a host-blocked night deliberately records no `consecutive_failures`, so the same stalest city is re-attempted the next night and the next.
-Ageing from the last write would let a city refresh its own clock indefinitely and hold rows from any distance in the past under the limit — defeating the one guard in this design that protects an **artifact** rather than a night's work.
+**That write is also why the observation window starts at `created_at` — when the FIRST tile was committed — and never at the last write.**
+`_commit_spend` rewrites the record on a night that committed no tile at all, so a window started from the last write would claim a start later than the crawl's oldest row (#508).
 `created_at` is stamped by the first write of a crawl and carried forward by every later one; `updated_at` still moves, for an operator reading the directory.
 
 **The path key is (city, grid geometry, channel, variant), and the variant is what separates two WALKS of one city.**
@@ -379,9 +382,10 @@ So a promoted entry is validated by the same geometric/footer cascade a resume i
 Promotion is refused for anything short of that — a `degraded` Mapillary checkpoint whose commits latched off, an interrupted crawl, a `SweepIncompleteError` pause.
 KartaView needs one clause more, because its `finally` commit is deliberately best-effort: its failure is swallowed, which can leave the on-disk store lagging the in-memory census while the counters still read complete, so promotion additionally requires that last commit to have landed (`final_commit_ok`), nothing left uncommitted, and the recorded failed set to equal the session's.
 
-**The reuse window is `CENSUS_REUSE_MAX_AGE_S`, which IS `CHECKPOINT_MAX_AGE_S` (7 days) rather than a second constant that happens to agree**, because both answer the same question: how far apart may two halves of one dated observation be?
-It is aged from `crawl_started_at` — the crawl's first commit, when the provider was actually observed — which every promoter records (both promote only a crawl that committed), so a marker without one is refused rather than dated from its completion.
-A multi-night crawl's last commit says nothing about how old its oldest rows are.
+**The reuse window is `CENSUS_REUSE_MAX_AGE_S` (7 days), aged from the marker's `completed_at` since #508**: it bounds how long a paired consumer may lag the crawl that paid, not how long a crawl may run.
+Aged from `crawl_started_at`, as it was until #508, a twelve-night crawl's entry would be refused and deleted by its first reader, and a tail crash after promotion would lose the whole crawl.
+The reuser still inherits `crawl_started_at` — the crawl's first commit, which every promoter records — as its `census_fetched_at`, so its observation window is recorded rather than hidden.
+`reconcile_cache_hit` likewise calls a consumer's own checkpoint the newer observation only if it started after the cached crawl **completed**; one started inside the crawl's window is superseded by the complete census of the same lattice and discarded, the one automatic deletion of collected data the design keeps (#508 D9).
 The window cannot see the other direction, and the consumer's `run_date` (carried in `CensusCache`) is that guard: an entry whose crawl finished after the snapshot date being written is refused **without being deleted** — a backdated `--force --run-date` must not publish rows Mapillary served after the snapshot's own ceiling, which `plausible_capture_mask` would then drop as "cannot be true", while the same entry is exactly right for the consumer dated tomorrow.
 Both sides of that comparison are the UTC calendar: `census_cache_marker` stamps `completed_at` from `clock.utc_now()`, and every producer's default `run_date` is `clock.snapshot_date_today()` — the grid CLI, the scheduler (which passes it to both children as `--run-date`) and, since #347, the road-walk collector.
 The walk's default was the local `date.today()`, so west of UTC an evening walk was refused the entry its own grid run had just promoted and re-paid the census against a per-IP host, dated itself a day before that grid run, and wrote its spend to a ledger day the next `run-due` never read; the nightly was unaffected only because the scheduler dates both children itself.
@@ -395,7 +399,7 @@ The crawl's OWN channel is therefore never let inherit its own holes: `reconcile
 **A reused census restamps `query_timestamp` with when the provider was observed; a fresh one keeps this process's clock.**
 Every row of a reused census was fetched by another collection, possibly on an earlier night, and `json_summarizer` reports a run's start/end from that column.
 Gating the restamp on reuse rather than on the provenance being present is what keeps #256's byte-identity contract between an interrupted census and an uninterrupted one, which is written against `started_at`.
-`calculate_run_stats` still ages imagery against `run_date`, so a reused census can skew a pano age by at most the window — 7 days against an 80-day cadence.
+`calculate_run_stats` still ages imagery against `run_date`, so a census can skew a pano age by at most the crawl's own length plus the reuse window (#508 lifted the 7-day cap on the first); `observed_from` is the honest record of that span.
 
 **`api_requests` is 0 for every reuser; `api_requests_total` is not, and the asymmetry is easy to get backwards.**
 The daily ledger is additive and keyed by (date, provider), so charging a reuser anything would bill one channel's spend against another's budget gate — the per-IP figure #241/#267/#286 reason about.
@@ -544,7 +548,7 @@ Before #407 a 204 fell through `raise_for_status` (not an error) and `read()` re
 The guard with no Mapillary counterpart is that **a lattice where every tile 404s is refused by name** as a moved endpoint, before the generic tolerance would refuse it as "N tiles failed" and point the operator at the night instead of the URL.
 **It reads the WHOLE lattice, never this invocation's share**, so it can never refuse a city the tolerance accepts.
 A 404 is never committed, so every re-run asks again for exactly the tiles that 404ed — a resume, a re-finalize under `--force`, or `reconcile_cache_hit` handing the crawl's own cache entry back so its failed tiles are re-probed.
-Keyed on `todo`, a 324-tile city with two persistent 404s published at 0.6% on night 1 and was refused as a moved endpoint on every re-run until the seven-day wall.
+Keyed on `todo`, a 324-tile city with two persistent 404s published at 0.6% on night 1 and was refused as a moved endpoint on every re-run until the pair was quarantined.
 A resume whose remaining tiles all 404 is priced by the tolerance instead, which names the endpoint itself when every failure it counted was a 404.
 **It keys on the 404, never on emptiness**: a lattice of 204s is a city the host says holds nothing, which 730 of 1,144 catalog cities genuinely do, and it publishes as ZERO_RESULTS.
 

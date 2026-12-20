@@ -52,20 +52,32 @@ logger = logging.getLogger(__name__)
 
 CHECKPOINT_STATE_FILENAME = "state.json"
 
-# How old a checkpoint may be before it is discarded rather than resumed.
+# A checkpoint is NEVER discarded or refused for its age (issue #508).
 #
-# NOT tidiness -- this is the one way a checkpoint could produce a WRONG artifact
-# rather than merely wasted work, which is the line the whole design is drawn
-# against. The frozen grid geometry never changes, so bbox, ipp, radius and
-# root_count all still match months later: a checkpoint left by a city that was
-# interrupted and then sat out a long gap (a channel switched off after a per-IP
-# block, `consecutive_failures` quarantining a city for a whole 90-day cycle)
-# would resume and splice rows fetched last quarter into a snapshot dated today,
-# published as one observation of one day. Seven days is comfortably longer than
-# any legitimate multi-night sweep -- Singapore, the worst city in the catalog, is
-# ~10.4 h -- and comfortably shorter than the 80-day `min_days_since_last_run`
-# cadence, so it can only ever catch the stale case.
-CHECKPOINT_MAX_AGE_S = 7 * 24 * 3600
+# Until #508 a checkpoint whose first commit was more than seven days old was
+# discarded by every provider's loader and the crawl started over from zero.
+# The rule protected an artifact -- a run carries one `run_date`, and resuming
+# a stale checkpoint would splice rows observed weeks apart into a snapshot
+# dated today (#272) -- but it did so by throwing collected data away, and a
+# city whose true cost exceeded what about six nights could spend (a sparse
+# KartaView bbox at 1.5/min; a Mapillary checkpoint starved by tile-CDN pool
+# deferrals) re-paid a week of requests every cycle and never published.
+#
+# The dating concern is now answered by RECORDING the window instead: a run is
+# dated by the UTC day it completes, and `created_at` -- the first commit -- is
+# carried as `census_fetched_at` and published as `observed_from` whenever the
+# window spans more than one UTC date. The two failure shapes the wall used to
+# catch are the scheduler's, and both KEEP the checkpoint:
+#
+# * a crawl that pauses three launches running without committing a new unit
+#   is held as `stalled` (it counts LAUNCHES, never days, because a due crawl
+#   can sit unlaunched for a week through no fault of its own);
+# * a checkpoint whose first commit predates the pair's `last_success_at` is
+#   held as `superseded`, since a newer complete run already exists.
+#
+# The one automatic deletion that remains is the census cache's supersession
+# (`reconcile_cache_hit`): a walk's partial crawl started inside a cached grid
+# crawl's window is replaced by that complete census of the same lattice.
 
 
 CHECKPOINT_DIR_ENV = "STREETSCAPE_CHECKPOINT_DIR"
@@ -300,14 +312,14 @@ def discard_checkpoint(path: str) -> None:
     interruptions #239 exists to cover. Call this last, after the artifact
     lands, the way ``download_gsv`` unlinks its ``.downloading`` sibling.
 
-    A caller that forgets is bounded rather than broken: the age cap limits how
-    long a complete checkpoint can be re-finalized, each provider's loader says
-    so at WARNING, and the tell is ``api_requests == 0`` on a run that collected
-    a whole city.
+    A caller that forgets leaves a complete checkpoint whose first commit
+    predates the pair's ``last_success_at``: the scheduler holds that pair as
+    ``superseded`` rather than re-finalizing it (issue #508), and the tell is
+    the hold's alert.
 
     Best effort: a checkpoint that cannot be removed must never fail a run that
-    has already succeeded. The stale directory it leaves is bounded by
-    :data:`CHECKPOINT_MAX_AGE_S`.
+    has already succeeded; the superseded hold is what surfaces the directory
+    it leaves.
 
     Args:
         path: the checkpoint directory, as echoed back in ``checkpoint_path``.
@@ -397,16 +409,18 @@ CENSUS_CACHE_MARKER = "census_cache.json"
 # is deleted rather than read, exactly as a format-mismatched checkpoint is.
 CENSUS_CACHE_FORMAT_VERSION = 1
 
-# How old a cached census may be before a consumer refetches instead.
+# How long after a cached census COMPLETED a consumer may still reuse it.
 #
-# The SAME number as CHECKPOINT_MAX_AGE_S, and deliberately the same constant
-# rather than a second one that happens to agree: both answer "how far apart may
-# two halves of one dated observation be?", and the justification is identical --
-# comfortably longer than any pairing gap the scheduler produces (a budget
-# deferral moves a channel by a night or two, not a week), and comfortably
-# shorter than the 80-day `min_days_since_last_run` cadence, so it can only ever
-# catch the stale case. Splitting them would let the two drift for no reason.
-CENSUS_REUSE_MAX_AGE_S = CHECKPOINT_MAX_AGE_S
+# Its own constant since #508, aged from the marker's `completed_at` rather
+# than `crawl_started_at`. It answers "how long may the paired consumer lag the
+# crawl that paid?", which is the pairing gap the scheduler produces (a budget
+# deferral moves a channel by a night or two, not a week) -- comfortably
+# shorter than the 80-day `min_days_since_last_run` cadence, so it only ever
+# catches the stale case. Aged from the START, a twelve-night crawl's entry
+# would be refused and deleted by its first reader, and a tail crash after
+# promotion would lose the whole crawl. The reuser still inherits the crawl's
+# START as its `census_fetched_at`, so its window is recorded honestly.
+CENSUS_REUSE_MAX_AGE_S = 7 * 24 * 3600
 
 # How long the pruner leaves a directory it cannot interpret -- an EXDEV staging
 # copy (`<entry>.tmp`) or a marker-less directory -- before treating it as
@@ -576,8 +590,9 @@ def census_cache_marker(
         fetched_variant: that crawl's variant (a walk's network type), or None.
         crawl_started_at: when the crawl's FIRST commit landed, i.e. when the
             provider was first observed. Required: both providers promote only
-            a crawl that committed, so there is always one, and the reuse
-            window is aged from it.
+            a crawl that committed, so there is always one, and a reuser
+            inherits it as the start of its observation window. The reuse
+            window is aged from ``completed_at`` (issue #508).
         api_requests_total: what the whole crawl cost across every resume.
         failed: the tiles or cells that never answered, in the provider's own
             JSON-serializable spelling; a reuser inherits them.
@@ -717,7 +732,8 @@ def sweep_progress(checkpoint_path: str | None) -> dict | None:
     How far the sweep checkpointed at ``checkpoint_path`` has got, or None when
     nothing readable is there.
 
-    Returns ``{"units_done", "unit_count", "unit_name", "age_s"}``. Lives here
+    Returns ``{"units_done", "unit_count", "unit_name", "age_s", "created_at",
+    "failed_count"}``. Lives here
     rather than in the scheduler because it is the state record's layout, and
     the module that writes a format is the one that should be asked to read it
     -- the same rule the census seam follows.
@@ -728,17 +744,21 @@ def sweep_progress(checkpoint_path: str | None) -> dict | None:
     was swallowed by the best-effort ``except`` below -- so handed a Mapillary
     checkpoint this returned ``None``, which every caller reads as "there is no
     checkpoint". That is a FAIL-QUIET rather than a crash: the pause line would
-    have reported no progress and, worse, ``_sweep_launch_plan``'s age-wall arm
-    would never fire for a tile census, which is the one arm that exists because
-    nothing downstream can otherwise see a checkpoint being discarded and
-    re-swept from zero every seven days. Adding a resumable provider means
-    adding its layout here, not only its flag to ``CHANNEL_RESUMABLE``.
+    have reported no progress and, worse, the scheduler's progress count and
+    superseded hold (issue #508) would never see a tile census's checkpoint at
+    all. Adding a resumable provider means adding its layout here, not only its
+    flag to ``CHANNEL_RESUMABLE``.
 
-    ``age_s`` is measured from ``created_at``, the FIRST commit, because that is
-    what ``CHECKPOINT_MAX_AGE_S`` is enforced against (issue #272): a sweep that
-    resumes nightly keeps moving ``updated_at`` and would otherwise look
-    perpetually fresh while ageing towards the discard that throws its whole
-    spend away.
+    ``units_done`` and ``failed_count`` are what the scheduler compares across
+    a pause to decide whether the launch made progress (#508): a unit
+    committed, or a failed KartaView cell recovered. A tile store records no
+    failed units in its commit record, so its ``failed_count`` is 0.
+
+    ``age_s`` and ``created_at`` are measured from the FIRST commit, never
+    ``updated_at``, which a night that swept nothing still rewrites. Age is a
+    report only (the long-crawl warning); ``created_at`` is what the superseded
+    hold compares against the pair's ``last_success_at``, and what a changed
+    crawl identity is read from.
 
     Best-effort and total: every failure is None, because a caller reporting on
     a night that already succeeded in its own terms must never be the thing that
@@ -746,7 +766,7 @@ def sweep_progress(checkpoint_path: str | None) -> dict | None:
     shapes it knows and REFUSES a third rather than falling through to the tile
     arm: swallowed by this `except`, an unrecognised layout is indistinguishable
     from "no checkpoint", and a provider whose progress silently reads as absent
-    loses the age wall without anything logging that it did. It still answers
+    loses its holds without anything logging that it did. It still answers
     None for one -- the contract holds -- but it says so first.
     """
     if checkpoint_path is None:
@@ -758,6 +778,7 @@ def sweep_progress(checkpoint_path: str | None) -> dict | None:
             unit_name = SWEEP_UNIT_ROOT_CELLS
             unit_count = int(state["root_count"])
             units_done = int(state["roots_done"])
+            failed_count = len(state.get("failed_cells") or [])
         elif "tile_count" in state:
             # A tile census records the tiles it committed rather than a count,
             # because `done_tiles` is also what the resume subtracts from the
@@ -766,19 +787,20 @@ def sweep_progress(checkpoint_path: str | None) -> dict | None:
             unit_name = SWEEP_UNIT_TILES
             unit_count = int(state["tile_count"])
             units_done = len(state["done_tiles"])
+            failed_count = 0
         else:
             # A THIRD shape is not a tile census, and an `else` that assumed it
             # was would reproduce the exact fail-quiet #318 fixed: the KeyError
             # on `tile_count` lands in the best-effort `except` below, this
             # answers None, and every caller reads None as "no checkpoint". The
-            # age wall then never fires for the new provider, silently, which is
-            # the one arm nothing else can see the absence of.
+            # progress count and the superseded hold then never see the new
+            # provider, silently, which nothing else can see the absence of.
             #
             # LOGGED, then None -- not raised. The contract above is that no
             # caller is ever broken by this function, and an unreadable
             # checkpoint genuinely is "no progress I can report"; what was
             # missing is any trace that the answer was a guess. A warning naming
-            # the keys is the difference between a provider whose age wall is
+            # the keys is the difference between a provider whose holds are
             # off for a cycle and one an operator can grep for on night one.
             logger.warning(
                 "unrecognised checkpoint layout at %s (keys: %s); reporting no progress",
@@ -797,7 +819,51 @@ def sweep_progress(checkpoint_path: str | None) -> dict | None:
         "unit_count": unit_count,
         "unit_name": unit_name,
         "age_s": age_s,
+        "created_at": started or None,
+        "failed_count": failed_count,
     }
+
+
+def checkpoints_for_city(city_id: str) -> list[str]:
+    """
+    Every checkpoint directory on this host that belongs to ``city_id``, sorted.
+
+    A checkpoint's leaf is ``<city_id>_<bbox>[_<variant>]`` under
+    ``checkpoints/<channel>/``, so a geometry change (``resize_city.py``,
+    ``cap_oversized_grids.py``, ``reregister_boundaries.py``) orphans every
+    one of them: the next crawl derives a new path and never reads the old
+    store. Since #508 nothing ages such a store away, so the scripts NAME what
+    they orphan, and ``reset-failures`` lists what a release would resume.
+
+    Matches ``<city_id>_`` followed by a bbox coordinate, so ``seattle`` does
+    not claim ``seattle-tacoma``'s directories. Best effort: an unreadable
+    checkpoint root is an empty list.
+    """
+    root = checkpoint_dir()
+    prefix = f"{city_id}_"
+    found: list[str] = []
+    try:
+        channels = sorted(os.listdir(root))
+    except OSError:
+        return []
+    for channel in channels:
+        channel_dir = os.path.join(root, channel)
+        if not os.path.isdir(channel_dir):
+            continue
+        try:
+            leaves = sorted(os.listdir(channel_dir))
+        except OSError:
+            continue
+        for leaf in leaves:
+            rest = leaf[len(prefix) :] if leaf.startswith(prefix) else None
+            # The bbox's first coordinate is a signed decimal: a slug that
+            # merely STARTS with this one continues with a letter or a hyphen
+            # followed by a letter instead.
+            if rest and (rest[0].isdigit() or (rest[0] == "-" and rest[1:2].isdigit())):
+                path = os.path.join(channel_dir, leaf)
+                if os.path.isdir(path):
+                    found.append(path)
+    return found
 
 
 def same_crawl(marker: dict, channel: str | None, variant: str | None) -> bool:
@@ -809,6 +875,20 @@ def same_crawl(marker: dict, channel: str | None, variant: str | None) -> bool:
     checkpoint variants exist to prevent.
     """
     return (marker.get("fetched_by"), marker.get("fetched_variant")) == (channel, variant)
+
+
+def _cached_crawl_end(marker: dict) -> datetime:
+    """
+    When the cached crawl's observation ENDED: ``completed_at``, or
+    ``crawl_started_at`` when that is missing or unreadable (the pre-#508
+    comparison, and the conservative one: it can only call a consumer's
+    checkpoint newer more often). Raises ``KeyError``/``ValueError``/
+    ``TypeError`` when neither parses; the caller treats that as "not newer".
+    """
+    try:
+        return datetime.fromisoformat(marker["completed_at"])
+    except (KeyError, TypeError, ValueError):
+        return datetime.fromisoformat(marker["crawl_started_at"])
 
 
 def reconcile_cache_hit(
@@ -827,14 +907,19 @@ def reconcile_cache_hit(
     checkpoint at ``checkpoint_path``:
 
     1. A checkpoint may already exist there. If its crawl started AFTER the
-       cached observation, it is the newer observation -- an interrupted
+       cached crawl COMPLETED (#508; ``crawl_started_at`` when ``completed_at``
+       is unreadable), it is the newer observation -- an interrupted
        ``--refetch-census`` sweep, nine thousand requests in -- and the operator
        asked for it, so it is resumed rather than abandoned for the stale entry.
-       If it is OLDER (last night's walk, host-blocked at tile 300 before the
-       grid run completed and promoted), the entry supersedes it and it is
-       discarded here; otherwise nothing would ever touch it, because a hit
-       returns before the checkpoint is opened and no pruner walks
-       ``checkpoints/``.
+       If it started before then (last night's walk, host-blocked at tile 300
+       before the grid run completed and promoted), the entry supersedes it
+       and it is discarded here; otherwise nothing would ever touch it,
+       because a hit returns before the checkpoint is opened and no pruner
+       walks ``checkpoints/``. Compared against the COMPLETION since #508,
+       because a crawl now spans as many nights as it needs: a walk checkpoint
+       started on night 3 of a twelve-night grid crawl began after the crawl
+       did, yet the complete census of the same lattice covers it. This is the
+       one automatic deletion of collected data the design keeps (D9).
 
     2. The entry may be THIS crawl's own -- the same (channel, variant) that
        paid for it, coming back because its tail died between promotion and the
@@ -857,9 +942,7 @@ def reconcile_cache_hit(
     if started is not None:
         newer = False
         try:
-            newer = datetime.fromisoformat(started) > datetime.fromisoformat(
-                marker["crawl_started_at"]
-            )
+            newer = datetime.fromisoformat(started) > _cached_crawl_end(marker)
         except (KeyError, TypeError, ValueError):
             pass
         if newer:
@@ -936,16 +1019,18 @@ def _read_census_cache_marker(
                 f"its commit record is format v{marker.get('store_format_version')}, this "
                 f"build reads v{store_format_version}"
             )
-        # AGED FROM crawl_started_at -- when the provider was first observed --
-        # not from completed_at. The window bounds how far apart two halves of
-        # one dated observation may be, and a multi-night crawl's last commit
-        # says nothing about how old its oldest rows are.
-        age_s = (utc_now() - datetime.fromisoformat(marker["crawl_started_at"])).total_seconds()
+        # AGED FROM completed_at -- when the crawl that paid FINISHED (#508).
+        # Until #508 this read crawl_started_at, which was safe only while no
+        # crawl could outlive the reuse window: a twelve-night crawl's entry
+        # would be refused, and DELETED, by its first reader. The window now
+        # bounds only how long a paired consumer may lag the payer; how far
+        # apart the oldest and newest rows are is recorded instead, as the
+        # reuser's census_fetched_at (the crawl's start).
+        age_s = (utc_now() - datetime.fromisoformat(marker["completed_at"])).total_seconds()
         if age_s > max_age_s:
             return None, (
-                f"the census it holds was fetched {age_s / 86400:.1f} days ago, past the "
-                f"{max_age_s / 86400:.0f}-day reuse window; its rows would be spliced into "
-                f"a snapshot dated today"
+                f"the crawl that fetched it completed {age_s / 86400:.1f} days ago, past the "
+                f"{max_age_s / 86400:.0f}-day reuse window"
             )
     except Exception as e:
         # Broad on purpose, the loaders' never-raise posture: an unreadable
@@ -1153,8 +1238,9 @@ def observation_timestamp(fetched: dict[str, Any], started_at: str) -> str:
     interrupted census and an uninterrupted one.
 
     ``calculate_run_stats`` still ages imagery against ``run_date`` rather than
-    this, so a reused census can skew a pano age by at most the reuse window
-    (7 days against an 80-day cadence).
+    this, so a census can skew a pano age by at most the crawl's own length
+    plus the reuse window (issue #508: a multi-night crawl is no longer capped
+    at seven days). The run's ``observed_from`` records that span honestly.
 
     One function rather than the same conditional in three tails, because a
     grid run and its paired walk must stamp one census with one instant.
@@ -1268,3 +1354,9 @@ def prune_census_cache(max_age_s: float = CENSUS_REUSE_MAX_AGE_S) -> int:
             discard_checkpoint(path)
             removed += 1
     return removed
+
+
+# TEMPORARY (#508, commit 1 of 3): the scheduler still reads this until the
+# next commit replaces its age wall with the progress and superseded holds.
+# No loader or cache reads it any more.
+CHECKPOINT_MAX_AGE_S = 7 * 24 * 3600

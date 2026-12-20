@@ -82,7 +82,6 @@ from . import clock
 from .analysis import EARLIEST_PLAUSIBLE_CAPTURE
 from .census import dedupe_census
 from .checkpointing import (
-    CHECKPOINT_MAX_AGE_S,
     PANORAMAX_CHECKPOINT_FORMAT_VERSION,
     SWEEP_UNIT_TILES,
     CensusCache,
@@ -757,8 +756,9 @@ class TileCheckpoint:
     # --network-type. None for a grid run, which has exactly one.
     variant: str | None = None
     # When the FIRST tile of this crawl was committed, carried forward by every
-    # later write. The age cap is measured from here and never from a timestamp
-    # that moves on writes committing no tile; see _commit_spend.
+    # later write. It is the start of the run's observation window (#508), and
+    # never a timestamp that moves on writes committing no tile; see
+    # _commit_spend.
     created_at: str | None = None
     # (x, y) -> committed row count. Membership means "this tile is done"; the
     # count distinguishes a committed empty tile from a missing part.
@@ -890,21 +890,16 @@ def load_tile_checkpoint(
                 f"another one's requests"
             )
             return None
-        # MEASURED FROM created_at -- WHEN THE OLDEST ROW WAS FETCHED. Frozen
-        # geometry never changes, so every other check still passes months later
-        # and resuming would splice last quarter's rows into a snapshot dated
-        # today. `updated_at` cannot carry this: _commit_spend rewrites the
-        # record on a night that committed NO tile, and a host-blocked night
-        # records no consecutive_failure, so a city would refresh its own clock
-        # indefinitely. See checkpointing.CHECKPOINT_MAX_AGE_S.
-        age_s = (clock.utc_now() - datetime.fromisoformat(state["created_at"])).total_seconds()
-        if age_s > CHECKPOINT_MAX_AGE_S:
-            discard(
-                f"its first tile was committed {age_s / 86400:.1f} days ago, past the "
-                f"{CHECKPOINT_MAX_AGE_S / 86400:.0f}-day limit; its rows would be spliced "
-                f"into a snapshot dated today"
-            )
-            return None
+        # THE FIRST-COMMIT STAMP MUST PARSE, and is no longer an age test
+        # (issue #508). It is the start of the run's observation window
+        # (`census_fetched_at`, published as `observed_from`), so a malformed
+        # one is refused as a corrupt record. A checkpoint is never discarded
+        # for its AGE: a multi-night crawl resumes however long it has waited,
+        # and is dated by the day it completes with its window recorded beside
+        # that date. What stops a crawl that is going nowhere is the
+        # scheduler's progress count, and what stops one a completed run has
+        # overtaken is its superseded hold -- both keep the checkpoint.
+        datetime.fromisoformat(state["created_at"])
         done, reason = _validate_tile_store(path, state, bbox=bbox, tiles=tiles)
         if reason is not None:
             discard(reason)
@@ -1019,9 +1014,9 @@ def _open_tile_checkpoint(
     unusable checkpoint here is DELETED, so a directory created first would be
     the one the discard removes: the fresh handle would point at nothing, every
     commit would fail, ``degraded`` would latch on the first tile, and the city
-    would fetch unprotected. That is the case the age cap produces — the first
-    attempt after a multi-day block — so the one run that most needs protecting
-    would be the one running without it.
+    would fetch unprotected. That is the case a discard produces (a format
+    bump, a re-registered grid), so the run that most needs protecting would be
+    the one running without it.
     """
     if path is None:
         return None
@@ -1104,8 +1099,9 @@ def _write_checkpoint_state(
 
     ``created_at`` is stamped by the FIRST write of a crawl and carried forward
     by every later one, including the ones that commit no tile. It is what the
-    age cap is measured against, so it must describe the oldest row this
-    checkpoint holds rather than the last time anything touched the file.
+    start of the run's observation window (#508), so it must describe the
+    oldest row this checkpoint holds rather than the last time anything touched
+    the file.
     """
     created_at = cp.created_at or clock.utc_now().isoformat()
     state = {
@@ -1140,7 +1136,7 @@ def _commit_spend(
     deliberately, but would die with the process.
 
     Skipped when nothing was committed, so a city refused at request 1 leaves no
-    directory behind. THIS IS THE WRITE THAT MUST NOT AGE A CHECKPOINT —
+    directory behind. THIS IS THE WRITE THAT MUST NOT RESTAMP THE ORIGIN (#508) —
     ``created_at`` is carried forward instead; see :func:`_write_checkpoint_state`.
     """
     if cp is None or cp.degraded or not cp.done:
@@ -1761,11 +1757,11 @@ async def _fetch_city_images(
     # for every tile (`todo == tiles`) and got 404 for each. Keyed on `todo`, as
     # it was before, it refused a RESUME: a 324-tile city with two persistent
     # 404s publishes at 0.6% on night 1, and every re-run that only re-asks for
-    # those two -- a dead tail re-finalized, `--force` inside the checkpoint's
-    # seven days, or `reconcile_cache_hit` handing the crawl's own cache entry
+    # those two -- a dead tail re-finalized, `--force` over a live checkpoint,
+    # or `reconcile_cache_hit` handing the crawl's own cache entry
     # back so its failed tiles are re-probed -- has `todo == [a, b]`, both 404,
     # and would be refused as a moved endpoint, a counted failure repeating
-    # until the seven-day wall. A resume whose remaining tiles all 404 is
+    # until the pair is quarantined. A resume whose remaining tiles all 404 is
     # instead priced by the tolerance, which says "endpoint" itself when every
     # failure it counts was a 404.
     #
@@ -1780,7 +1776,8 @@ async def _fetch_city_images(
     # this guard nor the MAX_FAILED_TILE_FRACTION check below runs. With at
     # least one tile already committed on an earlier night, a moved endpoint on
     # a capped night therefore exits 83, which is amnestied, and repeats nightly
-    # until the checkpoint hits its seven-day wall. The alternative (evaluating
+    # until the scheduler's progress count holds the pair as stalled (three
+    # pauses with no new tile, issue #508). The alternative (evaluating
     # the guard over `done` alone) would refuse cities that are genuinely empty
     # in the part they got to, so the trade stands -- but a Panoramax channel
     # wired to launch capped (#316 phase 2) wants an endpoint probe at the START
@@ -1881,7 +1878,8 @@ async def _fetch_city_images(
     # Raised before the promotion block so a refused census never becomes the
     # shared entry a walk would reuse for 0 requests; the checkpoint keeps its
     # committed tiles, so a re-run re-finalizes from disk and is refused again
-    # until the operator decides (or the seven-day wall forces a fresh crawl).
+    # until the operator decides (#508 retired the age wall that used to force
+    # a fresh crawl).
     try:
         _refuse_collapsed_census(city_name, len(census), refuse_empty_census)
     except DownloadError as e:
