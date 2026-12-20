@@ -244,6 +244,12 @@ The aggregate reads the summary and never builds it (the nightly tail opens no h
 There is no new catalog column: the summary's name is derived from `history_harvests.csv_filename` by one helper (`json_summarizer._history_json_filename`) that the writer and the reader share.
 A harvested city with no run at all is still not an aggregate record.
 
+All three stay put across #508, which publishes a long census crawl's window.
+A resumable crawl is dated by the UTC day it COMPLETES, and since #508 no checkpoint is discarded for its age, so the window can span weeks; `json_summarizer.observation_window_start` turns `census_fetched_at` (the crawl's first commit) into `observed_from`, a `YYYY-MM-DD` UTC date, **present only when it is earlier than the run date**.
+It is carried by the per-run summary's `run` block, the aggregate's `latest` and each `runs[]` entry (read from the catalog, so a run whose JSON predates the field still gets it in the aggregate), and each streetwalk manifest entry; a gsv run never carries it.
+Existing rows gain it at the first `regenerate-aggregate` after the deploy wherever their census began on an earlier UTC date (gaps of about one to three days, never over seven, under the old wall); the per-run JSONs gain it only when rebuilt.
+The city page's snapshot selector labels such a run `YYYY-MM-DD (observed from YYYY-MM-DD)` (`runOptionLabel`, [`frontend.md`](frontend.md)).
+
 The provider screen stays at 1 across #406's measured cell (v19's `provider_screen_cells`).
 `instrument.cell` is still a string — its value is now derived from the latest pass's decoded hexagon ids instead of the literal "H3 resolution 6 (~36 km²)", which the ids contradicted (resolution 7) — and every other change is a new key: `instrument.cell_resolutions` (null for a screen that predates the measurement), `instrument.cell_area_source`, the absent-unless-unexpected `instrument.cell_warning`, and a per-date `cell_resolutions` on each `series` point.
 The `caveat` text changed meaning but not shape.
