@@ -10501,8 +10501,9 @@ def test_the_ceiling_window_is_one_launch_times_one_cadence():
 @pytest.mark.parametrize("est", [237, 297, 658])
 def test_a_crawl_over_the_old_222_window_is_launched(conn, est):
     """Issue #508: the cities the retired six-night bar skipped at their first
-    launch (Mount Vernon at ~297, and 237 and 658 on prod's KartaView queue)
-    launch capped at one ceiling and resume. Mutation: the bar left at 222."""
+    launch (Waterloo, IA at ~237, Niterói at ~297 and Yogyakarta at ~658, all on
+    prod's KartaView queue) launch capped at one ceiling and resume. Mutation:
+    the bar left at 222."""
     from streetscape_metadata_tracker.scheduler import _sweep_launch_plan
 
     cid = _register(conn, "Metro", width=20_000, height=20_000, step=20)

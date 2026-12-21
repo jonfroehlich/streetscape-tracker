@@ -795,13 +795,15 @@ One #424 mutant survives by construction: dropping `quarantine_alerted_at IS NUL
 `tests/test_crawl_holds.py` pins the launch-counted holds that replaced the 7-day checkpoint wall (`docs/scheduler.md`, "Held crawls"), each through `cmd_run_due` or the helper the night calls, on a `load_scheduler_config` TOML where a host key matters.
 
 - The stall count: a pause that commits a unit clears it, one that commits nothing adds one, and a first pause with no checkpoint before it is progress; a host-blocked or busy night (75, 79, 87, 89, a SIGKILL) never moves it, and a night with no launch (a rest night) changes nothing.
-  The rest night is the one non-launch arm a test drives; pool deferral, a cooldown, a latched host, the deadline and the city cap reach the same `continue` before the exit-83 branch and are not separately pinned.
+  `test_nights_without_a_launch_never_move_the_stall_count` drives the other non-launch arms (pool deferral, a refusal cooldown, a latched host, the deadline, the city cap), each asserting the arm's own log line, then lifts the arm and shows the same child does move the count.
 - `test_the_third_stalled_pause_holds_once_and_keeps_the_checkpoint`: the third no-progress pause holds the pair, the night's own tail claims its alert once, the checkpoint survives, and the next night does not launch it.
   `test_a_hold_is_emailed_even_when_an_old_alert_stamp_survives` pins that `hold_crawl` NULLs a stale #424 stamp.
 - `test_a_stalled_pair_launches_with_the_raised_ceiling`: two stalls launch at 7,200 s and 82 requests, prod's escalated figures.
 - The superseded hold: a checkpoint whose first commit predates `last_success_at` is held, a newer one resumes; `test_the_superseded_test_compares_instants_and_refuses_guesses` compares parsed instants across offsets and never holds on an unreadable stamp.
+  `test_a_superseded_checkpoint_takes_a_reserved_slot_once` pins its reserved slot: spent on the night the hold is found, and handed to the next stranded city the night after.
 - Reporting and release: a held pair reads as held (subject, `Done:` clause, `status`), never as a failure count; `reset-failures` releases a stalled pair and zeroes its count, and tells a superseded pair to delete the named checkpoint first.
 - The walk: it defers behind a held grid that is not on tonight's slate, takes no reserved slot for it, and comes back when the grid is released.
+  It does not wait on a grid that is no longer a member of its channel, or whose channel the config disables or omits; a member by channel default and a `--provider` run that leaves the grid out are the positive controls.
 - The fill neither resumes nor admits a held pair, and `prefreeze_street_networks.py` ranks a held pair (or a walk behind a held grid) with the failing networks.
 - A resize names the checkpoint it orphans, in the helper and in `resize_city.py`'s dry run.
 - The v22 → v23 migration adds both columns, including on a catalog stamped v23 without them (the fixture drops the columns), and a success clears both.

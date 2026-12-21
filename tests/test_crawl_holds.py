@@ -50,6 +50,7 @@ from tests.test_scheduler import (
     _register,
     _stub_tail,
     _sweep_cfg,
+    _WorkClock,
 )
 
 TODAY = date(2026, 7, 2)
@@ -928,3 +929,250 @@ def test_the_launch_arm_hands_its_own_estimate_to_the_held_grid_predicate(
         city_channels=["kartaview_streets"],
     )
     assert plan.skip == sched._SWEEP_SKIP_SIBLING
+
+
+# ── The closing check (PR #509) ────────────────────────────────────────────
+
+
+def _stop_grid(conn, city, channel, how):
+    """Put ``channel``'s pair out of the due list with its checkpoint kept: held or quarantined."""
+    if how == "held":
+        db.hold_crawl(conn, city.city_id, channel, reason="stalled", error="held")
+        return
+    conn.execute(
+        "UPDATE schedule_state SET consecutive_failures = 5 WHERE city_id = ? AND provider = ?",
+        (city.city_id, channel),
+    )
+    conn.commit()
+
+
+def _walk_plan(cfg, conn, city):
+    return sched._sweep_launch_plan(
+        cfg,
+        city,
+        "kartaview_streets",
+        conn,
+        est=400,
+        remaining=20_000,
+        remaining_s=None,
+        city_channels=["kartaview_streets"],
+    )
+
+
+@pytest.mark.parametrize("stored", [False, None], ids=["removed", "cleared"])
+@pytest.mark.parametrize("how", ["held", "quarantined"])
+def test_a_walk_does_not_wait_on_a_grid_that_is_not_a_member(conn, cp_dir, how, stored):
+    """A held or quarantined grid holds its walk only while it is a MEMBER:
+    `enroll-city --remove` (or `--clear` back to an opt-in default) leaves no
+    release that makes it due, and it is in no quarantine list or alert, so
+    the walk would wait forever and nobody would be told. The member grid is
+    the positive control. Mutations: the membership clause dropped; the raw
+    column read without the channel default (`member == 0`, which the cleared
+    arm fails)."""
+    cfg = _pair_cfg()
+    city = _kv_city(conn)
+    db.set_channel_membership(conn, city.city_id, "kartaview_streets", True, cycle_days=90)
+    _write_checkpoint(city, "kartaview", done=3, total=800, created_at="2026-06-20T00:00:00+00:00")
+    _stop_grid(conn, city, "kartaview", how)
+    assert sched._walk_waits_on_held_grid(cfg, conn, city, "kartaview_streets") is True
+    assert _walk_plan(cfg, conn, city).skip == sched._SWEEP_SKIP_SIBLING
+
+    db.set_channel_membership(conn, city.city_id, "kartaview", stored, cycle_days=90)
+    assert sched._quarantined_pairs(cfg, conn) == [], "premise: nothing names the pair"
+    assert sched._walk_waits_on_held_grid(cfg, conn, city, "kartaview_streets") is False
+    assert _walk_plan(cfg, conn, city).skip is None
+
+
+def test_a_walk_waits_on_a_held_grid_that_is_a_member_by_default(conn, cp_dir):
+    """Mapillary's stored `member` is NULL for nearly every city and means the
+    channel default, a member: the walk waits. Mutation: NULL read as "not a
+    member"."""
+    city = db.resolve_city(conn, _register(conn, "Bend", width=1000, height=1000, step=20))
+    db.assign_schedule(conn, 90, providers=("mapillary", "mapillary_streets"))
+    assert db.get_channel_membership(conn, city.city_id, "mapillary") is None
+    _write_checkpoint(city, "mapillary", done=3, total=800, created_at="2026-06-20T00:00:00+00:00")
+    _stop_grid(conn, city, "mapillary", "held")
+    cfg = _mapillary_pair_cfg()
+    assert sched._walk_waits_on_held_grid(cfg, conn, city, "mapillary_streets") is True
+
+
+@pytest.mark.parametrize("how", ["held", "quarantined"])
+@pytest.mark.parametrize("grid", ["disabled", "absent"])
+def test_a_walk_does_not_wait_on_a_grid_channel_the_config_does_not_run(conn, cp_dir, grid, how):
+    """The same wait with no end, reached through the config: a grid channel
+    that is disabled or has no block is never due and in no alert, whatever
+    its row says. Mutation: the `enabled_providers` clause dropped."""
+    cfg = _pair_cfg()
+    city = _kv_city(conn)
+    db.set_channel_membership(conn, city.city_id, "kartaview_streets", True, cycle_days=90)
+    _write_checkpoint(city, "kartaview", done=3, total=800, created_at="2026-06-20T00:00:00+00:00")
+    _stop_grid(conn, city, "kartaview", how)
+    assert sched._walk_waits_on_held_grid(cfg, conn, city, "kartaview_streets") is True
+
+    if grid == "disabled":
+        cfg.providers["kartaview"].enabled = False
+    else:
+        del cfg.providers["kartaview"]
+    assert sched._quarantined_pairs(cfg, conn) == [], "premise: nothing names the pair"
+    assert sched._walk_waits_on_held_grid(cfg, conn, city, "kartaview_streets") is False
+    assert _walk_plan(cfg, conn, city).skip is None
+
+
+def test_a_filtered_run_still_waits_on_the_held_grid(conn, cp_dir, monkeypatch, caplog):
+    """`run-due --provider kartaview_streets` narrows the night, not the
+    config: the grid is still an enabled channel with a hold an operator was
+    told about, so its walk still waits. Released, the same filtered run
+    launches the walk (the control). Mutation: the clause asking whether the
+    grid runs TONIGHT (`cfg` narrowed to the requested channels)."""
+    city = _held_grid_city(conn)
+    launches = []
+
+    def fake(cfg_, city_, today_, provider="gsv", **kw):
+        launches.append((city_.city_id, provider))
+        return _paused_sweep_outcome()
+
+    monkeypatch.setattr(sched, "_run_one_city", fake)
+    _stub_tail(monkeypatch, sched, conn, [])
+    monkeypatch.setattr(sched, "send_alert", lambda *a, **k: None)
+    walk_only = {"today": TODAY, "requested_providers": ["kartaview_streets"]}
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        sched.cmd_run_due(_pair_cfg(), **walk_only)
+    assert launches == []
+    assert "deferring — kartaview is held with a checkpoint" in caplog.text
+
+    db.reset_consecutive_failures(conn, city.city_id, "kartaview")
+    sched.cmd_run_due(_pair_cfg(), **walk_only)
+    assert launches == [(city.city_id, "kartaview_streets")]
+
+
+def test_a_superseded_checkpoint_takes_a_reserved_slot_once(conn, cp_dir, monkeypatch, caplog):
+    """The discovery night's RESERVED slot. With one reserved slot and two
+    cities stranded behind a gsv queue longer than the cap, the superseded
+    pair takes the slot first (its checkpoint is live), is held, and the slot
+    is spent for that night: the other stranded city waits, while both cap
+    slots still go to gsv cities. The next night the held pair is off the
+    slate and the slot goes to the city that waited. Mutations: `crawl_hold IS
+    NULL` dropped from the due query (the held pair takes the slot every
+    night); the resumer preference dropped (the premise fails on night 1)."""
+    cfg = dataclasses.replace(
+        _cfg(), max_cities_per_day=2, opt_in_cities_per_day=1, refresh_slots=0
+    )
+    cfg.providers["gsv"] = ProviderConfig(enabled=True, daily_request_budget=10_000_000)
+    held, waiting = _kv_city(conn, "Zzz"), _kv_city(conn, "Yyy")
+    for city in (held, waiting):
+        db.record_attempt(conn, city.city_id, success=True, provider="gsv")
+    db.record_attempt(conn, held.city_id, success=True, provider="kartaview")
+    conn.execute(
+        "UPDATE schedule_state SET last_success_at = '2026-03-15T04:00:00+00:00' "
+        "WHERE city_id = ? AND provider = 'kartaview'",
+        (held.city_id,),
+    )
+    conn.commit()
+    _write_checkpoint(held, "kartaview", done=3, total=800, created_at="2026-03-01T00:00:00+00:00")
+    gsv = [_register(conn, n, width=1000, height=1000, step=20) for n in ("Aaa", "Bbb", "Ccc")]
+    db.assign_schedule(conn, 90)
+
+    def child(city, provider):
+        return True if provider == "gsv" else _paused_sweep_outcome()
+
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    _rc, first = _night(monkeypatch, conn, cfg, child)
+    assert "opt_in_cities_per_day=1 reserved, 1 promoted" in caplog.text
+    assert _state(conn, held.city_id)["crawl_hold"] == "superseded"
+    assert first == [(gsv[0], "gsv"), (gsv[1], "gsv")]
+
+    _rc, second = _night(monkeypatch, conn, cfg, child, today=TODAY + timedelta(days=1))
+    assert second == [(waiting.city_id, "kartaview"), (gsv[2], "gsv")]
+
+
+_UNLAUNCHED = {
+    # arm: (channel, extra TOML, what the log says when the arm was reached)
+    "pool deferral": (
+        "mapillary",
+        "[hosts.mapillary_tiles]\nrolling_24h_request_budget = 1200\n",
+        "deferred — ",
+    ),
+    "refusal cooldown": (
+        "mapillary",
+        "[hosts.mapillary_tiles]\nrefusal_cooldown_h = 36\n",
+        "holding — ",
+    ),
+    "latched host": ("kartaview", "", "already refused this host"),
+    "deadline": ("kartaview", "[schedule]\nmax_batch_hours = 2\n", "batch deadline reached"),
+    "city cap": (
+        "kartaview",
+        "[schedule]\nmax_cities_per_day = 1\nopt_in_cities_per_day = 0\n",
+        "city cap reached (1)",
+    ),
+}
+
+
+@pytest.mark.parametrize("arm", list(_UNLAUNCHED))
+def test_nights_without_a_launch_never_move_the_stall_count(
+    conn, cp_dir, tmp_path, monkeypatch, caplog, arm
+):
+    """The rest night's rule for every other way a due pair goes unlaunched.
+    Seeded 1, the night leaves the count, the hold and the checkpoint alone;
+    each arm asserts its own log line and that the city was due and not
+    launched. Then the arm is lifted and the SAME child (a pause that commits
+    nothing) takes the count to 2, so the 1 was not a count that cannot move.
+    Mutation, one per arm: `db.record_stalled_pause` called where that arm
+    skips the pair."""
+    channel, extra, reached = _UNLAUNCHED[arm]
+    # "Aaa" is reached first, and is what latches the host, spends the night
+    # or takes the one city slot; "Zzz" is the pair under test.
+    names = ("Zzz",) if channel == "mapillary" else ("Aaa", "Zzz")
+    ids = [_register(conn, name, width=1000, height=1000, step=20) for name in names]
+    for cid in ids:
+        db.set_channel_membership(conn, cid, channel, True, cycle_days=90)
+    city = db.resolve_city(conn, ids[-1])
+    path = _write_checkpoint(
+        city, channel, done=3, total=800, created_at="2026-06-20T00:00:00+00:00"
+    )
+    db.record_stalled_pause(conn, city.city_id, channel)
+    with open(os.path.join(path, "state.json"), "rb") as f:
+        before = f.read()
+
+    def config(extra_toml):
+        toml = tmp_path / "night.toml"
+        toml.write_text(
+            f"[providers.gsv]\nenabled = false\n\n"
+            f"[providers.{channel}]\nenabled = true\ndaily_request_budget = 20000\n\n"
+            f'[paths]\ndata_dir = "{tmp_path / "data"}"\nlog_dir = "{tmp_path / "logs"}"\n'
+            f'backup_dir = "{tmp_path / "backups"}"\n\n{extra_toml}'
+        )
+        return sched.load_scheduler_config(str(toml))
+
+    if arm == "pool deferral":
+        # Ledgered on another usage date, so only the host's rolling 24 h binds.
+        db.add_api_usage(conn, TODAY - timedelta(days=1), 1200, "mapillary")
+    elif arm == "refusal cooldown":
+        db.record_host_verdict(conn, "mapillary_tiles", db.HOST_REFUSED, source="run-due")
+    work = _WorkClock(per_unit_s=7200.0)
+    monkeypatch.setattr(sched.time, "monotonic", work)
+
+    def blocking_child(city_, provider):
+        assert city_.city_id != city.city_id, "premise: the pair under test is not launched"
+        if arm == "latched host":
+            return CollectionOutcome(False, "exited 81", exit_code=81)
+        if arm == "deadline":
+            work.work()
+        return True  # a completed run: a paused one takes no city-cap slot
+
+    cfg = config(extra)
+    assert city.city_id in _due(conn, cfg, channel)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        _rc, launches = _night(monkeypatch, conn, cfg, blocking_child)
+    assert launches == [(cid, channel) for cid in ids[:-1]]
+    assert reached in caplog.text
+    state = _state(conn, city.city_id, channel)
+    assert (state["stalled_pauses"], state["crawl_hold"]) == (1, None)
+    with open(os.path.join(path, "state.json"), "rb") as f:
+        assert f.read() == before
+
+    conn.execute("DELETE FROM host_usage")
+    conn.execute("DELETE FROM host_refusals")
+    conn.commit()
+    _rc, launches = _night(monkeypatch, conn, config(""), lambda c, p: _paused_sweep_outcome())
+    assert (city.city_id, channel) in launches
+    assert _state(conn, city.city_id, channel)["stalled_pauses"] == 2

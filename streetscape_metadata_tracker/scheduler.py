@@ -4401,18 +4401,30 @@ def _walk_waits_on_held_grid(
     ``_collect_due``'s reservation share, so a deferred walk takes no reserved
     slot. Releasing the grid with ``reset-failures`` makes it due again and the
     walk follows it.
+
+    False when that release could not make the grid due, because the wait would
+    then have no end and no alert would name it (``_quarantined_pairs`` leaves
+    the same pairs out): the sibling is not a member of its channel (NULL is
+    the channel default), or ``cfg`` disables or omits the channel. Asked of
+    the CONFIG, not of tonight's channel list, so a ``--provider`` run that
+    leaves the grid out still waits.
     """
     if conn is None or not is_street_channel(channel):
         return False
     sibling = STREET_CHANNELS[channel]
+    if sibling not in cfg.enabled_providers():
+        return False
     if _sweep_checkpoint_progress(cfg, city, sibling) is None:
         return False
     row = conn.execute(
-        "SELECT crawl_hold, consecutive_failures FROM schedule_state "
+        "SELECT crawl_hold, consecutive_failures, member FROM schedule_state "
         "WHERE city_id = ? AND provider = ?",
         (city.city_id, sibling),
     ).fetchone()
     if row is None:
+        return False
+    member = row["member"]
+    if (CHANNEL_DEFAULT_MEMBERSHIP[sibling] if member is None else member) != 1:
         return False
     if row["crawl_hold"] is None and (row["consecutive_failures"] or 0) < (
         cfg.max_consecutive_failures
