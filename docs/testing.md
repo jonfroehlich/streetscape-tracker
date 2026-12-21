@@ -1062,7 +1062,7 @@ The same file pins the committed production record, `docs/experiments/street-bes
 - `tests/test_db.py`: the v23 → v24 migration adds the ten columns, including on a catalog already stamped v24 without them; a migrated table declares them as a fresh one does; each status round-trips through the row; a re-collection replaces the figures; an unknown status is refused; and the tracker's copy of the definition and status names equals `best_area.py`'s.
 - `tests/test_best_area_pipeline.py`, on walks collected by the real `collect.run_collect` from a dense synthetic network:
   - the collector writes one block to the artifact and the row, and an error in it is logged and leaves a complete walk with a NULL status;
-  - the recompute fills a missing block, reports it apart from moved stats, treats a wrong one as moved, and refuses the series on a frame error;
+  - the recompute fills a missing block, reports it apart from moved stats, treats a wrong one (in the artifact or in the row alone) as moved, and refuses the series on a frame error;
   - the backfill's dry run writes nothing, a second pass finds nothing for each status (`no_urban_area` included, whose figures are all NULL), a crash between the artifact and the row is healed, a batch starting mid-pass stops the next write, `--limit` counts computed walks, a replaced row is left alone, and each refusal reason is counted and leaves the row NULL;
   - collector, backfill and recompute give identical artifact blocks and rows for a found and a not-found walk;
   - the night counts only walks dated today with an artifact and no status, alerts and exits nonzero on them, and a failing count never costs the tail.

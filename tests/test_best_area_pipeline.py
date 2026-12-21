@@ -284,6 +284,35 @@ def test_a_wrong_stored_block_is_a_moved_stat_not_a_missing_one(tmp_path, monkey
     assert artifact_block(data_dir)["side_km"] == 2
 
 
+@pytest.mark.parametrize(
+    ("strip", "column", "value"),
+    [
+        (None, "best_area_side_km", 5),
+        (clear_row, "length_km", 1.0),
+        (strip_block, "length_km", 1.0),
+    ],
+)
+def test_a_wrong_row_beside_a_right_artifact_is_a_moved_stat(
+    tmp_path, monkeypatch, capsys, strip, column, value
+):
+    """The row alone can be wrong. Mutations: calling a figure that is present
+    "lacking", or hiding a moved coverage stat because the block is missing too."""
+    data_dir = setup_walk(tmp_path, monkeypatch)
+    _collect(data_dir, D1, monkeypatch, old_definition=False)
+    if strip is not None:
+        strip(data_dir)
+    conn = _conn(data_dir)
+    try:
+        conn.execute(f"UPDATE street_walks SET {column} = ?", (value,))
+        conn.commit()
+    finally:
+        conn.close()
+    assert _recompute(data_dir) == 0
+    out = capsys.readouterr().out
+    assert "lack only" not in out
+    assert "1 walks and 0 diffs would change" in out
+
+
 @pytest.mark.parametrize("error", ["frame", "defect"])
 def test_a_best_area_refusal_skips_the_whole_series_by_name(tmp_path, monkeypatch, capsys, error):
     """Unlike the collector, the recompute is strict: a series is all or
