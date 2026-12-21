@@ -21,16 +21,16 @@ re-gzips after summarizing, so there the two agree.
 
 Everything lands in ``tests/e2e/fixture/`` and is tiny enough to commit:
 
-  * ``cities.json.gz``              aggregate schema v4, 3 cities
+  * ``cities.json.gz``              aggregate schema v4, 4 cities
   * ``<city_id>_..._<date>.csv.gz`` + sibling ``.json.gz`` per run
-  * ``streetwalks.json.gz``         road-walk manifest (#155), 1 walk
+  * ``streetwalks.json.gz``         road-walk manifest (#155)
   * ``<city_id>_..._streetwalk_sp15_<date>_coverage.json.gz``
   * ``<city_id>_..._gsv_history_<date>.csv.gz`` + sibling ``.json.gz``
                                     a harvested capture history (#109)
   * ``provider_screen.json.gz``     Panoramax growth screen (#316), read by
                                     grid.html since #349
 
-The three cities cover the render paths the smoke test asserts on:
+The four cities cover the render paths the smoke test asserts on:
 
   * a normal multi-run **GSV** city  — snapshot ``<select>`` + change line,
     plus a road-walk coverage artifact (fractional street overlay, #155).
@@ -50,6 +50,11 @@ The three cities cover the render paths the smoke test asserts on:
   * a **Mapillary-only** city        — provider toggle / ``?provider=``, and
     the one tracked city with no GSV capture date, which the driving-plan join
     needs to render an ordinary "campaign closed, nothing observed" verdict
+  * a **dense** city (Core City, #493) — a 2.55 km street grid, the only network
+    here dense enough for a best-area square: its GSV walk is ``found`` and its
+    Mapillary walk of the same streets ``below_threshold``. Every other fixture
+    walk is ``no_urban_area``. (Not the "dense city" of ``write_dense_city``,
+    which is dense in panoramas and never committed.)
 
 The manifest is written for every city (as in production, where it is rebuilt
 with the aggregate), so a city with no walk exercises the lookup-miss path.
@@ -151,7 +156,7 @@ FIXTURE_TODAY = date(2026, 9, 21)
 FIXTURE_OMITTED_PROVIDERS: dict[str, str] = {}
 
 
-def _run_name(city_id, run_date, provider="gsv"):
+def _run_name(city_id, run_date, provider="gsv", size=W):
     """Filename for a run's csv.gz, from the real generator.
 
     Hand-built here until issue #334, which is the mistake CLAUDE.md names
@@ -162,11 +167,12 @@ def _run_name(city_id, run_date, provider="gsv"):
     is the collision the token exists to prevent.
     """
     return (
-        naming.generate_run_filename(city_id, W, H, STEP, run_date, provider=provider) + ".csv.gz"
+        naming.generate_run_filename(city_id, size, size, STEP, run_date, provider=provider)
+        + ".csv.gz"
     )
 
 
-def _write_summary(csv_path, city_name, state, country, run_date, provider="gsv"):
+def _write_summary(csv_path, city_name, state, country, run_date, provider="gsv", size=W):
     """Write the per-run JSON summary next to the csv; return (path, dataframe).
 
     The frame is handed back so the caller can run the REAL
@@ -180,8 +186,8 @@ def _write_summary(csv_path, city_name, state, country, run_date, provider="gsv"
         city_name,
         state,
         country,
-        W,
-        H,
+        size,
+        size,
         STEP,
         force_recreate_file=True,
         run_date=run_date,
@@ -215,8 +221,10 @@ def _register_run_with_stats(conn, *, df, run_date, provider, **kwargs):
     )
 
 
-def _add_gsv_run(conn, city_id, city_name, state, country, panos, run_date, grid_origin, n_empty=1):
-    name = _run_name(city_id, run_date)
+def _add_gsv_run(
+    conn, city_id, city_name, state, country, panos, run_date, grid_origin, n_empty=1, size=W
+):
+    name = _run_name(city_id, run_date, size=size)
     csv_path = os.path.join(FIXTURE_DIR, name)
     write_city_csv_gz(
         make_city_df(panos, run_date=run_date, grid_origin=grid_origin, n_empty=n_empty), csv_path
@@ -227,7 +235,7 @@ def _add_gsv_run(conn, city_id, city_name, state, country, panos, run_date, grid
     # depends on the capture dates in particular: its whole point is imagery
     # dates contradicting Google's published windows, which is unobservable
     # without a newest_capture_date on the run.
-    json_path, df = _write_summary(csv_path, city_name, state, country, run_date)
+    json_path, df = _write_summary(csv_path, city_name, state, country, run_date, size=size)
     return _register_run_with_stats(
         conn,
         df=df,
@@ -277,8 +285,10 @@ MAPILLARY_FIXTURE_QUALITY = (0.92, 0.58)
 MAPILLARY_FIXTURE_ON_FOOT = (True, False)
 
 
-def _add_mapillary_run(conn, city_id, city_name, state, country, panos, run_date, grid_origin):
-    name = _run_name(city_id, run_date, provider="mapillary")
+def _add_mapillary_run(
+    conn, city_id, city_name, state, country, panos, run_date, grid_origin, size=W
+):
+    name = _run_name(city_id, run_date, provider="mapillary", size=size)
     csv_path = os.path.join(FIXTURE_DIR, name)
     df = make_mapillary_city_df(panos, run_date=run_date, grid_origin=grid_origin)
     ok = df.index[df["status"] == "OK"]
@@ -287,7 +297,7 @@ def _add_mapillary_run(conn, city_id, city_name, state, country, panos, run_date
         df.at[idx, "on_foot"] = MAPILLARY_FIXTURE_ON_FOOT[i % len(MAPILLARY_FIXTURE_ON_FOOT)]
     write_city_csv_gz(df, csv_path)
     json_path, df = _write_summary(
-        csv_path, city_name, state, country, run_date, provider="mapillary"
+        csv_path, city_name, state, country, run_date, provider="mapillary", size=size
     )
     return _register_run_with_stats(
         conn,
@@ -373,6 +383,62 @@ _CREDITS = {
 }
 
 
+#: Core City's street grid (issue #493): blocks of 170 m are ~11.8 km of street
+#: per km^2, over the best-area floor of 10, and 15 of them hold a 2 km square
+#: with room to move. 170 m also keeps every edge's midpoint at least 5 m from a
+#: 250 m cell boundary, so no platform's rounding can bin one differently.
+CORE_BLOCK_M = 170
+CORE_BLOCKS = 15
+CORE_SIZE_M = CORE_BLOCK_M * CORE_BLOCKS
+
+
+def _core_city_edges(origin):
+    """Core City's streets, as the collector's edge frame. Coordinates are
+    rounded to 7 decimals (~1 cm) so the committed artifact does not depend on
+    the last bit of ``cos``."""
+    import math
+
+    import geopandas as gpd
+    from shapely.geometry import LineString
+
+    lat0, lon0 = origin
+    m_per_deg_lon = 111_320.0 * math.cos(math.radians(lat0))
+
+    def at(i, j):
+        return (
+            round(lon0 + i * CORE_BLOCK_M / m_per_deg_lon, 7),
+            round(lat0 + j * CORE_BLOCK_M / 110_540.0, 7),
+        )
+
+    ids, lines = [], []
+    for i in range(CORE_BLOCKS + 1):
+        for j in range(CORE_BLOCKS):
+            ids += [f"v{i}_{j}", f"h{i}_{j}"]
+            lines += [LineString([at(i, j), at(i, j + 1)]), LineString([at(j, i), at(j + 1, i)])]
+    return gpd.GeoDataFrame(
+        {"edge_id": ids, "highway": "residential", "length": float(CORE_BLOCK_M)},
+        geometry=lines,
+        crs="EPSG:4326",
+    )
+
+
+def _core_city_capture(origin, covered_blocks):
+    """Capture dates for a Core City walk: the ``covered_blocks`` westernmost
+    blocks have imagery, the southern half of it recent, the rest from 2019."""
+    import math
+
+    lat0, lon0 = origin
+    m_per_deg_lon = 111_320.0 * math.cos(math.radians(lat0))
+
+    def capture(row):
+        if (row.lon - lon0) * m_per_deg_lon > covered_blocks * CORE_BLOCK_M + 10:
+            return None
+        recent = (row.lat - lat0) * 110_540.0 < CORE_SIZE_M / 2 + 10
+        return "2025-06-01" if recent else "2019-06-01"
+
+    return capture
+
+
 def _add_streetwalk(
     conn,
     city_id,
@@ -384,6 +450,9 @@ def _add_streetwalk(
     network_type="drive",
     flat_only=False,
     n_pano_samples=0,
+    size=W,
+    edges=None,
+    capture_for=None,
 ):
     """
     Add a road-walk coverage artifact + catalog row for a city (issue #99/#155).
@@ -415,36 +484,43 @@ def _add_streetwalk(
     frontend is that the artifact, the filename token and the catalog row all
     agree, since a walk of a different network has a different street-km
     denominator and must never share a row or a column with a 'drive' one.
+
+    ``edges`` replaces the two-edge network, and ``capture_for(sample)`` the
+    rule above: it returns the sample's capture date, or None where there is no
+    imagery (Core City, #493).
     """
     import geopandas as gpd
     import pandas as pd
     from shapely.geometry import LineString
 
-    from streetscape_street_analyzer import road_sampling, street_coverage
+    from streetscape_street_analyzer import best_area, road_sampling, street_coverage
 
     lat, lon = grid_origin
-    edges = gpd.GeoDataFrame(
-        {
-            "edge_id": ["1_2", "2_3"],
-            "highway": ["residential", "service"],
-            "length": [222.0, 55.0],
-        },
-        geometry=[
-            LineString([(lon, lat), (lon, lat + 0.002)]),
-            LineString([(lon, lat + 0.002), (lon, lat + 0.0025)]),
-        ],
-        crs="EPSG:4326",
-    )
+    if edges is None:
+        edges = gpd.GeoDataFrame(
+            {
+                "edge_id": ["1_2", "2_3"],
+                "highway": ["residential", "service"],
+                "length": [222.0, 55.0],
+            },
+            geometry=[
+                LineString([(lon, lat), (lon, lat + 0.002)]),
+                LineString([(lon, lat + 0.002), (lon, lat + 0.0025)]),
+            ],
+            crs="EPSG:4326",
+        )
     samples = road_sampling.generate_samples(edges, spacing_m=spacing_m)
 
     # Edge 1_2: every sample covered. Edge 2_3: only its first sample.
-    def _covered(row):
-        return row.edge_id == "1_2" or row.sample_idx == 0
+    def _capture(row):
+        return "2022-06-01" if row.edge_id == "1_2" or row.sample_idx == 0 else None
 
+    capture_for = capture_for or _capture
     rows = []
     n_covered = 0
     for r in samples.itertuples():
-        covered = _covered(r)
+        captured = capture_for(r)
+        covered = captured is not None
         # A covered sample records a 360° pano unless this walk is flat-only,
         # and the first ``n_pano_samples`` of a flat-only walk record one
         # anyway — which is how a census provider that publishes both kinds
@@ -459,7 +535,7 @@ def _add_streetwalk(
                 "pano_lat": r.lat if covered else None,
                 "pano_lon": r.lon if covered else None,
                 "pano_id": f"sw{r.Index}" if covered else None,
-                "capture_date": ("2022-06-01" if pano else None),
+                "capture_date": (captured if pano else None),
                 "copyright_info": (_CREDITS[provider] if covered else None),
                 "status": ("OK" if pano else ("FLAT_ONLY" if covered else "ZERO_RESULTS")),
                 "query_timestamp": f"{run_date.isoformat()}T00:00:00Z",
@@ -473,8 +549,8 @@ def _add_streetwalk(
     csv_name = (
         naming.generate_streetwalk_filename(
             city_id,
-            W,
-            H,
+            size,
+            size,
             STEP,
             spacing_m,
             run_date,
@@ -497,6 +573,16 @@ def _add_streetwalk(
         match_dist_m=match_dist_m,
         source_csv=csv_name,
         network_type=network_type,
+    )
+    # Attached as the collector attaches it, so the artifact and the manifest
+    # carry the block streets.html and city.html read (#493).
+    best_area_block = best_area.attach_best_area(
+        geojson,
+        collected,
+        run_date=run_date.isoformat(),
+        provider=provider,
+        spacing_m=spacing_m,
+        match_dist_m=match_dist_m,
     )
     with gzip.open(os.path.join(FIXTURE_DIR, coverage_name), "wt", encoding="utf-8") as fh:
         json.dump(geojson, fh)
@@ -527,6 +613,7 @@ def _add_streetwalk(
         length_km_covered=totals["length_km_covered"],
         length_km_covered_any=totals["length_km_covered_any"],
         median_covered_age_years=totals["median_covered_age_years"],
+        best_area=best_area_block,
     )
 
 
@@ -1071,6 +1158,58 @@ def _build():
             provider="mapillary",
             flat_only=True,
         )
+
+        # Core City (#493): two walks of one dense network, so one streets row
+        # carries a `found` square beside a `below_threshold` one. Density is a
+        # property of the network, which every provider of a (city, network)
+        # shares, so `no_urban_area` cannot sit on that row; the two-edge walks
+        # above carry it. GSV covers the western 12 of 15 blocks, so its 2 km
+        # square is off the centre of the city; Mapillary covers 7.
+        # Its GSV coverage stays under Alpha City's, which leads streets.html's
+        # default sort.
+        # It sits just east of Alpha City so index.html's fitted view is unchanged
+        # and no popup pans a rectangle under the chart drawer, where the smoke
+        # test could not click it.
+        core_origin = (44.00, -120.95)
+        core = db.register_city(
+            conn,
+            city_name="Core City",
+            state_name="Corestate",
+            state_code="CS",
+            country_name="Testland",
+            country_code="TL",
+            center_lat=44.0115,
+            center_lon=-120.9341,
+            grid_width_m=CORE_SIZE_M,
+            grid_height_m=CORE_SIZE_M,
+            step_m=STEP,
+        )
+        for provider, add_run, covered_blocks in (
+            ("gsv", _add_gsv_run, 12),
+            ("mapillary", _add_mapillary_run, 7),
+        ):
+            add_run(
+                conn,
+                core,
+                "Core City",
+                "Corestate",
+                "Testland",
+                [(f"core_{provider}_1", "2024-06-01"), (f"core_{provider}_2", "2025-06-01")],
+                date(2026, 4, 15),
+                grid_origin=core_origin,
+                size=CORE_SIZE_M,
+            )
+            _add_streetwalk(
+                conn,
+                core,
+                date(2026, 4, 15),
+                grid_origin=core_origin,
+                spacing_m=85.0,
+                provider=provider,
+                size=CORE_SIZE_M,
+                edges=_core_city_edges(core_origin),
+                capture_for=_core_city_capture(core_origin, covered_blocks),
+            )
 
         # 5) A driving-plan snapshot to join against (issue #176), covering the
         # three cases the Driving page has to render:

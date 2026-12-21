@@ -13,7 +13,7 @@ frontend's data fetches intercepted so no live data host is needed.
 | `fixture/` | Committed synthetic data: `cities.json.gz` (aggregate v4) + per-run `csv.gz`/`json.gz`. |
 | `test_smoke.py` | Serves `www/`, intercepts `**/streetscape-tracker/data/**` with the fixture, drives Chromium. |
 
-The fixture has three cities, one per render path the test asserts on:
+The fixture has four cities, one per render path the test asserts on:
 
 - **Alpha City** — a normal multi-run GSV city (snapshot `<select>` + change line), also collected
   and walked by Mapillary, KartaView and Panoramax. The FOUR-provider city: every provider in
@@ -21,6 +21,9 @@ The fixture has three cities, one per render path the test asserts on:
   own width here and the widest row's cells are populated rather than em-dashes (#334, #354).
 - **Zero City** — a 0-pano GSV city (#69/#122: `—` dates, no `Infinity%`/`NaN`)
 - **Map Ville** — a Mapillary city (provider toggle / `?provider=`), excluded from both GSV channels
+- **Core City** — a 2.55 km street grid dense enough for a best-area square (#493): `found` on GSV and
+  `below_threshold` on Mapillary, one streets row. Every other fixture walk is `no_urban_area`.
+  Its position is chosen so that no popup pans a rectangle under the overview's chart drawer.
 
 ## Running locally
 
