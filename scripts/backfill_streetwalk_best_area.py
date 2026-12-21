@@ -69,6 +69,7 @@ import json
 import logging
 import os
 import sys
+import zlib
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -160,7 +161,7 @@ def load_artifact(row, data_dir: str) -> dict:
             raise TypeError("metadata is not an object")
         if not isinstance(geojson.get("features") or [], list):
             raise TypeError("features is not a list")
-    except (OSError, EOFError, ValueError, KeyError, TypeError, AttributeError) as exc:
+    except (OSError, EOFError, ValueError, KeyError, TypeError, zlib.error) as exc:
         raise WalkRefused(UNREADABLE_ARTIFACT, f"{name}: {type(exc).__name__}: {exc}") from exc
     return geojson
 

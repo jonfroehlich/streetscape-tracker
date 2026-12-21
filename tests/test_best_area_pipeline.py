@@ -15,6 +15,7 @@ import gzip
 import json
 import math
 import os
+import zlib
 
 import networkx as nx
 import pytest
@@ -450,6 +451,15 @@ def _damage(data_dir, how):
     elif how == "artifact truncated":
         with open(coverage, "r+b") as fh:
             fh.truncate(200)
+    elif how == "artifact corrupted":
+        # A gzip header, then no deflate block: zlib.error, which is not an OSError.
+        with open(coverage, "wb") as fh:
+            fh.write(gzip.compress(b"")[:10] + b"\xff" * 50)
+        with pytest.raises(zlib.error), gzip.open(coverage) as fh:
+            fh.read()
+    elif how == "artifact not an object":
+        with gzip.open(coverage, "wt", encoding="utf-8") as fh:
+            fh.write("[]")
     elif how == "artifact without metadata":
         edit_artifact(data_dir, lambda d: d["properties"].pop("metadata"))
     elif how in ("spacing_m", "match_dist_m"):
@@ -472,6 +482,8 @@ def _damage(data_dir, how):
         ("artifact not cataloged", backfill.MISSING_ARTIFACT),
         ("artifact gone", backfill.MISSING_ARTIFACT),
         ("artifact truncated", backfill.UNREADABLE_ARTIFACT),
+        ("artifact corrupted", backfill.UNREADABLE_ARTIFACT),
+        ("artifact not an object", backfill.UNREADABLE_ARTIFACT),
         ("artifact without metadata", backfill.UNREADABLE_ARTIFACT),
         ("spacing_m", backfill.NULL_COLUMN),
         ("match_dist_m", backfill.NULL_COLUMN),
