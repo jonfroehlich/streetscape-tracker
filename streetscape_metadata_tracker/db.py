@@ -30,7 +30,7 @@ from .naming import sanitize_city_query_str
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 24
 
 # The v16 per-host ledger (issue #385). One constant, spliced into _SCHEMA
 # below AND executed by _migrate_v15_to_v16, which runs before _SCHEMA and needs
@@ -317,6 +317,25 @@ CREATE TABLE IF NOT EXISTS street_walks (
     -- the median). NULL when nothing was covered, or when no covered edge
     -- carried a capture date.
     median_covered_age_years REAL,
+    -- The largest >= 90%-covered square (v24, issue #493), as
+    -- streetscape_street_analyzer/best_area.py defines it: the coverage
+    -- artifact's metadata.best_area block, less `definition` and `bounds`,
+    -- which stay in the artifact. best_area_status is 'found',
+    -- 'below_threshold' (a dense window exists, none is covered enough) or
+    -- 'no_urban_area' (no window is dense); NULL means NOT COMPUTED, never "no
+    -- urban area". The figures are set only for 'found', and are otherwise
+    -- NULL, never 0. best_area_median_age_years is also NULL when no covered
+    -- sample in the square is dated. best_area_capped = 1 reads "6+ km".
+    best_area_status           TEXT,
+    best_area_side_km          INTEGER,
+    best_area_capped           INTEGER,
+    best_area_coverage_pct     REAL,
+    best_area_length_km        REAL,
+    best_area_center_lat       REAL,
+    best_area_center_lon       REAL,
+    best_area_median_age_years REAL,
+    best_area_fresh_pct        REAL,
+    best_area_dated_pct        REAL,
     api_requests           INTEGER,
     -- Census provenance (v14, issue #290); see the identical pair on `runs`.
     -- A Mapillary walk on a night its city's grid run already collected costs
@@ -983,6 +1002,11 @@ def init_schema(conn: sqlite3.Connection) -> None:
     if user_version == 22:
         _migrate_add_crawl_hold_columns(conn)
         user_version = 23
+    # v23 -> v24 (issue #493): street_walks gains the best-area columns. Like
+    # the v20, v21 and v23 steps, also run unconditionally below.
+    if user_version == 23:
+        _migrate_add_best_area_columns(conn)
+        user_version = 24
     conn.executescript(_SCHEMA)
     # The GSV query-radius pair (issue #367) is ALSO added on every connect, not
     # only on its rung: while in flight it and PR #388 both stamped v16, so a
@@ -990,12 +1014,14 @@ def init_schema(conn: sqlite3.Connection) -> None:
     # these columns, and a rung-gated step would then never fire. It is idempotent
     # per column, so on a current catalog it is one PRAGMA table_info and nothing else.
     # After executescript(_SCHEMA), so a fresh catalog (built current) is a no-op.
-    # The v20 grid-point count, the v21 quarantine alert stamp and the v23
-    # crawl-hold pair follow the same rule, for the same reason.
+    # The v20 grid-point count, the v21 quarantine alert stamp, the v23
+    # crawl-hold pair and the v24 best-area columns follow the same rule, for
+    # the same reason.
     _migrate_add_query_radius_columns(conn)
     _migrate_add_total_grid_points_column(conn)
     _migrate_add_quarantine_alerted_at_column(conn)
     _migrate_add_crawl_hold_columns(conn)
+    _migrate_add_best_area_columns(conn)
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 
@@ -1340,6 +1366,39 @@ def _migrate_add_crawl_hold_columns(conn: sqlite3.Connection) -> None:
         "schedule_state",
         {"stalled_pauses": "INTEGER NOT NULL DEFAULT 0", "crawl_hold": "TEXT"},
         "the crawl-hold pair (issue #508)",
+    )
+
+
+# The v24 street_walks columns and their types, in DDL order.
+_V24_STREET_WALK_COLUMNS = {
+    "best_area_status": "TEXT",
+    "best_area_side_km": "INTEGER",
+    "best_area_capped": "INTEGER",
+    "best_area_coverage_pct": "REAL",
+    "best_area_length_km": "REAL",
+    "best_area_center_lat": "REAL",
+    "best_area_center_lon": "REAL",
+    "best_area_median_age_years": "REAL",
+    "best_area_fresh_pct": "REAL",
+    "best_area_dated_pct": "REAL",
+}
+
+
+def _migrate_add_best_area_columns(conn: sqlite3.Connection) -> None:
+    """Add the street_walks best-area columns (v24, issue #493).
+
+    Named by content and idempotent, for the same reason as
+    _migrate_add_quarantine_alerted_at_column: init_schema calls it from the
+    v23 -> v24 rung AND on every connect, race-safely (_add_missing_columns).
+
+    No column has a default: NULL is "not computed", which is every walk
+    cataloged before v24 until scripts/backfill_streetwalk_best_area.py runs.
+    """
+    _add_missing_columns(
+        conn,
+        "street_walks",
+        _V24_STREET_WALK_COLUMNS,
+        "the best-area columns (issue #493)",
     )
 
 
@@ -2131,6 +2190,53 @@ def get_street_network(
 
 # ── Road-walk street-coverage collection runs (issue #99) ──────────────────
 
+# Mirrors of best_area.DEFINITION and best_area.STATUSES. The statistic is
+# defined in streetscape_street_analyzer/best_area.py, which this package never
+# imports; tests/test_db.py fails if either side moves alone.
+BEST_AREA_DEFINITION = 1
+BEST_AREA_STATUSES = ("found", "below_threshold", "no_urban_area")
+
+_BEST_AREA_PREFIX = "best_area_"
+
+
+def best_area_columns(block: dict | None) -> dict[str, Any]:
+    """
+    The ``best_area_*`` column values for a coverage artifact's
+    ``metadata.best_area`` block (issue #493). ``None`` (not computed) is NULL
+    in every column. Raises ValueError on a block with no known status, which
+    must not become a row that reads as computed.
+
+    ``definition`` and ``bounds`` have no column: they stay in the artifact.
+
+    Example:
+        >>> best_area_columns({"status": "no_urban_area"})["best_area_status"]
+        'no_urban_area'
+    """
+    if block is None:
+        return dict.fromkeys(_V24_STREET_WALK_COLUMNS)
+    if not isinstance(block, dict) or block.get("status") not in BEST_AREA_STATUSES:
+        raise ValueError(f"not a best_area block: {block!r}")
+    columns = {c: block.get(c.removeprefix(_BEST_AREA_PREFIX)) for c in _V24_STREET_WALK_COLUMNS}
+    if columns["best_area_capped"] is not None:
+        columns["best_area_capped"] = int(columns["best_area_capped"])
+    return columns
+
+
+def best_area_block_from_row(row: sqlite3.Row) -> dict[str, Any] | None:
+    """
+    The inverse of `best_area_columns`: a ``street_walks`` row's best-area
+    block, or None when it was never computed. A status other than ``found``
+    yields ``{"status": ...}`` alone, as in the artifact.
+    """
+    status = row["best_area_status"]
+    if status is None:
+        return None
+    if status != "found":
+        return {"status": status}
+    block = {c.removeprefix(_BEST_AREA_PREFIX): row[c] for c in _V24_STREET_WALK_COLUMNS}
+    block["capped"] = bool(block["capped"])
+    return block
+
 
 def register_street_walk(
     conn: sqlite3.Connection,
@@ -2154,6 +2260,7 @@ def register_street_walk(
     length_km_covered: float | None = None,
     length_km_covered_any: float | None = None,
     median_covered_age_years: float | None = None,
+    best_area: dict | None = None,
     api_requests: int | None = None,
     census_fetched_by: str | None = None,
     census_fetched_at: str | None = None,
@@ -2169,18 +2276,25 @@ def register_street_walk(
     'all_public' are different networks that can be walked on the same night —
     without it the second walk would silently overwrite the first's row.
 
+    ``best_area`` is the coverage artifact's ``metadata.best_area`` block, or
+    None when it was not computed (`best_area_columns`).
+
     Returns the walk_id.
     """
+    best_area_values = best_area_columns(best_area)
+    best_area_names = ", ".join(best_area_values)
+    best_area_updates = ",\n             ".join(f"{c} = excluded.{c}" for c in best_area_values)
     conn.execute(
-        """INSERT INTO street_walks
+        f"""INSERT INTO street_walks
            (city_id, provider, run_date, csv_filename, coverage_filename,
             network_type, spacing_m, match_dist_m, sample_points, edges_total,
             edges_fully_covered, mean_edge_coverage, coverage_pct_by_length,
             coverage_pct_by_length_any, coverage_by_highway, length_km,
             length_km_covered, length_km_covered_any, median_covered_age_years,
             api_requests, census_fetched_by, census_fetched_at,
-            started_at, finished_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            started_at, finished_at, {best_area_names})
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                   {", ".join("?" * len(best_area_values))})
            ON CONFLICT(city_id, provider, network_type, run_date) DO UPDATE SET
              csv_filename = excluded.csv_filename,
              coverage_filename = excluded.coverage_filename,
@@ -2201,7 +2315,8 @@ def register_street_walk(
              census_fetched_by = excluded.census_fetched_by,
              census_fetched_at = excluded.census_fetched_at,
              started_at = excluded.started_at,
-             finished_at = excluded.finished_at""",
+             finished_at = excluded.finished_at,
+             {best_area_updates}""",
         (
             city_id,
             provider,
@@ -2227,6 +2342,7 @@ def register_street_walk(
             census_fetched_at,
             started_at,
             finished_at,
+            *best_area_values.values(),
         ),
     )
     conn.commit()

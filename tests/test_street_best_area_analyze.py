@@ -142,11 +142,11 @@ def _stale(built):
 
 
 def _stamp_previous_version(db_path):
-    """The v(N-1) shape: v23 added two schedule_state columns and nothing else."""
-    assert db.SCHEMA_VERSION == 23, "re-derive the previous version's shape"
+    """The v(N-1) shape: v24 added the best-area street_walks columns and nothing else."""
+    assert db.SCHEMA_VERSION == 24, "re-derive the previous version's shape"
     conn = sqlite3.connect(db_path)
-    conn.execute("ALTER TABLE schedule_state DROP COLUMN stalled_pauses")
-    conn.execute("ALTER TABLE schedule_state DROP COLUMN crawl_hold")
+    for column in db._V24_STREET_WALK_COLUMNS:
+        conn.execute(f"ALTER TABLE street_walks DROP COLUMN {column}")
     conn.execute(f"PRAGMA user_version = {db.SCHEMA_VERSION - 1}")
     conn.execute("PRAGMA journal_mode = DELETE")
     conn.commit()
