@@ -2408,6 +2408,20 @@ def get_latest_street_walks_all(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def count_walks_without_best_area(conn: sqlite3.Connection, run_date: str) -> int:
+    """Walks dated ``run_date`` that have a coverage artifact but no best-area
+    status (issue #493). The collector catalogs a walk whose best-area
+    computation raised, so this is how a night reports it. Scoped to one date
+    because every walk from before schema v24 is NULL until it is backfilled.
+    """
+    return conn.execute(
+        """SELECT COUNT(*) FROM street_walks
+           WHERE run_date = ? AND best_area_status IS NULL
+             AND coverage_filename IS NOT NULL""",
+        (run_date,),
+    ).fetchone()[0]
+
+
 # ── Road-walk diffs (issue #101) ───────────────────────────────────────────
 
 

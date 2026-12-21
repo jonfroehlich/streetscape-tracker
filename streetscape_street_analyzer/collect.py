@@ -153,6 +153,7 @@ from streetscape_metadata_tracker.overpass_retry import (
 from streetscape_metadata_tracker.paths import get_default_data_dir
 from streetscape_metadata_tracker.walk_diff import compute_and_record_walk_diff
 
+from .best_area import attach_best_area
 from .collect_kartaview import collect_kartaview_street_samples_async
 from .collect_mapillary import collect_mapillary_street_samples_async
 from .collect_panoramax import collect_panoramax_street_samples_async
@@ -828,6 +829,23 @@ def run_collect(args: argparse.Namespace) -> int:
             source_csv=csv_name,
             network_type=args.network_type,
         )
+        # The largest >= 90%-covered square (issue #493), into the artifact's
+        # metadata and so into the row below. Never fail a paid-for crawl over
+        # one derived figure: without it the block is absent and the row's
+        # status NULL, which the night's Done: line counts and
+        # scripts/backfill_streetwalk_best_area.py repairs.
+        best_area_block = None
+        try:
+            best_area_block = attach_best_area(
+                geojson,
+                df,
+                run_date=run_date.isoformat(),
+                provider=provider,
+                spacing_m=args.spacing,
+                match_dist_m=args.match_dist,
+            )
+        except Exception:
+            logger.exception("The best-area figure failed; continuing without it")
         with gzip.open(out_coverage, "wt", encoding="utf-8") as fh:
             json.dump(geojson, fh)
 
@@ -866,6 +884,7 @@ def run_collect(args: argparse.Namespace) -> int:
             length_km_covered=totals["length_km_covered"],
             length_km_covered_any=totals["length_km_covered_any"],
             median_covered_age_years=totals["median_covered_age_years"],
+            best_area=best_area_block,
             # The CRAWL's cost across resumes, not this process's: the row
             # describes the walk. add_api_usage above is fed the per-process
             # figure because it is additive and keyed by (date, provider) --

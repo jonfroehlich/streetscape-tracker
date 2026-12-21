@@ -9729,6 +9729,14 @@ def _reconcile_orphaned_walk(
     # .get()-guarded like the other stats: an artifact written before issue
     # #101 carries no such key, and its absence must never fail the salvage.
     breakdown = meta.get("coverage_by_highway")
+    # Absent when the collector could not compute it (issue #493). A malformed
+    # one must not fail the salvage either: it is left NULL for the backfill.
+    best_area = meta.get("best_area")
+    try:
+        db.best_area_columns(best_area)
+    except ValueError as e:
+        logger.warning(f"{city.city_id} [{channel}]: {coverage_name}: {e}; leaving best area NULL")
+        best_area = None
     walk_id = db.register_street_walk(
         conn,
         city_id=city.city_id,
@@ -9756,6 +9764,7 @@ def _reconcile_orphaned_walk(
         length_km_covered=totals.get("length_km_covered"),
         length_km_covered_any=totals.get("length_km_covered_any"),
         median_covered_age_years=totals.get("median_covered_age_years"),
+        best_area=best_area,
         # GSV issues one metadata request per sample point, so the row count is
         # the request count. Mapillary's cost is a z14 tile census independent
         # of the sample count, which the artifacts don't record — leave it NULL
@@ -11722,6 +11731,7 @@ def cmd_run_due(
     quarantine_error = "; ".join(e for e in (claim_error, snapshot_error) if e)
     quarantine_alerts = quarantine_alerts or []
     quarantined = quarantined or []
+    best_area_missing, best_area_error = _walks_without_best_area(conn, today)
     summary = (
         f"run-due {today}{filter_note}: {succeeded}/{attempted} runs succeeded across "
         f"{processed} cities{cities_note} in {elapsed_h:.2f} h"
@@ -11817,6 +11827,10 @@ def cmd_run_due(
         # forgotten after that one email.
         + _quarantine_summary_note(quarantined, quarantine_alerts)
         + (f"; {quarantine_error}" if quarantine_error else "")
+        # The collector catalogs a walk whose best-area figure raised (issue
+        # #493), so nothing else reports a systematic defect in it.
+        + (f"; {best_area_missing} walk(s) without a best-area figure" if best_area_missing else "")
+        + (f"; {best_area_error}" if best_area_error else "")
         + (f"; stopped early ({stop_reason})" if stop_reason else "")
         + (f"; {plan_error}" if plan_error else "")
     )
@@ -11839,6 +11853,7 @@ def cmd_run_due(
             quarantine_alerts=quarantine_alerts,
             quarantine_error=quarantine_error or None,
             tail_sigterm=tail_sigterm,
+            best_area_missing=best_area_missing,
         )
 
 
@@ -16174,6 +16189,18 @@ def _quarantine_snapshot(cfg: SchedulerConfig, conn) -> tuple[list | None, str |
         return None, f"quarantine check FAILED ({reason})"
 
 
+def _walks_without_best_area(conn, today: date) -> tuple[int, str | None]:
+    """``db.count_walks_without_best_area`` for the run date, guarded like
+    ``_quarantine_snapshot``: ``(count, None)``, or ``(0, error)`` on any
+    exception, so a reporting query never costs the tail (issue #493)."""
+    try:
+        return db.count_walks_without_best_area(conn, today.isoformat()), None
+    except Exception as exc:
+        logger.exception("Best-area count failed")
+        reason = f"{type(exc).__name__}: {exc}".replace(";", ",")
+        return 0, f"best-area count FAILED ({reason})"
+
+
 def _claim_quarantine_alerts(cfg: SchedulerConfig, conn) -> tuple[list | None, str | None]:
     """``db.claim_quarantine_alerts``, guarded: ``(rows, None)``, or ``(None, error)`` (#424).
 
@@ -16443,6 +16470,7 @@ def _finish_batch(
     quarantine_alerts: Sequence | None = None,
     quarantine_error: str | None = None,
     tail_sigterm: _TailSigterm | None = None,
+    best_area_missing: int = 0,
 ) -> int:
     """Rebuild the published indexes, back up the catalog, publish, alert.
 
@@ -16510,6 +16538,11 @@ def _finish_batch(
     timeout, a bracket breach no other signal reports (the unit's
     ``OnFailure=`` mail is not wired). A publish it killed in flight is retried
     once (``_retry_publish_after_tail_sigterm``).
+
+    ``best_area_missing`` counts tonight's walks cataloged with no best-area
+    figure (issue #493). It alerts unconditionally and exits nonzero: the
+    collector swallows that error by design, so no run failed and a systematic
+    defect would otherwise be a run of clean nights.
     """
     # Every index rebuild goes through _tail_artifact, which reports a failure
     # instead of propagating it — see there for why a lost tail is the worse
@@ -16694,6 +16727,14 @@ def _finish_batch(
     quarantine_alerts = list(quarantine_alerts or ())
     quarantine_note = _quarantine_alert_note(cfg, quarantine_alerts)
     sigterm_note = _tail_sigterm_alert_note(tail_sigterm, publish_retry_note)
+    best_area_note = (
+        f"{best_area_missing} walk(s) collected tonight were cataloged without their best-area "
+        "figure (issue #493). The walks themselves are complete; the traceback is in each "
+        "walk's logs/collect_*.log. Once the cause is fixed, "
+        "`python scripts/backfill_streetwalk_best_area.py --execute` fills them in."
+        if best_area_missing
+        else ""
+    )
 
     failures = attempted - succeeded
     unhealthy = (
@@ -16716,6 +16757,9 @@ def _finish_batch(
         # A SIGTERM the nightly's tail caught (issue #389 review): usually the
         # start timeout landing in the tail, which nothing else reports.
         sigterm_note,
+        # Walks cataloged without a best-area figure (issue #493): the
+        # collector swallows the error, so nothing else reports it.
+        best_area_missing,
         # Deliberately NOT `blocked_hosts.stranded` (issue #373): a host
         # stranding already alerts through its host condition, and a DEADLINE
         # stranding alone is routine once nights end on the deadline -- the
@@ -16786,6 +16830,8 @@ def _finish_batch(
             parts.append("QUARANTINE CHECK FAILED")
         if sigterm_note:
             parts.append("SIGTERM IN THE TAIL")
+        if best_area_missing:
+            parts.append(f"{best_area_missing} walk(s) WITHOUT BEST AREA")
         # The failure count is the subject on an ordinary bad night, and noise
         # ("0 failed collection(s)") when something above already carries it.
         if failures or not any(unhealthy):
@@ -16806,6 +16852,7 @@ def _finish_batch(
             + (f"\n\n{rejected_note}" if rejected_note else "")
             + (f"\n\n{quarantine_note}" if quarantine_note else "")
             + (f"\n\n{sigterm_note}" if sigterm_note else "")
+            + (f"\n\n{best_area_note}" if best_area_note else "")
         )
         send_alert(
             cfg.alerts,
