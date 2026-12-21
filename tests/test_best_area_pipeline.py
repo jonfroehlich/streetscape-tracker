@@ -1,5 +1,6 @@
 """Tests for the best-area statistic's path from a walk to the catalog
-(issue #493): the collector and the night's count of walks without a figure.
+(issue #493): the collector, the recompute, and the night's count of walks
+without a figure.
 
 The definition itself is pinned in tests/test_best_area.py. Here the walks come
 from the REAL `collect.run_collect` over a frozen GraphML (a cache hit, so no
@@ -18,12 +19,14 @@ import os
 import networkx as nx
 import pytest
 
+import scripts.recompute_streetwalk_stats as recompute
 from streetscape_metadata_tracker import db
 from streetscape_metadata_tracker import download_gsv as dg
 from streetscape_street_analyzer import best_area, collect
 from tests.test_recompute_streetwalk_stats import (
     CITY_ID,
     D1,
+    D2,
     _artifact,
     _collect,
     _conn,
@@ -174,6 +177,135 @@ def test_attach_writes_the_block_it_returns_and_nothing_on_an_error(tmp_path, mo
     with pytest.raises(best_area.BestAreaFrameError):
         best_area.attach_best_area(geojson, collected.iloc[1:], **kwargs)
     assert "best_area" not in meta
+
+
+# ── The recompute ───────────────────────────────────────────────────────────
+
+
+@pytest.fixture(autouse=True)
+def _no_batch_in_flight(monkeypatch):
+    """The in-flight detector reads `ps`; a real run-due must not decide these tests."""
+    monkeypatch.setattr(recompute, "_run_due_in_flight", lambda: None)
+
+
+def edit_artifact(data_dir, fn, run_date=D1):
+    """Rewrite a walk's coverage artifact through ``fn(document)``."""
+    path = os.path.join(data_dir, _walk(data_dir, run_date)["coverage_filename"])
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        document = json.load(fh)
+    fn(document)
+    with gzip.open(path, "wt", encoding="utf-8") as fh:
+        json.dump(document, fh)
+
+
+def clear_row(data_dir, run_date=D1):
+    conn = _conn(data_dir)
+    try:
+        assignments = ", ".join(f"{c} = NULL" for c in db._V24_STREET_WALK_COLUMNS)
+        conn.execute(f"UPDATE street_walks SET {assignments} WHERE run_date = ?", (run_date,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def strip_block(data_dir, run_date=D1):
+    """The walk as schema v23 left it: no block in the artifact, NULL columns."""
+    edit_artifact(data_dir, lambda d: d["properties"]["metadata"].pop("best_area"), run_date)
+    clear_row(data_dir, run_date)
+
+
+def _recompute(data_dir, *flags):
+    return recompute.main(["--data-dir", data_dir, *flags])
+
+
+def test_the_recompute_fills_a_missing_block_and_a_second_pass_changes_nothing(
+    tmp_path, monkeypatch, capsys
+):
+    """Mutations: attaching nothing, or leaving the ten columns out of
+    STAT_COLUMNS (the artifact is repaired and the row stays NULL)."""
+    data_dir = setup_walk(tmp_path, monkeypatch)
+    _collect(data_dir, D1, monkeypatch, old_definition=False)
+    row, block = row_values(data_dir), artifact_block(data_dir)
+    strip_block(data_dir)
+    assert artifact_block(data_dir) is None
+
+    assert _recompute(data_dir, "--execute") == 0
+    assert (row_values(data_dir), artifact_block(data_dir)) == (row, block)
+    assert "1 coverage artifacts" in capsys.readouterr().out
+    assert _recompute(data_dir, "--execute") == 0
+    out = capsys.readouterr().out
+    assert "1 unchanged" in out
+    assert "Updated 0 street_walks rows; wrote 0 coverage artifacts" in out
+
+
+@pytest.mark.parametrize(
+    ("strip", "edit", "block_only"),
+    [
+        (strip_block, None, True),
+        (clear_row, None, True),  # a backfill that died between artifact and row
+        (strip_block, lambda t: t.update(coverage_pct_by_length=12.3), False),
+        (lambda d: None, lambda t: t.update(coverage_pct_by_length=12.3), False),
+    ],
+)
+def test_a_block_only_difference_is_reported_apart_from_moved_stats(
+    tmp_path, monkeypatch, capsys, strip, edit, block_only
+):
+    """Every artifact from before schema v24 differs from its recomputation by
+    the block alone; reported as changed stats, a dry run would call the whole
+    catalog stale. Mutation: classifying on the row alone, or on the artifact
+    alone."""
+    data_dir = setup_walk(tmp_path, monkeypatch)
+    _collect(data_dir, D1, monkeypatch, old_definition=False)
+    strip(data_dir)
+    if edit is not None:
+        edit_artifact(data_dir, lambda d: edit(d["properties"]["metadata"]["totals"]))
+    assert _recompute(data_dir) == 0
+    out = capsys.readouterr().out
+    assert ("lack only the best-area figure (1)" in out) is block_only
+    assert ("0 walks and 0 diffs would change" in out) is block_only
+    assert "Dry run complete. Re-run with --execute" in out
+
+
+def test_a_wrong_stored_block_is_a_moved_stat_not_a_missing_one(tmp_path, monkeypatch, capsys):
+    """A block computed under other rules is stale, not absent."""
+    data_dir = setup_walk(tmp_path, monkeypatch)
+    _collect(data_dir, D1, monkeypatch, old_definition=False)
+    edit_artifact(data_dir, lambda d: d["properties"]["metadata"]["best_area"].update(side_km=5))
+    assert _recompute(data_dir, "--execute") == 0
+    out = capsys.readouterr().out
+    assert "lack only" not in out
+    assert "1 walks and 0 diffs changed" in out
+    assert artifact_block(data_dir)["side_km"] == 2
+
+
+@pytest.mark.parametrize("error", ["frame", "defect"])
+def test_a_best_area_refusal_skips_the_whole_series_by_name(tmp_path, monkeypatch, capsys, error):
+    """Unlike the collector, the recompute is strict: a series is all or
+    nothing, so one walk's refusal leaves both walks as they were. Mutation:
+    swallowing the error as the collector does."""
+    data_dir = setup_walk(tmp_path, monkeypatch)
+    for day in (D1, D2):
+        _collect(data_dir, day, monkeypatch, old_definition=False)
+        strip_block(data_dir, day)
+
+    real = recompute.attach_best_area
+
+    def refuse(geojson, collected, *, run_date, **kwargs):
+        if run_date == D2:
+            if error == "defect":
+                raise RuntimeError("synthetic")
+            raise best_area.BestAreaFrameError(best_area.MISSING_SAMPLE_KEY, "1 of 9 samples")
+        return real(geojson, collected, run_date=run_date, **kwargs)
+
+    monkeypatch.setattr(recompute, "attach_best_area", refuse)
+    assert _recompute(data_dir, "--execute") == 1
+    out = capsys.readouterr().out
+    assert f"2 walk(s) skipped, because {D2} is refused (best area)" in out
+    assert "1 series refused (best area 1)" in out
+    assert (best_area.MISSING_SAMPLE_KEY if error == "frame" else "RuntimeError") in out
+    for day in (D1, D2):
+        assert artifact_block(data_dir, day) is None
+        assert row_values(data_dir, day)["best_area_status"] is None
 
 
 # ── The night's count of walks without a figure ─────────────────────────────

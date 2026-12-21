@@ -70,6 +70,16 @@ EXPECTED_STAT_COLUMNS = (
     "length_km_covered",
     "length_km_covered_any",
     "median_covered_age_years",
+    "best_area_status",
+    "best_area_side_km",
+    "best_area_capped",
+    "best_area_coverage_pct",
+    "best_area_length_km",
+    "best_area_center_lat",
+    "best_area_center_lon",
+    "best_area_median_age_years",
+    "best_area_fresh_pct",
+    "best_area_dated_pct",
 )
 
 # Samples north of this latitude come back with no capture date (NO_DATE):
