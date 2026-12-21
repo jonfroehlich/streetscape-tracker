@@ -1050,3 +1050,77 @@ def test_an_imported_gsv_run_is_cataloged_and_diffed_under_the_query_radius(cfg,
         "SELECT panos_added, panos_removed FROM run_diffs WHERE to_run_id = ?", (row["run_id"],)
     ).fetchone()
     assert (diff["panos_added"], diff["panos_removed"]) == (0, 0)
+
+
+# ── the best-area figure (issue #493) ─────────────────────────────────────
+
+BEST_AREA = {
+    "definition": db.BEST_AREA_DEFINITION,
+    "status": "found",
+    "side_km": 3,
+    "capped": False,
+    "coverage_pct": 97.4,
+    "length_km": 118.25,
+    "center_lat": 35.28,
+    "center_lon": -120.66,
+    "bounds": [-120.68, 35.26, -120.64, 35.3],
+    "median_age_years": 1.75,
+    "fresh_pct": 61.2,
+    "dated_pct": 100.0,
+}
+
+
+def _set_bundle_best_area(bundle_dir, *, artifact, row):
+    """Write ``artifact`` into the walk's coverage metadata (None: leave it
+    absent) and ``row``'s column values into the bundle's catalog."""
+    _, coverage_name = _walk_names()
+    path = bundle_dir / coverage_name
+    geojson = json.loads(gzip.decompress(path.read_bytes()))
+    if artifact is not None:
+        geojson["properties"]["metadata"]["best_area"] = artifact
+    path.write_bytes(gzip.compress(json.dumps(geojson).encode()))
+    columns = db.best_area_columns(row)
+    conn = sqlite3.connect(str(bundle_dir / bundle_import.CATALOG_NAME))
+    conn.execute(
+        f"UPDATE street_walks SET {', '.join(f'{c} = ?' for c in columns)}",
+        tuple(columns.values()),
+    )
+    conn.commit()
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    "block", [BEST_AREA, {"definition": db.BEST_AREA_DEFINITION, "status": "no_urban_area"}, None]
+)
+def test_a_walks_best_area_is_carried(cfg, bundle_dir, block):
+    """The imported row holds the bundle's figures; a walk that has none (not
+    computed) imports with NULLs. Mutation: dropping the carry."""
+    _set_bundle_best_area(bundle_dir, artifact=block, row=block)
+    assert cmd_import_bundle(cfg, str(bundle_dir), execute=True) == 0
+    row = _prod(cfg).execute("SELECT * FROM street_walks").fetchone()
+    assert {c: row[c] for c in db._V24_STREET_WALK_COLUMNS} == db.best_area_columns(block)
+
+
+@pytest.mark.parametrize(
+    ("artifact", "row", "why"),
+    [
+        (BEST_AREA | {"side_km": 4}, BEST_AREA, "best_area_side_km"),
+        (BEST_AREA | {"fresh_pct": 61.3}, BEST_AREA, "best_area_fresh_pct"),
+        (None, BEST_AREA, "best_area_status"),
+        (BEST_AREA, None, "best_area_status"),
+        (BEST_AREA | {"definition": 99}, BEST_AREA, "definition"),
+        ({"definition": 99, "status": "no_urban_area"}, {"status": "no_urban_area"}, "definition"),
+        ({"definition": db.BEST_AREA_DEFINITION, "status": "huge"}, None, "best_area"),
+    ],
+)
+def test_a_best_area_that_disagrees_refuses_the_bundle(
+    cfg, bundle_dir, caplog, capsys, artifact, row, why
+):
+    """The row and the artifact must hold the same figures, computed under this
+    host's definition: the schema check does not cover a definition changed
+    without a schema bump. Mutations: comparing the status alone, or not
+    checking ``definition``."""
+    _set_bundle_best_area(bundle_dir, artifact=artifact, row=row)
+    assert cmd_import_bundle(cfg, str(bundle_dir), execute=True) == 64
+    assert _prod(cfg).execute("SELECT COUNT(*) FROM street_walks").fetchone()[0] == 0
+    assert why in caplog.text + capsys.readouterr().out
