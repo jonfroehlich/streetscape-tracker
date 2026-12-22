@@ -1,11 +1,6 @@
 # Census grid and walk clocks on different dates (issue #496)
 
-> **PLACEHOLDER — pre-merge gate.**
-> Every number in "Results" below is a marked placeholder (`TODO(prod-run)`).
-> They are filled from `walk-grid-unpairing_metrics.json` beside this file, which one read-only production run of `scripts/walk_pairing_report.py` writes before #496's PR merges.
-> The implementer had no production access; nothing below is a measurement until that file is committed.
-
-Every number here will be read from [`walk-grid-unpairing_metrics.json`](walk-grid-unpairing_metrics.json) beside this file, written by `scripts/walk_pairing_report.py` (its `generated_by` field) at the commit recorded in "What was run".
+Every number in "Results" is read from [`walk-grid-unpairing_metrics.json`](walk-grid-unpairing_metrics.json) beside this file, written by `scripts/walk_pairing_report.py` (its `generated_by` field) at the commit recorded in "What was run".
 
 ## The question
 
@@ -18,8 +13,9 @@ This is the baseline the pull-in is measured against, and the same script is the
 ## Prior figures, superseded
 
 The issue reported, from an uncommitted ad hoc query on 2026-12-08, 324 of 1,332 enabled cities with both Mapillary clocks set on different UTC dates and about 13,800 duplicated requests per 90-day cycle.
-Those figures were read from `schedule_state` and priced from each city's latest run whatever it reused; the committed script reads the dated series and prices from the run that paid, so they are not expected to agree exactly.
-They are quoted only as reported in #496, superseded by the JSON.
+Those figures were read from `schedule_state` and priced from each city's latest run whatever it reused; the committed script reads the dated series and prices from the run that paid, so they were not expected to agree exactly.
+The committed run gives 321 of 1,335 and 13,781 requests, two weeks later and priced only at gaps of 7 days or more.
+The earlier figures are quoted only as reported in #496, superseded by the JSON.
 
 ## Method
 
@@ -41,29 +37,52 @@ They are quoted only as reported in #496, superseded by the JSON.
 
 ## What was run
 
-`TODO(prod-run)`: the catalog (live, read-only, or a dated backup), the as-of date, the commit, the command line and the wall time.
+The script ran unmodified at commit `d8045d0`, as of 2026-12-22 (the default, the run's UTC date), in 1.7 s.
+**It read a copy of the live production catalog, not the catalog on its host.**
+The copy was made on 2026-12-22 UTC with no `run-due` in flight and an empty WAL, at schema v23, and its sha256 matched the live file (`7ec2ba6f313153c0009744ba76665ca81853faf81782d31be88f9a858517337d`).
+
+```bash
+python scripts/walk_pairing_report.py --config config/scheduler.makelab1.toml \
+    --db-path <copy> --json <out>
+```
+
 The script opens the catalog read-only and refuses any schema version but its own; it makes no provider request and never lists `data/`.
 
 ## Results
 
 | Pair | Cities with both | Un-paired | Of which walk not a member now | Grid newer / walk newer | 1–6 / 7–29 / 30–59 / ≥ 60 d | Grid on gsv date | Walk on gsv walk date |
 |---|---|---|---|---|---|---|---|
-| mapillary | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
-| kartaview | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
-| panoramax | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
+| mapillary | 1,335 | 321 | 0 | 188 / 133 | 74 / 84 / 106 / 57 | 169 | 62 |
+| kartaview | 880 | 46 | 0 | 8 / 38 | 19 / 23 / 0 / 4 | 28 | 44 |
+| panoramax | 472 | 118 | 0 | 98 / 20 | 117 / 0 / 0 / 1 | 19 | 22 |
 
 | Pair | Priced n (gap ≥ 7 d) | Of which pre-v14 rows | Total | Mean | Median | p90 | No paid run |
 |---|---|---|---|---|---|---|---|
-| mapillary | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
-| kartaview | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
-| panoramax | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` | `TODO(prod-run)` |
+| mapillary | 247 | 0 | 13,781 | 55.8 | 18.0 | 180.8 | 0 |
+| kartaview | 27 | 0 | 156 | 5.8 | 6.0 | 8.0 | 0 |
+| panoramax | 1 | 0 | 1,505 | 1,505.0 | 1,505.0 | 1,505.0 | 0 |
 
-`schedule_state` cross-check: `TODO(prod-run)` (only if `--as-of` was the run's UTC date).
+Distribution of the duplicate price, in requests per city:
+
+| Pair | n | min | p25 | p50 | p75 | p90 | p95 | max |
+|---|---|---|---|---|---|---|---|---|
+| mapillary | 247 | 1.0 | 4.0 | 18.0 | 63.5 | 180.8 | 272.1 | 575.0 |
+| kartaview | 27 | 3.0 | 4.0 | 6.0 | 6.0 | 8.0 | 8.7 | 13.0 |
+| panoramax | 1 | 1,505.0 | 1,505.0 | 1,505.0 | 1,505.0 | 1,505.0 | 1,505.0 | 1,505.0 |
+
+- **Mapillary carries the cost**: 321 of 1,335 cities (24.0%) are un-paired, and the 247 with a gap of 7 days or more price at 13,781 requests.
+  The price is skewed: the median city costs 18 and the largest 575.
+- **KartaView's duplicates are cheap** (156 requests over 27 cities), and most of its un-paired cities have the walk newer (38 of 46).
+- **Panoramax is almost all short gaps**: 117 of 118 are 1–6 days; the one priced city costs 1,505.
+
+`schedule_state` cross-check: 2 of 2,670 dates disagree for Mapillary, 0 of 1,760 for KartaView and 0 of 944 for Panoramax.
+Both disagreements are Spokane, WA (read from the same catalog copy; the JSON holds only the count): `last_success_at` is 2026-09-13 for the grid and 2026-09-14 for the walk, while the newest run and walk in the dated series are both 2026-09-23.
+The cause is not known.
 
 ## Decision
 
 The walk pull-in (#496) re-pairs a not-due census walk with its grid run on the grid's night, at 0 requests, when the grid's census was promoted; the other direction is not built (`docs/scheduler.md`, "Walk pull-in").
-`TODO(prod-run)`: how many walks leave their gsv walk date, read from the table above.
+On 2026-12-22, 62 Mapillary, 44 KartaView and 22 Panoramax un-paired walks sat on their gsv walk date: these are the ones a pull could move off it.
 They are pulled all the same (decided 2026-12-21).
 
 ## Caveats

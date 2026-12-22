@@ -1035,7 +1035,14 @@ The child is launched with `--require-cached-census` (`docs/census.md`), so a ce
 
 Not done here, by decision (2026-12-21): the other direction (pulling a not-due grid into a walk-only night, which pairs the provider on a date unrelated to GSV), any pull-in that costs requests, and a config switch.
 Known costs: a 0-request walk still takes its census host's lock for the length of its local join, and a very large walk's join late in the night can outlast a clamped timeout and be SIGKILLed, which records one failure.
-Open since #508 let a grid crawl span more than a week: a walk that completed a census of its own INSIDE the grid's window is still pulled when the grid lands, so its new run's window overlaps its previous one.
+
+**Known and unhandled (PROVISIONAL): overlapping walk windows.**
+Since #508 a grid crawl can span more than a week, and a walk that completed a census of its own INSIDE that window is still pulled when the grid lands, so its new run's window overlaps its previous one.
+A one-off query on a copy of the production catalog (2026-12-22, not a committed script) found no occurrence.
+Of 3,522 non-baseline census grid runs with a recorded `census_fetched_at` (1,317 KartaView, 1,709 Mapillary, 496 Panoramax), 250 cross at least one UTC date (79 / 57 / 114) and 2 span 7 days, the longest.
+113 have a drive walk dated on or after the crawl's start date and before the grid's date (12 Mapillary, 101 Panoramax), and in all 113 the walk shares the grid's own `census_fetched_at`, so none is a separate census.
+That history was collected under the old 7-day checkpoint wall, so it does not bound what is possible now.
+The alternative is to decline the pull when the marker's `crawl_started_at` is earlier than the walk's `last_success_at`, at the cost of one more un-paired cycle for that city; the maintainer has not decided it.
 
 ## Held crawls (issue #508, added 2026-12-20)
 

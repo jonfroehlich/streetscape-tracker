@@ -265,7 +265,7 @@ Both are proxies for the road-walk share, which no walk recorded until #257 adde
 ### `walk-grid-unpairing.md`
 
 Issue #496 — how many enabled cities' census grid run and road walk last ran on different dates, per census pair, and what the duplicate census costs per cycle: the baseline for the walk pull-in, which re-pairs a not-due walk with its grid run for 0 requests.
-**Its numbers are a pre-merge gate**: the writeup commits the method and caveats, and one read-only production run of `scripts/walk_pairing_report.py` supplies `walk-grid-unpairing_metrics.json`.
+On 2026-12-22, read from a copy of the production catalog: 321 of 1,335 Mapillary cities un-paired, 247 of them by 7 days or more, whose duplicate censuses price at 13,781 requests a cycle (median 18, p90 180.8); 46 of 880 for KartaView and 118 of 472 for Panoramax.
 Two method points generalize.
 **(1) A baseline that must be read again after the change cannot come from a newest-only table**: `schedule_state` keeps one stamp per channel, so the script reads the dated `runs` and `street_walks` series as of a date.
 **(2) Price a duplicate from the run that paid, and read the provenance column the writer actually writes**: a run that reused a sibling's census records 0 requests, so pricing from the latest run makes the duplicate look free — and a paying run names its own channel in `census_fetched_by`, never NULL, which the agreed plan got wrong and review caught (a fixture inserting rows by hand had written a NULL no writer produces).
