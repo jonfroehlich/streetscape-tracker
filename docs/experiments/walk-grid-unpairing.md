@@ -81,7 +81,7 @@ The cause is not known.
 
 ## Decision
 
-The walk pull-in (#496) re-pairs a not-due census walk with its grid run on the grid's night, at 0 requests, when the grid's census was promoted; the other direction is not built (`docs/scheduler.md`, "Walk pull-in").
+The walk pull-in (#496) re-pairs a not-due census walk with its grid run on the grid's night, at 0 requests, when the grid's census was promoted and began after the walk last succeeded; the other direction is not built (`docs/scheduler.md`, "Walk pull-in").
 On 2026-12-22, 62 Mapillary, 44 KartaView and 22 Panoramax un-paired walks sat on their gsv walk date: these are the most a pull could move off it.
 They are pulled all the same (decided 2026-12-21).
 

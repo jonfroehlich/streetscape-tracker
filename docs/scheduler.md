@@ -1029,6 +1029,7 @@ The child is launched with `--require-cached-census` (`docs/census.md`), so a ce
 `; 3 walk(s) re-paired with their grid run for 0 requests (mapillary_streets 3); 1 re-pair(s) failed; 2 re-pair(s) not taken (deadline 1, network not frozen 1)`.
 `scripts/mapillary_night_report.py` parses the Mapillary share into its `re-paired` column.
 `run-due --dry-run` prints one `re-pair with <grid> if its census lands` line per candidate from the static half of the rule (`_pull_in_static`), with no spend, and only for a grid the preview itself runs in full (a held, deferred, skipped or capped grid promotes no census): a preview still cannot know whether that census will land.
+When the grid is priced off a census already on hand, checks 2 and 3 are asked of that same marker (`_pull_in_marker_decline`, no second probe), and a decline prints `not re-paired with <grid>: <reason>` instead.
 
 **Measuring it.**
 `walk_clock_unpaired` in the night report should fall night over night while served requests stay at the pool, though not to zero: check 3 leaves a pair that shares one census a day or two apart.
@@ -1053,10 +1054,11 @@ That history was collected under the old 7-day checkpoint wall, so it does not b
 105 enabled cities (98 Panoramax, 7 Mapillary) have a latest grid run that reused their latest walk's census, and a city that repeats that order keeps its 1–2 day gap.
 They lose no request by it, because the cache window already shares the census; what they do not get is one date.
 
-**Two residual cases**, both rare:
+**Three residual cases**, all rare:
 
 - a walk whose last success REUSED an older entry, recorded after the grid's crawl began, is declined although its data does not overlap: at most one more un-paired cycle;
-- `crawl_started_at` is the crawl's first COMMIT, slightly after its first request, so a walk that succeeded between the two is not declined.
+- `crawl_started_at` is the crawl's first COMMIT, slightly after its first request, so a walk that succeeded between the two is not declined;
+- a walk run by hand with `streetscape_street_analyzer.collect` never touches `schedule_state`, so if it paid its census and the grid reuses that entry, the walk is pulled again over the identical census: one duplicate walk, 0 requests.
 
 ## Held crawls (issue #508, added 2026-12-20)
 

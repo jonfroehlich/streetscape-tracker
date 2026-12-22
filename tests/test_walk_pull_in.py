@@ -1065,6 +1065,54 @@ def test_the_dry_run_names_the_walks_it_would_re_pair(conn, monkeypatch, data_di
     assert _early_rows(conn) == []
 
 
+@pytest.mark.parametrize(
+    "started_at, failed, reason",
+    [
+        ("2026-09-30T09:00:00+00:00", [], NOT_NEWER),
+        ("2026-09-30T11:00:00+00:00", [[2620, 5850]], "own census has holes"),
+        # Both conditions: the holes are the reason counted. Kills asking
+        # not-newer first.
+        ("2026-09-30T09:00:00+00:00", [[2620, 5850]], "own census has holes"),
+        # The positive control: a census begun after the walk's success.
+        ("2026-09-30T11:00:00+00:00", [], None),
+    ],
+    ids=["not-newer", "own-holes", "both", "newer"],
+)
+def test_the_dry_run_agrees_with_the_night_on_a_census_already_on_hand(
+    conn, monkeypatch, data_dir, capsys, caplog, started_at, failed, reason
+):
+    """R1 and N2 of review 2 of the merge round: the grid is priced at 0 off
+    the walk's own entry, so the preview holds the marker the walk's launch
+    will judge, and must name the same decline the night counts."""
+    caplog.set_level("INFO")
+    cid = _pair_city(conn, data_dir)
+    _set_state(conn, cid, "mapillary_streets", last_success_at="2026-09-30T10:00:00+00:00")
+    _write_marker(
+        db.resolve_city(conn, cid),
+        "mapillary",
+        fetched_by="mapillary_streets",
+        started_at=started_at,
+        failed=failed,
+    )
+    _patch_night(monkeypatch, conn)
+
+    assert sched.cmd_run_due(_cfg(data_dir), dry_run=True, today=TODAY) == 0
+
+    out = capsys.readouterr().out
+    assert "cached census from mapillary_streets" in out
+    promised = "re-pair with mapillary if its census lands" in out
+    ran = _install(monkeypatch, conn, stamp=False)
+    assert _night(monkeypatch, conn, _cfg(data_dir)) == 0
+    if reason is None:
+        assert promised and "not re-paired" not in out
+        assert _order(ran) == ["gsv", "mapillary", "mapillary_streets"]
+        return
+    assert not promised
+    assert f"not re-paired with mapillary: {reason} (last 2026-09-30; #496)" in out
+    assert _order(ran) == ["gsv", "mapillary"]
+    assert f"1 re-pair(s) not taken ({reason} 1)" in _done_line(caplog)
+
+
 def test_the_dry_run_names_no_walk_outside_the_runs_channel_set(
     conn, monkeypatch, data_dir, capsys
 ):

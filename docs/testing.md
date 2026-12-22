@@ -818,6 +818,7 @@ Added after the review that followed the merge (each mutation named was run and 
   Killed by dropping the check, by `>=`, by comparing calendar dates or raw text, by comparing `completed_at`, and by failing open.
 - `test_a_failed_grid_pulls_nothing` — a grid that RAN and failed beside a usable newer entry; killed by calling `_pull_in_candidate` from the completion pass's failure branch, which every earlier test let live.
 - `test_the_pulled_walks_marker_is_probed_once` — killed by dropping `cached=True` from the pulled walk's estimate.
+- `test_the_dry_run_agrees_with_the_night_on_a_census_already_on_hand` — the preview names the decline the night counts (not newer, own holes, and own holes first when both hold), and still promises the re-pair for a newer census; killed by dropping the preview's check and by asking not-newer first.
 
 ## The failure quarantine, made visible (issues #421 and #424)
 

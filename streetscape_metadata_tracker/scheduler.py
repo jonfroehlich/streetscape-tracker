@@ -11462,7 +11462,8 @@ def cmd_run_due(
             # Channels this preview runs IN FULL (launched, not capped, not
             # held): only those promote a census, so only they can pull a walk
             # (issue #496; review 1 S6).
-            preview_full: set[str] = set()
+            # Each with the cache marker it was priced from, or None.
+            preview_full: dict[str, dict | None] = {}
             for provider in city_channels:
                 held_by = held[provider]
                 if held_by:
@@ -11574,7 +11575,7 @@ def cmd_run_due(
                     continue
                 print(f"  {city.city_id:60s} {provider:16s} ~{est:>9,} req  {fits}")
                 if launches and spend >= est:
-                    preview_full.add(provider)
+                    preview_full[provider] = marker
                 # The night allowance (issue #464), charged the preview's way.
                 _charge_preview_allowance(cfg, city, provider, spend, holds)
                 budget_left[provider] -= spend
@@ -11603,6 +11604,16 @@ def cmd_run_due(
                     cfg, conn, city, today, grid, frozenset(providers), city_channels
                 )
                 if walk is not None and reason is None:
+                    # A census already on hand is the one the grid reuses and
+                    # the walk's launch judges, so its decline is known now.
+                    marker = preview_full[grid]
+                    declined = marker and _pull_in_marker_decline(cfg, walk, marker, prior)
+                    if declined:
+                        print(
+                            f"  {city.city_id:60s} {walk:16s} {'':>14s}  not re-paired with "
+                            f"{grid}: {declined} (last {prior[:10]}; #496)"
+                        )
+                        continue
                     print(
                         f"  {city.city_id:60s} {walk:16s} {'~0 req':>14s}  re-pair with "
                         f"{grid} if its census lands (not due; last {prior[:10]}; #496)"
@@ -12145,10 +12156,11 @@ MAX_PER_CHILD_CONNECTION_LIMIT = 50
 
 
 # The `missed` reasons a walk pull-in counts (issue #496), each also an INFO or
-# WARNING line naming the city. A silent decline (not a member, already due,
-# succeeded today, the grid is not a census channel, a filtered run) is not
-# counted: nothing about it is news. Spelled once so the `Done:` clause, the
-# night report and the tests cannot drift.
+# WARNING line naming the city. Not every one asks for action: NOT_NEWER is
+# routine for a city whose grid reuses its walk's census. A silent decline (not
+# a member, already due, succeeded today, the grid is not a census channel, a
+# filtered run) is not counted: the walk was never a candidate. Spelled once so
+# the `Done:` clause, the night report and the tests cannot drift.
 PULL_IN_MISSED_HELD = "crawl held"
 PULL_IN_MISSED_FAILING = "failing"
 PULL_IN_MISSED_NOT_FROZEN = "network not frozen"
@@ -12191,7 +12203,7 @@ class WalkPullIns:
             only what it names.
         repaired: pulled walks that succeeded, by walk channel.
         missed: pulled walks NOT taken, by reason (the ``PULL_IN_MISSED_*``
-            strings), counted where an operator could act on the reason.
+            strings), whether or not the reason calls for action.
         failed: pulled walks launched that failed. Each is recorded as the
             walk's failure, as any launch is; the ``consecutive_failures == 0``
             gate bounds it to one before the walk stops being pulled.
@@ -12265,6 +12277,29 @@ def _census_newer_than_walk(marker: dict, last_success_at: str) -> bool:
     except (TypeError, ValueError):
         return False
     return started > succeeded
+
+
+def _pull_in_marker_decline(
+    cfg: SchedulerConfig, walk: str, marker: dict, last_success_at: str
+) -> str | None:
+    """Why the census on hand may not be re-walked, or None (issue #496).
+
+    Shared by the pulled walk's launch and the ``run-due --dry-run`` preview,
+    so the two give one city the same reason.
+    """
+    if marker.get("failed") and same_crawl(
+        marker, walk, (cfg.providers.get(walk) or ProviderConfig()).network_type
+    ):
+        # This walk's OWN entry with failed tiles: the child's reconcile would
+        # hand it back to the walk's checkpoint and re-probe them -- a crawl, or
+        # under required mode a stray checkpoint and an exit 91. Left to the
+        # walk's own night.
+        return PULL_IN_MISSED_OWN_HOLES
+    if not _census_newer_than_walk(marker, last_success_at):
+        # The walk already published this census, or one from inside this
+        # crawl's window: a second walk would repeat or overlap its previous run.
+        return PULL_IN_MISSED_NOT_NEWER
+    return None
 
 
 def _pull_in_static(
@@ -12845,29 +12880,17 @@ def _run_city_channels(
                             marker = channel_census_cache_marker(
                                 city, provider, max_age_s=_census_reuse_window_s(cfg)
                             )
-                            pulled_reason = None
                             if marker is None:
                                 # The grid succeeded without promoting (or the
                                 # entry aged out): the walk would pay in full.
                                 pulled_reason = PULL_IN_MISSED_NOT_CACHED
-                            elif marker.get("failed") and same_crawl(
-                                marker,
-                                provider,
-                                (cfg.providers.get(provider) or ProviderConfig()).network_type,
-                            ):
-                                # This walk's OWN entry with failed tiles: the
-                                # child's reconcile would hand it back to the
-                                # walk's checkpoint and re-probe them -- a crawl,
-                                # or under required mode a stray checkpoint and
-                                # an exit 91. Left to the walk's own night.
-                                pulled_reason = PULL_IN_MISSED_OWN_HOLES
-                            elif not _census_newer_than_walk(marker, pulled[provider]):
-                                # The walk already published this census, or one
-                                # from inside this crawl's window: a second walk
-                                # would repeat or overlap its previous run.
-                                pulled_reason = PULL_IN_MISSED_NOT_NEWER
-                            elif (
-                                batch_deadline is not None
+                            else:
+                                pulled_reason = _pull_in_marker_decline(
+                                    cfg, provider, marker, pulled[provider]
+                                )
+                            if (
+                                pulled_reason is None
+                                and batch_deadline is not None
                                 and batch_deadline - time.monotonic() <= _MIN_PACED_LAUNCH_S
                             ):
                                 # A FLAT floor, never the cache-blind need: that
