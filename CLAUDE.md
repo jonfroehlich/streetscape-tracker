@@ -119,7 +119,7 @@ Every script in this table is catalog/disk-only (no API calls), dry-run by defau
 | Script | Purpose |
 |---|---|
 | `mapillary_night_report.py --config config/scheduler.makelab1.toml --since DATE [--json OUT]` | The #444 Stage 1 read-out, one row per UTC night: served (`api_usage`, per process — never the `runs` row, which holds a census crawl's CUMULATIVE total), runs and walks, the `Done:` line's pool deferrals, holds, refusals and presence, summed child-log tile statuses (`n/a`, never 0, with no status line), the fill's tile-CDN room, #375's deadline and wind-down counts, the Mapillary-only-due population and whether Stage 1's clock has started; on the catalog host, catalog opened read-only and refused at any other schema version, never lists `data/` |
-| `pool_carryover_replay.py --config config/scheduler.makelab1.toml --since DATE [--json OUT]` | The #497 Step A replay: per UTC night, what a late pass over the tile CDN's pool deferrals would have served at a wait of 0, 60, 120 and 240 min, and the presence it adds, from the scheduler log's `: deferred — ` lines and `host_usage`; the loop's and the #380 retry's ends are UPPER BOUNDS from the next log line, never stamps, so every figure is given at both ends; on the catalog host, catalog opened read-only and refused at any other schema version, never lists `data/` |
+| `pool_carryover_replay.py --config config/scheduler.makelab1.toml --since DATE [--json OUT]` (or `--from-json RAW --metrics OUT`) | The #497 Step A replay: per UTC night, what a late pass over the tile CDN's pool deferrals would have served at a wait of 0, 60, 120 and 240 min, and the presence it adds, from the scheduler log's `: deferred — ` lines and `host_usage`; the loop's and the #380 retry's ends are UPPER BOUNDS from the next log line, never stamps, so every figure is given at both ends; on the catalog host, catalog opened read-only and refused at any other schema version, never lists `data/` |
 | `walk_pairing_report.py --config config/scheduler.makelab1.toml [--as-of DATE] [--json OUT]` | Per census pair, how many enabled cities' grid run and road walk last ran on different dates, the gap buckets, GSV alignment and the duplicate census price from the run that paid (#496); reads the DATED series as of the date, never `schedule_state`; catalog opened read-only and refused at any other schema version, never lists `data/` |
 | `migrate_to_db.py` | One-time migration of legacy undated data files into the catalog |
 | `resize_city.py "City" --width W --height H` | Manually resize one city's frozen grid (escape hatch for what #91's bulk pass can't fix); refuses a city with real runs unless `--force` |
@@ -279,6 +279,8 @@ This is what READ THIS FIRST points at; read it before changing any pacing, retr
 - makelab1 is **not** an escape hatch: Project Sidewalk serves Mapillary data off it, and that trade is never the right one.
 - **Standing host holds (#444)**: `[hosts.<token>].rest_weekdays` (prod: tile CDN on Sun, UTC snapshot date; Wed too before #444's step 3) and `refusal_cooldown_h` (prod: 36 h after the newest `host_refusals` refusal) hold a host's channels on every SCHEDULER path, `--limit` catch-ups included (a direct `streetscape_tracker.py`/`collect --provider mapillary` ignores them: check `scheduler status` first); a hold is **not** a refusal (no alert, breaker trip or failure, cities stay due), and a bad key fails CLOSED. Detail in `docs/scheduler.md`.
   `[hosts.kartaview].max_night_minutes` (#464, unset on prod) holds only FRESH KartaView crawls once spent, resumes counted toward it (#477, no reserve); never a live checkpoint or cached census, and never in the HELD clause.
+- **The late pool pass (#497, `[hosts.mapillary_tiles].late_pass_max_wait_minutes`, unset on prod)** offers the night's pool-deferred launches once more after the #380 retry, with at most ONE wait; its end reason goes in the `Done:` clause and never in `stop_reason`, which would switch the fill off.
+  Enabling it adds Mapillary presence, so it is its own staged step under #444.
 
 **Scheduler → [`docs/scheduler.md`](docs/scheduler.md).**
 `run-due` collects the stalest-due cities per enabled channel under per-channel daily budgets, then runs a tail — aggregate, streetwalk manifest, driving-plan summary, catalog backup, publish.
@@ -412,6 +414,7 @@ Keep any list a doc enumerates **alphabetical**, so two branches adding an entry
   - `pano-spacing.md`
   - `panoramax-feasibility.md`
   - `panoramax-world-screen.md`
+  - `pool-carryover.md`
   - `publish-duration.md`
   - `street-best-area.md`
   - `undated-imagery-share.md`

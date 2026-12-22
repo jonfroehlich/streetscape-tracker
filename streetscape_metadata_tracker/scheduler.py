@@ -414,9 +414,10 @@ class HostHolds:
     newest refusal before the run plus the host's ``refusal_cooldown_h``, so
     it is read against the wall clock (once per city) and can end mid-run -- a
     night that starts 30 h after a refusal under a 36 h cooldown launches its
-    Mapillary channels from hour 6 on. It never STARTS mid-run: the refusals
-    it counts from were all recorded before the run began, and a refusal
-    tonight is the breaker's to handle.
+    Mapillary channels from hour 6 on. It never STARTS mid-run, since a refusal
+    tonight is the breaker's to handle, with one exception: as it starts and
+    after its wait, the late pool pass looks for one another process met
+    (:meth:`renew`, #497).
 
     The NIGHT ALLOWANCE (issue #464, ``[hosts.kartaview].max_night_minutes``)
     is the third kind, and the only one that STARTS mid-run: it holds FRESH
@@ -441,6 +442,7 @@ class HostHolds:
         cooldowns: dict[str, tuple[datetime, datetime]] | None = None,
         now: Callable[[], datetime] | None = None,
         allowances_s: dict[str, float] | None = None,
+        taken_at: datetime | None = None,
     ):
         # host -> the weekday name it rests on tonight. Only hosts resting
         # TONIGHT are here; the config's full weekday list is not needed.
@@ -453,6 +455,9 @@ class HostHolds:
         # host -> the night allowance in seconds (issue #464), and what this
         # run has charged against it.
         self._allowance_s = dict(allowances_s or {})
+        # When these holds were read: a refusal recorded after it is news. Never
+        # `now()`, whose reads are the per-city ones (`current`).
+        self.taken_at = taken_at or clock.utc_now()
         self._fresh: dict[str, tuple[float, int]] = {}
         self._paid: dict[str, tuple[float, int]] = {}
 
@@ -462,6 +467,24 @@ class HostHolds:
         A rest night outranks a cooldown, and both outrank a spent allowance.
         """
         return self.rest(host) or self.cooldown(host) or self.allowance(host)
+
+    def renew(self, conn, host: str, cooldown_h: float | None) -> None:
+        """Start ``host``'s cooldown if a refusal was recorded since the run began.
+
+        For the late pool pass alone (issue #497), which starts hours into the
+        run and may then idle, long enough for ANOTHER run-due on this machine
+        to be refused meanwhile: this process's
+        breaker never sees that refusal, only ``host_refusals`` does. One read,
+        no write, and it raises rather than guess when the read fails. A refusal
+        from before the run is left as the run judged it at the start, so
+        ``--ignore-host-holds`` keeps meaning the holds the operator saw.
+        ``cooldown_h`` None (no ``refusal_cooldown_h``) starts nothing.
+        """
+        if cooldown_h is None:
+            return
+        found = _refusal_cooldown(conn, host, cooldown_h)
+        if found is not None and found[0] >= self.taken_at:
+            self._cooldowns[host] = found
 
     def has_allowance(self) -> bool:
         """Is a night allowance configured on any host? (issue #464)"""
@@ -543,6 +566,17 @@ class HostHolds:
         return {host: hold for host, hold in found.items() if hold is not None}
 
 
+def _refusal_cooldown(conn, host: str, hours: float) -> tuple[datetime, datetime] | None:
+    """``host``'s newest recorded refusal and when its cooldown ends, or None."""
+    row = db.newest_host_verdict(conn, host, db.HOST_REFUSED)
+    if row is None:
+        return None
+    refused_at = datetime.fromisoformat(row["recorded_at"])
+    if refused_at.tzinfo is None:
+        refused_at = refused_at.replace(tzinfo=UTC)
+    return refused_at, refused_at + timedelta(hours=hours)
+
+
 def _host_holds(
     cfg: "SchedulerConfig",
     today: date,
@@ -563,7 +597,8 @@ def _host_holds(
     ``conn``: it reads the newest ``refused`` row in ``host_refusals`` for the
     host and holds until that instant plus the cooldown. Read ONCE, when the
     run builds its holds, so a refusal recorded later in the run never becomes
-    a hold mid-run -- that one is the breaker's. A CLEARANCE row never shortens
+    a hold mid-run -- that one is the breaker's (:meth:`HostHolds.renew` is the
+    late pool pass's one exception). A CLEARANCE row never shortens
     it: one positive probe is evidence the wall is down, not that full volume
     is safe again. No ``conn``, or no refusal on record, means no cooldown.
 
@@ -575,22 +610,21 @@ def _host_holds(
     """
     if ignore:
         return HostHolds()
+    # Before the reads below: a refusal committed behind one is news to `renew`.
+    taken_at = clock.utc_now()
     weekday = WEEKDAY_NAMES[today.weekday()]
     rest = {host: weekday for host, days in cfg.host_rest_weekdays.items() if weekday in days}
     cooldowns: dict[str, tuple[datetime, datetime]] = {}
     if conn is not None:
         for host, hours in cfg.host_refusal_cooldown_h.items():
-            row = db.newest_host_verdict(conn, host, db.HOST_REFUSED)
-            if row is None:
-                continue
-            refused_at = datetime.fromisoformat(row["recorded_at"])
-            if refused_at.tzinfo is None:
-                refused_at = refused_at.replace(tzinfo=UTC)
-            cooldowns[host] = (refused_at, refused_at + timedelta(hours=hours))
+            found = _refusal_cooldown(conn, host, hours)
+            if found is not None:
+                cooldowns[host] = found
     return HostHolds(
         rest=rest,
         cooldowns=cooldowns,
         allowances_s={host: minutes * 60.0 for host, minutes in cfg.host_night_minutes.items()},
+        taken_at=taken_at,
     )
 
 
@@ -935,6 +969,18 @@ class HostBreaker(set):
         # (city_id, walk) pairs stranded by a MOVED ENDPOINT (exit 89/90,
         # issue #452), so the alert names the cause as a moved route.
         self.moved_stranded: set[tuple[str, str]] = set()
+        # The due phase's launches a host's rolling-24h budget deferred, city ->
+        # [(channel, host)] in the night's order, and the due walks it skipped
+        # for something their grid's landing tonight would settle, city ->
+        # [walk]: behind the grid's checkpoint, on a latched host, or out of the
+        # walk's own daily budget (issue #497). Never one held (#444, #508) or
+        # over its ceiling. What the late pool pass offers again; the pass
+        # empties both.
+        self.pool_deferred: dict[str, list[tuple[str, str]]] = {}
+        self.walks_skipped: dict[str, list[str]] = {}
+        # Children started tonight, per channel, so the pass can count its own.
+        self.launches: Counter[str] = Counter()
+        self.late_passes: list[LatePoolPass] = []
         self._next_recheck_at: dict[str, float] = {}
 
     def add(self, host: str, *, throttled: bool = False, moved: bool = False) -> None:
@@ -1176,6 +1222,48 @@ class HostBreaker(set):
                     else " for the rest of the night (re-checks exhausted)"
                 )
             )
+
+
+@dataclass
+class LatePoolPass:
+    """What one late pool pass did, for the ``Done:`` line (issue #497).
+
+    Attributes:
+        host: the budgeted host whose deferrals were offered again.
+        offered: pool-deferred launches it was handed.
+        relaunched: how many of those started a child.
+        siblings: walks brought along with their grid that started.
+        requests: ``host_usage`` stamped on ``host`` since the pass began, by ANY
+            process: a hand run spending on the host meanwhile is in it.
+        waited_s: the one wait's length, 0 when it never waited.
+        ended: why it ended. REPORTING ONLY: never the night's stop reason,
+            which would switch the fill off on every night the pass runs. The
+            default is what a pass that raised leaves behind.
+    """
+
+    host: str
+    offered: int
+    relaunched: int = 0
+    siblings: int = 0
+    requests: int = 0
+    waited_s: float = 0.0
+    ended: str = "an unexpected error"
+
+    def summary_clause(self) -> str:
+        """The ``Done:`` line's clause; ``mapillary_night_report`` parses it.
+
+        Example::
+
+            ; late pool pass on Mapillary's tile CDN (tiles.mapillary.com): 3 of
+            398 deferred launch(es) re-launched (+0 sibling walk(s)), 578
+            request(s), waited 96 min, ended by no room
+        """
+        return (
+            f"; late pool pass on {HOST_LABELS[self.host]}: {self.relaunched:,} of "
+            f"{self.offered:,} deferred launch(es) re-launched (+{self.siblings:,} sibling "
+            f"walk(s)), {self.requests:,} request(s), waited {self.waited_s / 60:.0f} min, "
+            f"ended by {self.ended}"
+        )
 
 
 def _record_refusal(conn, breaker: "HostBreaker", host: str, **fields) -> None:
@@ -1779,6 +1867,10 @@ class SchedulerConfig:
     # crawls are held (issue #477). Empty (the default) means no allowance:
     # the night is exactly what it was before #464.
     host_night_minutes: dict[str, float] = field(default_factory=dict)
+    # [hosts.mapillary_tiles].late_pass_max_wait_minutes (issue #497): host ->
+    # the longest single wait of the late pass that re-offers the launches the
+    # host's rolling budget deferred tonight. Empty (the default) means no pass.
+    host_late_pass_minutes: dict[str, float] = field(default_factory=dict)
     # [alerts] — operator email on unhealthy runs (off by default)
     alerts: AlertConfig = field(default_factory=AlertConfig)
     # [resource_guard] — load/RAM-aware concurrency backoff on shared hosts
@@ -2117,7 +2209,19 @@ _HOST_COOLDOWN_MAX_H = 7 * 24
 # per-launch sibling. Bounded at a day, so a units typo (seconds) is caught.
 _HOST_ALLOWANCE_KEY = "max_night_minutes"
 _HOST_ALLOWANCE_MAX_MIN = 24 * 60
-_HOST_KEYS = (_HOST_BUDGET_KEY, _HOST_REST_KEY, _HOST_COOLDOWN_KEY, _HOST_ALLOWANCE_KEY)
+# The longest single wait, in minutes, of the late pass over the launches the
+# host's rolling-24h budget deferred tonight (issue #497). Unset is off. Zero is
+# refused rather than read as "a pass that never waits": the production replay
+# (docs/experiments/pool-carryover.md) found such a pass recovers almost nothing.
+_HOST_LATE_PASS_KEY = "late_pass_max_wait_minutes"
+_HOST_LATE_PASS_MAX_MIN = 24 * 60
+_HOST_KEYS = (
+    _HOST_BUDGET_KEY,
+    _HOST_REST_KEY,
+    _HOST_COOLDOWN_KEY,
+    _HOST_ALLOWANCE_KEY,
+    _HOST_LATE_PASS_KEY,
+)
 # The hosts a night allowance may be set on: KartaView's only, for the reason
 # `_CEILING_CHANNELS` is KartaView's only. A spent allowance reaches the fill
 # as a held host, and the fill's leave-to-due exception (#456 review) exists
@@ -2125,17 +2229,21 @@ _HOST_KEYS = (_HOST_BUDGET_KEY, _HOST_REST_KEY, _HOST_COOLDOWN_KEY, _HOST_ALLOWA
 # CDN would end the fill for every Mapillary-member city (#443), and one on
 # Panoramax would decline every Panoramax member's fill city whole.
 _ALLOWANCE_HOSTS = frozenset({HOST_KARTAVIEW})
+# The hosts the late pool pass may be set on (issue #497): the tile CDN's only,
+# the one host with a rolling budget on prod and the one the pass was replayed for.
+_LATE_PASS_HOSTS = frozenset({HOST_MAPILLARY_TILES})
 # Indexed by `date.weekday()`: Monday is 0.
 WEEKDAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
 class _HostSettings(NamedTuple):
-    """What ``[hosts.*]`` holds, after validation (issues #385, #444)."""
+    """What ``[hosts.*]`` holds, after validation (issues #385, #444, #464, #497)."""
 
     budgets: dict[str, int]
     rest_weekdays: dict[str, tuple[str, ...]]
     cooldown_h: dict[str, float]
     night_minutes: dict[str, float]
+    late_pass_minutes: dict[str, float]
     errors: list[str]
 
 
@@ -2212,6 +2320,12 @@ def _host_settings(table: Any, config_path) -> _HostSettings:
     fail-OPEN direction for a key whose only effect is less traffic. Zero is
     refused too: to stop the channels, set ``enabled = false``.
 
+    ``late_pass_max_wait_minutes`` (issue #497): a positive number of minutes,
+    at most a day, only on a host in ``_LATE_PASS_HOSTS`` and only beside a
+    ``rolling_24h_request_budget``, whose deferrals are what the pass re-offers.
+    Refused rather than dropped so a night never runs without a pass its config
+    asks for.
+
     A section must hold at least one known key and nothing else, and every key
     in a section must be valid for ANY of it to load: a half-applied section is
     harder to reason about than a refused one.
@@ -2221,12 +2335,14 @@ def _host_settings(table: Any, config_path) -> _HostSettings:
     rest: dict[str, tuple[str, ...]] = {}
     cooldown: dict[str, float] = {}
     night_minutes: dict[str, float] = {}
+    late_pass: dict[str, float] = {}
     errors: list[str] = []
+    settings = _HostSettings(budgets, rest, cooldown, night_minutes, late_pass, errors)
     if table is None:
-        return _HostSettings(budgets, rest, cooldown, night_minutes, errors)
+        return settings
     if not isinstance(table, dict):
         errors.append(f"[hosts] in {config_path} is not a table of [hosts.<token>] sections.")
-        return _HostSettings(budgets, rest, cooldown, night_minutes, errors)
+        return settings
     for token, section in table.items():
         where = f"[hosts.{token}] in {config_path}"
         if token not in metered:
@@ -2282,6 +2398,28 @@ def _host_settings(table: Any, config_path) -> _HostSettings:
                     f"in (0, {_HOST_ALLOWANCE_MAX_MIN}]; to stop the host's channels set "
                     f"[providers.<channel>].enabled = false instead."
                 )
+        wait_min = section.get(_HOST_LATE_PASS_KEY)
+        if _HOST_LATE_PASS_KEY in section:
+            if token not in _LATE_PASS_HOSTS:
+                section_errors.append(
+                    f"{where}: {_HOST_LATE_PASS_KEY} is accepted only on "
+                    f"{', '.join(sorted(_LATE_PASS_HOSTS))} (issue #497)."
+                )
+            elif (
+                isinstance(wait_min, bool)
+                or not isinstance(wait_min, int | float)
+                or not 0 < wait_min <= _HOST_LATE_PASS_MAX_MIN
+            ):
+                section_errors.append(
+                    f"{where}: {_HOST_LATE_PASS_KEY}={wait_min!r} is not a number of minutes "
+                    f"in (0, {_HOST_LATE_PASS_MAX_MIN}]; to turn the late pass off, remove the "
+                    f"key (issue #497)."
+                )
+            elif _HOST_BUDGET_KEY not in section:
+                section_errors.append(
+                    f"{where}: {_HOST_LATE_PASS_KEY} needs {_HOST_BUDGET_KEY} beside it: the "
+                    f"pass re-offers what that budget deferred (issue #497)."
+                )
         if section_errors:
             errors.extend(section_errors)
             continue
@@ -2293,7 +2431,9 @@ def _host_settings(table: Any, config_path) -> _HostSettings:
             cooldown[token] = float(hours)
         if _HOST_ALLOWANCE_KEY in section:
             night_minutes[token] = float(minutes)
-    return _HostSettings(budgets, rest, cooldown, night_minutes, errors)
+        if _HOST_LATE_PASS_KEY in section:
+            late_pass[token] = float(wait_min)
+    return settings
 
 
 def _config_refusals(cfg: SchedulerConfig) -> list[str]:
@@ -2458,6 +2598,7 @@ def load_scheduler_config(path: str | None = None) -> SchedulerConfig:
         host_rest_weekdays=host_settings.rest_weekdays,
         host_refusal_cooldown_h=host_settings.cooldown_h,
         host_night_minutes=host_settings.night_minutes,
+        host_late_pass_minutes=host_settings.late_pass_minutes,
         timer_watchdog_max_age_h=float(sched.get("timer_watchdog_max_age_h", 0.0)),
         batch_size=dl.get("batch_size", 100),
         connection_limit=dl.get("connection_limit", 50),
@@ -3193,17 +3334,35 @@ def _crawl_city_ceiling_floor_s(channel: str, pc: ProviderConfig | None) -> int:
     """
     The smallest timeout whose request cap clears ``channel``'s launch floor.
 
-    The inverse of :func:`_sweep_requests_within_timeout` at the launch floor,
-    plus one second so float rounding in that function's ``int()`` cannot land
-    one request short. With pacing disabled no clock bounds the cap, so only
-    the fixed slack and the shortest clamped timeout are owed.
+    :func:`_paced_launch_s` at the launch floor: the inverse of
+    :func:`_sweep_requests_within_timeout`, plus one second so float rounding in
+    that function's ``int()`` cannot land one request short. With pacing
+    disabled no clock bounds the cap, so only the fixed slack and the shortest
+    clamped timeout are owed.
+    """
+    return _paced_launch_s(channel, pc, _crawl_pricing(channel).launch_floor)
+
+
+def _paced_launch_s(channel: str, pc: ProviderConfig | None, requests: int) -> int:
+    """
+    The smallest timeout, in seconds, whose request cap covers ``requests``.
+
+    The inverse of :func:`_sweep_requests_within_timeout`, plus one second so
+    float rounding in that function's ``int()`` cannot land one request short.
+    With pacing disabled no clock bounds the cap, so only the fixed slack and
+    the shortest clamped timeout are owed.
+
+    Example (Mapillary at 40/min, of which 0.8 is assumed achieved)::
+
+        _paced_launch_s("mapillary", ProviderConfig(max_requests_per_minute=40), 1200)
+        # -> 2851: 600 s slack + 2,250 s + 1
     """
     pricing = _crawl_pricing(channel)
     configured = pc.max_requests_per_minute if pc else None
     rate = pricing.default_rate if configured is None else configured
     if rate <= 0:
         return _TIMEOUT_FIXED_SLACK_S + _MIN_CLAMPED_TIMEOUT_S
-    paced_s = pricing.launch_floor * 60.0 / (rate * pricing.achieved_fraction)
+    paced_s = requests * 60.0 / (rate * pricing.achieved_fraction)
     return _TIMEOUT_FIXED_SLACK_S + math.ceil(paced_s) + 1
 
 
@@ -11140,7 +11299,7 @@ def cmd_run_due(
     # The run's standing host holds (issue #444), decided ONCE from the run's
     # snapshot date, before the dry-run branch so a preview shows them too.
     # Built once, here: a refusal recorded later tonight is the breaker's and
-    # never turns into a hold mid-night.
+    # never turns into a hold mid-night, but for `HostHolds.renew` (#497).
     holds = _host_holds(cfg, today, conn, ignore=ignore_host_holds)
     if ignore_host_holds:
         would_hold = _host_holds(cfg, today, conn).current()
@@ -11800,6 +11959,7 @@ def cmd_run_due(
         # left today, and a night governed by the host's rolling window has to
         # be visible without reading the log.
         + _host_budget_note(deferred_host_budget)
+        + "".join(report.summary_clause() for report in blocked_hosts.late_passes)
         # Named apart from the budget deferral because the operator's next move
         # differs: nothing is over budget and nothing failed -- the walk is
         # waiting for its grid sibling's sweep to land in the census cache, and
@@ -12404,6 +12564,7 @@ def _run_city_channels(
     fill: bool = False,
     fill_cap: Callable[[str], int | None] | None = None,
     pull_in: WalkPullIns | None = None,
+    due: Sequence[str] | None = None,
 ) -> tuple[int, int, int]:
     """
     Collect one city on each of ``providers`` with every guard the nightly batch
@@ -12465,7 +12626,11 @@ def _run_city_channels(
     ``busy_hosts``, and counted apart from ``skipped_budget`` because the
     operator's next move differs: the channel has budget left today, but the
     host has taken its share of the last 24 h across every channel on it. No
-    default, for the reason ``rejected_argv`` has none.
+    default, for the reason ``rejected_argv`` has none. Outside the fill, each
+    such launch is also recorded on ``blocked_hosts.pool_deferred``, and each
+    walk of ``deferred_channels``, skipped by the breaker, or out of its own
+    daily budget on ``blocked_hosts.walks_skipped``: what the late pool pass
+    (issue #497) offers again.
 
     ``rejected_argv`` counts, per channel, children whose argv OUR OWN parser
     refused (exit ``ARGV_REJECTED_EXIT_CODE``, issue #359). Owned by the caller
@@ -12551,6 +12716,11 @@ def _run_city_channels(
     (it was not due, so the city is no further from its walk than before the
     night), its exit 91 is "not taken" rather than an attempt, and its success
     records an ``early_refreshes`` row with ``floor_days`` = 1.
+
+    ``due`` is every channel the city is due on tonight, for a caller whose
+    ``providers`` are only some of them (the late pool pass, issue #497): a walk
+    on it is never pulled in, since it is owed and not early. None means
+    ``providers`` are all of them.
 
     Returns ``(attempted, succeeded, skipped_budget)``. ``attempted == 0`` means
     every channel was skipped, which is what tells the batch loop this city
@@ -12656,6 +12826,11 @@ def _run_city_channels(
     # #496). Sorting on `providers.index` would raise ValueError for a pulled
     # walk -- outside the per-future `try`, at one lane as well as several.
     order: list[str] = list(providers)
+
+    def record_skipped_walk(channel: str) -> None:
+        if not fill and channel in STREET_CHANNELS:
+            blocked_hosts.walks_skipped.setdefault(city.city_id, []).append(channel)
+
     # Pulled walks -> the `last_success_at` they were pulled from, which is the
     # prior their early-refresh row records.
     pulled: dict[str, str] = {}
@@ -12847,6 +13022,7 @@ def _run_city_channels(
                                 blocked_hosts.skipped[host] += 1
                             blocked_hosts.skipped_launches += 1
                             lost_to_host.append(provider)
+                            record_skipped_walk(provider)
                             throttled_skip = blocked_hosts.throttled_only(unavailable)
                             moved_skip = blocked_hosts.moved_only(unavailable)
                             if throttled_skip:
@@ -13038,6 +13214,7 @@ def _run_city_channels(
                                 # so a night that quietly collected no walk says so.
                                 logger.info(f"{city.city_id} [{provider}]: {plan.message}")
                                 deferred_channels[provider] += 1
+                                record_skipped_walk(provider)
                                 continue
                             if plan.skip == _SWEEP_SKIP_UNFINISHABLE:
                                 # Not a failure and not a budget deferral either
@@ -13064,6 +13241,10 @@ def _run_city_channels(
                                     f"{city.city_id} [{provider}]: deferred — {plan.message}"
                                 )
                                 deferred_host_budget[remainder.host] += 1
+                                if not fill:
+                                    blocked_hosts.pool_deferred.setdefault(city.city_id, []).append(
+                                        (provider, remainder.host)
+                                    )
                                 continue
                             if plan.skip is not None:
                                 # The LAUNCH floor, for any of the four resumable
@@ -13073,6 +13254,7 @@ def _run_city_channels(
                                 # decision, so it takes the budget counter and no
                                 # failure -- see the plan.
                                 logger.info(f"{city.city_id} [{provider}]: {plan.message}")
+                                record_skipped_walk(provider)
                                 skipped_budget += 1
                                 continue
                             # Not for an allowance fallthrough the plan let
@@ -13106,6 +13288,10 @@ def _run_city_channels(
                                 f"{remainder.host_clause()}."
                             )
                             deferred_host_budget[remainder.host] += 1
+                            if not fill:
+                                blocked_hosts.pool_deferred.setdefault(city.city_id, []).append(
+                                    (provider, remainder.host)
+                                )
                             continue
                         elif est > remaining:
                             # Doesn't fit in what's LEFT today — try the next (smaller)
@@ -13236,6 +13422,7 @@ def _run_city_channels(
                             continue
                         # Before the call, which runs the child INLINE at one lane.
                         blocked_hosts.mark_present(CHANNEL_HOSTS.get(provider, ()), launched=True)
+                        blocked_hosts.launches[provider] += 1
                         # The night allowance's tally (issue #464), judged from
                         # THIS channel's own state: a cached census is not
                         # charged, a resume is paid-for, anything else is fresh.
@@ -13685,7 +13872,7 @@ def _run_city_channels(
                             pulled_counted.add(provider)
                         elif pull_in is not None:
                             candidate = _pull_in_candidate(
-                                cfg, conn, city, today, provider, pull_in, order
+                                cfg, conn, city, today, provider, pull_in, [*order, *(due or ())]
                             )
                             if candidate is not None:
                                 walk, prior_success = candidate
@@ -14080,6 +14267,356 @@ def _retry_stranded_walks(
     return None
 
 
+def _wait_for_pool_release(stop_requested: threading.Event, seconds: float) -> bool:
+    """Idle until older spend leaves a rolling window; True if a stop came first.
+
+    The late pool pass's one wait (issue #497), an ``Event.wait`` for the reason
+    :func:`_wait_out_recheck_cooldown` gives. A seam of its own so a test can
+    move its clock by what THIS wait asked for; the suite makes it instant.
+    """
+    return stop_requested.wait(seconds)
+
+
+def _pool_release_at(
+    rows: Sequence[tuple[datetime, int]],
+    now: datetime,
+    room: int,
+    need: int,
+    latest: datetime,
+    *,
+    floor: int,
+) -> datetime | None:
+    """
+    When a rolling-24h pool will next hold ``need`` requests of room (issue #497).
+
+    ``rows`` are the host's ``(recorded_at, requests)``, ascending, and ``room``
+    what is free at ``now``. ``db.get_host_usage`` is inclusive at 24 h, so a row
+    leaves the window one second past ``recorded_at + 24 h``; one already out of
+    it at ``now`` is in ``room`` and is not counted again.
+
+    Returns the first instant ``need`` is covered; else the last release by
+    ``latest``, when it is never covered by then; else None, also when that last
+    release would still leave the room under ``floor``, where nothing launches.
+
+    Example (a full pool; 40 requests free at 10:20:01 and 40 more at 10:30:01)::
+
+        _pool_release_at(rows, now, 0, 60, latest=11:00, floor=5)   # -> 10:30:01
+        _pool_release_at(rows, now, 0, 60, latest=10:25, floor=5)   # -> 10:20:01
+        _pool_release_at(rows, now, 0, 60, latest=10:15, floor=5)   # -> None
+    """
+    at = None
+    for recorded_at, requests in rows:
+        if recorded_at < now - HOST_BUDGET_WINDOW:
+            continue
+        frees_at = recorded_at + HOST_BUDGET_WINDOW + timedelta(seconds=1)
+        if frees_at > latest:
+            break
+        room, at = room + requests, frees_at
+        if room >= need:
+            break
+    return at if room >= floor else None
+
+
+def _unvisited_price(cfg: SchedulerConfig, conn, city: db.CityRow, channels: Sequence[str]) -> int:
+    """What ``city``'s ``channels``, launched together, still need (issue #497).
+
+    A walk beside its grid is free, since it reads the census the grid lands
+    (#290), and a crawl with a checkpoint needs only its unvisited share.
+    """
+    total = 0
+    for channel in channels:
+        if STREET_CHANNELS.get(channel) in channels:
+            continue
+        est = _channel_estimate(cfg, city, channel, conn)
+        progress = _sweep_checkpoint_progress(cfg, city, channel)
+        if progress is not None and progress["unit_count"]:
+            left = progress["unit_count"] - progress["units_done"]
+            est = math.ceil(est * left / progress["unit_count"])
+        total += est
+    return total
+
+
+def _late_pass_wake_at(
+    cfg: SchedulerConfig,
+    conn,
+    cities: dict[str, db.CityRow],
+    offers: Sequence[tuple[str, list[str]]],
+    host: str,
+    deadline: float,
+) -> datetime | None:
+    """When the late pool pass should ask again, or None not to wait (issue #497).
+
+    The need is what the remaining ``offers`` still price at, at most the whole
+    pool and at least one launch floor. The wake is bounded by the configured
+    wait AND by the pass's ``deadline`` less the time a launch of that need
+    takes, so the crawl it wakes for still has the clock to run.
+    """
+    now = clock.utc_now()
+    (window,) = _host_windows(cfg, conn, [host], now=now)
+    need = 0
+    for city_id, channels in offers:
+        need += _unvisited_price(cfg, conn, cities[city_id], channels)
+        if need >= window.budget:
+            break
+    offered = {channel for _city_id, channels in offers for channel in channels}
+    floor = max(_crawl_pricing(channel).launch_floor for channel in offered)
+    need = max(floor, min(need, window.budget))
+    launch_s = max(_paced_launch_s(c, cfg.providers.get(c), need) for c in offered)
+    wait_s = min(
+        cfg.host_late_pass_minutes[host] * 60.0,
+        deadline - time.monotonic() - launch_s,
+    )
+    return _pool_release_at(
+        db.get_host_usage_rows(conn, host, window.window_start),
+        now,
+        window.remaining,
+        need,
+        now + timedelta(seconds=wait_s),
+        floor=floor,
+    )
+
+
+def _take_pool_deferrals(
+    blocked_hosts: HostBreaker, host: str, providers_for_city: dict[str, list[str]]
+) -> tuple[list[tuple[str, list[str]]], set[tuple[str, str]]]:
+    """Empty the breaker's deferral records into the pass's offers (issue #497).
+
+    Returns ``(offers, pooled)``. ``offers`` is one ``(city_id, channels)`` per
+    city ``host``'s pool deferred, in the order deferred (the slate's), its
+    channels in tonight's channel order; ``pooled`` is the (city, channel) pairs
+    the pool itself deferred. A walk the loop skipped for another reason
+    (``walks_skipped``) comes along ONLY beside its own grid: behind a grid that
+    paused tonight, or one HELD by #508, it has nothing to follow, and a grid
+    landed without its due walk would leave the city un-paired and unreported.
+    """
+    offers, pooled = [], set()
+    for city_id, deferred in blocked_hosts.pool_deferred.items():
+        mine = {channel for channel, by in deferred if by == host}
+        if not mine:
+            continue
+        pooled |= {(city_id, channel) for channel in mine}
+        walks = {
+            walk
+            for walk in blocked_hosts.walks_skipped.get(city_id, ())
+            if STREET_CHANNELS[walk] in mine
+        }
+        offers.append((city_id, [c for c in providers_for_city[city_id] if c in mine | walks]))
+    blocked_hosts.pool_deferred.clear()
+    blocked_hosts.walks_skipped.clear()
+    return offers, pooled
+
+
+def _reoffer_pool_deferrals(
+    cfg: SchedulerConfig,
+    conn,
+    today: date,
+    cities: dict[str, db.CityRow],
+    providers_for_city: dict[str, list[str]],
+    host: str,
+    *,
+    blocked_hosts: HostBreaker,
+    busy_hosts: Counter[str],
+    rejected_argv: ArgvRejections,
+    deadline_deferred: Counter[str],
+    ceiling_skipped: Counter[str],
+    batch_deadline: float,
+    sigterm_seen: threading.Event,
+    counted: set[str],
+    max_cities: int,
+    tally: Counter[str],
+    pull_in: WalkPullIns | None,
+) -> str | None:
+    """The late pass over tonight's pool-deferred launches (issue #497).
+
+    ``host``'s rolling-24h budget deferred them in the due loop, which asks each
+    city once, yet last night's spend keeps leaving the window behind it. Each is
+    offered again, a city's channels in ONE ``_run_city_channels`` call, so the
+    pool, the daily budgets, the launch floor, pacing, the holds of #508 and the
+    breaker all apply as they did in the loop. The pool's ceiling is untouched.
+
+    A sweep ends at the first city the pool defers again: with less than a launch
+    floor of room, every later one would be deferred too. Then the pass waits AT
+    MOST ONCE, up to ``cfg.host_late_pass_minutes[host]``, sweeps once more from
+    that city, and ends.
+
+    A latched or held ``host`` ends it at once: it never waits and then asks a
+    host that refuses. As it starts, and again after the wait, it reads
+    ``host_refusals`` for a refusal another process met (``HostHolds.renew``);
+    this run's own is the breaker's latch.
+
+    It keeps to the run's own UTC date, ending at the date's end or the batch
+    deadline, whichever is first. A census completed after ``today`` is refused
+    to a walk dated ``today`` (``load_census_cache_marker``), so a grid landing
+    after midnight would leave its walk to sweep the same tiles a second time.
+    Only a hand run can meet that: the nightly is over well before 00:00 UTC.
+
+    A city it launches that the loop had not counted joins
+    ``counted`` by the loop's own rule (an attempt; a paused crawl is not one),
+    and an uncounted city is skipped once ``max_cities`` are in it.
+
+    The loop already counted these deferrals and most skipped walks, so the
+    pass's own go to scratch counters, its breaker skips are restored, and its
+    budget skips are not added. A walk whose host latched only after the loop had
+    asked its city is thus in no skip count; it is still stranded, retried and
+    named in the alert. ``tally`` collects attempts as they happen, so an
+    exception still reports the ones before it.
+
+    Returns the night's stop reason -- the stop signal, the deadline or the city
+    cap -- or None. Every other end ("no room", "done", a latched or held host,
+    the end of the UTC date) goes in ``blocked_hosts.late_passes`` for the
+    ``Done:`` line and NOWHERE ELSE: as a stop reason it would switch the fill
+    off.
+    """
+    offers, pooled = _take_pool_deferrals(blocked_hosts, host, providers_for_city)
+    if not offers:
+        return None
+    report = LatePoolPass(host, offered=len(pooled))
+    blocked_hosts.late_passes.append(report)
+    started = clock.utc_now()
+    midnight = datetime(today.year, today.month, today.day, tzinfo=UTC) + timedelta(days=1)
+    pass_deadline = min(batch_deadline, time.monotonic() + (midnight - started).total_seconds())
+    # `get_host_usage` is inclusive, so a loop child stamped at this very instant
+    # is in both readings and cancels.
+    spent_before = db.get_host_usage(conn, host, started)
+    logger.info(
+        f"Late pool pass: offering {report.offered:,} launch(es) deferred for the rolling-24h "
+        f"budget of {HOST_LABELS[host]} again (issue #497)"
+    )
+
+    def out_of_slots(city_id: str) -> bool:
+        return city_id not in counted and len(counted) >= max_cities
+
+    stop: str | None = None
+    try:
+        for sweep in (1, 2):
+            if sweep == 2:
+                wake_at = _late_pass_wake_at(cfg, conn, cities, offers, host, pass_deadline)
+                if wake_at is None:
+                    break
+                before = clock.utc_now()
+                wait_s = max(0.0, (wake_at - before).total_seconds())
+                logger.info(
+                    f"Late pool pass: waiting {wait_s / 60:.1f} min, once, for room on "
+                    f"{HOST_LABELS[host]}"
+                )
+                # A stop during it is caught at the top of the sweep below.
+                _wait_for_pool_release(sigterm_seen, wait_s)
+                report.waited_s = (clock.utc_now() - before).total_seconds()
+            if not sigterm_seen.is_set() and host not in blocked_hosts:
+                blocked_hosts.holds.renew(conn, host, cfg.host_refusal_cooldown_h.get(host))
+            while offers:
+                if sigterm_seen.is_set():
+                    report.ended, stop = "the stop signal", _STOP_REASON_SIGTERM
+                    return stop
+                if host in blocked_hosts:
+                    report.ended = "host latched"
+                    return stop
+                if blocked_hosts.holds.active(host) is not None:
+                    report.ended = "host held"
+                    return stop
+                if any(out_of_slots(cid) for cid, _channels in offers):
+                    # The loop's own words, so a loop that already stopped on
+                    # the cap is not reported as stopping twice.
+                    stop = f"city cap reached ({max_cities})"
+                    offers = [offer for offer in offers if not out_of_slots(offer[0])]
+                    continue
+                # One look for both: on a nightly they are the same instant.
+                looked_at = time.monotonic()
+                if batch_deadline - looked_at <= _MIN_PACED_LAUNCH_S:
+                    report.ended = "the batch deadline"
+                    stop = _merge_stop_reasons(
+                        stop,
+                        f"batch deadline reached ({cfg.max_batch_hours:g} h) during the late pool "
+                        f"pass; {len(offers):,} deferred city(ies) not offered again",
+                    )
+                    return stop
+                if pass_deadline - looked_at <= _MIN_PACED_LAUNCH_S:
+                    report.ended = "the end of its UTC date"
+                    return stop
+                city_id, channels = offers.pop(0)
+                launches_before = Counter(blocked_hosts.launches)
+                skips_before = blocked_hosts.skipped_launches
+                skipped_before = Counter(blocked_hosts.skipped)
+                try:
+                    city_attempted, city_succeeded, _skipped = _run_city_channels(
+                        cfg,
+                        conn,
+                        cities[city_id],
+                        today,
+                        channels,
+                        blocked_hosts=blocked_hosts,
+                        busy_hosts=busy_hosts,
+                        deferred_channels=Counter(),
+                        deferred_host_budget=Counter(),
+                        rejected_argv=rejected_argv,
+                        deadline_deferred=deadline_deferred,
+                        ceiling_skipped=ceiling_skipped,
+                        batch_deadline=pass_deadline,
+                        stop_requested=sigterm_seen,
+                        pull_in=pull_in,
+                        due=providers_for_city[city_id],
+                    )
+                finally:
+                    blocked_hosts.skipped_launches = skips_before
+                    blocked_hosts.skipped = skipped_before
+                    started_now = blocked_hosts.launches - launches_before
+                    for channel in channels:
+                        if started_now[channel]:
+                            if (city_id, channel) in pooled:
+                                report.relaunched += 1
+                            else:
+                                report.siblings += 1
+                tally["attempted"] += city_attempted
+                tally["succeeded"] += city_succeeded
+                if city_attempted:
+                    counted.add(city_id)
+                deferred_again = city_id in blocked_hosts.pool_deferred
+                blocked_hosts.pool_deferred.clear()
+                blocked_hosts.walks_skipped.clear()
+                if deferred_again:
+                    # Everything of the city that did not start, not only what
+                    # the pool named: a walk Overpass's breaker skipped in this
+                    # ask is still owed beside the grid it was offered with.
+                    offers.insert(0, (city_id, [c for c in channels if not started_now[c]]))
+                    break
+                if city_attempted and offers:
+                    time.sleep(cfg.sleep_between_cities_s)
+            # A stop that landed while the last child ran is still a stop.
+            if sigterm_seen.is_set():
+                report.ended, stop = "the stop signal", _STOP_REASON_SIGTERM
+                return stop
+            if not offers:
+                if host in blocked_hosts:  # latched by the last child asked
+                    report.ended = "host latched"
+                else:
+                    report.ended = "done" if stop is None else "the city cap"
+                return stop
+        report.ended = "no room"
+        return stop
+    finally:
+        report.requests = db.get_host_usage(conn, host, started) - spent_before
+
+
+def _merge_stop_reasons(first: str | None, second: str | None) -> str | None:
+    """Both stop reasons, or the one when the second adds nothing.
+
+    A cap-ended loop whose later pass took a SIGTERM stopped twice, and ``or``
+    would hide the second. Two phases that met the same batch deadline stopped
+    ONCE, so the second deadline is dropped, as is an exact repeat.
+
+    Example::
+
+        _merge_stop_reasons("city cap reached (80)", "received SIGTERM")
+        # -> "city cap reached (80); received SIGTERM"
+    """
+    if not first or not second:
+        return first or second
+    deadline = "batch deadline reached"
+    if second in first or (deadline in first and second.startswith(deadline)):
+        return first
+    return f"{first}; {second}"
+
+
 def _latched_hosts_for(
     cfg: SchedulerConfig, breaker: HostBreaker, city: db.CityRow, walk: str
 ) -> set[str]:
@@ -14186,6 +14723,11 @@ def _run_city_loop(
     ``attempted``/``succeeded`` but not in ``processed``, since each city was
     already counted once.
 
+    Then, with ``cfg.host_late_pass_minutes`` set, the launches the host's
+    rolling-24h budget deferred are offered once more
+    (:func:`_reoffer_pool_deferrals`, issue #497). Those count everywhere, and a
+    city first launched there does take a city slot.
+
     ``holds`` is the run's standing host holds (issue #444, :func:`_host_holds`),
     handed to the breaker so every launch path below -- the due loop, the
     stranded-walk retry and the fill -- asks it at the one submit gate. None
@@ -14207,6 +14749,8 @@ def _run_city_loop(
     # The stranded-walk retry's runs (issue #380), folded in after the `except`
     # so a pass that raises part-way still reports what it collected.
     retry_tally: Counter[str] = Counter()
+    # The cities that took a city slot; the late pool pass adds its own.
+    counted: set[str] = set()
     try:
         for city in due:
             if processed >= max_cities:
@@ -14253,6 +14797,7 @@ def _run_city_loop(
 
             if city_attempted:
                 processed += 1
+                counted.add(city.city_id)
 
             # Re-check HERE, not only at the top of the next iteration. Two
             # things sit in between, and a stop has to survive both (issue #206):
@@ -14298,18 +14843,52 @@ def _run_city_loop(
             sigterm_seen=sigterm_seen,
             tally=retry_tally,
         )
-        # Both, when both stopped something: a cap-ended loop whose pass then
-        # took a SIGTERM stopped twice, and `or` would hide the second. A
-        # deadline-ended loop whose pass then meets the same deadline stopped
-        # ONCE, so that pair is not repeated.
-        same_deadline = (
-            stop_reason is not None
-            and pass_stop is not None
-            and stop_reason.startswith("batch deadline reached")
-            and pass_stop.startswith("batch deadline reached")
-        )
-        if pass_stop and pass_stop != stop_reason and not same_deadline:
-            stop_reason = f"{stop_reason}; {pass_stop}" if stop_reason else pass_stop
+        stop_reason = _merge_stop_reasons(stop_reason, pass_stop)
+
+        # The late pool pass (issue #497), off unless the host's key is set, then
+        # one retry of the walks IT stranded. After the retry above, so a walk
+        # stranded in the loop never waits behind the pass's own wait.
+        for host in cfg.host_late_pass_minutes:
+            stranded_before = {(c, w) for c, walks in blocked_hosts.stranded.items() for w in walks}
+            pass_stop = _reoffer_pool_deferrals(
+                cfg,
+                conn,
+                today,
+                {city.city_id: city for city in due},
+                providers_for_city,
+                host,
+                blocked_hosts=blocked_hosts,
+                busy_hosts=busy_hosts,
+                rejected_argv=rejected_argv,
+                deadline_deferred=deadline_deferred,
+                ceiling_skipped=ceiling_skipped,
+                batch_deadline=batch_deadline,
+                sigterm_seen=sigterm_seen,
+                counted=counted,
+                max_cities=max_cities,
+                tally=retry_tally,
+                pull_in=pull_in,
+            )
+            stop_reason = _merge_stop_reasons(stop_reason, pass_stop)
+            stranded_now = {(c, w) for c, walks in blocked_hosts.stranded.items() for w in walks}
+            pass_stop = _retry_stranded_walks(
+                cfg,
+                conn,
+                today,
+                {city.city_id: city for city in due},
+                blocked_hosts=blocked_hosts,
+                busy_hosts=busy_hosts,
+                deferred_channels=deferred_channels,
+                deferred_host_budget=deferred_host_budget,
+                rejected_argv=rejected_argv,
+                deadline_deferred=deadline_deferred,
+                ceiling_skipped=ceiling_skipped,
+                batch_deadline=batch_deadline,
+                sigterm_seen=sigterm_seen,
+                tally=retry_tally,
+                only=stranded_now - stranded_before,
+            )
+            stop_reason = _merge_stop_reasons(stop_reason, pass_stop)
     except Exception:
         # One city's unexpected error must not cost the night its publish:
         # everything collected so far is already committed to the catalog but
@@ -14322,6 +14901,7 @@ def _run_city_loop(
     attempted += retry_tally["attempted"]
     succeeded += retry_tally["succeeded"]
     skipped_budget += retry_tally["skipped_budget"]
+    processed = len(counted)
     return (
         processed,
         succeeded,

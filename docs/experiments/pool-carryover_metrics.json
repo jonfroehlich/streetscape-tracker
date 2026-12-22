@@ -1,0 +1,3370 @@
+{
+ "generated_by": "scripts/pool_carryover_replay.py --from-json ... --metrics ...",
+ "ledger": {
+  "date": "2026-12-03",
+  "rows_utc_time_and_requests": [
+   [
+    "13:39:32",
+    14
+   ],
+   [
+    "14:34:40",
+    125
+   ],
+   [
+    "15:01:48",
+    83
+   ],
+   [
+    "15:13:59",
+    42
+   ],
+   [
+    "15:23:33",
+    64
+   ],
+   [
+    "15:30:44",
+    63
+   ],
+   [
+    "15:41:58",
+    49
+   ],
+   [
+    "15:51:30",
+    143
+   ],
+   [
+    "16:07:16",
+    42
+   ],
+   [
+    "16:24:12",
+    170
+   ],
+   [
+    "16:47:54",
+    56
+   ],
+   [
+    "17:00:36",
+    81
+   ],
+   [
+    "17:18:01",
+    120
+   ],
+   [
+    "17:39:38",
+    9
+   ],
+   [
+    "17:42:45",
+    54
+   ],
+   [
+    "17:49:54",
+    12
+   ],
+   [
+    "17:51:22",
+    9
+   ],
+   [
+    "17:51:40",
+    1
+   ],
+   [
+    "17:52:28",
+    20
+   ],
+   [
+    "17:52:55",
+    4
+   ],
+   [
+    "17:53:10",
+    4
+   ],
+   [
+    "17:53:26",
+    4
+   ],
+   [
+    "17:54:39",
+    31
+   ]
+  ]
+ },
+ "reads": [
+  {
+   "source": "replay_since_2026-11-23_read_2026-12-21.json",
+   "generated_at": "2026-12-21T22:57:28+00:00",
+   "since": "2026-11-23",
+   "until": "2026-12-21",
+   "log_tz": "local (America/Los_Angeles, UTC-0800)",
+   "host": "mapillary_tiles",
+   "waits_min": [
+    0,
+    60,
+    120,
+    240
+   ],
+   "launch_floor": 5,
+   "pace_per_min": 40,
+   "max_batch_hours": 12,
+   "bounds_note": "The due loop's end and the #380 retry's end have no log line of their own: each upper_bound_at is the first marker line written after the event (an upper bound read from the next log line), and each lower_bound_at the last line known to precede it. They are bounds, not stamps, and every replay figure is given at both ends.",
+   "independence_note": "Each night is replayed independently against the ledger as it was: a real pass stamps its spend late and so occupies the next night's window, which these totals do not carry, so they under-state the wait a sustained pass needs.",
+   "cap_note": "City-cap nights are totalled apart and are an UPPER bound: the pass skips an uncounted city once the cap is reached, and the log cannot say which deferred cities were counted.",
+   "summary": {
+    "active_nights_not_cap_ended": 23,
+    "cap_nights": {
+     "nights": 0,
+     "pool_summed": 0,
+     "waits": {
+      "0": {
+       "extra_presence_min_max_lower_bound": null,
+       "extra_presence_min_max_upper_bound": null,
+       "extra_presence_min_median_lower_bound": null,
+       "extra_presence_min_median_upper_bound": null,
+       "nights_served_lower_bound": 0,
+       "nights_served_upper_bound": 0,
+       "served_at_lower_bound": 0,
+       "served_at_upper_bound": 0,
+       "share_of_pool_lower_bound": null,
+       "share_of_pool_lower_bound_deferral_nights": null,
+       "share_of_pool_upper_bound": null,
+       "share_of_pool_upper_bound_deferral_nights": null
+      },
+      "120": {
+       "extra_presence_min_max_lower_bound": null,
+       "extra_presence_min_max_upper_bound": null,
+       "extra_presence_min_median_lower_bound": null,
+       "extra_presence_min_median_upper_bound": null,
+       "nights_served_lower_bound": 0,
+       "nights_served_upper_bound": 0,
+       "served_at_lower_bound": 0,
+       "served_at_upper_bound": 0,
+       "share_of_pool_lower_bound": null,
+       "share_of_pool_lower_bound_deferral_nights": null,
+       "share_of_pool_upper_bound": null,
+       "share_of_pool_upper_bound_deferral_nights": null
+      },
+      "240": {
+       "extra_presence_min_max_lower_bound": null,
+       "extra_presence_min_max_upper_bound": null,
+       "extra_presence_min_median_lower_bound": null,
+       "extra_presence_min_median_upper_bound": null,
+       "nights_served_lower_bound": 0,
+       "nights_served_upper_bound": 0,
+       "served_at_lower_bound": 0,
+       "served_at_upper_bound": 0,
+       "share_of_pool_lower_bound": null,
+       "share_of_pool_lower_bound_deferral_nights": null,
+       "share_of_pool_upper_bound": null,
+       "share_of_pool_upper_bound_deferral_nights": null
+      },
+      "60": {
+       "extra_presence_min_max_lower_bound": null,
+       "extra_presence_min_max_upper_bound": null,
+       "extra_presence_min_median_lower_bound": null,
+       "extra_presence_min_median_upper_bound": null,
+       "nights_served_lower_bound": 0,
+       "nights_served_upper_bound": 0,
+       "served_at_lower_bound": 0,
+       "served_at_upper_bound": 0,
+       "share_of_pool_lower_bound": null,
+       "share_of_pool_lower_bound_deferral_nights": null,
+       "share_of_pool_upper_bound": null,
+       "share_of_pool_upper_bound_deferral_nights": null
+      }
+     }
+    },
+    "clock_check_mismatches": 0,
+    "ledger_check_mismatches": 0,
+    "nights": 29,
+    "nights_ended_on_cap": 0,
+    "nights_ended_on_cap_dates": [],
+    "nights_held": [
+     "2026-11-25",
+     "2026-11-29",
+     "2026-12-06",
+     "2026-12-13",
+     "2026-12-20"
+    ],
+    "nights_latched": [],
+    "nights_left_out": {
+     "2026-11-26": [
+      "deferral count: 242 line(s) parsed, the Done: line says 273"
+     ]
+    },
+    "nights_pass_blocked": [],
+    "nights_with_pool_deferrals": 23,
+    "pool_summed_over_active_nights_not_cap_ended": 27600,
+    "waits": {
+     "0": {
+      "extra_presence_min_max_lower_bound": 0.0,
+      "extra_presence_min_max_upper_bound": 63.95,
+      "extra_presence_min_median_lower_bound": 0.0,
+      "extra_presence_min_median_upper_bound": 0.0,
+      "nights_served_lower_bound": 0,
+      "nights_served_upper_bound": 2,
+      "served_at_lower_bound": 0,
+      "served_at_upper_bound": 315,
+      "share_of_pool_lower_bound": 0.0,
+      "share_of_pool_lower_bound_deferral_nights": 0.0,
+      "share_of_pool_upper_bound": 0.0114,
+      "share_of_pool_upper_bound_deferral_nights": 0.0114
+     },
+     "120": {
+      "extra_presence_min_max_lower_bound": 114.47,
+      "extra_presence_min_max_upper_bound": 114.47,
+      "extra_presence_min_median_lower_bound": 0.0,
+      "extra_presence_min_median_upper_bound": 0.0,
+      "nights_served_lower_bound": 9,
+      "nights_served_upper_bound": 9,
+      "served_at_lower_bound": 2800,
+      "served_at_upper_bound": 2800,
+      "share_of_pool_lower_bound": 0.1014,
+      "share_of_pool_lower_bound_deferral_nights": 0.1014,
+      "share_of_pool_upper_bound": 0.1014,
+      "share_of_pool_upper_bound_deferral_nights": 0.1014
+     },
+     "240": {
+      "extra_presence_min_max_lower_bound": 114.47,
+      "extra_presence_min_max_upper_bound": 114.47,
+      "extra_presence_min_median_lower_bound": 0.0,
+      "extra_presence_min_median_upper_bound": 0.0,
+      "nights_served_lower_bound": 9,
+      "nights_served_upper_bound": 9,
+      "served_at_lower_bound": 2800,
+      "served_at_upper_bound": 2800,
+      "share_of_pool_lower_bound": 0.1014,
+      "share_of_pool_lower_bound_deferral_nights": 0.1014,
+      "share_of_pool_upper_bound": 0.1014,
+      "share_of_pool_upper_bound_deferral_nights": 0.1014
+     },
+     "60": {
+      "extra_presence_min_max_lower_bound": 103.2,
+      "extra_presence_min_max_upper_bound": 114.47,
+      "extra_presence_min_median_lower_bound": 0.0,
+      "extra_presence_min_median_upper_bound": 0.0,
+      "nights_served_lower_bound": 9,
+      "nights_served_upper_bound": 9,
+      "served_at_lower_bound": 2328,
+      "served_at_upper_bound": 2372,
+      "share_of_pool_lower_bound": 0.0843,
+      "share_of_pool_lower_bound_deferral_nights": 0.0843,
+      "share_of_pool_upper_bound": 0.0859,
+      "share_of_pool_upper_bound_deferral_nights": 0.0859
+     }
+    }
+   },
+   "spreads": {
+    "0": {
+     "at_lower_bound": {
+      "served_per_active_night": {
+       "n": 23,
+       "min": 0,
+       "p25": 0.0,
+       "median": 0.0,
+       "p75": 0.0,
+       "max": 0
+      },
+      "served_per_night_that_gains": {
+       "n": 0
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 0
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 0
+      }
+     },
+     "at_upper_bound": {
+      "served_per_active_night": {
+       "n": 23,
+       "min": 0,
+       "p25": 0.0,
+       "median": 0.0,
+       "p75": 0.0,
+       "max": 306
+      },
+      "served_per_night_that_gains": {
+       "n": 2,
+       "min": 9,
+       "p25": 83.25,
+       "median": 157.5,
+       "p75": 231.75,
+       "max": 306
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 2,
+       "min": 0.0,
+       "p25": 0.0,
+       "median": 0.0,
+       "p75": 0.0,
+       "max": 0.0
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 2,
+       "min": 28.01,
+       "p25": 37.0,
+       "median": 45.98,
+       "p75": 54.97,
+       "max": 63.95
+      }
+     }
+    },
+    "60": {
+     "at_lower_bound": {
+      "served_per_active_night": {
+       "n": 23,
+       "min": 0,
+       "p25": 0.0,
+       "median": 0.0,
+       "p75": 204.0,
+       "max": 432
+      },
+      "served_per_night_that_gains": {
+       "n": 9,
+       "min": 9,
+       "p25": 185.0,
+       "median": 241.0,
+       "p75": 400.0,
+       "max": 432
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 9,
+       "min": 7.16,
+       "p25": 20.77,
+       "median": 38.78,
+       "p75": 58.92,
+       "max": 59.92
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 9,
+       "min": 13.28,
+       "p25": 48.85,
+       "median": 58.48,
+       "p75": 64.52,
+       "max": 103.2
+      }
+     },
+     "at_upper_bound": {
+      "served_per_active_night": {
+       "n": 23,
+       "min": 0,
+       "p25": 0.0,
+       "median": 0.0,
+       "p75": 226.0,
+       "max": 432
+      },
+      "served_per_night_that_gains": {
+       "n": 9,
+       "min": 9,
+       "p25": 225.0,
+       "median": 241.0,
+       "p75": 400.0,
+       "max": 432
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 9,
+       "min": 0.0,
+       "p25": 19.31,
+       "median": 26.4,
+       "p75": 57.43,
+       "max": 59.74
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 9,
+       "min": 13.28,
+       "p25": 41.2,
+       "median": 58.48,
+       "p75": 70.24,
+       "max": 114.47
+      }
+     }
+    },
+    "120": {
+     "at_lower_bound": {
+      "served_per_active_night": {
+       "n": 23,
+       "min": 0,
+       "p25": 0.0,
+       "median": 0.0,
+       "p75": 233.0,
+       "max": 578
+      },
+      "served_per_night_that_gains": {
+       "n": 9,
+       "min": 9,
+       "p25": 225.0,
+       "median": 343.0,
+       "p75": 432.0,
+       "max": 578
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 9,
+       "min": 7.16,
+       "p25": 20.77,
+       "median": 38.78,
+       "p75": 70.19,
+       "max": 95.94
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 9,
+       "min": 13.28,
+       "p25": 48.85,
+       "median": 58.48,
+       "p75": 91.15,
+       "max": 114.47
+      }
+     },
+     "at_upper_bound": {
+      "served_per_active_night": {
+       "n": 23,
+       "min": 0,
+       "p25": 0.0,
+       "median": 0.0,
+       "p75": 233.0,
+       "max": 578
+      },
+      "served_per_night_that_gains": {
+       "n": 9,
+       "min": 9,
+       "p25": 225.0,
+       "median": 343.0,
+       "p75": 432.0,
+       "max": 578
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 9,
+       "min": 0.0,
+       "p25": 19.31,
+       "median": 26.4,
+       "p75": 59.74,
+       "max": 95.94
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 9,
+       "min": 13.28,
+       "p25": 41.2,
+       "median": 58.48,
+       "p75": 91.15,
+       "max": 114.47
+      }
+     }
+    },
+    "240": {
+     "at_lower_bound": {
+      "served_per_active_night": {
+       "n": 23,
+       "min": 0,
+       "p25": 0.0,
+       "median": 0.0,
+       "p75": 233.0,
+       "max": 578
+      },
+      "served_per_night_that_gains": {
+       "n": 9,
+       "min": 9,
+       "p25": 225.0,
+       "median": 343.0,
+       "p75": 432.0,
+       "max": 578
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 9,
+       "min": 7.16,
+       "p25": 20.77,
+       "median": 38.78,
+       "p75": 70.19,
+       "max": 95.94
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 9,
+       "min": 13.28,
+       "p25": 48.85,
+       "median": 58.48,
+       "p75": 91.15,
+       "max": 114.47
+      }
+     },
+     "at_upper_bound": {
+      "served_per_active_night": {
+       "n": 23,
+       "min": 0,
+       "p25": 0.0,
+       "median": 0.0,
+       "p75": 233.0,
+       "max": 578
+      },
+      "served_per_night_that_gains": {
+       "n": 9,
+       "min": 9,
+       "p25": 225.0,
+       "median": 343.0,
+       "p75": 432.0,
+       "max": 578
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 9,
+       "min": 0.0,
+       "p25": 19.31,
+       "median": 26.4,
+       "p75": 59.74,
+       "max": 95.94
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 9,
+       "min": 13.28,
+       "p25": 41.2,
+       "median": 58.48,
+       "p75": 91.15,
+       "max": 114.47
+      }
+     }
+    }
+   },
+   "nights": [
+    {
+     "date": "2026-11-23",
+     "totalled": true,
+     "pool_deferrals": 155,
+     "loop_end_upper_bound_at": "2026-11-23T21:39:06.279000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-11-24",
+     "totalled": true,
+     "pool_deferrals": 162,
+     "loop_end_upper_bound_at": "2026-11-24T16:11:39.436000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-11-25",
+     "totalled": false,
+     "pool_deferrals": 0,
+     "loop_end_upper_bound_at": "2026-11-25T14:53:21.469000+00:00",
+     "by_wait": {}
+    },
+    {
+     "date": "2026-11-26",
+     "totalled": false,
+     "pool_deferrals": 242,
+     "loop_end_upper_bound_at": "2026-11-26T16:46:33.910000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-11-27",
+     "totalled": true,
+     "pool_deferrals": 297,
+     "loop_end_upper_bound_at": "2026-11-27T17:12:56.951000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-11-28",
+     "totalled": true,
+     "pool_deferrals": 330,
+     "loop_end_upper_bound_at": "2026-11-28T17:37:47.111000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-11-29",
+     "totalled": false,
+     "pool_deferrals": 0,
+     "loop_end_upper_bound_at": "2026-11-29T15:54:28.081000+00:00",
+     "by_wait": {}
+    },
+    {
+     "date": "2026-11-30",
+     "totalled": true,
+     "pool_deferrals": 420,
+     "loop_end_upper_bound_at": "2026-11-30T16:12:04.711000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-01",
+     "totalled": true,
+     "pool_deferrals": 367,
+     "loop_end_upper_bound_at": "2026-12-01T15:12:54.622000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-02",
+     "totalled": true,
+     "pool_deferrals": 369,
+     "loop_end_upper_bound_at": "2026-12-02T16:01:01.781000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-03",
+     "totalled": true,
+     "pool_deferrals": 398,
+     "loop_end_upper_bound_at": "2026-12-03T17:54:40.479000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-04",
+     "totalled": true,
+     "pool_deferrals": 404,
+     "loop_end_upper_bound_at": "2026-12-04T16:18:44.025000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 578,
+        "waited_min": 95.94,
+        "extra_presence_min": 110.66
+       },
+       "at_upper_bound": {
+        "served": 578,
+        "waited_min": 95.94,
+        "extra_presence_min": 110.66
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 578,
+        "waited_min": 95.94,
+        "extra_presence_min": 110.66
+       },
+       "at_upper_bound": {
+        "served": 578,
+        "waited_min": 95.94,
+        "extra_presence_min": 110.66
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 430,
+        "waited_min": 59.32,
+        "extra_presence_min": 70.33
+       },
+       "at_upper_bound": {
+        "served": 430,
+        "waited_min": 59.31,
+        "extra_presence_min": 70.33
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-05",
+     "totalled": true,
+     "pool_deferrals": 393,
+     "loop_end_upper_bound_at": "2026-12-05T15:30:21.647000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 400,
+        "waited_min": 48.12,
+        "extra_presence_min": 58.14
+       },
+       "at_upper_bound": {
+        "served": 400,
+        "waited_min": 48.12,
+        "extra_presence_min": 58.14
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 400,
+        "waited_min": 48.12,
+        "extra_presence_min": 58.14
+       },
+       "at_upper_bound": {
+        "served": 400,
+        "waited_min": 48.12,
+        "extra_presence_min": 58.14
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 400,
+        "waited_min": 48.12,
+        "extra_presence_min": 58.14
+       },
+       "at_upper_bound": {
+        "served": 400,
+        "waited_min": 48.12,
+        "extra_presence_min": 58.14
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-06",
+     "totalled": false,
+     "pool_deferrals": 0,
+     "loop_end_upper_bound_at": "2026-12-06T12:35:11.076000+00:00",
+     "by_wait": {}
+    },
+    {
+     "date": "2026-12-07",
+     "totalled": true,
+     "pool_deferrals": 441,
+     "loop_end_upper_bound_at": "2026-12-07T15:06:16.698000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-08",
+     "totalled": true,
+     "pool_deferrals": 448,
+     "loop_end_upper_bound_at": "2026-12-08T16:22:05.168000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-09",
+     "totalled": true,
+     "pool_deferrals": 469,
+     "loop_end_upper_bound_at": "2026-12-09T16:26:56.620000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-10",
+     "totalled": true,
+     "pool_deferrals": 472,
+     "loop_end_upper_bound_at": "2026-12-10T16:17:43.381000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 241,
+        "waited_min": 7.16,
+        "extra_presence_min": 13.28
+       },
+       "at_upper_bound": {
+        "served": 241,
+        "waited_min": 7.15,
+        "extra_presence_min": 13.28
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 241,
+        "waited_min": 7.16,
+        "extra_presence_min": 13.28
+       },
+       "at_upper_bound": {
+        "served": 241,
+        "waited_min": 7.15,
+        "extra_presence_min": 13.28
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 241,
+        "waited_min": 7.16,
+        "extra_presence_min": 13.28
+       },
+       "at_upper_bound": {
+        "served": 241,
+        "waited_min": 7.15,
+        "extra_presence_min": 13.28
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-11",
+     "totalled": true,
+     "pool_deferrals": 493,
+     "loop_end_upper_bound_at": "2026-12-11T16:59:21.826000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 65,
+        "waited_min": 37.81,
+        "extra_presence_min": 58.48
+       },
+       "at_upper_bound": {
+        "served": 65,
+        "waited_min": 26.4,
+        "extra_presence_min": 58.48
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 65,
+        "waited_min": 37.81,
+        "extra_presence_min": 58.48
+       },
+       "at_upper_bound": {
+        "served": 65,
+        "waited_min": 26.4,
+        "extra_presence_min": 58.48
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 65,
+        "waited_min": 37.81,
+        "extra_presence_min": 58.48
+       },
+       "at_upper_bound": {
+        "served": 65,
+        "waited_min": 26.4,
+        "extra_presence_min": 58.48
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-12",
+     "totalled": true,
+     "pool_deferrals": 504,
+     "loop_end_upper_bound_at": "2026-12-12T16:09:00.460000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 306,
+        "waited_min": null,
+        "extra_presence_min": 28.01
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 343,
+        "waited_min": 38.78,
+        "extra_presence_min": 48.85
+       },
+       "at_upper_bound": {
+        "served": 343,
+        "waited_min": 19.92,
+        "extra_presence_min": 41.2
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 343,
+        "waited_min": 38.78,
+        "extra_presence_min": 48.85
+       },
+       "at_upper_bound": {
+        "served": 343,
+        "waited_min": 19.92,
+        "extra_presence_min": 41.2
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 343,
+        "waited_min": 38.78,
+        "extra_presence_min": 48.85
+       },
+       "at_upper_bound": {
+        "served": 343,
+        "waited_min": 19.92,
+        "extra_presence_min": 41.2
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-13",
+     "totalled": false,
+     "pool_deferrals": 0,
+     "loop_end_upper_bound_at": "2026-12-13T14:20:11.610000+00:00",
+     "by_wait": {}
+    },
+    {
+     "date": "2026-12-14",
+     "totalled": true,
+     "pool_deferrals": 526,
+     "loop_end_upper_bound_at": "2026-12-14T17:58:36.577000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-15",
+     "totalled": true,
+     "pool_deferrals": 520,
+     "loop_end_upper_bound_at": "2026-12-15T16:43:00.961000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-16",
+     "totalled": true,
+     "pool_deferrals": 550,
+     "loop_end_upper_bound_at": "2026-12-16T15:18:11.183000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 507,
+        "waited_min": 78.46,
+        "extra_presence_min": 91.15
+       },
+       "at_upper_bound": {
+        "served": 507,
+        "waited_min": 71.33,
+        "extra_presence_min": 91.15
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 507,
+        "waited_min": 78.46,
+        "extra_presence_min": 91.15
+       },
+       "at_upper_bound": {
+        "served": 507,
+        "waited_min": 71.33,
+        "extra_presence_min": 91.15
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 223,
+        "waited_min": 58.92,
+        "extra_presence_min": 64.52
+       },
+       "at_upper_bound": {
+        "served": 227,
+        "waited_min": 57.43,
+        "extra_presence_min": 70.24
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-17",
+     "totalled": true,
+     "pool_deferrals": 545,
+     "loop_end_upper_bound_at": "2026-12-17T14:51:44.861000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 432,
+        "waited_min": 19.32,
+        "extra_presence_min": 39.91
+       },
+       "at_upper_bound": {
+        "served": 432,
+        "waited_min": 19.31,
+        "extra_presence_min": 39.91
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 432,
+        "waited_min": 19.32,
+        "extra_presence_min": 39.91
+       },
+       "at_upper_bound": {
+        "served": 432,
+        "waited_min": 19.31,
+        "extra_presence_min": 39.91
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 432,
+        "waited_min": 19.32,
+        "extra_presence_min": 39.91
+       },
+       "at_upper_bound": {
+        "served": 432,
+        "waited_min": 19.31,
+        "extra_presence_min": 39.91
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-18",
+     "totalled": true,
+     "pool_deferrals": 539,
+     "loop_end_upper_bound_at": "2026-12-18T14:46:33.219000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 9,
+        "waited_min": null,
+        "extra_presence_min": 63.95
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 9,
+        "waited_min": 20.77,
+        "extra_presence_min": 59.37
+       },
+       "at_upper_bound": {
+        "served": 9,
+        "waited_min": null,
+        "extra_presence_min": 63.95
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 9,
+        "waited_min": 20.77,
+        "extra_presence_min": 59.37
+       },
+       "at_upper_bound": {
+        "served": 9,
+        "waited_min": null,
+        "extra_presence_min": 63.95
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 9,
+        "waited_min": 20.77,
+        "extra_presence_min": 59.37
+       },
+       "at_upper_bound": {
+        "served": 9,
+        "waited_min": null,
+        "extra_presence_min": 63.95
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-19",
+     "totalled": true,
+     "pool_deferrals": 583,
+     "loop_end_upper_bound_at": "2026-12-19T12:43:06.288000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 225,
+        "waited_min": 70.19,
+        "extra_presence_min": 114.47
+       },
+       "at_upper_bound": {
+        "served": 225,
+        "waited_min": 59.74,
+        "extra_presence_min": 114.47
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 225,
+        "waited_min": 70.19,
+        "extra_presence_min": 114.47
+       },
+       "at_upper_bound": {
+        "served": 225,
+        "waited_min": 59.74,
+        "extra_presence_min": 114.47
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 185,
+        "waited_min": 59.92,
+        "extra_presence_min": 103.2
+       },
+       "at_upper_bound": {
+        "served": 225,
+        "waited_min": 59.74,
+        "extra_presence_min": 114.47
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-20",
+     "totalled": false,
+     "pool_deferrals": 0,
+     "loop_end_upper_bound_at": "2026-12-20T15:07:05.063000+00:00",
+     "by_wait": {}
+    },
+    {
+     "date": "2026-12-21",
+     "totalled": true,
+     "pool_deferrals": 646,
+     "loop_end_upper_bound_at": "2026-12-21T16:49:08.063000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "source": "replay_since_2026-12-01_read_2026-12-21.json",
+   "generated_at": "2026-12-21T22:57:27+00:00",
+   "since": "2026-12-01",
+   "until": "2026-12-21",
+   "log_tz": "local (America/Los_Angeles, UTC-0800)",
+   "host": "mapillary_tiles",
+   "waits_min": [
+    0,
+    60,
+    120,
+    240
+   ],
+   "launch_floor": 5,
+   "pace_per_min": 40,
+   "max_batch_hours": 12,
+   "bounds_note": "The due loop's end and the #380 retry's end have no log line of their own: each upper_bound_at is the first marker line written after the event (an upper bound read from the next log line), and each lower_bound_at the last line known to precede it. They are bounds, not stamps, and every replay figure is given at both ends.",
+   "independence_note": "Each night is replayed independently against the ledger as it was: a real pass stamps its spend late and so occupies the next night's window, which these totals do not carry, so they under-state the wait a sustained pass needs.",
+   "cap_note": "City-cap nights are totalled apart and are an UPPER bound: the pass skips an uncounted city once the cap is reached, and the log cannot say which deferred cities were counted.",
+   "summary": {
+    "active_nights_not_cap_ended": 18,
+    "cap_nights": {
+     "nights": 0,
+     "pool_summed": 0,
+     "waits": {
+      "0": {
+       "extra_presence_min_max_lower_bound": null,
+       "extra_presence_min_max_upper_bound": null,
+       "extra_presence_min_median_lower_bound": null,
+       "extra_presence_min_median_upper_bound": null,
+       "nights_served_lower_bound": 0,
+       "nights_served_upper_bound": 0,
+       "served_at_lower_bound": 0,
+       "served_at_upper_bound": 0,
+       "share_of_pool_lower_bound": null,
+       "share_of_pool_lower_bound_deferral_nights": null,
+       "share_of_pool_upper_bound": null,
+       "share_of_pool_upper_bound_deferral_nights": null
+      },
+      "120": {
+       "extra_presence_min_max_lower_bound": null,
+       "extra_presence_min_max_upper_bound": null,
+       "extra_presence_min_median_lower_bound": null,
+       "extra_presence_min_median_upper_bound": null,
+       "nights_served_lower_bound": 0,
+       "nights_served_upper_bound": 0,
+       "served_at_lower_bound": 0,
+       "served_at_upper_bound": 0,
+       "share_of_pool_lower_bound": null,
+       "share_of_pool_lower_bound_deferral_nights": null,
+       "share_of_pool_upper_bound": null,
+       "share_of_pool_upper_bound_deferral_nights": null
+      },
+      "240": {
+       "extra_presence_min_max_lower_bound": null,
+       "extra_presence_min_max_upper_bound": null,
+       "extra_presence_min_median_lower_bound": null,
+       "extra_presence_min_median_upper_bound": null,
+       "nights_served_lower_bound": 0,
+       "nights_served_upper_bound": 0,
+       "served_at_lower_bound": 0,
+       "served_at_upper_bound": 0,
+       "share_of_pool_lower_bound": null,
+       "share_of_pool_lower_bound_deferral_nights": null,
+       "share_of_pool_upper_bound": null,
+       "share_of_pool_upper_bound_deferral_nights": null
+      },
+      "60": {
+       "extra_presence_min_max_lower_bound": null,
+       "extra_presence_min_max_upper_bound": null,
+       "extra_presence_min_median_lower_bound": null,
+       "extra_presence_min_median_upper_bound": null,
+       "nights_served_lower_bound": 0,
+       "nights_served_upper_bound": 0,
+       "served_at_lower_bound": 0,
+       "served_at_upper_bound": 0,
+       "share_of_pool_lower_bound": null,
+       "share_of_pool_lower_bound_deferral_nights": null,
+       "share_of_pool_upper_bound": null,
+       "share_of_pool_upper_bound_deferral_nights": null
+      }
+     }
+    },
+    "clock_check_mismatches": 0,
+    "ledger_check_mismatches": 0,
+    "nights": 21,
+    "nights_ended_on_cap": 0,
+    "nights_ended_on_cap_dates": [],
+    "nights_held": [
+     "2026-12-06",
+     "2026-12-13",
+     "2026-12-20"
+    ],
+    "nights_latched": [],
+    "nights_left_out": {},
+    "nights_pass_blocked": [],
+    "nights_with_pool_deferrals": 18,
+    "pool_summed_over_active_nights_not_cap_ended": 21600,
+    "waits": {
+     "0": {
+      "extra_presence_min_max_lower_bound": 0.0,
+      "extra_presence_min_max_upper_bound": 63.95,
+      "extra_presence_min_median_lower_bound": 0.0,
+      "extra_presence_min_median_upper_bound": 0.0,
+      "nights_served_lower_bound": 0,
+      "nights_served_upper_bound": 2,
+      "served_at_lower_bound": 0,
+      "served_at_upper_bound": 315,
+      "share_of_pool_lower_bound": 0.0,
+      "share_of_pool_lower_bound_deferral_nights": 0.0,
+      "share_of_pool_upper_bound": 0.0146,
+      "share_of_pool_upper_bound_deferral_nights": 0.0146
+     },
+     "120": {
+      "extra_presence_min_max_lower_bound": 114.47,
+      "extra_presence_min_max_upper_bound": 114.47,
+      "extra_presence_min_median_lower_bound": 6.64,
+      "extra_presence_min_median_upper_bound": 6.64,
+      "nights_served_lower_bound": 9,
+      "nights_served_upper_bound": 9,
+      "served_at_lower_bound": 2800,
+      "served_at_upper_bound": 2800,
+      "share_of_pool_lower_bound": 0.1296,
+      "share_of_pool_lower_bound_deferral_nights": 0.1296,
+      "share_of_pool_upper_bound": 0.1296,
+      "share_of_pool_upper_bound_deferral_nights": 0.1296
+     },
+     "240": {
+      "extra_presence_min_max_lower_bound": 114.47,
+      "extra_presence_min_max_upper_bound": 114.47,
+      "extra_presence_min_median_lower_bound": 6.64,
+      "extra_presence_min_median_upper_bound": 6.64,
+      "nights_served_lower_bound": 9,
+      "nights_served_upper_bound": 9,
+      "served_at_lower_bound": 2800,
+      "served_at_upper_bound": 2800,
+      "share_of_pool_lower_bound": 0.1296,
+      "share_of_pool_lower_bound_deferral_nights": 0.1296,
+      "share_of_pool_upper_bound": 0.1296,
+      "share_of_pool_upper_bound_deferral_nights": 0.1296
+     },
+     "60": {
+      "extra_presence_min_max_lower_bound": 103.2,
+      "extra_presence_min_max_upper_bound": 114.47,
+      "extra_presence_min_median_lower_bound": 6.64,
+      "extra_presence_min_median_upper_bound": 6.64,
+      "nights_served_lower_bound": 9,
+      "nights_served_upper_bound": 9,
+      "served_at_lower_bound": 2328,
+      "served_at_upper_bound": 2372,
+      "share_of_pool_lower_bound": 0.1078,
+      "share_of_pool_lower_bound_deferral_nights": 0.1078,
+      "share_of_pool_upper_bound": 0.1098,
+      "share_of_pool_upper_bound_deferral_nights": 0.1098
+     }
+    }
+   },
+   "spreads": {
+    "0": {
+     "at_lower_bound": {
+      "served_per_active_night": {
+       "n": 18,
+       "min": 0,
+       "p25": 0.0,
+       "median": 0.0,
+       "p75": 0.0,
+       "max": 0
+      },
+      "served_per_night_that_gains": {
+       "n": 0
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 0
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 0
+      }
+     },
+     "at_upper_bound": {
+      "served_per_active_night": {
+       "n": 18,
+       "min": 0,
+       "p25": 0.0,
+       "median": 0.0,
+       "p75": 0.0,
+       "max": 306
+      },
+      "served_per_night_that_gains": {
+       "n": 2,
+       "min": 9,
+       "p25": 83.25,
+       "median": 157.5,
+       "p75": 231.75,
+       "max": 306
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 2,
+       "min": 0.0,
+       "p25": 0.0,
+       "median": 0.0,
+       "p75": 0.0,
+       "max": 0.0
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 2,
+       "min": 28.01,
+       "p25": 37.0,
+       "median": 45.98,
+       "p75": 54.97,
+       "max": 63.95
+      }
+     }
+    },
+    "60": {
+     "at_lower_bound": {
+      "served_per_active_night": {
+       "n": 18,
+       "min": 0,
+       "p25": 0.0,
+       "median": 4.5,
+       "p75": 236.5,
+       "max": 432
+      },
+      "served_per_night_that_gains": {
+       "n": 9,
+       "min": 9,
+       "p25": 185.0,
+       "median": 241.0,
+       "p75": 400.0,
+       "max": 432
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 9,
+       "min": 7.16,
+       "p25": 20.77,
+       "median": 38.78,
+       "p75": 58.92,
+       "max": 59.92
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 9,
+       "min": 13.28,
+       "p25": 48.85,
+       "median": 58.48,
+       "p75": 64.52,
+       "max": 103.2
+      }
+     },
+     "at_upper_bound": {
+      "served_per_active_night": {
+       "n": 18,
+       "min": 0,
+       "p25": 0.0,
+       "median": 4.5,
+       "p75": 237.5,
+       "max": 432
+      },
+      "served_per_night_that_gains": {
+       "n": 9,
+       "min": 9,
+       "p25": 225.0,
+       "median": 241.0,
+       "p75": 400.0,
+       "max": 432
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 9,
+       "min": 0.0,
+       "p25": 19.31,
+       "median": 26.4,
+       "p75": 57.43,
+       "max": 59.74
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 9,
+       "min": 13.28,
+       "p25": 41.2,
+       "median": 58.48,
+       "p75": 70.24,
+       "max": 114.47
+      }
+     }
+    },
+    "120": {
+     "at_lower_bound": {
+      "served_per_active_night": {
+       "n": 18,
+       "min": 0,
+       "p25": 0.0,
+       "median": 4.5,
+       "p75": 317.5,
+       "max": 578
+      },
+      "served_per_night_that_gains": {
+       "n": 9,
+       "min": 9,
+       "p25": 225.0,
+       "median": 343.0,
+       "p75": 432.0,
+       "max": 578
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 9,
+       "min": 7.16,
+       "p25": 20.77,
+       "median": 38.78,
+       "p75": 70.19,
+       "max": 95.94
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 9,
+       "min": 13.28,
+       "p25": 48.85,
+       "median": 58.48,
+       "p75": 91.15,
+       "max": 114.47
+      }
+     },
+     "at_upper_bound": {
+      "served_per_active_night": {
+       "n": 18,
+       "min": 0,
+       "p25": 0.0,
+       "median": 4.5,
+       "p75": 317.5,
+       "max": 578
+      },
+      "served_per_night_that_gains": {
+       "n": 9,
+       "min": 9,
+       "p25": 225.0,
+       "median": 343.0,
+       "p75": 432.0,
+       "max": 578
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 9,
+       "min": 0.0,
+       "p25": 19.31,
+       "median": 26.4,
+       "p75": 59.74,
+       "max": 95.94
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 9,
+       "min": 13.28,
+       "p25": 41.2,
+       "median": 58.48,
+       "p75": 91.15,
+       "max": 114.47
+      }
+     }
+    },
+    "240": {
+     "at_lower_bound": {
+      "served_per_active_night": {
+       "n": 18,
+       "min": 0,
+       "p25": 0.0,
+       "median": 4.5,
+       "p75": 317.5,
+       "max": 578
+      },
+      "served_per_night_that_gains": {
+       "n": 9,
+       "min": 9,
+       "p25": 225.0,
+       "median": 343.0,
+       "p75": 432.0,
+       "max": 578
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 9,
+       "min": 7.16,
+       "p25": 20.77,
+       "median": 38.78,
+       "p75": 70.19,
+       "max": 95.94
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 9,
+       "min": 13.28,
+       "p25": 48.85,
+       "median": 58.48,
+       "p75": 91.15,
+       "max": 114.47
+      }
+     },
+     "at_upper_bound": {
+      "served_per_active_night": {
+       "n": 18,
+       "min": 0,
+       "p25": 0.0,
+       "median": 4.5,
+       "p75": 317.5,
+       "max": 578
+      },
+      "served_per_night_that_gains": {
+       "n": 9,
+       "min": 9,
+       "p25": 225.0,
+       "median": 343.0,
+       "p75": 432.0,
+       "max": 578
+      },
+      "waited_min_per_night_that_gains": {
+       "n": 9,
+       "min": 0.0,
+       "p25": 19.31,
+       "median": 26.4,
+       "p75": 59.74,
+       "max": 95.94
+      },
+      "extra_presence_min_per_night_that_gains": {
+       "n": 9,
+       "min": 13.28,
+       "p25": 41.2,
+       "median": 58.48,
+       "p75": 91.15,
+       "max": 114.47
+      }
+     }
+    }
+   },
+   "nights": [
+    {
+     "date": "2026-12-01",
+     "totalled": true,
+     "pool_deferrals": 367,
+     "loop_end_upper_bound_at": "2026-12-01T15:12:54.622000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-02",
+     "totalled": true,
+     "pool_deferrals": 369,
+     "loop_end_upper_bound_at": "2026-12-02T16:01:01.781000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-03",
+     "totalled": true,
+     "pool_deferrals": 398,
+     "loop_end_upper_bound_at": "2026-12-03T17:54:40.479000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-04",
+     "totalled": true,
+     "pool_deferrals": 404,
+     "loop_end_upper_bound_at": "2026-12-04T16:18:44.025000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 578,
+        "waited_min": 95.94,
+        "extra_presence_min": 110.66
+       },
+       "at_upper_bound": {
+        "served": 578,
+        "waited_min": 95.94,
+        "extra_presence_min": 110.66
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 578,
+        "waited_min": 95.94,
+        "extra_presence_min": 110.66
+       },
+       "at_upper_bound": {
+        "served": 578,
+        "waited_min": 95.94,
+        "extra_presence_min": 110.66
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 430,
+        "waited_min": 59.32,
+        "extra_presence_min": 70.33
+       },
+       "at_upper_bound": {
+        "served": 430,
+        "waited_min": 59.31,
+        "extra_presence_min": 70.33
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-05",
+     "totalled": true,
+     "pool_deferrals": 393,
+     "loop_end_upper_bound_at": "2026-12-05T15:30:21.647000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 400,
+        "waited_min": 48.12,
+        "extra_presence_min": 58.14
+       },
+       "at_upper_bound": {
+        "served": 400,
+        "waited_min": 48.12,
+        "extra_presence_min": 58.14
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 400,
+        "waited_min": 48.12,
+        "extra_presence_min": 58.14
+       },
+       "at_upper_bound": {
+        "served": 400,
+        "waited_min": 48.12,
+        "extra_presence_min": 58.14
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 400,
+        "waited_min": 48.12,
+        "extra_presence_min": 58.14
+       },
+       "at_upper_bound": {
+        "served": 400,
+        "waited_min": 48.12,
+        "extra_presence_min": 58.14
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-06",
+     "totalled": false,
+     "pool_deferrals": 0,
+     "loop_end_upper_bound_at": "2026-12-06T12:35:11.076000+00:00",
+     "by_wait": {}
+    },
+    {
+     "date": "2026-12-07",
+     "totalled": true,
+     "pool_deferrals": 441,
+     "loop_end_upper_bound_at": "2026-12-07T15:06:16.698000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-08",
+     "totalled": true,
+     "pool_deferrals": 448,
+     "loop_end_upper_bound_at": "2026-12-08T16:22:05.168000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-09",
+     "totalled": true,
+     "pool_deferrals": 469,
+     "loop_end_upper_bound_at": "2026-12-09T16:26:56.620000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-10",
+     "totalled": true,
+     "pool_deferrals": 472,
+     "loop_end_upper_bound_at": "2026-12-10T16:17:43.381000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 241,
+        "waited_min": 7.16,
+        "extra_presence_min": 13.28
+       },
+       "at_upper_bound": {
+        "served": 241,
+        "waited_min": 7.15,
+        "extra_presence_min": 13.28
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 241,
+        "waited_min": 7.16,
+        "extra_presence_min": 13.28
+       },
+       "at_upper_bound": {
+        "served": 241,
+        "waited_min": 7.15,
+        "extra_presence_min": 13.28
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 241,
+        "waited_min": 7.16,
+        "extra_presence_min": 13.28
+       },
+       "at_upper_bound": {
+        "served": 241,
+        "waited_min": 7.15,
+        "extra_presence_min": 13.28
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-11",
+     "totalled": true,
+     "pool_deferrals": 493,
+     "loop_end_upper_bound_at": "2026-12-11T16:59:21.826000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 65,
+        "waited_min": 37.81,
+        "extra_presence_min": 58.48
+       },
+       "at_upper_bound": {
+        "served": 65,
+        "waited_min": 26.4,
+        "extra_presence_min": 58.48
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 65,
+        "waited_min": 37.81,
+        "extra_presence_min": 58.48
+       },
+       "at_upper_bound": {
+        "served": 65,
+        "waited_min": 26.4,
+        "extra_presence_min": 58.48
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 65,
+        "waited_min": 37.81,
+        "extra_presence_min": 58.48
+       },
+       "at_upper_bound": {
+        "served": 65,
+        "waited_min": 26.4,
+        "extra_presence_min": 58.48
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-12",
+     "totalled": true,
+     "pool_deferrals": 504,
+     "loop_end_upper_bound_at": "2026-12-12T16:09:00.460000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 306,
+        "waited_min": null,
+        "extra_presence_min": 28.01
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 343,
+        "waited_min": 38.78,
+        "extra_presence_min": 48.85
+       },
+       "at_upper_bound": {
+        "served": 343,
+        "waited_min": 19.92,
+        "extra_presence_min": 41.2
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 343,
+        "waited_min": 38.78,
+        "extra_presence_min": 48.85
+       },
+       "at_upper_bound": {
+        "served": 343,
+        "waited_min": 19.92,
+        "extra_presence_min": 41.2
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 343,
+        "waited_min": 38.78,
+        "extra_presence_min": 48.85
+       },
+       "at_upper_bound": {
+        "served": 343,
+        "waited_min": 19.92,
+        "extra_presence_min": 41.2
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-13",
+     "totalled": false,
+     "pool_deferrals": 0,
+     "loop_end_upper_bound_at": "2026-12-13T14:20:11.610000+00:00",
+     "by_wait": {}
+    },
+    {
+     "date": "2026-12-14",
+     "totalled": true,
+     "pool_deferrals": 526,
+     "loop_end_upper_bound_at": "2026-12-14T17:58:36.577000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-15",
+     "totalled": true,
+     "pool_deferrals": 520,
+     "loop_end_upper_bound_at": "2026-12-15T16:43:00.961000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-16",
+     "totalled": true,
+     "pool_deferrals": 550,
+     "loop_end_upper_bound_at": "2026-12-16T15:18:11.183000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 507,
+        "waited_min": 78.46,
+        "extra_presence_min": 91.15
+       },
+       "at_upper_bound": {
+        "served": 507,
+        "waited_min": 71.33,
+        "extra_presence_min": 91.15
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 507,
+        "waited_min": 78.46,
+        "extra_presence_min": 91.15
+       },
+       "at_upper_bound": {
+        "served": 507,
+        "waited_min": 71.33,
+        "extra_presence_min": 91.15
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 223,
+        "waited_min": 58.92,
+        "extra_presence_min": 64.52
+       },
+       "at_upper_bound": {
+        "served": 227,
+        "waited_min": 57.43,
+        "extra_presence_min": 70.24
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-17",
+     "totalled": true,
+     "pool_deferrals": 545,
+     "loop_end_upper_bound_at": "2026-12-17T14:51:44.861000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 432,
+        "waited_min": 19.32,
+        "extra_presence_min": 39.91
+       },
+       "at_upper_bound": {
+        "served": 432,
+        "waited_min": 19.31,
+        "extra_presence_min": 39.91
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 432,
+        "waited_min": 19.32,
+        "extra_presence_min": 39.91
+       },
+       "at_upper_bound": {
+        "served": 432,
+        "waited_min": 19.31,
+        "extra_presence_min": 39.91
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 432,
+        "waited_min": 19.32,
+        "extra_presence_min": 39.91
+       },
+       "at_upper_bound": {
+        "served": 432,
+        "waited_min": 19.31,
+        "extra_presence_min": 39.91
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-18",
+     "totalled": true,
+     "pool_deferrals": 539,
+     "loop_end_upper_bound_at": "2026-12-18T14:46:33.219000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 9,
+        "waited_min": null,
+        "extra_presence_min": 63.95
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 9,
+        "waited_min": 20.77,
+        "extra_presence_min": 59.37
+       },
+       "at_upper_bound": {
+        "served": 9,
+        "waited_min": null,
+        "extra_presence_min": 63.95
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 9,
+        "waited_min": 20.77,
+        "extra_presence_min": 59.37
+       },
+       "at_upper_bound": {
+        "served": 9,
+        "waited_min": null,
+        "extra_presence_min": 63.95
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 9,
+        "waited_min": 20.77,
+        "extra_presence_min": 59.37
+       },
+       "at_upper_bound": {
+        "served": 9,
+        "waited_min": null,
+        "extra_presence_min": 63.95
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-19",
+     "totalled": true,
+     "pool_deferrals": 583,
+     "loop_end_upper_bound_at": "2026-12-19T12:43:06.288000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 225,
+        "waited_min": 70.19,
+        "extra_presence_min": 114.47
+       },
+       "at_upper_bound": {
+        "served": 225,
+        "waited_min": 59.74,
+        "extra_presence_min": 114.47
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 225,
+        "waited_min": 70.19,
+        "extra_presence_min": 114.47
+       },
+       "at_upper_bound": {
+        "served": 225,
+        "waited_min": 59.74,
+        "extra_presence_min": 114.47
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 185,
+        "waited_min": 59.92,
+        "extra_presence_min": 103.2
+       },
+       "at_upper_bound": {
+        "served": 225,
+        "waited_min": 59.74,
+        "extra_presence_min": 114.47
+       }
+      }
+     }
+    },
+    {
+     "date": "2026-12-20",
+     "totalled": false,
+     "pool_deferrals": 0,
+     "loop_end_upper_bound_at": "2026-12-20T15:07:05.063000+00:00",
+     "by_wait": {}
+    },
+    {
+     "date": "2026-12-21",
+     "totalled": true,
+     "pool_deferrals": 646,
+     "loop_end_upper_bound_at": "2026-12-21T16:49:08.063000+00:00",
+     "by_wait": {
+      "0": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "120": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "240": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      },
+      "60": {
+       "at_lower_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       },
+       "at_upper_bound": {
+        "served": 0,
+        "waited_min": null,
+        "extra_presence_min": 0.0
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

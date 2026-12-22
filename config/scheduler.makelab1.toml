@@ -911,6 +911,19 @@ network_type = "drive"
 rolling_24h_request_budget = 1200
 rest_weekdays = ["Sun"]
 refusal_cooldown_h = 36
+# The late pool pass (issue #497) -- SHIPPED UNSET, deliberately: unset, a night
+# is exactly what it was. Set, the launches this pool deferred tonight are
+# offered once more after the due loop and its stranded-walk retry, with at most
+# ONE wait of up to this many minutes for last night's spend to leave the
+# rolling window. The pool, pace, jitter, rest night and cooldown are unchanged;
+# what it adds is PRESENCE on the tile CDN later in the night (#444's H1), and
+# it starts the fill later, by the wait plus the crawls it then runs plus up to
+# 45 min if its own walk retry waits on Overpass. 120 is the bound the production
+# replay supports (docs/experiments/pool-carryover.md: 60 recovers less and 240
+# no more). Enabling it is its own step under #444's staged schedule, never
+# inside another step's gate window; a tile-CDN `refused` row reverts it first.
+# Read Mapillary's API docs and forum again first (docs/provider-access.md).
+# late_pass_max_wait_minutes = 120
 
 # KartaView night allowance (issue #464) -- SHIPPED UNSET, deliberately. When
 # set, FRESH KartaView crawls (both channels together) are held once one
