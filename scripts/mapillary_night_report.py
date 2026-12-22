@@ -163,6 +163,13 @@ _DEADLINE_RE = re.compile(r"\d+ channel\(s\) deferred for the deadline \((?P<by>
 _REPAIRED_RE = re.compile(
     r"\d+ walk\(s\) re-paired with their grid run for 0 requests \((?P<by>[^)]*)\)"
 )
+# scheduler.LatePoolPass.summary_clause (issue #497). Logged only on a night the
+# late pool pass had something to offer again.
+_LATE_PASS_RE = re.compile(
+    rf"late pool pass on {_LABEL}: (?P<launched>[\d,]+) of [\d,]+ deferred launch\(es\) "
+    r"re-launched \(\+[\d,]+ sibling walk\(s\)\), (?P<requests>[\d,]+) request\(s\), "
+    r"waited (?P<wait>\d+) min, ended by (?P<why>[^;]+)"
+)
 _STOPPED_RE = re.compile(r"; stopped early \((?P<why>[^)]*)\)")
 _FILL_RE = re.compile(r"fill \(early refresh, >= \d+ d\): (?P<cities>\d+) cities")
 _FILL_ENDED_RE = re.compile(r"; ended by (?P<why>[^;]+)")
@@ -209,6 +216,13 @@ class LogRun:
     succeeded: int | None = None
     attempted: int | None = None
     pool_deferred: int = 0
+    # The late pool pass (issue #497): launches re-launched, tile requests, the
+    # minutes it idled for room, and why it ended. None, never 0, on a night
+    # with no clause: the pass was off, or had nothing to offer.
+    pool_relaunched: int | None = None
+    pool_late_requests: int | None = None
+    pool_wait_min: int | None = None
+    pool_pass_ended: str | None = None
     held: str | None = None
     held_launches: int = 0
     refused: bool = False
@@ -247,6 +261,11 @@ def parse_done_rest(run: LogRun, rest: str) -> None:
     """Fill ``run`` from a ``Done:`` line's clauses (everything after the hours)."""
     if m := _POOL_RE.search(rest):
         run.pool_deferred = int(m.group(1))
+    if m := _LATE_PASS_RE.search(rest):
+        run.pool_relaunched = _int(m.group("launched"))
+        run.pool_late_requests = _int(m.group("requests"))
+        run.pool_wait_min = int(m.group("wait"))
+        run.pool_pass_ended = m.group("why").strip()
     if m := _PRESENCE_RE.search(rest):
         run.presence = f"{m.group(1)}-{m.group(2)}"
         run.presence_h = float(m.group(3))
@@ -656,7 +675,7 @@ def render(report: dict) -> str:
         "",
     ]
     header = (
-        "night       served  runs/walks  sweep_tot  pool_def  re-paired  hold/refusal                "
+        "night       served  runs/walks  sweep_tot  pool_def  late pass n/req/wait (ended)  re-paired  hold/refusal                "
         "presence(gap)      tiles 200/429/5xx/3xx (crawls/logs)  fill                       "
         "room first->last  stranded  ended by"
     )
@@ -687,9 +706,16 @@ def render(report: dict) -> str:
             if r.get("stranded_total") is not None
             else "n/a"
         )
+        late = (
+            f"{r['pool_relaunched']}/{r['pool_late_requests']}/{r['pool_wait_min']}m "
+            f"({r['pool_pass_ended']})"
+            if r.get("pool_relaunched") is not None
+            else "n/a"
+        )
         out.append(
             f"{n['date']}  {_fmt(n['served'], 6)}  {n['grid_runs']:>4} / {n['walks']:<4}"
             f"  {_fmt(n['sweep_total'], 9)}  {_fmt(r.get('pool_deferred'), 8)}"
+            f"  {late[:28]:<28}"
             f"  {_fmt(r.get('repaired'), 9)}"
             f"  {hold[:26]:<26}  {presence:<17}  {tiles:<35}  {(r.get('fill') or 'n/a')[:25]:<25}"
             f"  {_fmt(n['fill_room_first']) + '->' + _fmt(n['fill_room_last']):<16}"
