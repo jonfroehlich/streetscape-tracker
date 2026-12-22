@@ -14429,11 +14429,9 @@ def _reoffer_pool_deferrals(
                     f"Late pool pass: waiting {wait_s / 60:.1f} min, once, for room on "
                     f"{HOST_LABELS[host]}"
                 )
-                stopped = _wait_for_pool_release(sigterm_seen, wait_s)
+                # A stop during it is caught at the top of the sweep below.
+                _wait_for_pool_release(sigterm_seen, wait_s)
                 report.waited_s = (clock.utc_now() - before).total_seconds()
-                if stopped:
-                    report.ended, stop = "the stop signal", _STOP_REASON_SIGTERM
-                    return stop
             while offers:
                 if sigterm_seen.is_set():
                     report.ended, stop = "the stop signal", _STOP_REASON_SIGTERM

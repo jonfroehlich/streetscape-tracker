@@ -513,7 +513,10 @@ def test_a_grid_the_pass_lands_pulls_its_not_due_walk(conn, monkeypatch, tmp_pat
         night.done
     )
     # A pulled walk was never deferred, so it is neither an N nor a K.
-    assert "1 of 1 deferred launch(es) re-launched (+0 sibling walk(s))" in night.done
+    # 49 requests, not 98: Alpha's crawl was stamped at the instant the pass began.
+    assert "1 of 1 deferred launch(es) re-launched (+0 sibling walk(s)), 49 request(s)" in (
+        night.done
+    )
 
 
 def test_a_held_grid_and_its_waiting_walk_are_never_offered(
@@ -665,13 +668,14 @@ def test_the_ledger_reader_is_ascending_and_inclusive(conn):
 
 
 def test_two_releases_are_waited_for_once(conn, monkeypatch, tmp_path, sim, caplog):
-    """Room for the first city frees at 30 min and for the second at 200. The
+    """Room for the first city frees at 30 min and for the second at 130:
+    past the bound now, inside a second one. The
     pass waits once, inside its bound, and never a second time.
     Mutation: loop the wait until the offers run out."""
     a = _city(conn, "Alpha", mapillary=100)
     _city(conn, "Beta", mapillary=95)
     _frees_in(conn, 30, 49)
-    _frees_in(conn, 200, POOL - 49)
+    _frees_in(conn, 130, POOL - 49)
     night = _night(monkeypatch, conn, sim, _cfg(tmp_path, wait=120), caplog)
     assert night.waits == [1801.0]
     assert _pairs(night.ran) == [(a, "mapillary")]
@@ -776,7 +780,7 @@ def test_a_deadline_too_close_to_wait_is_not_waited_for(conn, monkeypatch, tmp_p
 def test_a_stop_during_the_wait_ends_the_night_and_still_publishes(
     conn, monkeypatch, tmp_path, sim, caplog
 ):
-    """Mutation: ignore the seam's answer and sweep again."""
+    """Mutation: drop the stop check at the top of the sweep."""
     _city(conn, "Alpha", mapillary=100)
     _frees_in(conn, 30, POOL)
     night = _night(
@@ -874,7 +878,8 @@ def test_the_pass_never_asks_a_latched_or_held_tile_cdn(conn, tmp_path, sim, mon
         breaker.add(HOST_MAPILLARY_TILES)
     breaker.pool_deferred[cid] = [("mapillary", HOST_MAPILLARY_TILES)]
     ran, waits = [], []
-    monkeypatch.setattr(sched, "_run_one_city", lambda *a, **k: ran.append(a) or True)
+    # The city is not even asked: asking its walk could spend an Overpass re-check.
+    monkeypatch.setattr(sched, "_run_city_channels", lambda *a, **k: ran.append(a) or (0, 0, 0))
     monkeypatch.setattr(sched, "_wait_for_pool_release", lambda stop, s: waits.append(s))
     tally = Counter()
     stop = sched._reoffer_pool_deferrals(
@@ -950,9 +955,10 @@ def test_a_latched_overpass_costs_the_walk_not_the_grid(conn, monkeypatch, tmp_p
 
 
 def test_a_city_the_pass_launches_takes_a_city_slot(conn, monkeypatch, tmp_path, sim, caplog):
-    """Cap 2. Alpha ran gsv in the loop and is already counted, so its crawl is
-    free; Beta was deferred whole and takes the second slot; Gamma, uncounted,
-    is skipped at the cap and the night's stop reason says so.
+    """Cap 2. Beta, hoisted, was deferred whole and takes the second slot in the
+    pass; Alpha ran gsv in the loop and is already counted, so its crawl is
+    still launched with the cap full; Gamma, uncounted, is skipped at the cap
+    and the night's stop reason says so.
     Mutation: never count a city the pass launched; count Alpha twice; ignore
     the cap; skip a counted city at it."""
     a = _city(conn, "Alpha", gsv=100, mapillary=100)
@@ -962,10 +968,10 @@ def test_a_city_the_pass_launches_takes_a_city_slot(conn, monkeypatch, tmp_path,
     cfg = _cfg(
         tmp_path,
         wait=120,
-        schedule="max_cities_per_day = 2\nopt_in_cities_per_day = 0\nrefresh_slots = 0\n",
+        schedule="max_cities_per_day = 2\nopt_in_cities_per_day = 1\nrefresh_slots = 0\n",
     )
     night = _night(monkeypatch, conn, sim, cfg, caplog)
-    assert _pairs(night.ran) == [(a, "gsv"), (a, "mapillary"), (b, "mapillary")]
+    assert _pairs(night.ran) == [(a, "gsv"), (b, "mapillary"), (a, "mapillary")]
     assert "3/3 runs succeeded across 2 cities" in night.done
     assert "stopped early (city cap reached (2))" in night.done
     assert _last_success(conn, c, "mapillary") < TODAY.isoformat()
@@ -1025,7 +1031,7 @@ def test_a_done_line_without_the_clause_reads_na_never_zero(
 def test_the_clause_is_not_taken_for_the_fills_end(conn, monkeypatch, tmp_path, sim, caplog):
     """The fill's own "; ended by" still reads as the fill's, and the pass's
     reason as the pass's, on a night whose line carries both.
-    Mutation: let `_FILL_ENDED_RE` match ", ended by", or the clause end in ";"."""
+    Mutation: `.+` for `[^;]+` in `_LATE_PASS_RE`."""
     _city(conn, "Alpha", mapillary=100)
     _frees_in(conn, 600, POOL)
     cfg = _cfg(
