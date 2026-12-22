@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import threading
 from collections import Counter, namedtuple
 from datetime import UTC, date, datetime, timedelta
@@ -31,12 +32,16 @@ from streetscape_metadata_tracker.checkpointing import (
     census_cache_path_for,
     checkpoint_path_for,
     frozen_bbox,
+    load_census_cache_marker,
 )
 from streetscape_metadata_tracker.download_common import (
+    ARGV_REJECTED_EXIT_CODE,
+    HOST_BUSY_EXIT_CODES,
     HOST_EXIT_CODES,
     HOST_LABELS,
     HOST_MAPILLARY_TILES,
     HOST_OVERPASS,
+    HOST_PANORAMAX,
     HOST_THROTTLED_EXIT_CODES,
     SWEEP_INCOMPLETE_EXIT_CODE,
 )
@@ -59,7 +64,16 @@ S_PER_REQUEST = 1.5  # 40 tile requests a minute
 
 
 def _cfg(
-    tmp_path, *, wait=None, pool=POOL, hosts=None, tiles_extra="", schedule="", rate=40, walks=False
+    tmp_path,
+    *,
+    wait=None,
+    pool=POOL,
+    hosts=None,
+    tiles_extra="",
+    schedule="",
+    rate=40,
+    walks=False,
+    walk_rate=40,
 ):
     """gsv + Mapillary from a temp TOML; ``wait`` sets the key under test.
 
@@ -79,7 +93,7 @@ def _cfg(
         f"[providers.mapillary]\nenabled = true\ndaily_request_budget = 5000\n"
         f"max_requests_per_minute = {rate}\n\n"
         f"[providers.mapillary_streets]\nenabled = {str(walks).lower()}\ndaily_request_budget = 5000\n"
-        f"max_requests_per_minute = {rate}\n\n"
+        f"max_requests_per_minute = {walk_rate}\n\n"
         f'[paths]\ndata_dir = "{tmp_path / "data"}"\nlog_dir = "{tmp_path / "logs"}"\n'
         f'backup_dir = "{tmp_path / "backups"}"\n\n' + hosts
     )
@@ -345,6 +359,15 @@ def _night(
             on_wait(stop)
         return stop.is_set()
 
+    ask, asks = sched._run_city_channels, []
+
+    def counted_ask(*args, **kwargs):
+        # A pass that never stops asking must FAIL a test, not hang the suite.
+        asks.append(args[2].city_id)
+        assert len(asks) < 200, "the night never stops asking"
+        return ask(*args, **kwargs)
+
+    monkeypatch.setattr(sched, "_run_city_channels", counted_ask)
     monkeypatch.setattr(sched, "_run_one_city", child)
     monkeypatch.setattr(sched, "_wait_for_pool_release", wait, raising=False)
     monkeypatch.setattr(sched.db, "connect", lambda path: conn)
@@ -356,6 +379,7 @@ def _night(
     caplog.clear()
     with caplog.at_level(logging.INFO, logger=LOGGER):
         rc = sched.cmd_run_due(cfg, today=today, **kwargs)
+    monkeypatch.setattr(sched, "_run_city_channels", ask)
     done = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Done: ")]
     assert len(done) == 1, done
     return Night(rc, ran, waits, done[0], alerts, caplog.text, sleeps)
@@ -658,7 +682,10 @@ def test_the_release_instant_is_exact(rows, room, need, latest, expected):
 
 
 def test_the_ledger_reader_is_ascending_and_inclusive(conn):
-    """Mutation: `>` for `>=`, no ORDER BY, or no host filter."""
+    """Mutation: `>` for `>=`, no ORDER BY, or no host filter. The index is
+    dropped because it returns the rows in order whether or not they are asked
+    for in order."""
+    conn.execute("DROP INDEX host_usage_host_time")
     _spend(conn, _at(5), 7)
     _spend(conn, _at(0), 3)
     _spend(conn, _at(0, -1), 99)
@@ -896,14 +923,15 @@ def test_only_the_due_phase_records_what_the_pass_offers(conn, tmp_path, sim, fi
     Mutation: record a pool deferral whatever `fill` is."""
     cid = _city(conn, "Alpha", mapillary=100)
     _frees_in(conn, 30, POOL)
-    cfg = _cfg(tmp_path, wait=120)
+    cfg = _cfg(tmp_path, wait=120, walks=True)
     breaker = sched.HostBreaker()
+    breaker.add(HOST_OVERPASS)
     sched._run_city_channels(
         cfg,
         conn,
         db.resolve_city(conn, cid),
         TODAY,
-        ["mapillary"],
+        ["mapillary", "mapillary_streets"],
         blocked_hosts=breaker,
         busy_hosts=Counter(),
         deferred_channels=Counter(),
@@ -916,6 +944,7 @@ def test_only_the_due_phase_records_what_the_pass_offers(conn, tmp_path, sim, fi
         fill=fill,
     )
     assert breaker.pool_deferred == ({} if fill else {cid: [("mapillary", HOST_MAPILLARY_TILES)]})
+    assert breaker.walks_skipped == ({} if fill else {cid: ["mapillary_streets"]})
 
 
 @pytest.mark.parametrize("why", ["latched", "rest", "cooldown"])
@@ -1049,6 +1078,7 @@ def test_no_wait_is_spent_on_cities_the_cap_would_skip(conn, monkeypatch, tmp_pa
     assert _pairs(night.ran) == [(a, "gsv")]
     assert night.waits == []
     assert "stopped early (city cap reached (1))" in night.done
+    assert "ended by the city cap" in night.done
 
 
 def test_the_first_ask_count_is_unchanged_and_still_parses(
@@ -1142,6 +1172,490 @@ def test_an_error_in_the_pass_still_reaches_the_tail(conn, monkeypatch, tmp_path
     assert f"stopped early ({sched._STOP_REASON_ERROR})" in night.done
     assert "ended by an unexpected error" in night.done
     assert night.rc != 0
+
+
+# ── the walks the loop skipped for another reason ────────────────────────
+
+
+def _overpass_refuses(city, provider):
+    if provider == "gsv_streets":
+        return CollectionOutcome(False, "refused", exit_code=HOST_EXIT_CODES[HOST_OVERPASS])
+    return None
+
+
+@pytest.mark.parametrize("room", ["from the start", "only for the pass"])
+def test_a_walk_overpass_cost_the_loop_is_stranded_like_any_other(
+    conn, monkeypatch, tmp_path, sim, caplog, room
+):
+    """Overpass latches on Beta BEFORE Alpha is asked, so Alpha's walk is skipped
+    by the breaker beside a pool-deferred grid. The night reports exactly what it
+    does when the loop itself had the room: the walk stranded, retried, named in
+    the alert with its command, and its skip counted once.
+    Mutation: do not record the breaker's skip; leave its skip counted twice."""
+    _city(conn, "Beta", gsv=100, gsv_streets=100)
+    a = _city(conn, "Alpha", gsv=90, mapillary=90, mapillary_streets=90)
+    if room == "only for the pass":
+        _frees_in(conn, 30, POOL)
+    monkeypatch.setitem(sched.HOST_RECHECKS, HOST_OVERPASS, lambda: False)
+    cfg = _cfg(tmp_path, wait=120, walks=True)
+    cfg.providers["gsv_streets"] = sched.ProviderConfig(daily_request_budget=10_000_000)
+    night = _night(monkeypatch, conn, sim, cfg, caplog, outcome=_overpass_refuses)
+    assert (a, "mapillary") in _pairs(night.ran)
+    assert (a, "mapillary_streets") not in _pairs(night.ran)
+    assert night.text.count(f"{a} [mapillary_streets]: STRANDED") == 1
+    assert "2 city(ies) STRANDED un-walked" in night.done
+    assert "1 launch(es) skipped while latched" in night.done
+    assert f"{a} (mapillary_streets)" in night.alerts[0][-1]
+    # It was due, so it is no re-pair and no re-pair declined.
+    assert "re-pair" not in night.done
+
+
+def test_a_walk_overpass_cost_the_loop_is_walked_when_overpass_serves_again(
+    conn, monkeypatch, tmp_path, sim, caplog
+):
+    """The same night with Overpass back by the pass: the pair lands together.
+    Mutation: offer the grid alone."""
+    _city(conn, "Beta", gsv=100, gsv_streets=100)
+    a = _city(conn, "Alpha", gsv=90, mapillary=90, mapillary_streets=90)
+    _frees_in(conn, 30, POOL)
+    monkeypatch.setattr(sched, "HOST_RECHECK_COOLDOWN_S", 0)
+    monkeypatch.setattr(sched, "HOST_RECHECKS_PER_NIGHT", 20)
+    monkeypatch.setitem(
+        sched.HOST_RECHECKS, HOST_OVERPASS, lambda: sim.utc() > NOW + timedelta(minutes=20)
+    )
+    cfg = _cfg(tmp_path, wait=120, walks=True)
+    cfg.providers["gsv_streets"] = sched.ProviderConfig(daily_request_budget=10_000_000)
+    night = _night(monkeypatch, conn, sim, cfg, caplog, outcome=_overpass_refuses)
+    assert _pairs(night.ran)[-2:] == [(a, "mapillary"), (a, "mapillary_streets")]
+    assert night.ran[-1].est == 0
+    assert "(+1 sibling walk(s))" in night.done
+
+
+def test_a_due_walk_out_of_its_own_budget_runs_as_due_once_it_is_free(
+    conn, monkeypatch, tmp_path, sim, caplog
+):
+    """The walk's own daily budget is spent, so the loop skipped it for budget
+    while its grid waited on the pool. The grid the pass lands makes it free, and
+    it launches as the DUE walk it is, spending nothing: never as a pull-in "not
+    due (last succeeded ...)" in required-cache mode.
+    Mutation: let the pass judge due-ness from the channels it offers."""
+    a = _city(conn, "Alpha", mapillary=90, mapillary_streets=90)
+    _freeze_network(tmp_path, a)
+    _frees_in(conn, 30, POOL)
+    db.add_api_usage(conn, TODAY, 5000, "mapillary_streets")
+    conn.execute("DELETE FROM host_usage WHERE provider = 'mapillary_streets'")
+    conn.commit()
+    night = _night(monkeypatch, conn, sim, _cfg(tmp_path, wait=120, walks=True), caplog)
+    assert [(r.provider, r.required, r.est) for r in night.ran] == [
+        ("mapillary", False, 49),
+        ("mapillary_streets", False, 0),
+    ]
+    assert "re-pair" not in night.done and "not due (last" not in night.text
+
+
+def test_a_walk_the_loop_put_on_hold_is_not_brought_along(conn, monkeypatch, tmp_path, sim, caplog):
+    """The walk's own crawl has stalled out, so the loop HOLDS it (#508) while
+    its grid is pool-deferred. The grid the pass lands would price it at 0 and
+    launch it, and that success would clear a hold nobody looked at.
+    Mutation: offer every due walk of the city, whatever skipped it."""
+    a = _city(conn, "Alpha", mapillary=90, mapillary_streets=90)
+    _freeze_network(tmp_path, a)
+    city = db.resolve_city(conn, a)
+    walk_store = checkpoint_path_for(a, frozen_bbox(city), "mapillary_streets", "drive")
+    grid_store = _checkpoint(
+        city, "mapillary", done=20, total=49, created_at=(NOW - timedelta(days=2)).isoformat()
+    )
+    os.makedirs(os.path.dirname(walk_store), exist_ok=True)
+    os.rename(grid_store, walk_store)
+    conn.execute(
+        "UPDATE schedule_state SET stalled_pauses = 3 WHERE provider = 'mapillary_streets'"
+    )
+    conn.commit()
+    _frees_in(conn, 30, POOL)
+    night = _night(monkeypatch, conn, sim, _cfg(tmp_path, wait=120, walks=True), caplog)
+    assert _pairs(night.ran) == [(a, "mapillary")]
+    hold = "SELECT crawl_hold FROM schedule_state WHERE provider = 'mapillary_streets'"
+    assert conn.execute(hold).fetchone()[0] == db.CRAWL_HOLD_STALLED
+    assert "re-pair" not in night.done
+
+
+def test_only_this_hosts_deferrals_and_their_own_walks_are_taken():
+    """Another budgeted host's deferral is not this pass's, and a walk comes with
+    ITS grid only. Mutation: drop the host test, or the grid test."""
+    breaker = sched.HostBreaker()
+    order = ["mapillary", "mapillary_streets", "kartaview", "kartaview_streets", "panoramax"]
+    breaker.pool_deferred = {
+        "other": [("panoramax", HOST_PANORAMAX)],
+        "mine": [("panoramax", HOST_PANORAMAX), ("mapillary", HOST_MAPILLARY_TILES)],
+    }
+    breaker.walks_skipped = {"mine": ["kartaview_streets", "mapillary_streets"]}
+    offers, pooled = sched._take_pool_deferrals(
+        breaker, HOST_MAPILLARY_TILES, {"other": order, "mine": order}
+    )
+    assert offers == [("mine", ["mapillary", "mapillary_streets"])]
+    assert pooled == {("mine", "mapillary")}
+
+
+# ── a refusal somebody else met ──────────────────────────────────────────
+
+
+def _refused_elsewhere(conn):
+    db.record_host_verdict(conn, HOST_MAPILLARY_TILES, db.HOST_REFUSED, source="run-due")
+
+
+@pytest.mark.parametrize("ignore", [False, True], ids=["holds", "holds-ignored"])
+def test_a_refusal_recorded_during_the_wait_is_seen(
+    conn, monkeypatch, tmp_path, sim, caplog, ignore
+):
+    """Another run-due on this host is refused while this one idles. The pass
+    wakes, reads it, asks nothing, and leaves the catalog as it found it. The
+    same under --ignore-host-holds, which lifted the holds standing at the start
+    and says nothing about one met since.
+    Mutation: read the refusals at the run's start alone."""
+    _city(conn, "Alpha", mapillary=100)
+    _frees_in(conn, 30, POOL)
+    cfg = _cfg(tmp_path, wait=120, tiles_extra="refusal_cooldown_h = 36\n")
+    dump = []
+
+    def on_wait(_stop):
+        _refused_elsewhere(conn)
+        dump.append(conn.execute("SELECT * FROM host_refusals").fetchall())
+        dump.append(conn.execute("SELECT * FROM schedule_state").fetchall())
+
+    night = _night(monkeypatch, conn, sim, cfg, caplog, on_wait=on_wait, ignore_host_holds=ignore)
+    assert night.ran == []
+    assert "0 of 1 deferred launch(es) re-launched" in night.done
+    assert "ended by host held" in night.done
+    assert "stopped early" not in night.done
+    assert list(map(tuple, dump[0])) == [
+        tuple(r) for r in conn.execute("SELECT * FROM host_refusals")
+    ]
+    assert list(map(tuple, dump[1])) == [
+        tuple(r) for r in conn.execute("SELECT * FROM schedule_state")
+    ]
+
+
+def test_a_refusal_met_since_the_start_holds_the_fill_too(conn, monkeypatch, tmp_path, sim, caplog):
+    """Mutation: end the pass without telling the breaker's holds."""
+    _city(conn, "Alpha", mapillary=100)
+    _frees_in(conn, 30, POOL)
+    seen = []
+
+    def fill(*args, **kwargs):
+        seen.append(kwargs["blocked_hosts"].holds.active(HOST_MAPILLARY_TILES))
+        return sched.FillReport()
+
+    monkeypatch.setattr(sched, "_run_fill", fill)
+    cfg = _cfg(
+        tmp_path,
+        wait=120,
+        tiles_extra="refusal_cooldown_h = 36\n",
+        schedule="opt_in_cities_per_day = 0\nrefresh_slots = 0\nfill_min_days = 30\n"
+        "fill_host_ceilings = { mapillary_tiles = 600 }\n",
+    )
+    _night(monkeypatch, conn, sim, cfg, caplog, on_wait=lambda _stop: _refused_elsewhere(conn))
+    assert [hold.reason for hold in seen] == [sched.HOLD_COOLDOWN]
+
+
+def test_a_refusal_from_before_the_run_is_judged_by_the_run_alone(
+    conn, monkeypatch, tmp_path, sim, caplog
+):
+    """Refused 1 h before the start and the operator lifted the holds: the pass
+    keeps to that. Mutation: re-read refusals from before the run."""
+    a = _city(conn, "Alpha", mapillary=100)
+    _frees_in(conn, 30, POOL)
+    sim.now = NOW - timedelta(hours=1)
+    _refused_elsewhere(conn)
+    sim.now = NOW
+    cfg = _cfg(tmp_path, wait=120, tiles_extra="refusal_cooldown_h = 36\n")
+    night = _night(monkeypatch, conn, sim, cfg, caplog, ignore_host_holds=True)
+    assert _pairs(night.ran) == [(a, "mapillary")]
+
+
+def test_no_configured_cooldown_means_none_is_applied(conn, monkeypatch, tmp_path, sim, caplog):
+    """`refusal_cooldown_h` unset: the config says a refusal holds nothing.
+    Mutation: fall back to a cooldown of our own."""
+    a = _city(conn, "Alpha", mapillary=100)
+    _frees_in(conn, 30, POOL)
+    night = _night(
+        monkeypatch,
+        conn,
+        sim,
+        _cfg(tmp_path, wait=120),
+        caplog,
+        on_wait=lambda _stop: _refused_elsewhere(conn),
+    )
+    assert _pairs(night.ran) == [(a, "mapillary")]
+
+
+def test_an_unreadable_refusal_record_launches_nothing(conn, monkeypatch, tmp_path, sim, caplog):
+    """Fails CLOSED: the error ends the city loop, so neither the pass nor the
+    fill asks the host, and the night is unhealthy and still published.
+    Mutation: swallow the error and launch."""
+    _city(conn, "Alpha", mapillary=100)
+    _frees_in(conn, 30, POOL)
+    real = db.newest_host_verdict
+
+    def broken(_stop):
+        def read(*args, **kwargs):
+            raise sqlite3.OperationalError("disk I/O error")
+
+        monkeypatch.setattr(db, "newest_host_verdict", read)
+
+    cfg = _cfg(tmp_path, wait=120, tiles_extra="refusal_cooldown_h = 36\n")
+    night = _night(monkeypatch, conn, sim, cfg, caplog, on_wait=broken)
+    monkeypatch.setattr(db, "newest_host_verdict", real)
+    assert night.ran == []
+    assert f"stopped early ({sched._STOP_REASON_ERROR})" in night.done
+    assert night.rc != 0
+
+
+# ── the run's own UTC date ───────────────────────────────────────────────
+
+
+def test_the_pass_never_crosses_the_runs_utc_date(conn, monkeypatch, tmp_path, sim, caplog):
+    """A hand run at 23:00 UTC, with room at 00:10. A grid finished tomorrow
+    cannot hand its census to a walk dated today (`load_census_cache_marker`),
+    which would sweep the bbox a second time, so the pass does not wait for it.
+    Mutation: bound the wait by the batch deadline alone."""
+    sim.now = datetime(2026, 12, 4, 23, 0, tzinfo=UTC)
+    a = _city(conn, "Alpha", mapillary=90, mapillary_streets=90)
+    _spend(conn, sim.now - _DAY + timedelta(minutes=70), POOL)
+    night = _night(monkeypatch, conn, sim, _cfg(tmp_path, wait=120, walks=True), caplog)
+    assert night.ran == [] and night.waits == []
+    assert "ended by no room" in night.done and "stopped early" not in night.done
+
+    # The rule that makes it matter, on the real reader.
+    sim.now = datetime(2026, 12, 5, 0, 12, tzinfo=UTC)
+    city = db.resolve_city(conn, a)
+    _promote(city, "mapillary")
+    path = census_cache_path_for("mapillary", a, frozen_bbox(city))
+    assert load_census_cache_marker(path, run_date=TODAY) is None
+    assert load_census_cache_marker(path, run_date=TODAY + timedelta(days=1)) is not None
+
+
+def test_a_crawl_the_pass_starts_must_finish_on_the_runs_date(
+    conn, monkeypatch, tmp_path, sim, caplog
+):
+    """Room at 23:20: 40 min to midnight afford (2400 - 1 - 600) s at 32 a
+    minute, 959 requests, of a pool that has 1,200.
+    Mutation: hand the launch the batch deadline."""
+    sim.now = datetime(2026, 12, 4, 22, 30, tzinfo=UTC)
+    a = _city(conn, "Alpha", size=40_000, mapillary=90)
+    _spend(conn, sim.now - _DAY + timedelta(minutes=50), POOL)
+    night = _night(monkeypatch, conn, sim, _cfg(tmp_path, wait=120), caplog, demand={a: 10**6})
+    assert [(r.provider, r.cap) for r in night.ran] == [("mapillary", 959)]
+
+
+def test_a_pass_reached_after_midnight_asks_nothing(conn, monkeypatch, tmp_path, sim, caplog):
+    """The loop itself ran past midnight. The pass ends without a stop reason:
+    the night was not cut short, the pass was. Mutation: report it as one."""
+    sim.now = datetime(2026, 12, 4, 23, 0, tzinfo=UTC)
+    _city(conn, "Alpha", mapillary=100)
+    b = _city(conn, "Beta", gsv=90)
+    _spend(conn, sim.now - _DAY + timedelta(minutes=70), POOL)
+    cfg = _cfg(tmp_path, wait=120, schedule="opt_in_cities_per_day = 1\nrefresh_slots = 0\n")
+    night = _night(monkeypatch, conn, sim, cfg, caplog, gsv_s=2 * 3600)
+    assert _pairs(night.ran) == [(b, "gsv")]
+    assert "ended by the end of its UTC date" in night.done
+    assert "stopped early" not in night.done
+
+
+# ── what the pass hands each launch, and what it hands back ──────────────
+
+
+def test_a_pass_launch_is_clamped_to_the_batch_deadline(conn, monkeypatch, tmp_path, sim, caplog):
+    """1,636 s are left when the pass starts and the whole pool is free, so the
+    clock caps the crawl: (1636 - 600) s at 32 a minute is 552.
+    Mutation: no `batch_deadline` in the pass's call."""
+    a = _city(conn, "Alpha", size=40_000, mapillary=100)
+    _city(conn, "Beta", gsv=90)
+    _frees_in(conn, 30, POOL)
+    cfg = _cfg(tmp_path, wait=120, schedule="opt_in_cities_per_day = 1\nrefresh_slots = 0\n")
+    night = _night(monkeypatch, conn, sim, cfg, caplog, gsv_s=12 * 3600 - 1636, demand={a: 10**6})
+    assert [(r.provider, r.cap) for r in night.ran] == [("gsv", None), ("mapillary", 552)]
+
+
+@pytest.mark.parametrize("landed", [True, False], ids=["grid-landed", "grid-killed"])
+def test_a_stop_inside_a_pass_city_is_honoured(conn, monkeypatch, tmp_path, sim, caplog, landed):
+    """SIGTERM arrives while the pass's grid runs: its walk is not started, a
+    child the stop killed is no failure, and the night's reason is the stop.
+    Mutation: no `stop_requested` in the call; no stop check after the sweep, or
+    one that returns no reason."""
+    a = _city(conn, "Alpha", mapillary=100, mapillary_streets=100)
+    _frees_in(conn, 30, POOL)
+    stops = []
+
+    def child(city, provider):
+        stops[0].set()
+        return True if landed else CollectionOutcome(False, "killed", exit_code=-15)
+
+    night = _night(
+        monkeypatch,
+        conn,
+        sim,
+        _cfg(tmp_path, wait=120, walks=True),
+        caplog,
+        outcome=child,
+        on_wait=stops.append,
+    )
+    assert _pairs(night.ran) == [(a, "mapillary")]
+    assert conn.execute("SELECT SUM(consecutive_failures) FROM schedule_state").fetchone()[0] == 0
+    assert f"stopped early ({sched._STOP_REASON_SIGTERM})" in night.done
+    assert "ended by the stop signal" in night.done
+
+
+@pytest.mark.parametrize("how", ["busy", "argv"])
+def test_a_skip_inside_the_pass_is_reported(conn, monkeypatch, tmp_path, sim, caplog, how):
+    """Mutation: scratch `busy_hosts` or `rejected_argv`."""
+    a = _city(conn, "Alpha", mapillary=100)
+    _frees_in(conn, 30, POOL)
+    code = HOST_BUSY_EXIT_CODES[HOST_MAPILLARY_TILES] if how == "busy" else ARGV_REJECTED_EXIT_CODE
+    night = _night(
+        monkeypatch,
+        conn,
+        sim,
+        _cfg(tmp_path, wait=120),
+        caplog,
+        outcome=lambda c, p: CollectionOutcome(False, "no", exit_code=code),
+    )
+    assert _pairs(night.ran) == [(a, "mapillary")]
+    assert ("busy" if how == "busy" else "REJECTED") in night.done
+    assert night.rc != 0 and len(night.alerts) == 1
+
+
+def test_a_stop_in_the_passes_own_retry_is_the_nights_reason(
+    conn, monkeypatch, tmp_path, sim, caplog
+):
+    """The pass strands Alpha's walk, and SIGTERM arrives while its retry waits
+    for Overpass's next re-check. Mutation: drop that retry's stop reason."""
+    _city(conn, "Beta", gsv=100, gsv_streets=100)
+    a = _city(conn, "Alpha", gsv=90, mapillary=90, mapillary_streets=90)
+    _frees_in(conn, 30, POOL)
+    monkeypatch.setitem(sched.HOST_RECHECKS, HOST_OVERPASS, lambda: False)
+
+    def recheck_wait(stop, _seconds):
+        if f"{a} [mapillary_streets]: STRANDED" in caplog.text:
+            stop.set()
+        return stop.is_set()
+
+    monkeypatch.setattr(sched, "_wait_out_recheck_cooldown", recheck_wait)
+    cfg = _cfg(tmp_path, wait=120, walks=True)
+    cfg.providers["gsv_streets"] = sched.ProviderConfig(daily_request_budget=10_000_000)
+    night = _night(monkeypatch, conn, sim, cfg, caplog, outcome=_overpass_refuses)
+    assert "ended by done" in night.done
+    assert f"stopped early ({sched._STOP_REASON_SIGTERM})" in night.done
+
+
+def test_nothing_deferred_leaves_no_clause(conn, monkeypatch, tmp_path, sim, caplog):
+    """Mutation: report "0 of 0", which the night report would read as a 0."""
+    a = _city(conn, "Alpha", mapillary=100)
+    night = _night(monkeypatch, conn, sim, _cfg(tmp_path, wait=120), caplog)
+    assert _pairs(night.ran) == [(a, "mapillary")]
+    assert _clause(night.done) is None
+
+
+def test_the_cap_and_the_deadline_can_both_end_it(conn, monkeypatch, tmp_path, sim, caplog):
+    """300 s are left, under the 600 s no crawl can use, and the one slot is
+    taken: uncounted Alpha is out of slots and counted Beta out of time.
+    Mutation: test the deadline at 0; return the deadline without the cap."""
+    _city(conn, "Alpha", mapillary=100)
+    b = _city(conn, "Beta", gsv=90, mapillary=90)
+    _frees_in(conn, 12 * 60 - 1, POOL)
+    cfg = _cfg(
+        tmp_path,
+        wait=120,
+        schedule="max_cities_per_day = 1\nopt_in_cities_per_day = 1\nrefresh_slots = 0\n",
+    )
+    night = _night(monkeypatch, conn, sim, cfg, caplog, gsv_s=12 * 3600 - 300)
+    assert _pairs(night.ran) == [(b, "gsv")]
+    assert "ended by the batch deadline" in night.done
+    assert "stopped early (city cap reached (1); batch deadline reached (12 h) during" in night.done
+
+
+@pytest.mark.parametrize(
+    "first, second, merged",
+    [
+        (None, None, None),
+        ("cap", None, "cap"),
+        (None, "stop", "stop"),
+        ("cap", "stop", "cap; stop"),
+        ("cap; stop", "stop", "cap; stop"),
+        ("cap; batch deadline reached (12 h)", "batch deadline reached (12 h) in x", None),
+    ],
+)
+def test_two_stop_reasons_merge(first, second, merged):
+    """Mutation: compare for equality, or look for the deadline at the start only."""
+    merged = first if merged is None else merged
+    assert sched._merge_stop_reasons(first, second) == merged
+
+
+# ── what the wait is priced from ─────────────────────────────────────────
+
+
+def test_the_need_is_capped_at_the_pool(conn, monkeypatch, tmp_path, sim, caplog):
+    """Three crawls price at 1,656; the pool can never free more than 1,200, whose
+    launch takes 600 + 2,250 + 1 s. Room lands on the last instant that leaves.
+    Mutation: size the launch from the 1,656."""
+    for i in range(3):
+        _city(conn, f"City {i}", size=40_000, mapillary=100 - i)
+    last = 12 * 3600 - 2851
+    _spend(conn, NOW - _DAY + timedelta(seconds=last - 1), POOL)
+    night = _night(monkeypatch, conn, sim, _cfg(tmp_path, wait=1440), caplog)
+    assert night.waits == [float(last)]
+
+
+def test_the_need_is_at_least_a_launch_floor(conn, monkeypatch, tmp_path, sim, caplog):
+    """A 2-tile city needs the 5 a launch does, so the release of 2 is slept
+    through. Mutation: need only the 2, which wakes for a room nothing launches in."""
+    a = _city(conn, "Alpha", size=1000, mapillary=100)
+    assert sched.estimate_requests(db.resolve_city(conn, a), "mapillary") == 2
+    _frees_in(conn, 20, 2)
+    _frees_in(conn, 40, POOL - 2)
+    night = _night(monkeypatch, conn, sim, _cfg(tmp_path, wait=120), caplog)
+    assert night.waits == [2401.0]
+    assert _pairs(night.ran) == [(a, "mapillary")]
+
+
+def test_an_overshot_pool_is_paid_back_before_the_need(conn, monkeypatch, tmp_path, sim, caplog):
+    """1,240 are in the window of 1,200 (the cap is soft), so 49 at 20 min leave
+    9, not 49. Mutation: start the count from 0 instead of the room on hand."""
+    _city(conn, "Alpha", mapillary=100)
+    _frees_in(conn, 20, 49)
+    _frees_in(conn, 60, POOL + 40 - 49)
+    night = _night(monkeypatch, conn, sim, _cfg(tmp_path, wait=120), caplog)
+    assert night.waits == [3601.0]
+
+
+def test_a_resumed_price_is_rounded_up(conn, monkeypatch, tmp_path, sim, caplog):
+    """12 of 550 tiles left of an estimate of 552 is 12.04 requests: 13.
+    Mutation: round down, and wake one release early."""
+    cid = _city(conn, "Alpha", size=40_000, mapillary=100)
+    created = (NOW - timedelta(days=2)).isoformat()
+    _checkpoint(db.resolve_city(conn, cid), "mapillary", done=538, total=550, created_at=created)
+    _frees_in(conn, 20, 12)
+    _frees_in(conn, 40, POOL - 12)
+    night = _night(monkeypatch, conn, sim, _cfg(tmp_path, wait=120), caplog)
+    assert night.waits == [2401.0]
+
+
+def test_the_slower_channel_sizes_the_launch(conn, monkeypatch, tmp_path, sim, caplog):
+    """The pair needs 49; at the walk's 20 a minute that is 600 + 184 + 1 s, at
+    the grid's 40 it is 92 s fewer. Room lands between the two.
+    Mutation: size the launch from the faster channel."""
+    _city(conn, "Alpha", mapillary=100, mapillary_streets=100)
+    _frees_in(conn, (12 * 3600 - 740) / 60, POOL)
+    cfg = _cfg(tmp_path, wait=1440, walks=True, walk_rate=20)
+    night = _night(monkeypatch, conn, sim, cfg, caplog)
+    assert night.waits == []
+
+
+def test_the_clause_rounds_the_wait(conn, monkeypatch, tmp_path, sim, caplog):
+    """30 min 43 s reads as 31. Mutation: cut the seconds off."""
+    _city(conn, "Alpha", mapillary=100)
+    _frees_in(conn, 30.7, POOL)
+    night = _night(monkeypatch, conn, sim, _cfg(tmp_path, wait=120), caplog)
+    assert "waited 31 min" in night.done
 
 
 # ── five nights on the ledger of 2026-12-03 ──────────────────────────────
