@@ -82,12 +82,16 @@ The cause is not known.
 ## Decision
 
 The walk pull-in (#496) re-pairs a not-due census walk with its grid run on the grid's night, at 0 requests, when the grid's census was promoted; the other direction is not built (`docs/scheduler.md`, "Walk pull-in").
-On 2026-12-22, 62 Mapillary, 44 KartaView and 22 Panoramax un-paired walks sat on their gsv walk date: these are the ones a pull could move off it.
+On 2026-12-22, 62 Mapillary, 44 KartaView and 22 Panoramax un-paired walks sat on their gsv walk date: these are the most a pull could move off it.
 They are pulled all the same (decided 2026-12-21).
 
 ## Caveats
 
 - **A gap is not a duplicate.** A city whose two clocks sit 1–6 days apart probably re-pairs on its next cycle through the 7-day cache window, so it is not priced; a gap of 7 days or more probably pays twice, but a deferral can still land both on one night.
+- **Many un-paired cities already share one census, and re-pairing them saves no request.** 74 of Mapillary's 321, 21 of KartaView's 46 and 117 of Panoramax's 118 have a latest grid run and latest walk with the same `census_fetched_at`: one paid and the other reused it within the cache window.
+  In 105 of them (98 Panoramax, 7 Mapillary) the walk paid, and the pull-in leaves those un-paired for as long as the grid keeps reusing the walk's census (`docs/scheduler.md`, "Walk pull-in").
+  Three of the KartaView ones sit exactly 7 days apart, so they are in its priced 27 although their last cycle paid once.
+  These figures come from a one-off query on the same catalog copy; the JSON does not hold them.
 - **The price is the last census paid, not the next one.** A city's imagery, grid and pacing can change by its next cycle.
 - **The price undercounts a city that never paid**: one whose every grid run reused its walk's census has no paid run and is counted under "No paid run", not priced.
 - **Per cycle, not per night.** A duplicate is paid once per cycle per city, when the later clock falls due.

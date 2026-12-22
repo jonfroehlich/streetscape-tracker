@@ -173,7 +173,9 @@ def _cfg(data_dir, channels=("gsv", "mapillary", "mapillary_streets"), **overrid
     )
 
 
-def _write_marker(city, provider, *, fetched_by=None, failed=(), variant=None):
+def _write_marker(
+    city, provider, *, fetched_by=None, failed=(), variant=None, started_at=None, completed_at=None
+):
     path = census_cache_path_for(provider, city.city_id, frozen_bbox(city))
     os.makedirs(path, exist_ok=True)
     marker = census_cache_marker(
@@ -182,10 +184,12 @@ def _write_marker(city, provider, *, fetched_by=None, failed=(), variant=None):
         # A walk's own crawl carries its network type, as the promoter writes it.
         fetched_variant=variant
         or ("drive" if sched.is_street_channel(fetched_by or provider) else None),
-        crawl_started_at=clock.utc_now_iso(),
+        crawl_started_at=started_at if started_at is not None else clock.utc_now_iso(),
         api_requests_total=5,
         failed=list(failed),
     )
+    if completed_at is not None:
+        marker["completed_at"] = completed_at
     with open(os.path.join(path, CENSUS_CACHE_MARKER), "w", encoding="utf-8") as fh:
         json.dump(marker, fh)
 
@@ -481,8 +485,11 @@ def test_nothing_is_pulled_when(conn, monkeypatch, data_dir, caplog, case, token
         # inherits them as a cross-channel reuser. Kills skipping on any marker
         # with failed work, which would stop every such city's re-pair.
         pytest.param(None, None, [[2620, 5850]], id="grid-entry-with-holes"),
-        # The walk's own entry, clean: the child reuses it as-is. Kills
-        # skipping on any own entry.
+        # The walk's own entry, clean, and NEWER than its last success: a walk
+        # whose census was promoted and whose tail then died. The child reuses
+        # it as-is, and the city gains a walk it does not have. Kills skipping
+        # on any own entry. An own entry the walk already succeeded from is
+        # test_the_pull_needs_a_census_newer_than_the_walk's first case.
         pytest.param("mapillary_streets", "drive", [], id="own-entry-clean"),
         # The same CHANNEL's entry under another network type, with holes: not
         # this crawl (same_crawl compares channel AND variant), so it is reused
@@ -503,6 +510,129 @@ def test_a_marker_that_is_not_the_walks_own_holes_still_pulls(
 
     assert _order(ran) == ["gsv", "mapillary", "mapillary_streets"]
     assert "1 walk(s) re-paired" in _done_line(caplog)
+
+
+NOT_NEWER = "census not newer than the walk"
+
+
+@pytest.mark.parametrize(
+    "walk_at, started_at, fetched_by, pulls",
+    [
+        # S1: the walk ran yesterday and PAID, and tonight's grid reuses that
+        # entry. Its success is recorded after the crawl began, so a pull would
+        # publish a second walk of the identical census.
+        ("2026-09-30T10:00:00+00:00", "2026-09-30T09:00:00+00:00", "mapillary_streets", False),
+        # S3: the walk completed a census of its own INSIDE the grid's ten-night
+        # crawl, so the two walks' windows would overlap.
+        ("2026-09-28T09:00:00+00:00", "2026-09-21T09:00:00+00:00", "mapillary", False),
+        # One UTC date, the walk done BEFORE the crawl began: no overlap. Kills
+        # comparing calendar dates.
+        ("2026-09-30T01:00:00+00:00", "2026-09-30T09:00:00+00:00", "mapillary", True),
+        # The same two instants spelled at another offset: as strings the
+        # started_at sorts first. Kills comparing the text.
+        ("2026-09-30T01:00:00+00:00", "2026-09-29T23:00:00-10:00", "mapillary", True),
+        # The normal case behind a crawl of many nights: weeks between them.
+        ("2026-08-22T00:00:00+00:00", "2026-09-19T09:00:00+00:00", "mapillary", True),
+        # Equal instants decline.
+        ("2026-09-30T09:00:00+00:00", "2026-09-30T09:00:00+00:00", "mapillary", False),
+        # A naive stamp reads as UTC, on either side.
+        ("2026-09-30T09:00:00", "2026-09-30T09:00:01+00:00", "mapillary", True),
+        ("2026-09-30T09:00:01+00:00", "2026-09-30T09:00:00", "mapillary", False),
+        # A damaged or foreign marker fails closed: a decline costs nothing.
+        ("2026-08-22T00:00:00+00:00", "not a stamp", "mapillary", False),
+        ("2026-08-22T00:00:00+00:00", 17, "mapillary", False),
+    ],
+    ids=[
+        "own-census-already-walked",
+        "walk-inside-the-crawls-window",
+        "same-day-walk-before-crawl",
+        "another-offset",
+        "weeks-ago-multi-night-crawl",
+        "equal",
+        "naive-walk",
+        "naive-crawl",
+        "unreadable",
+        "not-a-string",
+    ],
+)
+def test_the_pull_needs_a_census_newer_than_the_walk(
+    conn, monkeypatch, data_dir, caplog, walk_at, started_at, fetched_by, pulls
+):
+    """Review after merging main, S1 and S3: the pull is worth a walk only when
+    the census BEGAN after the walk last succeeded. Otherwise it re-walks a
+    census the walk already published, or publishes a window overlapping its
+    previous run's. Compared as instants, failing closed. The grid runs
+    in full and reuses or lands the entry either way."""
+    caplog.set_level("INFO")
+    cid = _pair_city(conn, data_dir)
+    _set_state(conn, cid, "mapillary_streets", last_success_at=walk_at)
+    before = _pair_state(conn, cid, "mapillary_streets")
+
+    def during(city, provider):
+        if provider == "mapillary":
+            _write_marker(
+                city,
+                "mapillary",
+                fetched_by=fetched_by,
+                started_at=started_at,
+                completed_at=NOW.isoformat(),
+            )
+
+    ran = _install(monkeypatch, conn, stamp=False, during=during)
+
+    assert _night(monkeypatch, conn, _cfg(data_dir)) == 0
+
+    done = _done_line(caplog)
+    if pulls:
+        assert _order(ran) == ["gsv", "mapillary", "mapillary_streets"]
+        assert "1 walk(s) re-paired" in done and "not taken" not in done
+        return
+    assert _order(ran) == ["gsv", "mapillary"]
+    assert f"1 re-pair(s) not taken ({NOT_NEWER} 1)" in done
+    assert _pair_state(conn, cid, "mapillary_streets") == before
+    assert _early_rows(conn) == []
+
+
+def test_a_failed_grid_pulls_nothing(conn, monkeypatch, data_dir, caplog):
+    """S2 of the same review: only a grid SUCCESS pulls. The grid runs and FAILS
+    beside a usable entry two days old, newer than the walk, so every other
+    check would pass. Kills calling `_pull_in_candidate` from the completion
+    pass's failure branch."""
+    caplog.set_level("INFO")
+    cid = _pair_city(conn, data_dir)
+    _write_marker(
+        db.resolve_city(conn, cid), "mapillary", started_at=_stamp(2), completed_at=_stamp(2)
+    )
+    ran = _install(
+        monkeypatch, conn, stamp=False, outcome=lambda city, provider: provider != "mapillary"
+    )
+
+    _night(monkeypatch, conn, _cfg(data_dir))
+
+    assert _order(ran) == ["gsv", "mapillary"]
+    assert _state(conn, cid, "mapillary")["consecutive_failures"] == 1
+    assert "re-pair" not in _done_line(caplog)
+
+
+def test_the_pulled_walks_marker_is_probed_once(conn, monkeypatch, data_dir):
+    """N2 of the same review: the marker the launch checks judged is the one the
+    price reads. A second probe could answer differently and price a census the
+    checks never saw. Kills dropping `cached=True` from the estimate."""
+    _pair_city(conn, data_dir)
+    probes = []
+    real = sched.channel_census_cache_marker
+
+    def spy(city, channel, **kw):
+        probes.append(channel)
+        return real(city, channel, **kw)
+
+    monkeypatch.setattr(sched, "channel_census_cache_marker", spy)
+    ran = _install(monkeypatch, conn)
+
+    _night(monkeypatch, conn, _cfg(data_dir))
+
+    assert _order(ran) == ["gsv", "mapillary", "mapillary_streets"]
+    assert probes.count("mapillary_streets") == 1
 
 
 def test_a_walk_that_succeeded_yesterday_is_pulled(conn, monkeypatch, data_dir, caplog):

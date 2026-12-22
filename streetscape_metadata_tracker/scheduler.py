@@ -12154,6 +12154,7 @@ PULL_IN_MISSED_FAILING = "failing"
 PULL_IN_MISSED_NOT_FROZEN = "network not frozen"
 PULL_IN_MISSED_NOT_CACHED = "census not cached"
 PULL_IN_MISSED_OWN_HOLES = "own census has holes"
+PULL_IN_MISSED_NOT_NEWER = "census not newer than the walk"
 PULL_IN_MISSED_DEADLINE = "deadline"
 PULL_IN_MISSED_UNUSABLE = "census unusable at launch"
 PULL_IN_MISSED_STOPPED = "stopped"
@@ -12233,6 +12234,37 @@ def _utc_date_of(stamp: str) -> date:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return parsed.astimezone(UTC).date()
+
+
+def _census_newer_than_walk(marker: dict, last_success_at: str) -> bool:
+    """Did the cached crawl BEGIN after the walk last succeeded? (issue #496)
+
+    The pull-in's guard (PROVISIONAL: taken on review of PR #499). Without it a
+    grid that reuses the walk's OWN census a day later would pull the walk over
+    that same census again, and a walk that finished a census inside a grid
+    crawl of many nights (#508) would get a second run overlapping its first.
+
+    Compared as instants, never calendar dates: a walk done at 01:00 UTC and a
+    crawl begun at 09:00 the same day do not overlap. A naive stamp reads as
+    UTC, equality is not newer, and an unreadable stamp is not newer either --
+    a decline asks nothing of anyone, unlike a hold, so it may fail closed.
+
+    Example::
+
+        _census_newer_than_walk(
+            {"crawl_started_at": "2026-09-30T09:00:00+00:00"}, "2026-09-30T01:00:00+00:00"
+        )  # True
+    """
+    try:
+        started, succeeded = (
+            parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+            for parsed in map(
+                datetime.fromisoformat, (marker.get("crawl_started_at"), last_success_at)
+            )
+        )
+    except (TypeError, ValueError):
+        return False
+    return started > succeeded
 
 
 def _pull_in_static(
@@ -12473,8 +12505,9 @@ def _run_city_channels(
     succeeds, ``_pull_in_candidate`` may pull its not-due walk into this city's
     night. The walk is inserted into ``pending`` at its canonical rank (right
     after the grid at one lane) and takes every normal launch gate unchanged,
-    host affinity included, plus three of its own where its estimate is read:
-    a cache marker must be on hand, not this walk's own entry with holes, and
+    host affinity included, plus four of its own where its estimate is read:
+    a cache marker must be on hand, not this walk's own entry with holes, its
+    crawl begun after the walk last succeeded (`_census_newer_than_walk`), and
     more than ``_MIN_PACED_LAUNCH_S`` must be left before the deadline. It is
     launched with ``require_cached_census``. ``providers`` keeps its meaning
     -- the city's DUE channels -- for ``providers[0]``'s whole-city rule and
@@ -12806,7 +12839,7 @@ def _run_city_channels(
                         budget = cfg.providers[provider].daily_request_budget
                         if provider in pulled:
                             # A PULLED walk (issue #496): it launches only if it
-                            # is free, so its three checks sit where everyone
+                            # is free, so its four checks sit where everyone
                             # else's price is read. The marker is probed ONCE
                             # and its answer handed to the estimate.
                             marker = channel_census_cache_marker(
@@ -12828,6 +12861,11 @@ def _run_city_channels(
                                 # or under required mode a stray checkpoint and
                                 # an exit 91. Left to the walk's own night.
                                 pulled_reason = PULL_IN_MISSED_OWN_HOLES
+                            elif not _census_newer_than_walk(marker, pulled[provider]):
+                                # The walk already published this census, or one
+                                # from inside this crawl's window: a second walk
+                                # would repeat or overlap its previous run.
+                                pulled_reason = PULL_IN_MISSED_NOT_NEWER
                             elif (
                                 batch_deadline is not None
                                 and batch_deadline - time.monotonic() <= _MIN_PACED_LAUNCH_S

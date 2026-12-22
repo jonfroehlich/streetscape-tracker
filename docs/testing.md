@@ -812,6 +812,13 @@ Added when main's crawl holds (#508) were merged in:
 - `test_a_pull_moves_the_stall_count_only_as_a_launch_does` — a declined pull and an exit 91 leave the count at 2, a success and a pause that committed a unit zero it, a pause that committed nothing makes 3 and holds; killed by counting a stall on 91 and by exempting pulled walks from the pause branch.
 - `test_required_mode_reconciles_the_walks_own_checkpoint` (`tests/test_census_cache.py`) — through each provider's real fetch, behind a twelve-day grid census: a partial from inside the window is discarded and the reuse carries the crawl's START, one started after completion is kept and refused with nothing asked; killed by comparing against the crawl's start, by dropping `refuse_uncached`, and by carrying `completed_at`.
 
+Added after the review that followed the merge (each mutation named was run and went red):
+
+- `test_the_pull_needs_a_census_newer_than_the_walk` — declined: the walk's own census already walked, a walk inside the crawl's window, equal instants, a naive crawl stamp earlier than the walk, and an unreadable or non-string stamp; pulled: a walk done earlier the same UTC day, the same at another offset, weeks before a twelve-night crawl, and a naive walk stamp.
+  Killed by dropping the check, by `>=`, by comparing calendar dates or raw text, by comparing `completed_at`, and by failing open.
+- `test_a_failed_grid_pulls_nothing` — a grid that RAN and failed beside a usable newer entry; killed by calling `_pull_in_candidate` from the completion pass's failure branch, which every earlier test let live.
+- `test_the_pulled_walks_marker_is_probed_once` — killed by dropping `cached=True` from the pulled walk's estimate.
+
 ## The failure quarantine, made visible (issues #421 and #424)
 
 `tests/test_failure_quarantine.py` drives one real `cmd_run_due` per night with a fake `_run_one_city`, gsv + mapillary enabled, and `failure_threshold = 99`, so a plain failed collection sends nothing and any email a test sees came from a condition that alerts on its own.
