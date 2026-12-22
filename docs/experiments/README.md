@@ -232,6 +232,12 @@ Four things generalize.
 **(4) Read the resolution off the id, not the docs**: every z6 hexagon was H3 resolution 7 (~5.2 km²), not the resolution 6 (~36 km²) phase 1 recorded; whether the layer changed is unknown, because phase 1 kept no id.
 The Mapillary half is web research plus a Graph probe that stopped at request 2 on a payload-size 500 (`limit=2000`), so 42 of 44 planned probes were never sent; its one answer was a single-creator sweep.
 
+### `pool-carryover.md`
+
+Issue #497 — what offering the night's pool-deferred Mapillary launches once more would recover, replayed over 23 production nights from the scheduler log and `host_usage`, with no provider request.
+A pass with no wait recovers 0–1.14% of the pool, one wait of at most 120 minutes 10.14%, and 240 minutes no more; 14 of the 23 nights gain nothing at any wait.
+Generalizes: **a per-night replay of a shared rolling budget over-credits a change that runs every night**, because what it recovers tonight occupies tomorrow's window; the deterministic seven-night schedule beside it ties.
+
 ### `publish-duration.md`
 
 Issues #218/#230 — how long the nightly publish actually takes, so `scheduler.PUBLISH_TIMEOUT_S` is sized rather than guessed;

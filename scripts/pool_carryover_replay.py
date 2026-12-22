@@ -12,6 +12,11 @@ refused unless it is exactly this code's schema version -- the 2026-10-18
 outage was a script that migrated prod's catalog) and the scheduler's rotating
 log under ``[paths].log_dir``. It never lists ``data/``.
 
+``--from-json RAW [RAW ...] --metrics OUT`` instead reads reports this script
+wrote with ``--json`` and writes the compact JSON committed beside
+``docs/experiments/pool-carryover.md``: no catalog, no log, no config. The raw
+reports carry one row per deferred launch (megabytes) and stay uncommitted.
+
 Exit status: 0, or 1 when any night was LEFT OUT for a failed check (the
 table and the ``--json`` are written first, naming each such night and why),
 or 2 when the catalog is refused.
@@ -1162,10 +1167,120 @@ def render(report: dict) -> str:
     return "\n".join(out)
 
 
+def _spread(values: list[float]) -> dict:
+    """n, min, quartiles and max, or just ``{"n": 0}``: what a writeup quotes."""
+    if not values:
+        return {"n": 0}
+    if len(values) == 1:
+        p25 = p50 = p75 = values[0]
+    else:
+        p25, p50, p75 = statistics.quantiles(values, n=4, method="inclusive")
+    return {
+        "n": len(values),
+        "min": round(min(values), 2),
+        "p25": round(p25, 2),
+        "median": round(p50, 2),
+        "p75": round(p75, 2),
+        "max": round(max(values), 2),
+    }
+
+
+def derive_metrics(raws: list[tuple[str, dict]], *, ledger_date: str) -> dict:
+    """The committed, compact form of one or more ``--json`` reports (issue #497).
+
+    ``raws`` is ``[(file name, report)]``. Per report: its own summary and one
+    row per night, plus the spread over the active nights of what a pass serves,
+    and over the nights it serves anything of how long it waits and the presence
+    it adds, at both bounds. ``ledger_date``'s ``host_usage`` rows are kept to
+    the second: they seed ``tests/test_late_pool_pass.py``.
+
+    The spreads cover the population ``_summary`` totals: no night left out,
+    latched, held without a deferral, or ended on the city cap.
+    """
+    reads, ledger = [], None
+    for name, report in raws:
+        summary = report["summary"]
+        apart = {
+            *summary["nights_left_out"],
+            *summary["nights_latched"],
+            *summary["nights_held"],
+            *summary["nights_ended_on_cap_dates"],
+        }
+        rows, spreads = [], {}
+        for n in report["nights"]:
+            rows.append(
+                {
+                    "date": n["date"],
+                    "totalled": n["date"] not in apart,
+                    "pool_deferrals": len(n["pool_deferrals"]),
+                    "loop_end_upper_bound_at": n["loop_end"]["upper_bound_at"],
+                    "by_wait": {
+                        wait: {
+                            side: {
+                                k: bound[k] for k in ("served", "waited_min", "extra_presence_min")
+                            }
+                            for side, bound in sides.items()
+                        }
+                        for wait, sides in (n["replay"] or {}).items()
+                    },
+                }
+            )
+            if n["date"] == ledger_date:
+                spent = [r for r in n["ledger_rows"] if r[0][:10] == ledger_date]
+                ledger = [[at[11:19], requests] for at, requests, _channel in spent]
+        for wait in map(str, report["waits_min"]):
+            spreads[wait] = {}
+            for side in ("at_lower_bound", "at_upper_bound"):
+                nights = [r["by_wait"][wait][side] for r in rows if r["totalled"] and r["by_wait"]]
+                gained = [b for b in nights if b["served"]]
+                spreads[wait][side] = {
+                    "served_per_active_night": _spread([b["served"] for b in nights]),
+                    "served_per_night_that_gains": _spread([b["served"] for b in gained]),
+                    "waited_min_per_night_that_gains": _spread(
+                        [b["waited_min"] or 0.0 for b in gained]
+                    ),
+                    "extra_presence_min_per_night_that_gains": _spread(
+                        [b["extra_presence_min"] for b in gained]
+                    ),
+                }
+        reads.append(
+            {
+                "source": name,
+                **{
+                    k: report[k]
+                    for k in (
+                        "generated_at",
+                        "since",
+                        "until",
+                        "log_tz",
+                        "host",
+                        "waits_min",
+                        "launch_floor",
+                        "pace_per_min",
+                        "max_batch_hours",
+                        "bounds_note",
+                        "independence_note",
+                        "cap_note",
+                    )
+                },
+                "summary": summary,
+                "spreads": spreads,
+                "nights": rows,
+            }
+        )
+    if ledger is None:
+        raise ValueError(f"no night of {ledger_date} in {[name for name, _ in raws]}")
+    return {
+        "generated_by": "scripts/pool_carryover_replay.py --from-json ... --metrics ...",
+        "ledger": {"date": ledger_date, "rows_utc_time_and_requests": ledger},
+        "reads": reads,
+    }
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.strip().split("\n\n")[0])
     parser.add_argument(
-        "--config", required=True, help="scheduler TOML (prod: scheduler.makelab1.toml)"
+        "--config", help="scheduler TOML (prod: scheduler.makelab1.toml); needed to replay"
     )
     parser.add_argument(
         "--since", type=date.fromisoformat, help="first UTC night (default: 14 d back)"
@@ -1180,7 +1295,29 @@ def main(argv=None) -> int:
     parser.add_argument("--json", metavar="OUT", help="also write the report as JSON")
     parser.add_argument("--db-path", help="override [paths].db_path")
     parser.add_argument("--log-dir", help="override [paths].log_dir")
+    parser.add_argument(
+        "--from-json", nargs="+", metavar="RAW", help="derive --metrics from --json reports"
+    )
+    parser.add_argument("--metrics", metavar="OUT", help="with --from-json: the compact JSON")
+    parser.add_argument(
+        "--ledger-date",
+        default="2026-12-03",
+        help="with --from-json: the night whose ledger rows are kept (default: %(default)s)",
+    )
     args = parser.parse_args(argv)
+    if bool(args.from_json) != bool(args.metrics):
+        parser.error("--from-json and --metrics go together")
+    if bool(args.from_json) == bool(args.config):
+        parser.error("give --config to replay, or --from-json to derive the metrics")
+    if args.from_json:
+        raws = []
+        for path in args.from_json:
+            with open(path, encoding="utf-8") as fh:
+                raws.append((os.path.basename(path), json.load(fh)))
+        with open(args.metrics, "w", encoding="utf-8") as fh:
+            json.dump(derive_metrics(raws, ledger_date=args.ledger_date), fh, indent=1)
+            fh.write("\n")
+        return 0
 
     from streetscape_metadata_tracker.scheduler import load_scheduler_config
 

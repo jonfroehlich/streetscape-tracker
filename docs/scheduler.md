@@ -643,6 +643,40 @@ Pre-#444 code refuses a v22 catalog, so a rollback needs `PRAGMA user_version = 
 The migration backfills nothing: refusals before the deploy are in the logs only, so the first cooldown a v22 night can see counts from a refusal recorded after it.
 If the host is mid-block at deploy time, hold its channels by hand (as for a lost refusal record, above) until `refusal_cooldown_h` after the newest refusal in the logs — not with `probe-host`, which would send a request into the live block.
 
+## The late pool pass (issue #497, added 2026-12-22)
+
+`[hosts.mapillary_tiles].late_pass_max_wait_minutes` turns it on; **unset (the default, and production) no pass runs and nothing waits.**
+
+The due loop asks each city once, and a launch the rolling-24h pool cannot fund is deferred.
+Last night's spend keeps leaving the window behind that ask, so the night can end with room nobody used.
+With the key set, the night is: due loop → #380 retry → **pool pass** → one more stranded-walk retry, for the walks the pass itself stranded → fill.
+
+- **What it offers.** Each city the pool deferred, in slate order, its channels in ONE `_run_city_channels` call: the pool-deferred ones plus any walk that stood down behind its grid's checkpoint.
+  A walk behind a grid HELD by #508 has no pool deferral beside it, so it is never offered.
+- **Every launch gate is the loop's own**, because the call is: the pool, daily budgets, the launch floor, pace, holds, the breaker, and the night's one `WalkPullIns`.
+  The rolling-24h ceiling is not raised.
+- **One wait, at most.** A sweep ends at the first city the pool defers again.
+  Then `_pool_release_at` picks the first instant the freed room covers what the remaining offers price at (at most the pool), or the last release before the bound.
+  The bound is the smaller of the key and the batch deadline less the time a launch of that need takes, so it never wakes for a crawl with no clock left.
+  A second sweep follows, and never a second wait.
+- **It never asks a host that refuses.** A latched or held tile CDN ends it at once.
+- **The city cap holds.** A city first launched here takes a slot by the loop's own rule; an uncounted city is skipped once the cap is reached.
+- **`stop_reason` is set only for the stop signal, the deadline and the city cap.**
+  "No room", "done", "host latched" and "host held" go in the `Done:` clause and nowhere else: `cmd_run_due` runs the fill only when `stop_reason` is None, so returning one would switch the fill off on every night the pass runs.
+- **It can start the fill later by up to the wait**, accepted as the cost.
+- **It runs on every `run-due`, filtered and `--limit` runs included**, so with the key set a hand run whose launches the pool defers can idle for up to the bound.
+
+The `Done:` line's `N deferred for the rolling-24h budget of <host>` stays the FIRST ask's count.
+The pass adds its own clause, only when it had something to offer:
+`; late pool pass on <host>: N of M deferred launch(es) re-launched (+K sibling walk(s)), R request(s), waited W min, ended by <reason>`.
+`scripts/mapillary_night_report.py` reads it into `pool_relaunched`, `pool_late_requests`, `pool_wait_min` and `pool_pass_ended`, `n/a` (never 0) on a night without one.
+The presence clause shows only the first-to-last span, so `waited W min` is the only record of the gap inside it.
+
+**One case it does not cover:** a walk the loop skipped because Overpass was latched (not because the pool deferred it) is not offered with its grid.
+If the pass lands the grid, that walk stays due and reads the cached census for 0 requests the next night, one date late.
+
+Accepted on the tile CDN only, beside its `rolling_24h_request_budget`, in (0, 1440]; 0 is refused, because a pass that never waits recovers almost nothing (`docs/experiments/pool-carryover.md`).
+
 ## The KartaView night allowance (issue #464, added 2026-11-14)
 
 **`[hosts.kartaview].max_night_minutes` is the minutes of KartaView launches one `run-due` charges before it holds FRESH KartaView crawls**, both channels together, resumes included (#477).

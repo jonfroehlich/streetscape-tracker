@@ -1120,8 +1120,18 @@ LEDGER_12_03 = (
     ("17:53:26", 4),
     ("17:54:39", 31),
 )
+METRICS = os.path.join(_PROJECT_ROOT, "docs", "experiments", "pool-carryover_metrics.json")
 GSV_CITIES = 6
 GSV_S = 58 * 60
+
+
+def test_the_test_ledger_is_the_committed_one():
+    """Mutation: any row edited here."""
+    with open(METRICS, encoding="utf-8") as fh:
+        ledger = json.load(fh)["ledger"]
+    assert ledger["date"] == "2026-12-03"
+    assert tuple(map(tuple, ledger["rows_utc_time_and_requests"])) == LEDGER_12_03
+    assert sum(n for _at, n in LEDGER_12_03) == POOL
 
 
 def _five_nights(monkeypatch, conn, tmp_path, sim, caplog, *, wait, nights, rest):

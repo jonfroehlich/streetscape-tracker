@@ -192,7 +192,12 @@ It has the night report's posture (read-only catalog refused at any other schema
 ```bash
 python scripts/pool_carryover_replay.py --config config/scheduler.makelab1.toml --since 2026-12-01
 # add --json logs/pool_carryover_<date>.json to keep the record (logs/, never data/)
+python scripts/pool_carryover_replay.py --from-json RAW [RAW ...] --metrics OUT  # anywhere: the compact, committed form
 ```
+
+The read of 2026-12-21 is written up in [`docs/experiments/pool-carryover.md`](experiments/pool-carryover.md).
+**Once the pass is on, a night whose re-asks were deferred again fails the deferral-count check and is left out**: each re-ask logs another deferral line, and the `Done:` line counts only the first ask.
+Read such a night from the pass's own `Done:` clause instead.
 
 - **Run it while the nights are still on record.**
   `host_usage` is pruned at 30 days, so a night can be replayed only until its `ledger_pruned_from` date (the week of 12-01 by about 2026-12-31), and the scheduler log keeps 30 rotated files.
