@@ -38,6 +38,7 @@ from streetscape_metadata_tracker.download_common import (
     ARGV_REJECTED_EXIT_CODE,
     HOST_BUSY_EXIT_CODES,
     HOST_EXIT_CODES,
+    HOST_KARTAVIEW,
     HOST_LABELS,
     HOST_MAPILLARY_TILES,
     HOST_OVERPASS,
@@ -926,12 +927,13 @@ def test_only_the_due_phase_records_what_the_pass_offers(conn, tmp_path, sim, fi
     cfg = _cfg(tmp_path, wait=120, walks=True)
     breaker = sched.HostBreaker()
     breaker.add(HOST_OVERPASS)
+    breaker.add(HOST_KARTAVIEW)  # a grid it skips is no walk, and is not recorded
     sched._run_city_channels(
         cfg,
         conn,
         db.resolve_city(conn, cid),
         TODAY,
-        ["mapillary", "mapillary_streets"],
+        ["mapillary", "mapillary_streets", "kartaview"],
         blocked_hosts=breaker,
         busy_hosts=Counter(),
         deferred_channels=Counter(),
