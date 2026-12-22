@@ -30,7 +30,7 @@ from .naming import sanitize_city_query_str
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 
 # The v16 per-host ledger (issue #385). One constant, spliced into _SCHEMA
 # below AND executed by _migrate_v15_to_v16, which runs before _SCHEMA and needs
@@ -191,6 +191,19 @@ CREATE TABLE IF NOT EXISTS api_usage (
 -- so it is NOT a second exception of the `member` kind. Cleared by a recorded
 -- success and by reset_consecutive_failures (the two writers that zero the
 -- counter), never by a failure or a membership change.
+--
+-- `stalled_pauses` and `crawl_hold` (v23, issue #508) replace the retired
+-- 7-day checkpoint age wall. `stalled_pauses` counts consecutive exit-83
+-- pauses that committed no new unit (a root cell, a tile, or a recovered
+-- failed cell); it has no NULL state, and only a launched pause moves it --
+-- a night the pair was not launched changes nothing. `crawl_hold` is NULL
+-- when the pair is not held -- an event that has not happened, like
+-- last_success_at, so it is NOT a second exception of the `member` kind --
+-- and otherwise the reason: 'stalled' (three such pauses) or 'superseded'
+-- (the checkpoint's first commit predates last_success_at). A held pair is
+-- never due and is reported beside the quarantined ones; its checkpoint is
+-- kept. Both are cleared by a recorded success and by
+-- reset_consecutive_failures, and a hold never writes consecutive_failures.
 CREATE TABLE IF NOT EXISTS schedule_state (
     city_id              TEXT NOT NULL REFERENCES cities(city_id),
     provider             TEXT NOT NULL DEFAULT 'gsv',
@@ -201,6 +214,8 @@ CREATE TABLE IF NOT EXISTS schedule_state (
     last_error           TEXT,
     member               INTEGER,
     quarantine_alerted_at TEXT,
+    stalled_pauses       INTEGER NOT NULL DEFAULT 0,
+    crawl_hold           TEXT,
     PRIMARY KEY (city_id, provider)
 );
 
@@ -963,6 +978,11 @@ def init_schema(conn: sqlite3.Connection) -> None:
     # branch stamped v22 for a different reason.
     if user_version == 21:
         user_version = 22
+    # v22 -> v23 (issue #508): schedule_state.stalled_pauses and crawl_hold.
+    # Like the v20 and v21 steps, also run unconditionally below.
+    if user_version == 22:
+        _migrate_add_crawl_hold_columns(conn)
+        user_version = 23
     conn.executescript(_SCHEMA)
     # The GSV query-radius pair (issue #367) is ALSO added on every connect, not
     # only on its rung: while in flight it and PR #388 both stamped v16, so a
@@ -970,11 +990,12 @@ def init_schema(conn: sqlite3.Connection) -> None:
     # these columns, and a rung-gated step would then never fire. It is idempotent
     # per column, so on a current catalog it is one PRAGMA table_info and nothing else.
     # After executescript(_SCHEMA), so a fresh catalog (built current) is a no-op.
-    # The v20 grid-point count and the v21 quarantine alert stamp follow the same
-    # rule, for the same reason.
+    # The v20 grid-point count, the v21 quarantine alert stamp and the v23
+    # crawl-hold pair follow the same rule, for the same reason.
     _migrate_add_query_radius_columns(conn)
     _migrate_add_total_grid_points_column(conn)
     _migrate_add_quarantine_alerted_at_column(conn)
+    _migrate_add_crawl_hold_columns(conn)
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 
@@ -1300,6 +1321,26 @@ def _add_missing_columns(
     except BaseException:
         conn.rollback()
         raise
+
+
+def _migrate_add_crawl_hold_columns(conn: sqlite3.Connection) -> None:
+    """Add schedule_state.stalled_pauses and crawl_hold (v23, issue #508).
+
+    Named by content and idempotent, for the same reason as
+    _migrate_add_quarantine_alerted_at_column: init_schema calls it from the
+    v22 -> v23 rung AND on every connect, race-safely (_add_missing_columns).
+
+    ``stalled_pauses`` takes ``NOT NULL DEFAULT 0``, which SQLite's ADD COLUMN
+    allows and fills on every existing row: a pair that has never paused has
+    paused zero times, so there is no "not measured" state to preserve.
+    ``crawl_hold`` has no default: NULL is "not held", and no existing pair is.
+    """
+    _add_missing_columns(
+        conn,
+        "schedule_state",
+        {"stalled_pauses": "INTEGER NOT NULL DEFAULT 0", "crawl_hold": "TEXT"},
+        "the crawl-hold pair (issue #508)",
+    )
 
 
 def _migrate_add_total_grid_points_column(conn: sqlite3.Connection) -> None:
@@ -2675,8 +2716,9 @@ def record_fill_attempt(conn: sqlite3.Connection, city_id: str, run_date: date) 
 def prune_fill_attempts(conn: sqlite3.Connection, before: date) -> int:
     """Delete fill attempts dated before ``before``; return the count (issue #404).
 
-    An attempt only matters while a checkpoint it could have left is alive, so
-    the fill prunes everything older than CHECKPOINT_MAX_AGE_S as it starts.
+    An attempt only matters while the channel it left a checkpoint on is not
+    yet due (past that the due path resumes it), so the fill prunes everything
+    older than ``cycle_days - grace_days`` days as it starts (issue #508).
     """
     cur = conn.execute("DELETE FROM fill_attempts WHERE run_date < ?", (before.isoformat(),))
     conn.commit()
@@ -2745,8 +2787,8 @@ def get_fill_candidates(
     finishes the city's other channels the same night). One channel short of
     the floor skips the city whole.
 
-    No consecutive failure since its last success: on a DEFAULT channel that
-    skips the city, so the fill adds at most one failure per channel between
+    No consecutive failure since its last success, and no crawl hold (#508):
+    on a DEFAULT channel either skips the city, so the fill adds at most one failure per channel between
     successes and can never quarantine it. On an OPT-IN channel it drops only
     that channel from the run -- a failing KartaView must not freeze the city
     out of the fill for good -- and the scheduler reports it as a blocked
@@ -2766,7 +2808,7 @@ def get_fill_candidates(
     marks = ",".join("?" for _ in channels)
     for row in conn.execute(
         f"""SELECT city_id, provider, member, last_success_at, consecutive_failures,
-                   julianday(?) - julianday(last_success_at) AS age_days
+                   crawl_hold, julianday(?) - julianday(last_success_at) AS age_days
             FROM schedule_state WHERE provider IN ({marks})""",
         (today.isoformat(), *channels),
     ):
@@ -2792,7 +2834,9 @@ def get_fill_candidates(
                 partial = True
                 continue  # already collected tonight: on tonight's date
             days.add(last[:10] if last else None)
-            if row is not None and row["consecutive_failures"] > 0:
+            # A HELD crawl (issue #508) is treated exactly as a failing one: it
+            # is not to be launched until an operator releases it.
+            if row is not None and (row["consecutive_failures"] > 0 or row["crawl_hold"]):
                 if default_membership[channel]:
                     ok = False
                     break
@@ -2885,7 +2929,8 @@ def get_due_cities_with_last_success(
     THE query lives here and :func:`get_due_cities` delegates, rather than the
     other way round or a second SELECT beside it. The dueness clause is four
     gates that have to agree — ``cities.enabled``, ``COALESCE(s.member, ?)``,
-    the failure quarantine and the staleness threshold — and
+    the failure quarantine (with its sibling, the #508 crawl hold) and the
+    staleness threshold — and
     :func:`count_channel_members`' docstring already records why a second copy
     of the membership half is the wrong shape: the copy that was forgotten
     fails open.
@@ -2919,6 +2964,7 @@ def get_due_cities_with_last_success(
            WHERE c.enabled = 1
              AND COALESCE(s.member, ?) = 1
              AND COALESCE(s.consecutive_failures, 0) < ?
+             AND s.crawl_hold IS NULL
              AND (s.last_success_at IS NULL
                   OR julianday(?) - julianday(s.last_success_at) >= ?)
            ORDER BY s.last_success_at ASC NULLS FIRST, c.city_id ASC""",
@@ -3006,7 +3052,8 @@ def record_attempt(
                ON CONFLICT(city_id, provider) DO UPDATE SET
                  last_attempt_at = ?, last_success_at = ?,
                  consecutive_failures = 0, last_error = NULL,
-                 quarantine_alerted_at = NULL""",
+                 quarantine_alerted_at = NULL,
+                 stalled_pauses = 0, crawl_hold = NULL""",
             (city_id, provider, now, now, now, now),
         )
     else:
@@ -3030,10 +3077,15 @@ def record_attempt(
 # One predicate for "this pair is quarantined", shared by get_quarantined and
 # claim_quarantine_alerts so the standing count and the alert cannot drift.
 # Binds (channel, default membership as 0/1, max_consecutive_failures).
+#
+# A HELD crawl (issue #508) is reported through the same predicate: it is
+# skipped by dueness just as a quarantined pair is, is emailed once through the
+# same claim, and is released by the same `reset-failures`. Callers render it
+# from `crawl_hold`, never as a failure count, since its counter is untouched.
 _QUARANTINED_WHERE = """s.provider = ?
                      AND c.enabled = 1
                      AND COALESCE(s.member, ?) = 1
-                     AND s.consecutive_failures >= ?"""
+                     AND (s.consecutive_failures >= ? OR s.crawl_hold IS NOT NULL)"""
 
 
 def get_quarantined(
@@ -3068,8 +3120,9 @@ def get_quarantined(
     a silent default.
 
     Returns rows with ``city_id``, ``provider``, ``consecutive_failures``,
-    ``last_error``, ``last_attempt_at`` and ``quarantine_alerted_at`` (issue
-    #424), ordered by channel then city so a report built from them is stable
+    ``last_error``, ``last_attempt_at``, ``quarantine_alerted_at`` (issue
+    #424), ``crawl_hold`` and ``stalled_pauses`` (issue #508; a held pair is
+    returned whatever its counter), ordered by channel then city so a report built from them is stable
     night to night.
     """
     out: list[sqlite3.Row] = []
@@ -3077,7 +3130,8 @@ def get_quarantined(
         out.extend(
             conn.execute(
                 f"""SELECT s.city_id, s.provider, s.consecutive_failures, s.last_error,
-                          s.last_attempt_at, s.quarantine_alerted_at
+                          s.last_attempt_at, s.quarantine_alerted_at, s.crawl_hold,
+                          s.stalled_pauses
                    FROM schedule_state s
                    JOIN cities c ON c.city_id = s.city_id
                    WHERE {_QUARANTINED_WHERE}
@@ -3139,8 +3193,11 @@ def claim_quarantine_alerts(
     only this claim's stamps.
 
     Returns the claimed rows (``city_id``, ``provider``,
-    ``consecutive_failures``, ``last_error``, ``last_attempt_at``), ordered by
-    channel then city.
+    ``consecutive_failures``, ``last_error``, ``last_attempt_at``,
+    ``crawl_hold``, ``stalled_pauses``), ordered by channel then city. A held
+    crawl (issue #508) is claimed exactly as a quarantined pair is; its stamp
+    is NULLed by :func:`hold_crawl` when the hold is placed, so a stamp left
+    by an earlier failure streak cannot silence it.
     """
     now = utc_now_iso()
     claimed: list[sqlite3.Row] = []
@@ -3153,7 +3210,7 @@ def claim_quarantine_alerts(
         for channel in channels:
             candidates = conn.execute(
                 f"""SELECT s.city_id, s.provider, s.consecutive_failures, s.last_error,
-                           s.last_attempt_at
+                           s.last_attempt_at, s.crawl_hold, s.stalled_pauses
                     FROM schedule_state s
                     JOIN cities c ON c.city_id = s.city_id
                     WHERE {_QUARANTINED_WHERE}
@@ -3166,7 +3223,7 @@ def claim_quarantine_alerts(
                     """UPDATE schedule_state SET quarantine_alerted_at = ?
                        WHERE city_id = ? AND provider = ?
                          AND quarantine_alerted_at IS NULL
-                         AND consecutive_failures >= ?""",
+                         AND (consecutive_failures >= ? OR crawl_hold IS NOT NULL)""",
                     (now, row["city_id"], row["provider"], max_consecutive_failures),
                 )
                 if cur.rowcount == 1:
@@ -3200,17 +3257,29 @@ def reset_consecutive_failures(conn: sqlite3.Connection, city_id: str, provider:
     failure keeps it: it is the only record of why the pair was quarantined,
     and the next attempt overwrites it either way.
 
-    Returns 0, writing nothing, when there is no row or no failure to clear --
-    the caller decides whether that is an error.
+    It also RELEASES a crawl hold (issue #508): ``crawl_hold`` goes to NULL and
+    ``stalled_pauses`` to 0, so a stalled pair resumes its checkpoint on its
+    next launch with the first ceiling again. A superseded pair is held again
+    at that launch unless its checkpoint was deleted first; the command's
+    preview says so.
+
+    Returns the failure count it held. Writes nothing when there is no row, or
+    nothing to clear -- no failure, no hold and no stall count -- and the caller
+    decides whether that is an error (it reads the row itself to tell a held
+    pair with zero failures from that case).
     """
     row = conn.execute(
-        "SELECT consecutive_failures FROM schedule_state WHERE city_id = ? AND provider = ?",
+        "SELECT consecutive_failures, crawl_hold, stalled_pauses FROM schedule_state "
+        "WHERE city_id = ? AND provider = ?",
         (city_id, provider),
     ).fetchone()
-    if row is None or not row["consecutive_failures"]:
+    if row is None or not (
+        row["consecutive_failures"] or row["crawl_hold"] or row["stalled_pauses"]
+    ):
         return 0
     conn.execute(
-        """UPDATE schedule_state SET consecutive_failures = 0, quarantine_alerted_at = NULL
+        """UPDATE schedule_state SET consecutive_failures = 0, quarantine_alerted_at = NULL,
+                  crawl_hold = NULL, stalled_pauses = 0
            WHERE city_id = ? AND provider = ?""",
         (city_id, provider),
     )
@@ -3229,6 +3298,94 @@ def get_schedule_state(conn: sqlite3.Connection, city_id: str, provider: str) ->
         "SELECT * FROM schedule_state WHERE city_id = ? AND provider = ?",
         (city_id, provider),
     ).fetchone()
+
+
+# ── Crawl holds (issue #508) ────────────────────────────────────────────────
+#
+# What replaced the 7-day checkpoint age wall. Both holds count LAUNCHES or
+# compare instants, never elapsed days, because a due crawl can sit unlaunched
+# for a week through no fault of its own (tile-CDN pool deferrals, rest
+# nights, cooldowns, the city cap). Only the scheduler writes these: it alone
+# knows a child's exit family.
+
+CRAWL_HOLD_STALLED = "stalled"
+CRAWL_HOLD_SUPERSEDED = "superseded"
+CRAWL_HOLD_REASONS = (CRAWL_HOLD_STALLED, CRAWL_HOLD_SUPERSEDED)
+
+
+def _ensure_schedule_row(conn: sqlite3.Connection, city_id: str, provider: str) -> None:
+    """A schedule_state row for the pair, so a hold or a count has somewhere to land.
+
+    ``day_of_cycle`` 0, as :func:`record_attempt`'s insert writes; the nightly
+    ``assign_schedule`` recomputes it.
+    """
+    conn.execute(
+        """INSERT INTO schedule_state (city_id, provider, day_of_cycle) VALUES (?, ?, 0)
+           ON CONFLICT(city_id, provider) DO NOTHING""",
+        (city_id, provider),
+    )
+
+
+def get_crawl_state(conn: sqlite3.Connection, city_id: str, provider: str) -> sqlite3.Row | None:
+    """The pair's ``stalled_pauses``, ``crawl_hold`` and ``last_success_at``, or None."""
+    return conn.execute(
+        """SELECT stalled_pauses, crawl_hold, last_success_at FROM schedule_state
+           WHERE city_id = ? AND provider = ?""",
+        (city_id, provider),
+    ).fetchone()
+
+
+def record_stalled_pause(conn: sqlite3.Connection, city_id: str, provider: str) -> int:
+    """Count one exit-83 pause that committed no new unit; return the new count.
+
+    Never touches ``consecutive_failures``: a pause is amnestied, and #421's
+    invariant is that no amnestied exit family can trip the quarantine.
+    """
+    _ensure_schedule_row(conn, city_id, provider)
+    conn.execute(
+        """UPDATE schedule_state SET stalled_pauses = stalled_pauses + 1
+           WHERE city_id = ? AND provider = ?""",
+        (city_id, provider),
+    )
+    conn.commit()
+    row = get_crawl_state(conn, city_id, provider)
+    return int(row["stalled_pauses"])
+
+
+def clear_stalled_pauses(conn: sqlite3.Connection, city_id: str, provider: str) -> None:
+    """Zero the pair's stall count: a launch committed a unit (issue #508)."""
+    conn.execute(
+        """UPDATE schedule_state SET stalled_pauses = 0
+           WHERE city_id = ? AND provider = ? AND stalled_pauses != 0""",
+        (city_id, provider),
+    )
+    conn.commit()
+
+
+def hold_crawl(
+    conn: sqlite3.Connection, city_id: str, provider: str, *, reason: str, error: str
+) -> bool:
+    """Hold one pair's crawl, keeping its checkpoint; True iff this call placed it.
+
+    ONE compare-and-set: ``crawl_hold`` is written only where it is NULL, and
+    the same statement NULLs ``quarantine_alerted_at``, so the hold is emailed
+    once by the next :func:`claim_quarantine_alerts` even when an old failure
+    streak's stamp survived (a stamp is cleared only by a success or a reset,
+    and a pair can be held without either having happened since). Two
+    overlapping runs cannot both re-arm it: the loser matches nothing.
+    ``consecutive_failures`` is never written.
+    """
+    if reason not in CRAWL_HOLD_REASONS:
+        raise ValueError(f"unknown crawl hold reason {reason!r}")
+    _ensure_schedule_row(conn, city_id, provider)
+    cur = conn.execute(
+        """UPDATE schedule_state
+           SET crawl_hold = ?, last_error = ?, quarantine_alerted_at = NULL
+           WHERE city_id = ? AND provider = ? AND crawl_hold IS NULL""",
+        (reason, error, city_id, provider),
+    )
+    conn.commit()
+    return cur.rowcount == 1
 
 
 def get_channel_membership(conn: sqlite3.Connection, city_id: str, provider: str) -> int | None:

@@ -1911,7 +1911,7 @@ def test_a_v15_catalog_takes_both_rungs_backfill_and_columns(tmp_path, frozen_ut
     raw.close()
 
     conn = db.connect(db_path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
     cols = {r[1] for r in conn.execute("PRAGMA table_info(runs)").fetchall()}
     assert set(db._QUERY_RADIUS_RUN_COLUMNS) <= cols
     assert _host_rows(conn) == [("2026-09-28T06:00:00+00:00", "mapillary_tiles", "mapillary", 194)]
@@ -1974,7 +1974,7 @@ def test_migrate_v19_to_v20_adds_total_grid_points_as_null(tmp_path):
     count that overstates the grid -- and every stored stat survives. Killed by
     an ADD COLUMN with a DEFAULT, or a backfill from total_points."""
     conn = db.connect(_pre_total_grid_points_catalog(tmp_path))
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
     cols = {r[1] for r in conn.execute("PRAGMA table_info(runs)").fetchall()}
     assert "total_grid_points" in cols
     run = db.get_latest_run(conn, "bend--or", provider="mapillary")
@@ -2026,7 +2026,7 @@ def test_migrate_v20_to_v21_adds_quarantine_alerted_at_as_null(tmp_path):
     survives. Killed by an ADD COLUMN with a DEFAULT, or a backfill -- either
     would silence the one email a pre-#423 quarantine never got."""
     conn = db.connect(_pre_quarantine_alerted_catalog(tmp_path))
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
     cols = {r[1] for r in conn.execute("PRAGMA table_info(schedule_state)").fetchall()}
     assert "quarantine_alerted_at" in cols
     row = conn.execute(
@@ -2232,7 +2232,7 @@ def test_migrate_v15_to_v16_backfills_two_utc_dates_of_metered_channels(tmp_path
     raw.close()
 
     conn = db.connect(db_path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
     assert _host_rows(conn) == [
         ("2026-09-27T23:59:59+00:00", "kartaview", "kartaview", 16),
         ("2026-09-27T23:59:59+00:00", "mapillary_tiles", "mapillary", 1198),
@@ -2528,7 +2528,7 @@ def test_a_v21_catalog_gains_host_refusals_and_keeps_its_rows(tmp_path):
     conn.close()
 
     conn = db.connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
     cols = [r[1] for r in conn.execute("PRAGMA table_info(host_refusals)").fetchall()]
     assert cols == [
         "id",

@@ -1109,12 +1109,12 @@ def test_makelab1_production_config_is_wired():
     ]
     for channel in ("kartaview", "kartaview_streets"):
         assert cfg.providers[channel].enabled, f"{channel} resumed 2026-11-09"
-        # The resume was priced against this window (37 requests a launch, six
-        # launches before the checkpoint wall, so 222): prod sets no
-        # max_city_minutes, so a drift in the code default or the rate would
-        # silently move the figures the resume record quotes.
-        window = _sched._ceiling_window(channel, cfg.providers[channel])
-        assert (window.per_night, window.nights, window.total) == (37, 6, 222)
+        # The first-launch bar (37 requests a launch over one 83-night cadence,
+        # so 3,071; six launches and 222 before #508 retired the checkpoint
+        # wall): prod sets no max_city_minutes, so a drift in the code default,
+        # the rate or the cycle would silently move the figures the record quotes.
+        window = _sched._ceiling_window(cfg, channel, cfg.providers[channel])
+        assert (window.per_night, window.nights, window.total) == (37, 83, 3071)
     for channel in ("mapillary", "mapillary_streets"):
         pc = cfg.providers[channel]
         assert pc.enabled, f"{channel} resumed under #292"
@@ -1254,7 +1254,7 @@ def test_makelab1_production_config_is_wired():
     # reservations are now SET at 10 rather than derived, since a quarter would
     # move with every step. Pinning the resolved numbers is still the point.
     #
-    # 2026-10-27 (#444): the opt-in reservation 10 -> 20, config only. The
+    # #455, merged 2026-10-28 (#444): the opt-in reservation 10 -> 20, config only. The
     # Mapillary-due work had migrated into kind 2 of the hoist (due on
     # mapillary, not on gsv) and drained at three or four slots a night; see
     # test_a_mapillary_only_due_city_gets_at_least_six_hoist_slots_at_prods_reservation
@@ -1267,7 +1267,7 @@ def test_makelab1_production_config_is_wired():
     assert cfg.refresh_slots == 10
     assert cfg.effective_refresh_slots(cfg.max_cities_per_day) == 10
     # The SUM is the number to read: 30 reserved slots lead the night (20 before
-    # 2026-10-27), and the rest is the plain stalest-first queue until the
+    # #455, merged 2026-10-28), and the rest is the plain stalest-first queue until the
     # deadline stops it. Raising either share without this failing would be
     # raising it blind.
     assert (
@@ -4653,9 +4653,9 @@ def test_a_live_checkpoint_takes_a_reserved_slot_first(conn, monkeypatch):
     filling the reservation in union order sorts it ALPHABETICALLY among every
     never-run enrolled city, which during a widening is the whole enrolled set.
     At a reservation of 1 and a late-sorting name it is not reached for as many
-    nights as there are cities ahead of it, far past CHECKPOINT_MAX_AGE_S — its
-    checkpoint is discarded, `_SWEEP_SKIP_AGE_WALL` records a real
-    consecutive_failure, and the partial sweep is re-paid every cycle.
+    nights as there are cities ahead of it — until #508 far past the 7-day
+    checkpoint wall, so its checkpoint was discarded and the partial sweep
+    re-paid every cycle; since then its run's observation window only grows.
 
     That is the "five nights must be CONSECUTIVE" property docs/scheduler.md
     rests the whole amnesty design on, so the reservation prefers a live
@@ -5732,8 +5732,7 @@ def test_enroll_all_execute_takes_the_cheapest_limit_and_skips_existing_members(
 
     Two properties in one case because they are the same claim from both ends.
     Cheapest-first is what keeps a tranche inside one night: a city that
-    completes its sweep in a night never writes a checkpoint, so it never meets
-    CHECKPOINT_MAX_AGE_S. And already-correct cities are excluded rather than
+    completes its sweep in a night never writes a checkpoint. And already-correct cities are excluded rather than
     re-written, so `--limit 2` means two NEW members — otherwise a tranche could
     silently be a no-op an operator cannot see.
     """
@@ -9237,26 +9236,25 @@ def test_a_mapillary_walk_defers_behind_its_grid_siblings_in_flight_crawl(
     assert "mapillary has an in-flight checkpoint" in plan.message
 
 
-def test_an_aged_checkpoint_does_not_refuse_a_crawl_that_will_spend_nothing(
+def test_a_superseded_checkpoint_does_not_hold_a_crawl_that_will_spend_nothing(
     conn, tmp_path, monkeypatch
 ):
-    """The age wall is the one skip that RECORDS A FAILURE, so it is the one
-    that must not fire on a free reuse.
+    """The hold arm (issue #508, in the retired age wall's place) must not fire
+    on a free reuse, the guard the age wall needed too.
 
-    Three things have to be true at once, and #318 made all three ordinary. The
-    census is in the shared cache, so `est` is 0 and the projection with it. The
-    ledger is OVER its budget, because a capped crawl lets the tiles already in
-    flight finish their retries -- so `remaining` is negative rather than 0.
-    And the channel's own checkpoint is near the wall. `projected > request_cap`
-    is then `0 > -200`: true, and the city takes a consecutive_failure for
-    declining to spend anything. Five of those quarantine it for a 90-day cycle,
-    and nothing about the night looks wrong.
+    A checkpoint whose first commit predates the pair's last success is held
+    as superseded -- but with the census in the shared cache `est` is 0, and
+    the child's `reconcile_cache_hit` supersedes the older checkpoint itself,
+    for no requests. Holding it would cost an operator reset for nothing. The
+    remainder is negative, as after a capped crawl's in-flight retries.
+    Mutation: drop `est > 0` from the hold arm (the est=0 plan is HELD).
     """
-    from streetscape_metadata_tracker.scheduler import _SWEEP_SKIP_AGE_WALL, _sweep_launch_plan
+    from streetscape_metadata_tracker.scheduler import _SWEEP_SKIP_HELD, _sweep_launch_plan
 
     city = _checkpointed_city(
         conn, tmp_path, monkeypatch, roots_done=3, root_count=800, days_old=6.5, channel="mapillary"
     )
+    db.record_attempt(conn, city.city_id, success=True, provider="mapillary")
     plan = _sweep_launch_plan(
         _sweep_cfg(),
         city,
@@ -9267,11 +9265,10 @@ def test_an_aged_checkpoint_does_not_refuse_a_crawl_that_will_spend_nothing(
         remaining_s=None,
         city_channels=["mapillary"],
     )
-    assert plan.skip != _SWEEP_SKIP_AGE_WALL, "a crawl priced at 0 cannot throw a night away"
+    assert plan.skip != _SWEEP_SKIP_HELD, "a crawl priced at 0 holds nothing"
 
-    # ...and the arm still fires for the crawl it was written for: same aged
-    # checkpoint, same negative remainder, a census that must actually be paid.
-    refused = _sweep_launch_plan(
+    # ...and the arm still fires for a crawl that must actually be paid.
+    held = _sweep_launch_plan(
         _sweep_cfg(),
         city,
         "mapillary",
@@ -9281,7 +9278,8 @@ def test_an_aged_checkpoint_does_not_refuse_a_crawl_that_will_spend_nothing(
         remaining_s=None,
         city_channels=["mapillary"],
     )
-    assert refused.skip == _SWEEP_SKIP_AGE_WALL
+    assert held.skip == _SWEEP_SKIP_HELD
+    assert held.hold_reason == db.CRAWL_HOLD_SUPERSEDED
 
 
 def test_an_unknown_channel_is_a_keyerror_not_a_default():
@@ -9745,7 +9743,7 @@ def _write_sweep_checkpoint(city, channel, *, roots_done, root_count, days_old, 
     """Put a sweep checkpoint on disk for (city, channel), aged `days_old` days.
 
     The age is written into `created_at`, the FIRST commit, because that is what
-    CHECKPOINT_MAX_AGE_S is enforced against (#272) — a resume moves
+    the superseded hold and the long-crawl notice read (#272, #508) — a resume moves
     `updated_at` and would otherwise look perpetually fresh. The caller must
     already have pointed STREETSCAPE_CHECKPOINT_DIR at a tmp_path.
 
@@ -10108,48 +10106,47 @@ def test_the_pause_log_names_how_far_the_sweep_actually_got(conn, tmp_path, monk
     assert "3/8 root cells" in sched._sweep_progress_note(progress)
 
 
-def test_a_checkpoint_running_out_of_days_is_warned_about_at_warning_LEVEL(
-    conn, tmp_path, monkeypatch, caplog
-):
-    """The pathology the age wall creates, which no individual night looks like.
+def test_a_long_crawl_is_warned_about_at_warning_LEVEL(conn, tmp_path, monkeypatch, caplog):
+    """A paused crawl whose first commit is over 45 days old is named at
+    WARNING with its progress (issue #508 D11) -- a notice, never a hold.
 
-    CHECKPOINT_MAX_AGE_S is measured from the FIRST commit, so a city that
-    cannot finish inside it has its checkpoint discarded mid-crawl and
-    re-sweeps from scratch — forever, and silently, because every night in
-    between reads as ordinary progress.
-
-    The notice used to be the substring "WARNING:" inside a record logged at
-    INFO, which is invisible to every severity filter, every handler that splits
-    by level, and every operator grepping for warnings — on the one line saying
-    a sweep is about to have its whole spend thrown away. So this asserts the
-    RECORD's level, not its text: the old shape emitted no warning record at all
-    and put the word inside the progress note, which is what the second
-    assertion refuses.
+    It asserts the RECORD's level, not just its text: a notice once lived as
+    the substring "WARNING:" inside an INFO record, invisible to every severity
+    filter, which the second assertion still refuses.
+    Mutation: compare against a 7-day literal, or log at INFO.
     """
     from streetscape_metadata_tracker import scheduler as sched
 
-    city = _checkpointed_city(conn, tmp_path, monkeypatch, roots_done=3, root_count=800, days_old=6)
+    city = _checkpointed_city(
+        conn, tmp_path, monkeypatch, roots_done=3, root_count=800, days_old=46
+    )
 
     progress = sched._sweep_checkpoint_progress(_sweep_cfg(), city, "kartaview")
     with caplog.at_level(logging.INFO, logger="streetscape_scheduler"):
-        sched._warn_if_checkpoint_near_the_age_wall(city.city_id, "kartaview", progress)
+        sched._warn_if_crawl_is_long(city.city_id, "kartaview", progress)
 
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(warnings) == 1, "the age wall has to reach a severity filter, not just the text"
-    assert "not finishing at this nightly budget" in warnings[0].getMessage()
+    assert len(warnings) == 1
+    assert "a long crawl" in warnings[0].getMessage()
+    assert "3/800 root cells" in warnings[0].getMessage()
     assert "WARNING" not in sched._sweep_progress_note(progress)
 
 
-def test_a_fresh_checkpoint_is_not_warned_about(conn, tmp_path, monkeypatch, caplog):
-    """The complement: a warning every night is a warning nobody reads. Sits
-    beside the case above so a margin widened to "always" fails something."""
+@pytest.mark.parametrize("days_old", [1, 8, 44])
+def test_a_crawl_under_the_long_crawl_mark_is_not_warned_about(
+    conn, tmp_path, monkeypatch, caplog, days_old
+):
+    """The complement: a warning every night is a warning nobody reads, and 8
+    days -- past the retired 7-day wall -- is an ordinary crawl now."""
     from streetscape_metadata_tracker import scheduler as sched
 
-    city = _checkpointed_city(conn, tmp_path, monkeypatch, roots_done=3, root_count=800, days_old=1)
+    city = _checkpointed_city(
+        conn, tmp_path, monkeypatch, roots_done=3, root_count=800, days_old=days_old
+    )
 
     progress = sched._sweep_checkpoint_progress(_sweep_cfg(), city, "kartaview")
     with caplog.at_level(logging.INFO, logger="streetscape_scheduler"):
-        sched._warn_if_checkpoint_near_the_age_wall(city.city_id, "kartaview", progress)
+        sched._warn_if_crawl_is_long(city.city_id, "kartaview", progress)
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
@@ -10174,15 +10171,12 @@ def test_an_unreadable_checkpoint_never_breaks_the_amnesty(conn, tmp_path, monke
     assert sched._sweep_checkpoint_progress(_sweep_cfg(), city, "gsv") is None
 
 
-# ── The age wall, ACTED on rather than annotated (issues #273, #274) ─────────
+# ── A long crawl resumes; nothing is refused for age (issue #508) ────────────
 #
-# A checkpoint older than CHECKPOINT_MAX_AGE_S is discarded by the CHILD, which
-# then re-commits on the same path with a fresh created_at -- so an
-# under-budgeted city re-sweeps from root 0 every seven days, forever, and every
-# individual night reads as ordinary progress. Nothing in the scheduler saw it:
-# a pause records no consecutive_failure, contributes to no `unhealthy`
-# component and sends no email, and the child's discard warning sits at the top
-# of a log whose last 25 lines are the only part ever copied out.
+# Until #508 a checkpoint older than seven days was discarded by the CHILD and
+# refused at the launch with a recorded failure (#273, #274), so an
+# under-budgeted city re-swept from root 0 every week. Now it resumes until it
+# completes, and only the crawl holds (stalled, superseded) can stop it.
 
 
 def _wall_cfg(budget=100):
@@ -10190,8 +10184,7 @@ def _wall_cfg(budget=100):
 
     100 requests against a ~405-request estimate: over the calibration floor
     (34), so the FLOOR arm cannot be what refuses these launches, and under the
-    estimate, so the night genuinely cannot finish the lattice. That gap is what
-    makes the age-wall arm the only thing these cases can be exercising.
+    estimate, so the night genuinely cannot finish the lattice.
     """
     cfg = _sweep_cfg(publish_enabled=False)
     # The per-city ceiling (#452 review) is set out of the way, so the BUDGET
@@ -10202,24 +10195,14 @@ def _wall_cfg(budget=100):
     return cfg
 
 
-@pytest.mark.parametrize("days_old", [6.1, 7.5])
-def test_a_checkpoint_at_the_age_wall_is_refused_and_recorded_as_a_failure(
+@pytest.mark.parametrize("days_old", [6.1, 7.5, 30])
+def test_a_thirty_day_resumer_is_launched_at_one_ceiling(
     conn, tmp_path, monkeypatch, caplog, days_old
 ):
-    """Both nights of the pathology, and the second one is the discard itself.
-
-    At 6.1 days the next resume spends a whole night on a checkpoint that will
-    be thrown away before it can be used; at 7.5 the child has ALREADY passed
-    the wall, so resuming discards the crawl and starts over at root 0 —
-    stamping a fresh created_at, which is what makes the cycle weekly and
-    endless rather than self-limiting.
-
-    The refusal is recorded as a real failure on purpose, and that is the half
-    that reaches an operator: `failures = attempted - succeeded` is what
-    _finish_batch alerts on, and `consecutive_failures` is what quarantines the
-    city after five nights instead of burning ~60k requests a cycle on a sweep
-    that cannot finish. A pause records neither, which is exactly how this ran
-    silently.
+    """Issue #508: a checkpoint at 6.1, 7.5 or 30 days -- the first two the
+    retired wall's refusal and discard -- is resumed, capped at what one
+    launch affords, with no failure recorded and an unhealthy-free night.
+    Mutation: restore any age refusal at launch (no kartaview call, a failure).
     """
     city = _checkpointed_city(
         conn,
@@ -10238,33 +10221,25 @@ def test_a_checkpoint_at_the_age_wall_is_refused_and_recorded_as_a_failure(
     with caplog.at_level(logging.WARNING, logger="streetscape_scheduler"):
         rc = _run_loop_capturing_kwargs(monkeypatch, conn, _wall_cfg(), calls)
 
-    assert not [c for c in calls if c[1] == "kartaview"], (
-        "resuming buys one more night that the child then throws away with the checkpoint"
-    )
-    refusals = [r for r in caplog.records if "refusing to resume" in r.getMessage()]
-    assert len(refusals) == 1
-    assert refusals[0].levelno == logging.WARNING
-    message = refusals[0].getMessage()
-    assert city.city_id in message and "3/800" in message and "days old" in message
-    # The alert path, both halves of it.
+    sweeps = [c for c in calls if c[1] == "kartaview"]
+    assert len(sweeps) == 1, "a checkpoint is resumed at any age"
+    assert sweeps[0][2]["request_cap"] == 100
+    assert not [r for r in caplog.records if "refusing to resume" in r.getMessage()]
     row = conn.execute(
-        "SELECT consecutive_failures FROM schedule_state WHERE city_id = ? AND provider = ?",
+        "SELECT consecutive_failures, crawl_hold FROM schedule_state "
+        "WHERE city_id = ? AND provider = ?",
         (city.city_id, "kartaview"),
     ).fetchone()
-    assert row["consecutive_failures"] == 1, "a skip nothing counts is how this stayed invisible"
-    assert rc != 0, "the night has to end unhealthy, or no email is sent"
+    assert row is None or (row["consecutive_failures"] == 0 and row["crawl_hold"] is None)
+    assert rc == 0
 
 
 def test_a_checkpoint_near_the_wall_that_tonight_CAN_finish_is_still_resumed(
     conn, tmp_path, monkeypatch
 ):
-    """The refusal is "it cannot finish", not "it is old".
-
-    A sweep 799 root cells into 800 needs a fraction of its estimate to land,
-    and refusing it on its last night would throw away the whole crawl the wall
-    is there to protect — the opposite of the point. Same city, same budget and
-    a checkpoint the same age as the case above: only `roots_done` differs, so
-    a guard that reads the age alone fails this.
+    """A sweep 799 root cells into 800 lands on its next launch. Kept from
+    the age-wall era (#274), when it pinned that the refusal read progress
+    and not age; since #508 nothing refuses for age at all.
     """
     city = _checkpointed_city(
         conn,
@@ -10291,9 +10266,9 @@ def test_a_sweep_with_days_to_spare_launches_exactly_as_before(
 ):
     """The two shapes a healthy night has — a young checkpoint, and none at all.
 
-    Both launch capped and resume; neither records a failure. Without this the
-    age-wall arm could be refusing every resumable channel and the tests above
-    would still pass.
+    Both launch capped and resume; neither records a failure. Without this a
+    hold or skip arm could be refusing every resumable channel and the tests
+    above would still pass.
     """
     if checkpointed:
         city = _checkpointed_city(
@@ -10450,84 +10425,145 @@ def test_a_deadline_clamp_under_the_per_city_ceiling_still_stands(conn):
     assert plan.timeout_s == 1800
 
 
-def test_an_age_wall_the_per_city_ceiling_binds_names_that_ceiling(conn, tmp_path, monkeypatch):
-    """When the per-city ceiling is the clock that walls a checkpoint, the
-    refusal names `max_city_minutes` as the lever, not the batch deadline or
-    the derived timeout. Kills: the ceiling arm dropped from the lever chain."""
-    from streetscape_metadata_tracker.scheduler import _SWEEP_SKIP_AGE_WALL, _sweep_launch_plan
+@pytest.mark.parametrize("side_m", [1000, 12_000], ids=["at-the-timeout-floor", "est-over-120"])
+@pytest.mark.parametrize(
+    "stalls,minutes,cap", [(0, 60, 37), (1, 120, 82), (2, 180, 127), (5, 180, 127)]
+)
+def test_a_stalled_pause_raises_the_next_launchs_ceiling_up_to_the_derived_timeout(
+    conn, tmp_path, monkeypatch, stalls, minutes, cap, side_m
+):
+    """Issue #508 D10: each stalled pause raises the next launch's per-city
+    ceiling, x2 then x3 at most, so at 0, 1 and 2 stalls a launch runs 60, 120
+    and 180 minutes and caps 37, 82 and 127 requests at the anonymous 1.5/min.
 
-    city = _checkpointed_city(
-        conn,
-        tmp_path,
-        monkeypatch,
-        roots_done=3,
-        root_count=800,
-        days_old=6.5,
-        name="Metro",
-        width=20_000,
-        height=20_000,
+    Two cities, because the bound must not depend on the derived timeout:
+    the 1 km city sits at the 180-minute `city_timeout_minutes` floor, while
+    the 12 km city's derived timeout is over 240 minutes (its estimate is
+    over ~120 requests). Review 1 found x4 giving the second one 240 minutes
+    and 172 requests on its third launch. (The plan is asked of a pair already
+    at 5, as a race guard would see it, with no checkpoint, so the hold arm
+    cannot answer.) Mutations: no escalation (37 every row); the factor back
+    at 4 or `2**stalls` unbounded (240/172 for the 12 km city)."""
+    from streetscape_metadata_tracker.scheduler import (
+        _sweep_launch_plan,
+        city_timeout_estimate_seconds,
     )
+
+    cid = _register(conn, "Bend", width=side_m, height=side_m, step=20)
+    _enroll_kartaview(conn, cid)
+    monkeypatch.setenv("STREETSCAPE_CHECKPOINT_DIR", str(tmp_path))
+    for _ in range(stalls):
+        db.record_stalled_pause(conn, cid, "kartaview")
+    cfg = _sweep_cfg(publish_enabled=False)
+    assert cfg.city_timeout_minutes == 180
+    city = db.resolve_city(conn, cid)
+    derived = city_timeout_estimate_seconds(cfg, city, "kartaview", conn=conn)
+    if side_m == 12_000:
+        assert derived > 240 * 60  # the x4 ceiling would have bound in full
     plan = _sweep_launch_plan(
-        _sweep_cfg(publish_enabled=False),
+        cfg,
         city,
         "kartaview",
         conn,
-        est=10_000,
+        est=1_000,
         remaining=20_000,
         remaining_s=None,
         city_channels=["kartaview"],
     )
-    assert plan.skip == _SWEEP_SKIP_AGE_WALL
-    # The LEVER, not the clock note: the note names the ceiling too whenever it
-    # binds, so a bare substring match passed with the lever arm deleted.
-    assert "raise [providers.kartaview].max_city_minutes" in plan.message
-    assert "derived timeout" not in plan.message
-    assert "daily_request_budget" not in plan.message
+    assert plan.skip is None
+    assert (plan.timeout_s, plan.request_cap) == (minutes * 60, cap)
 
 
-# ── A fresh crawl the ceiling cannot finish before the age wall (#456 review) ──
+# ── A fresh crawl the ceiling cannot finish in one cadence (#456 review, #508) ──
 
 
-def test_the_ceiling_window_is_the_per_launch_cap_times_the_nights_before_the_wall():
-    """At the KartaView defaults one launch affords 37 and a checkpoint gets six
-    launches before `_SWEEP_SKIP_AGE_WALL` (the wall fires at 7 d − 1 d of
-    margin), so a fresh crawl can spend 222 before it is discarded. A tile
-    census has no ceiling, and pacing switched off makes the figure unknowable.
-    Kills: `nights` read from CHECKPOINT_MAX_AGE_S without the margin (7)."""
+def test_the_ceiling_window_is_one_launch_times_one_cadence():
+    """At the KartaView defaults one launch affords 37, and since #508 a fresh
+    crawl has one collection cadence (`cycle_days - grace_days` = 83 nights)
+    to finish before its pair falls due again: 3,071. Until #508 it was six
+    launches before the 7-day wall, 222. A tile census has no ceiling, and
+    pacing switched off makes the figure unknowable. Mutations: `nights` left
+    at 6; read from `cycle_days` without the grace (90)."""
     from streetscape_metadata_tracker.scheduler import CeilingWindow, _ceiling_window
 
-    window = _ceiling_window("kartaview", None)
-    assert window == CeilingWindow(ceiling_s=3600, per_night=37, nights=6)
-    assert window.total == 222
-    assert _ceiling_window("kartaview_streets", None) == window, "the walk shares the pair's"
-    assert _ceiling_window("mapillary", None) is None
-    assert _ceiling_window("kartaview", ProviderConfig(max_requests_per_minute=0)) is None
+    cfg = SchedulerConfig()
+    assert (cfg.cycle_days, cfg.grace_days) == (90, 7)
+    window = _ceiling_window(cfg, "kartaview", None)
+    assert window == CeilingWindow(ceiling_s=3600, per_night=37, nights=83)
+    assert window.total == 3071
+    assert _ceiling_window(cfg, "kartaview_streets", None) == window, "the walk shares the pair's"
+    assert _ceiling_window(cfg, "mapillary", None) is None
+    assert _ceiling_window(cfg, "kartaview", ProviderConfig(max_requests_per_minute=0)) is None
+    short = SchedulerConfig(cycle_days=30, grace_days=2)
+    assert _ceiling_window(short, "kartaview", None).nights == 28
 
 
-def test_a_fresh_crawl_the_ceiling_cannot_finish_before_the_wall_is_skipped_not_failed(
-    conn, monkeypatch, caplog
-):
-    """THE #456 REVIEW'S MAJOR 2, Jon's decision (2026-10-28). Held to ~37 a
-    launch, a ~405-request sweep would resume on six nights, each taking a
-    reserved opt-in slot, be refused at the age wall with a consecutive_failure,
-    and start over -- ~35 nights of slots per city before #421 quarantined it.
-    It is skipped at the FIRST launch instead: no launch, no failure, the pair
-    stays due, the WARNING names the levers and the Done line counts it apart.
-    Kills: the `_SWEEP_SKIP_UNFINISHABLE` arm removed (the sweep launches
-    capped), and the skip recorded as a failure."""
+@pytest.mark.parametrize("est", [237, 297, 658])
+def test_a_crawl_over_the_old_222_window_is_launched(conn, est):
+    """Issue #508: the cities the retired six-night bar skipped at their first
+    launch (Waterloo, IA at ~237, Niterói at ~297 and Yogyakarta at ~658, all on
+    prod's KartaView queue) launch capped at one ceiling and resume. Mutation:
+    the bar left at 222."""
+    from streetscape_metadata_tracker.scheduler import _sweep_launch_plan
+
+    cid = _register(conn, "Metro", width=20_000, height=20_000, step=20)
+    plan = _sweep_launch_plan(
+        _sweep_cfg(publish_enabled=False),
+        db.resolve_city(conn, cid),
+        "kartaview",
+        conn,
+        est=est,
+        remaining=20_000,
+        remaining_s=None,
+        city_channels=["kartaview"],
+    )
+    assert plan.skip is None
+    assert plan.request_cap == 37
+
+
+def _price_kartaview(monkeypatch, city_id, est):
+    """Price ``city_id``'s KartaView crawl at ``est``; every other channel and city is real.
+
+    Since #508 the first-launch bar is one cadence (3,071 at the defaults),
+    above any frozen grid the 40 km cap admits, so an unfinishable city is
+    priced here rather than drawn.
+    """
     from streetscape_metadata_tracker import scheduler as sched
 
+    real = sched._channel_estimate
+
+    def fake(cfg_, city, provider, conn_=None, **kw):
+        if city.city_id == city_id and provider in ("kartaview", "kartaview_streets"):
+            return est
+        return real(cfg_, city, provider, conn_, **kw)
+
+    monkeypatch.setattr(sched, "_channel_estimate", fake)
+
+
+@pytest.mark.parametrize("est,skipped", [(3_000, False), (3_200, True)])
+def test_the_first_launch_bar_is_one_cadence(conn, monkeypatch, caplog, est, skipped):
+    """THE #456 REVIEW'S MAJOR 2, Jon's decision (2026-10-28), re-based by #508.
+    A fresh crawl the ceiling cannot finish in one collection cadence (3,071
+    at the defaults) would still be paused when its pair fell due again,
+    holding a reserved opt-in slot for a whole cycle. It is skipped at the
+    FIRST launch: no launch, no failure, the pair stays due, the WARNING names
+    the levers and the Done line counts it apart. One just under the bar
+    launches capped. (The 3,200 half is a guard: it passes on the pre-#508
+    six-night bar too.) Kills: the `_SWEEP_SKIP_UNFINISHABLE` arm removed, the
+    skip recorded as a failure, and the bar left at 222 (3,000 skipped)."""
     caplog.set_level(logging.INFO)
     cid = _register(conn, "Metro", width=20_000, height=20_000, step=20)
     _enroll_kartaview(conn, cid)
     cfg = _sweep_cfg(publish_enabled=False)
-    city = db.resolve_city(conn, cid)
-    est = sched._channel_estimate(cfg, city, "kartaview", conn)
-    assert est > sched._ceiling_window("kartaview", cfg.providers["kartaview"]).total
+    _price_kartaview(monkeypatch, cid, est)
 
     calls = []
     _run_loop_capturing_kwargs(monkeypatch, conn, cfg, calls)
 
+    if not skipped:
+        sweeps = [c for c in calls if c[1] == "kartaview"]
+        assert len(sweeps) == 1 and sweeps[0][2]["request_cap"] == 37
+        return
     assert [c for c in calls if c[1] == "kartaview"] == [], "never launched"
     row = conn.execute(
         "SELECT consecutive_failures, last_success_at FROM schedule_state "
@@ -10538,8 +10574,8 @@ def test_a_fresh_crawl_the_ceiling_cannot_finish_before_the_wall_is_skipped_not_
     warning = [r for r in caplog.records if r.levelno == logging.WARNING and cid in r.message]
     assert len(warning) == 1
     text = warning[0].message
-    assert f"~{est:,} estimated requests is more than the ~222" in text
-    assert "37 a launch over 6 nights" in text
+    assert f"~{est:,} estimated requests is more than the ~3,071" in text
+    assert "37 a launch over 83 nights" in text
     assert "raise [providers.kartaview].max_city_minutes" in text
     assert f"`enroll-city {cid} --channel kartaview --remove`" in text
     done = [r.message for r in caplog.records if r.message.startswith("Done: ")][0]
@@ -10548,13 +10584,11 @@ def test_a_fresh_crawl_the_ceiling_cannot_finish_before_the_wall_is_skipped_not_
     assert "failed" not in done.split("skipped as unfinishable")[0].split("runs succeeded")[1]
 
 
-def test_a_crawl_with_a_live_checkpoint_is_never_unfinishable_the_age_wall_judges_it(
-    conn, tmp_path, monkeypatch
-):
+def test_a_crawl_with_a_live_checkpoint_is_never_unfinishable(conn, tmp_path, monkeypatch):
     """A checkpoint is paid-for work: the unfinishable arm needs NO checkpoint,
-    so a crawl that has started is resumed capped (and refused only by the age
-    wall, with the progress it actually made). Kills: `has_checkpoint` ignored
-    in `_fresh_crawl_unfinishable`."""
+    so a crawl that has started is resumed capped however big it is (#508:
+    and however old). Kills: `has_checkpoint` ignored in
+    `_fresh_crawl_unfinishable`."""
     from streetscape_metadata_tracker.scheduler import _sweep_launch_plan
 
     city = _checkpointed_city(
@@ -10627,6 +10661,7 @@ def test_an_unfinishable_city_takes_no_reserved_opt_in_slot(conn, monkeypatch, c
     caplog.set_level(logging.INFO)
     # Two never-run enrolled cities whose gsv clocks are fresh: stranded, kind 1.
     big = _register(conn, "Aaa", width=20_000, height=20_000, step=20)
+    _price_kartaview(monkeypatch, big, 5_000)
     small = _register(conn, "Bbb", width=1000, height=1000, step=20)
     filler = [_register(conn, n, width=1000, height=1000, step=20) for n in ("Ccc", "Ddd")]
     db.assign_schedule(conn, 90, providers=("gsv", "kartaview"))
@@ -10646,11 +10681,12 @@ def test_an_unfinishable_city_takes_no_reserved_opt_in_slot(conn, monkeypatch, c
     assert "1 stranded city left out of the opt-in reservation" in text
     assert f"first {big} [kartaview]" in text
     assert (
-        "(1 of them left out of the reservation as unfinishable under the per-city ceiling)" in text
-    )
+        "(1 of them left out of the reservation as unfinishable under the per-city ceiling "
+        "or waiting on a held grid)"
+    ) in text
 
 
-def test_a_city_with_one_finishable_due_channel_keeps_its_reserved_slot(conn):
+def test_a_city_with_one_finishable_due_channel_keeps_its_reserved_slot(conn, monkeypatch):
     """The reservation's exclusion is "unfinishable on EVERY due channel", never
     "any" (#456 third round, finding 4): a city due on an unfinishable
     kartaview sweep and a finishable panoramax census still launches the
@@ -10661,6 +10697,7 @@ def test_a_city_with_one_finishable_due_channel_keeps_its_reserved_slot(conn):
     from streetscape_metadata_tracker import scheduler as sched
 
     cid = _register(conn, "Aaa", width=20_000, height=20_000, step=20)
+    _price_kartaview(monkeypatch, cid, 5_000)
     city = db.resolve_city(conn, cid)
     cfg = _sweep_cfg(publish_enabled=False)
     assert sched._city_channel_unfinishable(cfg, conn, city, "kartaview") is not None
@@ -17189,285 +17226,6 @@ def test_the_remainder_is_the_minimum_and_the_skip_names_its_ceiling(
     assert bool(named) == host_named, city_lines
     if host_named and cap is not None:
         assert "launching capped" in named[0] and f"{cap:,} left in the rolling-24h" in named[0]
-
-
-@pytest.mark.parametrize(
-    "hosts,spent,spent_hours_ago,deadline_h,launched_cap,wall_text",
-    [
-        # Last night's 2,947, stamped 20 h ago, ages out 4 h into a 12 h batch:
-        # tonight can grant nearly all of 3,000, so the crawl launches capped at
-        # the 53 left right now. Fails if the wall reads the MOMENTARY remainder.
-        pytest.param("3000", 2947, 20, 12, 53, None, id="last-nights-spend-frees"),
-        # THIS night's 2,947, stamped 1 h ago, is still in the window when the
-        # batch ends: 53 is all tonight can ever grant, so the crawl could never
-        # finish, and the wall must refuse it (a recorded failure) rather than
-        # launch a capped slice whose checkpoint is discarded next week with no
-        # failure at all. Fails if the ceiling is the host's FULL budget.
-        pytest.param(
-            "3000",
-            2947,
-            1,
-            12,
-            None,
-            "will not fit tonight's 53 (53 left in the rolling-24h budget of",
-            id="tonights-spend-persists",
-        ),
-        # A 300 budget can never grant the ~360 left, however much frees.
-        pytest.param(
-            "300",
-            100,
-            20,
-            12,
-            None,
-            "will not fit tonight's 300 (300 is the most the rolling-24h budget of",
-            id="budget-under-the-crawl",
-        ),
-        # No batch deadline (an operator run): nothing is assumed to age out, so
-        # the ceiling is the momentary remainder -- the conservative reading.
-        pytest.param("3000", 2947, 20, None, None, "will not fit tonight's 53", id="no-deadline"),
-    ],
-)
-def test_the_age_wall_projects_against_what_tonights_batch_can_grant(
-    conn,
-    tmp_path,
-    monkeypatch,
-    caplog,
-    hosts,
-    spent,
-    spent_hours_ago,
-    deadline_h,
-    launched_cap,
-    wall_text,
-):
-    """Issue #385 review: the age wall's ceiling is the host budget minus the
-    spend still in the window when the BATCH ENDS (``batch_end - 24h`` onward).
-
-    The channel has 40,000 left, the checkpoint is 6.5 days old with ~360
-    requests to go, and the arm that RECORDS A FAILURE is the question. When it
-    refuses on the host, it names the host's knob.
-    """
-    from streetscape_metadata_tracker import clock
-    from streetscape_metadata_tracker import scheduler as sched
-
-    # Real clock, not frozen: the checkpoint's age is measured from the wall
-    # clock _write_sweep_checkpoint stamps.
-    now = clock.utc_now()
-    city = _checkpointed_city(
-        conn,
-        tmp_path,
-        monkeypatch,
-        roots_done=10,
-        root_count=100,
-        days_old=6.5,
-        channel="mapillary",
-    )
-    monkeypatch.setattr(sched, "_channel_estimate", lambda *a, **k: 400)
-    calls = []
-    monkeypatch.setattr(
-        sched,
-        "_run_one_city",
-        lambda cfg_, city_, today_, provider="gsv", **kw: calls.append(kw) or True,
-    )
-    _seed_host(conn, spent, now - timedelta(hours=spent_hours_ago), provider="mapillary")
-    cfg = _host_budget_cfg(tmp_path, hosts=hosts)
-
-    with caplog.at_level(logging.WARNING, logger="streetscape_scheduler"):
-        attempted, succeeded, _ = _run_channels(
-            sched,
-            cfg,
-            conn,
-            city,
-            ["mapillary"],
-            batch_deadline=None if deadline_h is None else time.monotonic() + deadline_h * 3600,
-        )
-
-    row = conn.execute(
-        "SELECT consecutive_failures FROM schedule_state WHERE city_id = ? AND provider = ?",
-        (city.city_id, "mapillary"),
-    ).fetchone()
-    if launched_cap is not None:
-        assert [c["request_cap"] for c in calls] == [launched_cap]
-        assert (attempted, succeeded) == (1, 1), "a capped launch, not a recorded failure"
-        assert row is None or row["consecutive_failures"] == 0
-        return
-    assert calls == [] and (attempted, succeeded) == (1, 0)
-    refusal = next(r.getMessage() for r in caplog.records if "refusing to resume" in r.getMessage())
-    assert wall_text in refusal
-    assert "raise [hosts.mapillary_tiles].rolling_24h_request_budget" in refusal
-
-
-@pytest.mark.parametrize(
-    "spent_hours_ago,verdict",
-    [
-        pytest.param(20, "launch capped at 53; resumes [host rolling-24h budget]", id="frees"),
-        pytest.param(1, "REFUSED (checkpoint 6.5 d old, 10/100)", id="persists"),
-    ],
-)
-def test_the_dry_run_age_wall_agrees_with_the_live_one(
-    conn, tmp_path, monkeypatch, capsys, spent_hours_ago, verdict
-):
-    """Issue #385 review: the preview passes the SAME age-wall ceiling the night does.
-
-    Its batch is assumed to start now and run ``max_batch_hours`` (10 h here),
-    so 2,947 stamped 20 h ago ages out before it ends and the preview shows the
-    capped launch the night makes; stamped 1 h ago it does not, and the preview
-    shows the refusal. Handing the plan ``remainder.remaining`` (or no batch
-    end) instead turns the first case into a refusal the night never makes.
-    """
-    from streetscape_metadata_tracker import clock
-    from streetscape_metadata_tracker import scheduler as sched
-
-    now = clock.utc_now()
-    city = _checkpointed_city(
-        conn,
-        tmp_path,
-        monkeypatch,
-        roots_done=10,
-        root_count=100,
-        days_old=6.5,
-        channel="mapillary",
-    )
-    _seed_host(conn, 2947, now - timedelta(hours=spent_hours_ago), provider="mapillary")
-    cfg = _host_budget_cfg(tmp_path)
-    assert cfg.max_batch_hours == 10
-    monkeypatch.setattr(sched, "_channel_estimate", lambda *a, **k: 400)
-    monkeypatch.setattr(sched.db, "connect", lambda path: conn)
-
-    assert (
-        sched.cmd_run_due(cfg, dry_run=True, today=now.date(), requested_providers=["mapillary"])
-        == 0
-    )
-    line = next(line for line in capsys.readouterr().out.splitlines() if city.city_id in line)
-    assert line.split("req  ", 1)[1] == verdict
-
-
-def test_the_dry_runs_own_spend_counts_against_a_later_citys_age_wall(
-    conn, tmp_path, monkeypatch, capsys
-):
-    """Issue #385 review: spend the PREVIEW simulates tonight stays in the window
-    at batch end, so it comes off a later city's age-wall ceiling.
-
-    Albany (first by city_id) prices at 2,800 and previews as ok; Bend's
-    6.5-day checkpoint then has ~360 left against a pool tonight can refill to
-    only 3,000 - 2,800 = 200, and the preview must show the refusal the night
-    would make. Adding the simulated spend to ``used`` alone leaves the ceiling
-    at 3,000 and previews a capped launch instead.
-    """
-    from streetscape_metadata_tracker import clock
-    from streetscape_metadata_tracker import scheduler as sched
-
-    now = clock.utc_now()
-    albany = _register(conn, "Albany", width=1000, height=1000, step=20)
-    bend = _checkpointed_city(
-        conn,
-        tmp_path,
-        monkeypatch,
-        roots_done=10,
-        root_count=100,
-        days_old=6.5,
-        channel="mapillary",
-    )
-    assert albany < bend.city_id
-    cfg = _host_budget_cfg(tmp_path)
-    monkeypatch.setattr(
-        sched,
-        "_channel_estimate",
-        lambda cfg_, city, provider, conn_, **k: 2800 if city.city_id == albany else 400,
-    )
-    monkeypatch.setattr(sched.db, "connect", lambda path: conn)
-
-    assert (
-        sched.cmd_run_due(cfg, dry_run=True, today=now.date(), requested_providers=["mapillary"])
-        == 0
-    )
-    lines = capsys.readouterr().out.splitlines()
-    verdict = {
-        cid: next(line for line in lines if cid in line).split("req  ", 1)[1]
-        for cid in (albany, bend.city_id)
-    }
-    assert verdict == {albany: "ok", bend.city_id: "REFUSED (checkpoint 6.5 d old, 10/100)"}
-
-
-@pytest.mark.parametrize(
-    "remaining_s,est,lever",
-    [
-        # A deadline 20 minutes out clamps the timeout: 0 requests after the
-        # fixed slack. The lever is the batch deadline.
-        pytest.param(
-            1200,
-            400,
-            "the batch deadline, which clamped this launch's timeout to",
-            id="the-deadline-clamp",
-        ),
-        # No deadline, and a crawl far larger than the city's own derived
-        # timeout can pace. The lever is that timeout, not the batch.
-        pytest.param(
-            None,
-            10_000_000,
-            "the city's own 180-minute derived timeout ([schedule].city_timeout_minutes",
-            id="the-derived-timeout",
-        ),
-    ],
-)
-def test_an_age_wall_the_clock_binds_names_the_timeout_not_a_budget(
-    conn, tmp_path, monkeypatch, remaining_s, est, lever
-):
-    """Issue #385 review: when a TIMEOUT is the smaller term, no budget is the
-    lever -- and which timeout it is decides what to change."""
-    from streetscape_metadata_tracker.scheduler import _SWEEP_SKIP_AGE_WALL, _sweep_launch_plan
-
-    city = _checkpointed_city(
-        conn,
-        tmp_path,
-        monkeypatch,
-        roots_done=10,
-        root_count=100,
-        days_old=6.5,
-        channel="mapillary",
-    )
-    cfg = _host_budget_cfg(tmp_path)
-    plan = _sweep_launch_plan(
-        cfg,
-        city,
-        "mapillary",
-        conn,
-        est=est,
-        remaining=100_000_000,
-        remaining_s=remaining_s,
-        city_channels=["mapillary"],
-    )
-    assert plan.skip == _SWEEP_SKIP_AGE_WALL
-    assert lever in plan.message
-    assert "daily_request_budget" not in plan.message
-    assert "rolling_24h_request_budget" not in plan.message
-
-
-def test_the_age_wall_ceiling_counts_spend_from_exactly_batch_end_minus_24h(
-    conn, tmp_path, monkeypatch, frozen_utc_clock
-):
-    """Issue #385 review: the batch-end boundary, to the second.
-
-    Clock frozen and ``time.monotonic`` pinned, so the live path's
-    ``_batch_end_utc`` puts the batch end exactly 12 h out. A row stamped
-    exactly ``batch_end - 24h`` is still in the window when the batch ends and
-    comes off the ceiling; one a second earlier ages out first and does not.
-    Both are inside the momentary window. Fails if the boundary moves by
-    hours, or if the batch end is not the deadline's wall-clock equivalent.
-    """
-    from streetscape_metadata_tracker import scheduler as sched
-
-    frozen_utc_clock(_HB_NOW)
-    monkeypatch.setattr(sched.time, "monotonic", lambda: 5_000.0)
-    boundary = _HB_NOW + timedelta(hours=12) - timedelta(hours=24)
-    _seed_host(conn, 500, boundary, provider="mapillary")
-    _seed_host(conn, 700, boundary - timedelta(seconds=1), provider="mapillary")
-    cfg = _host_budget_cfg(tmp_path)
-
-    batch_end = sched._batch_end_utc(5_000.0 + 12 * 3600)
-    assert batch_end == _HB_NOW + timedelta(hours=12)
-    remainder = sched._budget_remainder(cfg, conn, _HB_TODAY, "mapillary", batch_end=batch_end)
-    assert remainder.remaining == 3000 - 1200, "both rows are in the window right now"
-    assert (remainder.ceiling, remainder.ceiling_host) == (3000 - 500, "mapillary_tiles")
 
 
 def test_a_non_resumable_channel_on_a_budgeted_host_is_deferred_by_the_host(

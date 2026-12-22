@@ -432,3 +432,143 @@ def test_the_runbook_excludes_every_row_from_kartaview_before_enabling(vetted):
     estimates = [int(r["kartaview_requests"]) for r in vetted.values()]
     assert max(estimates) == 756 <= scheduler.OPT_IN_KARTAVIEW_ENROLL_MAX_REQUESTS
     assert "KartaView requests" not in section
+
+
+# ── The advance prediction's outcome (scripts/mapillary_discovery_tranche3_outcome.py --tranche europe1, #503) ──
+
+OUTCOME = EXP / "mapillary-europe-screen_tranche1_outcome.json"
+
+
+def test_committed_outcome_scores_the_small_arm_and_keeps_the_large_arm_out_of_it(metrics):
+    got = json.loads(OUTCOME.read_text(encoding="utf-8"))
+    about = got["_about"]
+    assert (about["tranche"], about["arm"]) == ("europe1", "small")
+    assert about["prediction"] == metrics["advance_prediction_small_arm"]
+    assert got["falsified_below"] == 13
+    ids = list(EXPECTED_CITY_IDS.values())
+    # the small arm in manifest order, then the large arm beside it, never inside it
+    assert [t["city_id"] for t in got["towns"]] == ids[:SMALL_N]
+    assert [t["city_id"] for t in got["outside_arm"]["towns"]] == ids[SMALL_N:]
+    assert "verdict" not in got["outside_arm"] and "falsified_below" not in got["outside_arm"]
+    for t in got["towns"] + got["outside_arm"]["towns"]:
+        assert t["walked"], t["city_id"]
+        assert t["strict"] == (
+            t["coverage_pct_by_length"] >= 50 and t["median_covered_age_years"] <= 2
+        ), t["city_id"]
+    assert got["strict_hits"] == sum(t["strict"] for t in got["towns"]) == 17
+    assert got["outside_arm"]["strict_hits"] == 2
+    assert got["verdict"] == "held"
+    assert got["missed_on_coverage"] == ["leguevin--occitanie--france"]
+    assert got["missed_on_age_only"] == [
+        "caselle-torinese--piedmont--italy",
+        "kontich--flanders--belgium",
+    ]
+    text = WRITEUP.read_text(encoding="utf-8")
+    assert "**17 of the 20 small places**" in text
+    assert "**The large arm, which no prediction covers, scored 2 of 5**" in text
+
+
+def test_the_arm_split_refuses_a_manifest_the_metrics_rows_do_not_cover(manifest_rows, metrics):
+    from scripts import mapillary_discovery_tranche3_outcome as oc
+
+    small = oc.predicted_rows(manifest_rows, metrics, "small")
+    assert [r["geonameid"] for r in small] == list(EXPECTED_CITY_IDS)[:SMALL_N]
+    assert oc.predicted_rows(manifest_rows, metrics, None) is manifest_rows
+    dropped = {**metrics, "rows": metrics["rows"][1:]}
+    with pytest.raises(SystemExit, match="disagree"):
+        oc.predicted_rows(manifest_rows, dropped, "small")
+    doubled = {**metrics, "rows": metrics["rows"] + metrics["rows"][:1]}
+    with pytest.raises(SystemExit, match="twice"):
+        oc.predicted_rows(manifest_rows, doubled, "small")
+
+
+def test_the_default_tranche_is_still_tranche3_so_its_committed_command_reproduces(
+    tmp_path, monkeypatch
+):
+    """The committed tranche-3 outcome's generated_by names no --tranche."""
+    import pandas as pd
+
+    from scripts import mapillary_discovery_tranche3_outcome as oc
+
+    t3 = json.loads(
+        (EXP / "mapillary-discovery-screen_tranche3_outcome.json").read_text(encoding="utf-8")
+    )
+    assert "--tranche" not in t3["_about"]["generated_by"]
+    walks = pd.DataFrame(
+        [
+            {
+                "city_id": t["city_id"],
+                "run_date": t["run_date"],
+                "coverage_pct_by_length": t["coverage_pct_by_length"],
+                "median_covered_age_years": t["median_covered_age_years"],
+                "length_km": t["length_km"],
+            }
+            for t in t3["towns"]
+        ]
+    )
+    monkeypatch.setattr(oc, "load_catalog", lambda _path: (None, walks))
+    out = tmp_path / "o.json"
+    oc.main(
+        ["--prod-snapshot", "x", "--snapshot-label", "x", "--walk-counts", "1", "--out", str(out)]
+    )
+    got = json.loads(out.read_text(encoding="utf-8"))
+    assert got["_about"]["tranche"] == "tranche3"
+    assert (got["n"], got["strict_hits"], got["verdict"]) == (25, 20, "held")
+    assert "outside_arm" not in got
+
+
+def test_the_arm_split_refuses_a_duplicated_manifest_id_and_an_extra_metrics_row(
+    manifest_rows, metrics
+):
+    """The ids must be the same SET, each manifest id once, not merely the same count."""
+    from scripts import mapillary_discovery_tranche3_outcome as oc
+
+    # one id twice and another missing: the count still matches the metrics rows
+    swapped = [manifest_rows[0], *manifest_rows[:1], *manifest_rows[2:]]
+    assert len(swapped) == len(metrics["rows"])
+    with pytest.raises(SystemExit, match="twice"):
+        oc.predicted_rows(swapped, metrics, "small")
+    # every id unique and the counts equal, but one manifest id is absent from the
+    # metrics: [A, B, D] against {A, B, C}, which only a set comparison refuses
+    renamed = [*manifest_rows[:-1], {**manifest_rows[-1], "geonameid": "0"}]
+    assert len(renamed) == len(metrics["rows"])
+    with pytest.raises(SystemExit, match=r"manifest ids absent from metrics: \['0'\]"):
+        oc.predicted_rows(renamed, metrics, "small")
+    extra = {**metrics, "rows": [*metrics["rows"], {"geonameid": "0", "arm": "small"}]}
+    with pytest.raises(SystemExit, match="disagree"):
+        oc.predicted_rows(manifest_rows, extra, "small")
+
+
+def test_main_with_tranche_europe1_reproduces_the_committed_outcome(tmp_path, monkeypatch):
+    """``main`` itself, over walks rebuilt from the committed outcome's own towns."""
+    import pandas as pd
+
+    from scripts import mapillary_discovery_tranche3_outcome as oc
+
+    committed = json.loads(OUTCOME.read_text(encoding="utf-8"))
+    walks = pd.DataFrame(
+        [
+            {k: t[k] for k in oc_walk_columns()}
+            for t in committed["towns"] + committed["outside_arm"]["towns"]
+        ]
+    )
+    monkeypatch.setattr(oc, "load_catalog", lambda _path: (None, walks))
+    argv = committed["_about"]["generated_by"].split()[1:]
+    out = tmp_path / "o.json"
+    argv[argv.index("--out") + 1] = str(out)
+    assert oc.main(argv) == 0
+    got = json.loads(out.read_text(encoding="utf-8"))
+    assert got["_about"]["generated_by"].endswith(f"--out {out}")
+    got["_about"]["generated_by"] = committed["_about"]["generated_by"]
+    assert got == committed
+
+
+def oc_walk_columns():
+    """What ``outcome`` reads from a walk row."""
+    return (
+        "city_id",
+        "run_date",
+        "coverage_pct_by_length",
+        "median_covered_age_years",
+        "length_km",
+    )

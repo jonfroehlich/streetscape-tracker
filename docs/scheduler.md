@@ -115,15 +115,17 @@ Unset, the KartaView pair default to **60 minutes** (`_KARTAVIEW_CITY_CEILING_S`
 The ceiling is never applied below what funds the launch floor at the channel's pace (`_crawl_city_ceiling_floor_s`: 600 s of slack plus 34 requests at 0.75/min ≈ 55.3 min at 1.5/min), because below that every city would floor-skip; and it only ever shortens, so a deadline-clamped timeout already under it stands.
 What a launch actually holds the loop for, with the 0.5 fraction accounted for: the default prices a cap of ~37 requests, which a child at the full pace spends in ~25 min before pausing; only a child slower than the assumed fraction runs on to the clock stop at 50 min.
 The two KartaView channels share one host lock and run back to back, so a city due on both can hold the loop up to two ceilings, and a night of `opt_in_cities_per_day` hoisted KartaView cities is bounded by that product rather than by the remainder.
-When an age-walled checkpoint's binding clock is this ceiling, the refusal names `max_city_minutes` as the lever.
-**A FRESH crawl the ceiling cannot finish before the checkpoint wall is skipped at its first launch, not failed (#456 review; Jon's decision, 2026-10-28).**
-The ceiling window (`_ceiling_window`) is one launch's cap times the nights before the wall — the wall less `_CHECKPOINT_AGE_WALL_MARGIN_S`, so 6 × ~37 = 222 requests at the default — and a city whose estimate exceeds it (`_fresh_crawl_unfinishable`) gets `_SWEEP_SKIP_UNFINISHABLE`: a WARNING naming the three levers (raise `max_city_minutes`, shrink the grid, `enroll-city --remove`), a count on the `Done:` line, no `consecutive_failure`, and it stays due.
-Launched instead, it would spend six nights of launches, be refused at the wall and alerted, and restart from zero — weekly and forever.
-A crawl with a live checkpoint is never unfinishable: it is paid-for work, and the age-wall arm judges it with the progress it has actually made.
+A STALLED pair's ceiling is raised: after N pauses that committed no new unit it is multiplied by `min(2**N, 3)` (`_STALL_CEILING_FACTOR_MAX`, #508), and it still only shortens the derived timeout, so at prod's values a launch runs 60, 120, then 180 minutes and caps 37, 82 and 127 requests at ANY estimate (see "Held crawls" below).
+**A FRESH crawl the ceiling cannot finish in one collection cadence is skipped at its first launch, not failed (#456 review; Jon's decision, 2026-10-28; re-based by #508).**
+The ceiling window (`_ceiling_window`) is one launch's cap times one cadence — `cycle_days − grace_days` nights, so 83 × ~37 = 3,071 requests at the default — and a city whose estimate exceeds it (`_fresh_crawl_unfinishable`) gets `_SWEEP_SKIP_UNFINISHABLE`: a WARNING naming the three levers (raise `max_city_minutes`, shrink the grid, `enroll-city --remove`), a count on the `Done:` line, no `consecutive_failure`, and it stays due.
+Launched instead, it would still be paused when its pair fell due again, holding a reserved opt-in slot for a whole cycle.
+Until #508 the bar was the six launches before the 7-day checkpoint wall (222), and a fresh crawl over it was skipped every night.
+The three cities on prod's queue it kept from launching — Waterloo, IA (~237 requests), Niterói (~297) and Yogyakarta (~658) — now launch; Mount Vernon, OH (~75) was never over that bar and was lost to the wall instead.
+A crawl with a live checkpoint is never unfinishable: it is paid-for work, and it resumes until it completes or is held.
 The slate asks the same predicate (`_unfinishable_on_every_channel` — EVERY, never any: a finishable walk or census beside the skipped sweep still launches, so the city keeps its slot): a stranded city whose every due channel is such a crawl is left out of the opt-in reservation (`_collect_due`, logged), because the skip leaves it due at the head of its stalest-first sub-queue, where hoisted it would hold a slot every night and hand its sub-queue's take to cities that spend nothing.
 The dry run passes such a city over the same way (its rows still print as skipped, and a footer counts them), since live it attempts nothing and spends no city-cap slot, so the preview reaches the cities the night reaches; and the fill's backlog pricing names it as a pair no night could run (`_never_fits_tonight`), so it never holds the fill (#456 third round).
 A sweep that reaches its cap stops itself deliberately: exit 83, amnestied, no `consecutive_failure`, no city-cap slot, and the spend still reaches the ledger because the child returns.
-What bounds a paused city is therefore not the five failures but `CHECKPOINT_MAX_AGE_S` — seven days from the checkpoint's **first** commit, after which its rows would be spliced into a snapshot dated today and it is discarded.
+What bounds a paused city is therefore not the five failures, and since #508 not its age either: it resumes until it completes, and only the crawl holds below can stop it (see "Held crawls").
 A child running **slower** than the assumed `rate × _SWEEP_ACHIEVED_RATE_FRACTION` is the one overrun a request cap cannot bound, and since #344 a clock inside the child bounds it.
 Every resumable launch is also handed `--*-max-seconds`, set to `timeout_s − _CRAWL_CLOCK_MARGIN_S` (600 s, the same number as `_TIMEOUT_FIXED_SLACK_S`), from one helper at all six launch sites (`_crawl_clock_args`, the twin of `_request_cap_args`).
 The child measures it from its own process start and checks it at the same tile/cell boundary as the cap, so a slow crawl pauses itself with exit 83 — checkpointed, ledgered, amnestied — exactly as a capped one does.
@@ -280,7 +282,7 @@ A refusal whose stranded walks the pass all landed likewise still alerts `REFUSE
 **Night-length measurements include the pass**: on a night that strands a walk, the `Done:` line's elapsed hours (and so `scripts/night_length_analyze.py`'s `hours`) now include the retry pass and its at most one re-check wait, so such nights are longer by design, not from slower collection.
 Retries count in `attempted`/`succeeded`, never in `processed`, and each carries tonight's UTC `--run-date` — an ON-TIME night (the 02:00 fire) ends before the UTC rollover in both PDT and PST at 12 h, a property `tests/test_night_window.py` pins rather than a coincidence of the number (a catch-up start already crosses it; see "The night's length"); never backdate it.
 **Pairing by date is best-effort; cost reuse holds for 7 days.**
-Nothing in `json_summarizer.py`, `analysis.py` or `www/js` joins a walk to its grid run by date: what a shared date buys is the #290 census reuse, which already tolerates `CENSUS_REUSE_MAX_AGE_S` (= `CHECKPOINT_MAX_AGE_S`, 7 days), so a census walk within a week of its grid run is still free, while `gsv_streets` pays per sample either way.
+Nothing in `json_summarizer.py`, `analysis.py` or `www/js` joins a walk to its grid run by date: what a shared date buys is the #290 census reuse, which already tolerates `CENSUS_REUSE_MAX_AGE_S` (7 days, aged from the crawl's completion since #508), so a census walk within a week of its grid run's completion is still free, while `gsv_streets` pays per sample either way.
 A refusal that recovered still makes the night unhealthy, with a subject that says `REFUSED then recovered` rather than `UNAVAILABLE`, since the operator's next move differs.
 The post-batch `scripts/prefreeze_street_networks.py` is the prevention: it predicts the night's walk slate through `_collect_due` (hoist and refresh reserve included, for the UTC date the next 02:00 Pacific fire reads), freezes the cold networks serially and paced, stops on a host condition with that host's exit code, and refuses to run beside an in-flight `run-due` unless forced.
 It is chained from the collection unit's `OnSuccess=`/`OnFailure=` (#355, #389) and starts when the night's tail ends, so its slot moves with `max_batch_hours`; a test pins its 6 h timeout an hour clear of the next fire at the production `max_batch_hours`.
@@ -373,9 +375,9 @@ The guarantee is exactly this and no more: while the set of non-empty sub-queues
 
 **Which cities take the reserved slots is a real question only once the hoist is bounded, and the answer is a live checkpoint first.**
 `get_due_cities` orders `last_success_at ASC NULLS FIRST, city_id ASC`, and a city SIGKILLed mid-sweep still has NULL there — it never succeeded — so filling the reservation in union order sorts it **alphabetically** among every never-run enrolled city, which during a widening is the whole enrolled set.
-Enrol 200 at a reservation of 5 and a killed city sorting late is not reached for ~40 nights, far past `CHECKPOINT_MAX_AGE_S` (7 days): its checkpoint is discarded, `_SWEEP_SKIP_AGE_WALL` records a real `consecutive_failure`, and the partial sweep is re-paid every cycle.
-That would silently retire the "five nights must be CONSECUTIVE" property this section's own hoist rationale rests on, during exactly the widening the bound exists to enable.
-So a city with a live checkpoint takes a reserved slot ahead of one never swept — the population the invariant is about, and the only signal that separates "already paid for, and the payment expires" from "never touched" (`consecutive_failures` would catch only the SIGKILL arm; a healthy multi-night pause records none).
+Enrol 200 at a reservation of 5 and a killed city sorting late is not reached for ~40 nights; until #508 that was far past the 7-day checkpoint wall, and its partial sweep was discarded and re-paid every cycle.
+Since #508 the checkpoint waits intact, but its run's observation window stretches by every night it waits, and its SIGKILL failures stop being CONSECUTIVE — the property this section's own hoist rationale rests on.
+So a city with a live checkpoint takes a reserved slot ahead of one never swept — the population the invariant is about, and the only signal that separates "already paid for, its window open" from "never touched" (`consecutive_failures` would catch only the SIGKILL arm; a healthy multi-night pause records none).
 The probe runs only when the reservation actually has to choose, so at today's enrolled set it costs no filesystem reads at all.
 The starvation `WARNING` is **kept as a backstop, not deleted**: `cmd_run_due` still logs when the hoisted count reaches `max_cities_per_day`, naming the channels that will therefore collect nothing.
 Two ways to reach it, neither of them the wide enrolled set the pre-#282 version fired on: an operator set `opt_in_cities_per_day` equal to `max_cities_per_day` and re-created the unbounded hoist by hand — legal and bad — or `--limit 1` made even a derived `max(1, 1 // 4)` equal the cap, which is a degenerate one-city run rather than a misconfiguration.
@@ -417,14 +419,12 @@ It is **per provider, because the failure it prevents is a different failure**: 
 Both are derived from the collector's own constants — the ladder's documented bound, and `TILE_MAX_TRIES` — so retuning either carries its floor along.
 The floor is applied only when `est > 0`: a walk whose census is already in the shared cache never crawls at all, so the crawl's cost cannot be a reason to defer a channel that will spend nothing (#290).
 
-**A resumable channel has three skips, and only one of them records a failure.**
+**A resumable channel has four skips, and none of them records a failure (#508).**
 The launch decision lives in `_sweep_launch_plan` and is read by both the live launch site and `run-due --dry-run`, so the preview an operator checks before a night cannot disagree with what the night does — it used to print `OVER BUDGET (deferred)` for exactly the metros the live path launches capped.
-The skips, in the order they are asked: a **walk deferred** behind its grid sibling's in-flight sweep of the same lattice (an INFO line and its own counter, no failure, and it collects for 0 once that sweep lands in the cache); a checkpoint **at the age wall**; and the calibration **floor** above.
-The age wall is the one that records a failure, deliberately.
-`CHECKPOINT_MAX_AGE_S` is measured from the checkpoint's first commit and the *child* discards an older one, then re-commits with a fresh stamp — so an under-budgeted city re-sweeps from root 0 every seven days, forever, while every night reads as ordinary progress and a pause records nothing an alert can see.
-Within a night of the wall, with more lattice left than the night's cap can cover, the scheduler logs at WARNING, refuses to launch and records a real failure for that (city, channel), which is what puts it in `attempted − succeeded` for the nightly alert and eventually quarantines the city through the five-night backstop instead of discarding ~60k requests a cycle.
-"Cannot finish tonight" is projected from what the checkpoint has answered against the estimate, so a crawl on its last night with one unit left is still resumed.
-`checkpointing.sweep_progress` reads **both store shapes** to answer that — a radius sweep records `root_count`/`roots_done`, a tile census `tile_count`/`done_tiles` — and reading only the sweep's was a fail-QUIET rather than a crash: its best-effort `except` swallowed the `KeyError` and returned `None`, which every caller reads as "there is no checkpoint", disabling the one arm that can see a checkpoint being discarded weekly.
+The skips, in the order they are asked: a **walk deferred** behind its grid sibling's in-flight sweep of the same lattice, or behind a grid HELD with its checkpoint (`_walk_waits_on_held_grid`, #508; an INFO line and its own counter, no failure, and it collects for 0 once that sweep lands in the cache); a **held crawl** (`_SWEEP_SKIP_HELD`, see "Held crawls"); a fresh crawl **unfinishable** in one cadence; and the calibration **floor** above.
+Until #508 the second arm was the **age wall**, which refused a checkpoint near seven days old with a recorded failure, because the child would discard it and re-sweep from root 0 weekly; both the discard and the refusal are gone.
+`checkpointing.sweep_progress` reads **both store shapes** — a radius sweep records `root_count`/`roots_done`, a tile census `tile_count`/`done_tiles` — and reading only the sweep's was a fail-QUIET rather than a crash: its best-effort `except` swallowed the `KeyError` and returned `None`, which every caller reads as "there is no checkpoint".
+It also returns `created_at` and `failed_count`, which the stall count compares across a pause.
 Adding a resumable provider means adding its layout there, not only its flag to the table.
 
 The property is declared as data, not as `provider == "kartaview"`: `CHANNEL_RESUMABLE` means "accepts a request cap that pauses and checkpoints rather than failing".
@@ -518,11 +518,7 @@ The rule lives once, in `_combine_remainder`: `_budget_remainder` feeds it the l
 **A host governs only when its remainder is strictly smaller**; on a tie the channel's daily budget is the named term.
 A resumable channel is then capped at that remainder, or deferred under its launch floor, by the machinery above; no new stop path exists.
 **A floor skip is the host's only when the host's window set the cap** (`BudgetRemainder.host_bound`: the host governs AND the cap equals the ledger remainder) — a skip the deadline clamp caused is the clock's, and stays a budget skip even while the host is the smaller ledger term.
-**The age wall asks what tonight could plausibly grant, not what the window holds right now** (`BudgetRemainder.ceiling`: the channel's daily remainder against, per budgeted host, its budget minus the spend that will still be in the window when the batch ends — everything stamped at or after `batch_end − 24 h`).
-It is the one arm that records a failure, and at 09:00 UTC after a full night the window holds ~53 of 3,000 while most of the rest frees before the night ends; projected against that, a 6-day checkpoint with a few hundred requests left would be failed and the operator told to raise the wrong budget.
-The full budget would be wrong the other way: late in a night that has itself spent ~2,947, none of it ages out before the batch ends, so a crawl the wall passed against 3,000 would launch capped, never finish, and be discarded past `CHECKPOINT_MAX_AGE_S` with no failure recorded — the silent weekly re-sweep the wall exists to alert on.
-`batch_end` is the batch deadline's wall-clock equivalent on the live path and `now + max_batch_hours` in the dry run; `assess-city` and any other caller without a deadline use `now`, so the ceiling is the momentary remainder — the conservative reading on an operator run.
-When the host is what cannot fit the crawl, the refusal names `[hosts.<token>].rolling_24h_request_budget` as the lever; when a timeout is the smaller term it names no budget, but the clock that binds: the batch deadline's clamp on a late launch (`[schedule].max_batch_hours`, or run the city earlier), or the city's own derived timeout (`[schedule].city_timeout_minutes` is its floor, and it grows with the grid).
+Until #508 the age wall also read a projected ceiling here (`BudgetRemainder.ceiling`: what the window would grant by the batch's end), since it was the one arm that recorded a failure; with the wall retired, that projection and `_batch_end_utc` went with it, and every arm reads the momentary remainder.
 With no `[hosts]` section (the repo default), or an empty one, the gate reads exactly what it read before.
 An invalid entry (a token no channel's ledger meters — `[hosts.overpass]` included, which names a real host but could never bind — a non-positive or non-integer value, a stray key) is recorded and logged at load like an unwired channel, and `run-due` and `assess-city` refuse with 64: falling back to "no budget" would be the fail-open direction.
 
@@ -582,10 +578,10 @@ Accepted as conservative: the walk stays due and lands on the next unheld night,
 The fill declines a city whose channel is on a held host (`_FILL_BLOCKER_HOST_HELD`), because a fill city is admitted whole or not at all (the one exception, a fresh KartaView crawl over one launch's ceiling cap, is left to its due schedule rather than declined, below); on a rest night the due slate's unattempted Mapillary pairs also hold the fill's Mapillary channels as a backlog, so in practice the fill does not touch the host at all.
 **A rest night can waste part of the bounded opt-in reservation, and that is left as is.**
 `_collect_due` builds the slate without the holds, so on a rest night it still hoists Mapillary-only-due cities and live-checkpoint resumers into the `opt_in_cities_per_day` slots, the loop then passes over them as held, and those slots are not handed back to the plain queue or the refresh reserve.
-The cost is at most that reservation's share of two nights a week; teaching the slate about holds would make the hoist's rotation depend on the weekday, so it is noted for the Maintainer rather than changed.
+The cost is at most that reservation's share of one night a week (two before step 3 dropped the Wednesday rest, `docs/provider-access.md` "Step 3 first"); teaching the slate about holds would make the hoist's rotation depend on the weekday, so it is noted for the Maintainer rather than changed.
 **Rest-held, pool-deferred and block-stranded cities all re-enter through kind 2 of the hoist**, not at the head of the next night: each collected its gsv half on schedule, so it is due on Mapillary and not on gsv.
 Measured after Stage 1 (#444): the gsv-ordered slate then held almost no Mapillary-due work (6 of 80 cities on 10-24, none on 10-25), and at a reservation of 10 kind 2 got three or four slots a night.
-Prod's reservation is 20 since 2026-10-27, which on a prod-shaped test slate (10 gsv-excluded, 440 Panoramax-only-due, an ASSUMED 60 Mapillary-only-due, 2 live checkpoints) gives kind 2 six; `scripts/mapillary_night_report.py` prints the population's size and priced total.
+Prod's reservation is 20 since #455 (merged 2026-10-28, so in effect from the 10-29 night at the earliest), which on a prod-shaped test slate (10 gsv-excluded, 440 Panoramax-only-due, an ASSUMED 60 Mapillary-only-due, 2 live checkpoints) gives kind 2 six; `scripts/mapillary_night_report.py` prints the population's size and priced total.
 `assess-city` treats a held channel as an incomplete answer (exit 1), like a refused one, without claiming anything refused us.
 `run-due --ignore-host-holds` lifts both kinds for one invocation, logged at WARNING; the nightly unit never passes it.
 
@@ -660,21 +656,19 @@ Charges only grow, so once the hold is in force it stays in force for the run; t
 The hold is read once per city (`_city_holds`), so a city that starts under the allowance runs its grid and its walk together, and one spent part-way through a city takes effect from the next city.
 A channel the per-city ceiling cannot finish is never called held: it falls through to the #456 unfinishable skip, whose WARNING names the operator's levers.
 
-**A city with a LIVE checkpoint is never held, because a strict bound would age checkpoints out.**
-A paused sweep has to be resumed on consecutive nights, and a checkpoint at the 7-day wall that cannot finish is a recorded failure and a discarded crawl.
-So a city is exempt from a spent allowance when any of its channels on the host has a live checkpoint (`_allowance_checkpoint`: stamped and younger than `CHECKPOINT_MAX_AGE_S`) or a cached census (#290); the exemption is per city and host, never per channel, so a resumed grid that completes tonight is followed by its free walk, and a walk whose grid landed earlier (the #380 stranded-walk retry's case) still collects for 0 requests.
+**A city with a LIVE checkpoint is never held, because that work is already paid for.**
+Until #508 a strict bound would have aged checkpoints out at the 7-day wall; since then nothing ages out, but holding a paused crawl only stretches the observation window its run will record.
+So a city is exempt from a spent allowance when any of its channels on the host has a live checkpoint (`_allowance_checkpoint`: any STAMPED checkpoint, whatever its age) or a cached census (#290); the exemption is per city and host, never per channel, so a resumed grid that completes tonight is followed by its free walk, and a walk whose grid landed earlier (the #380 stranded-walk retry's case) still collects for 0 requests.
 Each LAUNCH is classed from its own channel's state: a cached census (`est == 0`) is not charged at all, since it sends no KartaView requests and its wall clock may be an Overpass fetch; a resume of a live checkpoint on that channel is charged as paid; anything else is fresh.
-**A dead checkpoint no longer exempts its city** (#477; under #464 any readable checkpoint did, so a crawl from zero ran past a spent allowance once per dead checkpoint).
-The exemption and the charge now read the same predicate, so a city is exempt exactly when its launch would resume.
-The three bands, with the allowance spent:
+**A dead checkpoint does not exempt its city** (#477; under #464 any readable checkpoint did, so a crawl from zero ran past a spent allowance once per dead checkpoint).
+The exemption and the charge read the same predicate, so a city is exempt exactly when its launch would resume.
+The bands, with the allowance spent, collapsed to two when #508 retired the 7-day wall (the "6 to 7 days" band the age-wall arm judged, and the stamped "dead" band past it, are gone):
 
-- **Live, under 6 days**: exempt, and the age-wall arm does not engage.
-- **Live, 6 to 7 days**: exempt; the age-wall arm refuses it with a recorded failure, or it resumes as paid.
-- **Dead, 7 days or older**: not exempt. A STAMPED dead checkpoint is still judged by the age-wall arm first (`_stamped_dead_checkpoint` sets the held branch's `allowance_fallthrough`, the mechanism the #456 unfinishable skip already used), so a checkpoint the arm refuses still records the failure that feeds the alert and the quarantine (#468 review round 3, finding 1); one the arm lets through is then held, as the fresh crawl it is.
+- **Stamped, any age**: exempt; it resumes as paid.
+- **Unstamped** (a KartaView v1 store, #272): held outright, as the fresh crawl it is, since the child discards it on format.
 
-A checkpoint with no first-commit stamp (a KartaView v1 store, #272) is dead too, and is held outright: the arm cannot judge it (it skips `age_s is None`), and the child would discard it.
-The condition is written as "stamped and not live", never as a second age threshold, so it cannot drift from the exemption's own predicate.
-The opt-in hoist's resumer-first choice (`_has_live_checkpoint` in `_collect_due`) still takes ANY readable checkpoint, so a dead one can take a resumer slot and then be held; that predicate also serves the night with the key unset, where switching it would change the hoist's order, so it is left as is.
+A channel held by the allowance still falls through to the launch plan when the #456 unfinishable predicate names it (`allowance_fallthrough`), so its WARNING names the levers; a fallthrough the plan would then launch is held defensively, a state #508 left unreachable in practice (the stamped-dead checkpoint was its only route), and the dry run's per-city slot accounting for it was removed.
+The opt-in hoist's resumer-first choice (`_has_live_checkpoint` in `_collect_due`) takes ANY readable checkpoint, so an unstamped one can take a resumer slot and then be held; that predicate also serves the night with the key unset, where switching it would change the hoist's order, so it is left as is.
 A fresh walk on a network that is not yet frozen is charged whole, its Overpass fetch included (up to the ~7.5 min retry window): the measured wall clock is the one honest reading the launch site has, and the error is in the conservative direction.
 
 **There is no resume reserve** (#477 removed #464's `_reserve_allowance_resumes`).
@@ -685,7 +679,7 @@ Counting resume minutes directly does the reserve's job: fresh crawls stop once 
 **The cost, and the operator's decision: the night can overshoot the allowance by the resumes launched after it is spent.**
 Resumers do not lead the slate: within the opt-in hoist the chosen cities keep union order, a paused city and a never-collected one both have a NULL `last_success_at`, and the fill resumes its paused crawls only after the due loop.
 So the night can run past the allowance by one launch per exempt resume after the crossing: R (the slate's live checkpoints, which the opening line and the dry run count) plus the fill's resumes of its own paused crawls (`_fill_resumers`), which are exempt too but are not in R; each launch is about 25 min at prod's pace and at most 60 min (`max_city_minutes`), so total host time is up to A + (R + fill resumes) × launch, bounded in practice by the 12 h window.
-R is not fixed from night to night: a fresh crawl admitted under the allowance that pauses becomes an exempt resumer on each following night until it finishes or reaches the 7-day wall, so R can grow as admitted crawls pause.
+R is not fixed from night to night: a fresh crawl admitted under the allowance that pauses becomes an exempt resumer on each following night until it finishes or is held (#508), so R can grow as admitted crawls pause.
 The reserve kept total host time nearer max(A, R × launch) by holding fresh crawls early, at the price of over-holding for resumers the night never reached.
 The `Done:` clause reports the overshoot every night (`N min over the allowance`), which is the figure the key is sized from.
 A possible follow-up, not done: sort live resumers first within the hoisted prefix, which would make the overshoot small but changes the hoist's round-robin contract (#348, #393).
@@ -693,14 +687,14 @@ A possible follow-up, not done: sort live resumers first within the hoisted pref
 **What it reports.**
 The run's start logs one INFO line with the allowance and R, the slate cities that resume a live checkpoint there (an upper bound, since the slate is never truncated).
 The crossing logs one WARNING; each held launch logs at INFO, `left for a later night`.
-The `Done:` line gets its own clause: `ALLOWANCE the KartaView API (api.kartaview.org): 56 of 40 min in launches, 16 min over the allowance (fresh 31 min over 1 launch(es); resumes 25 min over 1), 1 launch(es) left for a later night, 0 city(ies) exempt with a checkpoint or cached census there, cities stay due`.
+The `Done:` line gets its own clause: `ALLOWANCE the KartaView API (api.kartaview.org): 56 of 40 min in launches, 16 min over the allowance (fresh 31 min over 1 launch(es); resumes 25 min over 1), 1 launch(es) left for a later night, 0 city(ies) exempt with a live checkpoint or cached census there, cities stay due`.
 "Over the allowance" is charged minus allowance: the tail of the launch that spent it plus every charged launch that ran after (the resumes, and the rest of the city in flight); a cached census is never charged, so it is never in it.
 It never contains `HELD`, and the counts never reach `held_launches`, because `scripts/mapillary_night_report.py` reads the HELD clause as the tile CDN's rest-night series.
 **These minutes are launch wall clock, not the host-presence span.**
 The `on the KartaView API ... (N h)` clause is first launch to last finish, and it will still read long: exempt resumes behind the gsv block, cached walks, the stranded-walk retry and the fill's KartaView launches all run late.
 So this change reduces KartaView's volume and launch minutes; it is never to be read as shortening or concentrating its presence.
 `run-due --dry-run` prints the allowance and R, charges its own preview at the configured pace under the same `fresh + paid` condition, and prints a held channel `HELD (night allowance spent)`.
-It applies the same fallthrough: a stamped dead checkpoint gets its launch-plan verdict (an age-wall refusal prints as the plan's label), and only one the plan would launch prints `HELD`, taking no preview slot.
+It applies the same fallthrough: an unfinishable channel gets its launch-plan verdict (the skip prints as the plan's label), and only one the plan would launch prints `HELD`.
 The preview can differ from the night in either direction: the night charges measured wall clock, and the preview charges a fresh pair's walk as a second crawl where the night collects it free from its grid's cache.
 A city passed over because the spent allowance holds every channel it is due on is counted on its own line, `left for a later night by the spent night allowance`, never in #444's `HELD on every channel passed over` count.
 `scheduler status` names the setting; usage is per run and in memory, so it is on each night's `Done:` line only.
@@ -735,7 +729,7 @@ The recommendation recorded with #464 is at least S plus a backlog margin, about
 **What setting it does not fix.**
 
 1. It does not by itself reopen the fill: on 2026-11-12 the fill was also held by `mapillary` and `mapillary_streets` backlogs, and a tile CDN with no room ends the fill for every Mapillary-member city (#443).
-2. Once KartaView stops consuming the clock, `max_cities_per_day` may become the binding stop, and a night that ends on the city cap does not run the fill at all; unhoisted resumers past the cap keep aging toward the 7-day checkpoint wall.
+2. Once KartaView stops consuming the clock, `max_cities_per_day` may become the binding stop, and a night that ends on the city cap does not run the fill at all; unhoisted resumers past the cap wait (until #508 they aged toward the 7-day checkpoint wall; now only their observation window grows).
 3. The backlog drains more slowly, roughly in proportion to the allowance.
 4. The first nights after the key is set stay long while existing live checkpoints drain; fresh crawls are held during them.
 5. KartaView still leads the night: the hoist is unchanged.
@@ -748,7 +742,7 @@ So set it outside #405's measurement window, or record it there as a confounder.
 
 **Why not the alternatives.**
 
-- **Lowering `[providers.kartaview*].daily_request_budget`**: the two channels have separate budgets against one host, a grid floor-skipped for budget leaves no checkpoint so the walk launches its own full sweep (un-pairing), and it starves live checkpoints, which the age wall then records as failures.
+- **Lowering `[providers.kartaview*].daily_request_budget`**: the two channels have separate budgets against one host, a grid floor-skipped for budget leaves no checkpoint so the walk launches its own full sweep (un-pairing), and it starves live checkpoints, which then wait with a growing observation window (until #508 the age wall recorded them as failures).
 - **`[hosts.kartaview].rolling_24h_request_budget`**: the window is rolling, so at 02:00 the previous night's stamps are still inside it, and the head of the slate, where the resumers lead, defers first.
 - **A per-channel share of `opt_in_cities_per_day`**: it cannot bound anything, because the due list is never truncated (there is deliberately no `due = due[:limit]`) and a paused (exit 83) launch takes no cap slot, so the loop walks the whole union until the deadline.
 - **A separate `run-due --provider kartaview,kartaview_streets` process beside the nightly**: the `streetwalks.json.gz` writers share one fixed `.tmp` path and assume one street child alive, the tail (aggregate, manifests, backup, publish) would run twice, and a filtered run advances only its own clocks and un-pairs every city it collects.
@@ -780,7 +774,7 @@ Splitting 1 from 3 is what makes the reservation a rate: measured on the same sl
 **A live checkpoint outranks the rotation across every group**, taken first and in union order — confined to its own group it stops being a guarantee at a reservation of 1, and #239's five nights stop being CONSECUTIVE.
 That take is itself **bounded**, leaving one slot per other non-empty **sub-queue** — each of groups 1 and 3 is one, and group 2 counts one per stranded opt-in channel, the rotation's own sub-queues (#348) — because unbounded it is the same starvation a third time: measured, ten stranded resumers in one group displaced the other two groups one-for-one and zeroed both.
 Counting group 2 as ONE was the same starvation a fourth time, one level in: resumers reach group 2 without passing through its channel rotation, so on #348's prod-shaped slate (reservation 10, groups 1 and 3 non-empty, four stranded opt-in channels) eight live KartaView checkpoints took eight slots and `kartaview_streets`, `panoramax` and `panoramax_streets` got **0 on every night** those checkpoints stayed live, up to `CHECKPOINT_MAX_AGE_S` (7 days).
-Counted per sub-queue the take there is at most 5, not 8, so checkpoints drain more slowly and wait longer against that seven-day age — the price of the channel rotation still getting a take every night.
+Counted per sub-queue the take there is at most 5, not 8, so checkpoints drain more slowly and wait longer (against the seven-day wall until #508; since then only their window grows) — the price of the channel rotation still getting a take every night.
 The floor keeps it at one, so at a reservation of 1 the resumer still wins and the #239 guarantee is untouched — and it never exceeds the reservation, so a reservation of **0** hoists nothing, resumers included (the bare `max(1, …)` used to take one even then).
 **A chosen resumer IS its sub-queue's turn (#393)** (groups 1–3 here are `_stranded_kind`'s kinds 0–2, the numbering the code and `docs/testing.md` use): a group goes to the back of every pass only once every sub-queue it still holds was served by a chosen resumer, and the rest go first, each half in group order.
 For groups 1 and 3, one sub-queue each, that is simply "a resumer came from it"; group 2 stays at the front while any of its stranded channels has had no resumer.
@@ -894,6 +888,7 @@ A declined city is skipped and the next one asked, as the due loop does for a bu
 The motivating case is in the issue: today a due city whose Mapillary run does not fit still gets its GSV run, which un-pairs its snapshots and strands it behind the hoist (#301, #341); a fill city never does.
 **The one exception to whole-city admission is a FRESH crawl on a per-city-ceiling channel that more than one launch's cap affords** (`_fill_leaves_to_due_schedule`: resumable, a ceiling window exists, estimate over `per_night`, no live checkpoint — on prod only KartaView, over ~37 requests).
 Jon's decision (2026-10-28, #456 review): declining the whole city lost its Mapillary and GSV refresh to its KartaView enrolment, and launching the crawl capped would start a multi-night crawl the fill cannot promise to resume on consecutive nights (it runs only on under-full nights), so the checkpoint would likely age out.
+Since #508 nothing ages out, and the rule stands on what is left of that reason: the crawl's observation window would stretch over every night the fill did not run, and its pair resumes it on the due schedule anyway.
 So the fill LEAVES that channel to its own due schedule (`FillVerdict.left`, logged per city, counted on the `Done:` line as `left to the due schedule: kartaview N (over the per-city ceiling)`) and runs the rest of the city (`FillVerdict.run`); a city with nothing else left to run is declined under `_FILL_BLOCKER_CEILING`, which ends the fill under its own name.
 **A ceiling channel a due BACKLOG holds tonight is left the same way** (`FillVerdict.held_left`, `kartaview N (held by its due backlog)`; #456 third round): a KartaView crawl paused at the ceiling records no attempt and so is a backlog on every night of its multi-night crawl, and the hold — asked of the whole city before the narrowing — declined every KartaView-enrolled city on all its channels, the second review's major finding through another door; the hold and the pre-budget refusals are now asked of the narrowed run alone, and a city with nothing but the held channel to run is still declined as `backlog`.
 A crawl with a live checkpoint is not left: it is paid-for work, resumed capped at the ceiling (`SweepLaunchPlan.ceiling_caps` says the ceiling, not a smaller budget, sized the cap, so the `request_cap < est` decline does not fire), and its time need is priced at the ceiling rather than its whole estimate.
@@ -924,16 +919,16 @@ A KartaView host that refused this machine or is held tonight leaves the channel
 A spent KartaView night allowance (#464) reaches the fill the same way, read per city, so it leaves a fresh KartaView crawl and never a city with a live checkpoint or a cached census there (a dead one is left like a fresh crawl, #477); on a real night those pairs are already `held_left` as a backlog, so `host_left` is only its edge path.
 A failure records an attempt and is not a backlog.
 Nor does a pair no night like this one could run (`_never_fits_tonight`), each logged as such: a non-resumable channel priced over its whole daily budget, one whose need exceeds the whole `max_batch_hours` window (#373), **every other channel of a city whose first grid channel exceeds that window** (the #373 gate defers the whole city with it to keep the pair, so its resumable mapillary is never attempted either), a walk waiting behind its grid sibling's in-flight checkpoint (the sibling's own pair is the backlog there),
-and a resumable channel whose fresh crawl the per-city ceiling cannot finish before the checkpoint wall (the launch skips it, not a failure, every night it stays that size; #456 third round). Held on those, one oversized city would switch the fill off for good.
+and a resumable channel whose fresh crawl the per-city ceiling cannot finish in one collection cadence (the launch skips it, not a failure, every night it stays that size; #456 third round). Held on those, one oversized city would switch the fill off for good.
 `run-due --dry-run` applies the same rule to its preview's hold, so the two agree.
 
 **A fill crawl that pauses is resumed by the next fill, first.**
-Admission prices a crawl from its estimate, and a crawl can still outrun it and pause (exit 83). A fill city is not due on that channel, so nothing on the due path resumes it, and its checkpoint is discarded at `CHECKPOINT_MAX_AGE_S` (7 days) with the spend thrown away — while the paused channel's pair is already broken.
-So each fill begins with `_fill_resumers`: every city the fill ATTEMPTED inside that age (`fill_attempts`, written at admission whatever the channels then did — keyed on `early_refreshes` instead, a city whose gsv failed while its mapillary paused was never found), with a live checkpoint on a resumable member channel that tonight's due slate does not hold and that has no failure since its last success, nearest the age wall first, and **not held by a backlog** (nothing else will ever resume it).
+Admission prices a crawl from its estimate, and a crawl can still outrun it and pause (exit 83). A fill city is not due on that channel, so nothing on the due path resumes it before the pair falls due again, while the paused channel's pair is already broken (until #508 its checkpoint was also discarded at seven days, with the spend thrown away).
+So each fill begins with `_fill_resumers`: every city the fill ATTEMPTED inside one cadence (`_fill_attempt_horizon_days`: `cycle_days − grace_days`, by which the pair is due and the due path resumes it; `fill_attempts`, written at admission whatever the channels then did — keyed on `early_refreshes` instead, a city whose gsv failed while its mapillary paused was never found), with a live checkpoint on a resumable member channel that tonight's due slate does not hold and that has no failure since its last success and no crawl hold (#508), oldest checkpoint first, and **not held by a backlog** (nothing else will ever resume it).
 The resume brings the city back onto ONE date: it runs the paused channels, every member walk deferred behind a paused grid sibling, and — **only when that already covers every metered member channel it could run** — every other member channel that is FREE to re-run (no per-IP metered host: gsv and a frozen gsv_streets walk), so the whole city lands on the resume date.
 Without the coverage test a walk paused ALONE would be resumed with gsv beside it and mapillary left on the old date, splitting the very pair it set out to align; such a resume runs the paused walk alone.
-When the realigning run does not fit tonight, the paused crawl (with its walk) is resumed alone, because the checkpoint is what expires.
-`fill_attempts` is pruned to the same horizon (the checkpoint age wall plus a day) as each fill starts.
+When the realigning run does not fit tonight, the paused crawl (with its walk) is resumed alone, because every night it waits widens its run's window.
+`fill_attempts` is pruned to the same horizon (one cadence; the checkpoint age wall plus a day until #508) as each fill starts.
 **What can stay unaligned, and why:** a channel on a per-IP host that already succeeded on the first night (a KartaView or Panoramax census beside a paused Mapillary one) is not re-paid to realign one night, so it keeps the first night's date; and so does gsv when the realigning run did not fit. The pause itself is what the launch-plan admission test exists to make rare — it admits only a crawl the plan would run uncapped at its estimate — so what remains is a crawl that outran its estimate (KartaView has run up to 3.0×).
 A resume that lands is marked an early refresh against the success the channel still had; the pause line in the log says the channel is not due and the next fill resumes it, rather than "stays due".
 
@@ -1034,6 +1029,54 @@ The child is launched with `--require-cached-census` (`docs/census.md`), so a ce
 Not done here, by decision (provisional): the other direction (pulling a not-due grid into a walk-only night, which pairs the provider on a date unrelated to GSV), any pull-in that costs requests, and a config switch.
 Known costs: a 0-request walk still takes its census host's lock for the length of its local join, and a very large walk's join late in the night can outlast a clamped timeout and be SIGKILLed, which records one failure.
 
+## Held crawls (issue #508, added 2026-12-20)
+
+**No checkpoint is discarded or refused for its age.**
+Until #508 the three loaders discarded a checkpoint whose first commit was more than seven days old, and the scheduler refused one near that age with a recorded failure, so a crawl that took longer than a week restarted from zero weekly (Mount Vernon, OH, discarded at 25 of 42 cells on 2026-12-19).
+A resumable crawl now resumes until it completes, and the run it publishes records the whole window as `observed_from` (`docs/census.md`).
+
+**No calendar clock holds a crawl, and that is measured.**
+The prod read of 2026-12-20 found 20 Mapillary checkpoints, seven never resumed since their first night (12-10 to 12-12) because the tile-CDN pool deferred 520 to 583 Mapillary launches a night.
+A due crawl can go a week or more without a launch through no fault of its own — pool deferral, a rest night, a cooldown, a latched host, the deadline, the city cap — so a clock would hold every one of them and need an operator reset for each.
+The hold rules count LAUNCHES instead, and only a launch that paused moves them.
+
+**A pair is held in two cases** (`schedule_state.crawl_hold`, schema v23; NULL means not held):
+
+- **`stalled`**: three consecutive exit-83 pauses that committed no new unit (`_STALL_PAUSE_LIMIT`).
+  The pause branch compares the checkpoint the launch plan read with the one the child left: a new first-commit stamp, more units done, or (KartaView) fewer failed cells is progress and zeroes `stalled_pauses`; anything else adds one, logged at WARNING as `n/3` with the next launch's ceiling.
+  An unreadable post-pause checkpoint moves nothing, and no other exit (75, 79, 87, 89, a SIGKILL) and no unlaunched night ever touches the count.
+  The likely cause is a KartaView root whose subtree costs more than one launch's cap — the finally-commit rewinds to the last root boundary, so it re-pays every night — and the escalation is the cure: the next launch's per-city ceiling is multiplied by `min(2**stalls, 3)` and still only shortens the derived timeout, so at prod's values 60, 120 and 180 minutes, capping 37, 82 and 127 requests.
+  A stalled KartaView launch can therefore hold the sequential city loop up to three times its `max_city_minutes` (three hours at the default 60; a configured 90 gives 270 minutes), and no longer: the factor is clipped at 3 explicitly, because at 4 the third launch of any city estimated over about 120 requests (whose derived timeout exceeds 240 minutes) ran 240 minutes and 172 requests, and only a city at the 180-minute timeout floor got three hours (PR #509 review 1).
+  The count moves on ANY exit-83 pause, whichever term capped the launch; the escalation helps only when the per-city ceiling was the binding term, so a launch capped by the deadline clamp, a budget remainder or the fill's room can accrue stalls the ceiling cannot cure.
+  That is accepted (such a pause still committed nothing three launches running, and `reset-failures` resumes the kept checkpoint), and its frequency is unmeasured.
+- **`superseded`**: the checkpoint's first commit predates the pair's `last_success_at`, so resuming would publish a run whose window overlaps a newer complete one — the one way an abandoned checkpoint yields a wrong artifact.
+  It is judged at launch (`_checkpoint_superseded`, parsed instants; an unreadable stamp is never a hold) and only for a crawl that will spend something (`est > 0`), since a cached census supersedes the checkpoint in the child for free.
+  A hand `--force` run does NOT produce it: the direct CLI derives the same checkpoint path (`crawl_store_for`), resumes and discards that checkpoint, and writes no `last_success_at`.
+  The producers are a newer run landed by `import-bundle` or `reconcile-walks` while this host holds a paused checkpoint, and a `discard_checkpoint` that failed after a success.
+
+**A held pair is quarantined in everything but its counter.**
+It is not due (`get_due_cities` filters `crawl_hold IS NULL`), takes no city-cap or reserved slot, is skipped by the fill (`get_fill_candidates`, `_resumable_member`), is in `db.get_quarantined`'s set, and is emailed once through #424's claim — `db.hold_crawl` places the hold and NULLs the alert stamp in one compare-and-set, so a stamp left by an earlier failure streak cannot silence it, and a second hold changes nothing.
+It records NO failure, so #421's invariant holds: no amnestied exit family can trip the quarantine.
+Every surface names it as a hold, never as a failure count: `held: no new unit in 3 launches` or `held: checkpoint predates the last completed run` in the alert, `N crawl(s) HELD` in the subject, `N held` in the `Done:` clause, and a `HELD crawl(s)` list in `status`.
+A success clears both columns; `reset-failures` releases a held pair (with or without a failure count) and zeroes `stalled_pauses`, so the next launch resumes the kept checkpoint at the first ceiling.
+For a superseded hold its preview says to delete the named checkpoint first, or the next launch holds it again; the reset never deletes a checkpoint.
+
+**A walk waits on a held grid.**
+`kartaview_streets` (and the other walks) defer behind their grid sibling's checkpoint when the sibling is on tonight's slate, and since #508 also when it is held or quarantined with its checkpoint (`_walk_waits_on_held_grid`), since a held grid is on no slate and the walk would otherwise crawl the same lattice a second time, only to have `reconcile_cache_hit` discard it when the grid completes.
+The same predicate keeps such a city out of the opt-in reservation (`_unfinishable_on_every_channel`) and out of the fill's backlog (`_never_fits_tonight`, which would otherwise count the deferred walk as a standing backlog and decline every other city that runs that walk channel), so the deferred walk burns no reserved slot and holds nothing; releasing the grid makes it due again and the walk follows it.
+It waits only on a grid something can bring back: one that is a member of its channel (`schedule_state.member`, NULL meaning the channel default), on a channel the config enables.
+A held grid taken off its channel with `enroll-city --remove`, or one whose channel is disabled or absent, is never due and is in no quarantine list or alert, so the walk behind it runs its own crawl instead of waiting unannounced with no end.
+A `--provider` run that leaves the grid's channel out does not change this: the grid is still enabled, and the walk still waits.
+A walk whose census is already cached (est 0) is never counted as waiting, since the launch runs it for free.
+**The quarantined half matters at deploy**: a grid already at `max_consecutive_failures` with a checkpoint on disk (the pairs the retired age-wall arm failed five nights running are exactly these) now holds its walk too, silently, where before #508 the walk ran its own crawl; release those grids with `reset-failures` or their walks stop collecting.
+`scripts/prefreeze_street_networks.py` ranks a walk whose own pair or grid sibling is held with the failing networks.
+
+**A long crawl is named, never stopped.**
+A paused crawl whose first commit is more than 45 days old is logged at WARNING on each pause with its progress and pace (`_warn_if_crawl_is_long`), a notice for an operator who may want to raise its ceiling, shrink its grid or accept the long window.
+
+**Geometry changes orphan checkpoints by name.**
+A resize derives a new checkpoint path, and nothing ages the old store away any more, so `resize_city.py`, `cap_oversized_grids.py` and `reregister_boundaries.py` print every checkpoint directory a changed city holds (`checkpointing.orphaned_checkpoint_lines`) for the operator to delete.
+
 ## The failure quarantine, made visible (issue #421, added 2026-10-02, revised 2026-10-05 for #424)
 
 **A (city, channel) at `[schedule].max_consecutive_failures` (5 on prod) is dropped from `get_due_cities`, and nothing but a success lifts it.**
@@ -1130,7 +1173,7 @@ Raise the key for the duration of a rollout rather than expecting ten cities on 
 **Seeding an opt-in channel: DUE IMMEDIATELY is not REACHABLE TONIGHT, and the gap can be weeks.**
 Dueness is per-(city, channel), so a fresh `schedule_state` row has `last_success_at` NULL and the city is due on the next run regardless of any sibling channel's 90-day clock.
 That is the whole of the eligibility question and none of the reachability one — the #328 lesson, arrived at from the enrolment side instead of the exclusion side.
-A newly enrolled city is stranded (not due on rank 0), so it enters the bounded hoist, competing for `opt_in_cities_per_day` (20 on prod since 2026-10-27, 10 before) against every other stranded city: mapillary-stranded cities, and every never-collected KartaView-enrolled city from the #282 widening — ~380 of the 502 enrolled on 2026-09-03 still had a NULL `last_success_at`.
+A newly enrolled city is stranded (not due on rank 0), so it enters the bounded hoist, competing for `opt_in_cities_per_day` (20 on prod since #455, merged 2026-10-28 and in effect from the 10-29 night at the earliest; 10 before) against every other stranded city: mapillary-stranded cities, and every never-collected KartaView-enrolled city from the #282 widening — ~380 of the 502 enrolled on 2026-09-03 still had a NULL `last_success_at`.
 Ordering inside the reservation is live-checkpoint first, then union order, then `city_id`, so a seed city with an unlucky slug can sit behind hundreds of them.
 **So do not wait for the nightly batch to prove a new channel works.** Run it filtered, which makes the new channel rank 0 and therefore strands nobody:
 

@@ -57,6 +57,7 @@ from streetscape_metadata_tracker.boundary_audit import (  # noqa: E402
     bbox_intersection_frac,
     frozen_rect_bounds,
 )
+from streetscape_metadata_tracker.checkpointing import orphaned_checkpoint_lines  # noqa: E402
 from streetscape_metadata_tracker.paths import get_default_data_dir  # noqa: E402
 
 logger = logging.getLogger("reregister")
@@ -503,6 +504,8 @@ def main() -> int:
     )
     print(f"\nPlan written to:          {plan_path}")
     print(f"Manual-review list:       {manual_path}")
+    for line in orphaned_checkpoint_lines(d.city_id for d in resize):
+        print(line)
 
     if not args.execute:
         print("\nDRY RUN — no catalog changes made. Re-run with --execute to apply.")

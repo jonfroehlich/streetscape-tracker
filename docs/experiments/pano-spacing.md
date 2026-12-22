@@ -4,6 +4,9 @@
 **Verdict:** Mapillary samples 1.4–3.5× finer than GSV, but "Mapillary" is not one thing —
 capture setup moves the interval more than the city does.
 
+**Superseded for breadth by [`pano-spacing-cities.md`](pano-spacing-cities.md)** (2026-11-13): 317 cities for Mapillary and a 20-tile GSV sweep, with the pooled spacing measured as a quantity in its own right.
+This study's within-sequence figures stand; its three cities sit at the dense end of the pooled distribution.
+
 ## The question
 
 GSV imagery looks like it sits on a fixed interval; Mapillary is crowd-collected, so its

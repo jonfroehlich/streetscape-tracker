@@ -27,7 +27,7 @@ Legacy pre-2026 undated files are registered as `is_baseline=1` runs by `scripts
 
 ## The catalog
 
-The SQLite catalog `data/streetscape_tracker.db` (`streetscape_metadata_tracker/db.py`, stdlib sqlite3/WAL, no ORM; schema v22, auto-migrated on connect) is the operational source of truth.
+The SQLite catalog `data/streetscape_tracker.db` (`streetscape_metadata_tracker/db.py`, stdlib sqlite3/WAL, no ORM; schema v23, auto-migrated on connect) is the operational source of truth.
 It is **local-only and never rsynced** — it lives in exactly one place, which is why the dated backups in [`catalog-backups.md`](catalog-backups.md) exist.
 
 | Table | Key / uniqueness | Holds |
@@ -38,7 +38,7 @@ It is **local-only and never rsynced** — it lives in exactly one place, which 
 | `run_diffs` | UNIQUE(from_run_id, to_run_id) | Run-to-run change counters + detail filename |
 | `api_usage` | PK(usage_date, provider) | Daily request-budget ledger; **additive** (`add_api_usage`); streets channels metered under their own strings (#99) |
 | `host_usage` | index(host, recorded_at) | Timestamped per-HOST spend (#385, v16), one row per `add_api_usage` on a channel in `CHANNEL_METERED_HOST`; read over a rolling 24 h by the `[hosts.*]` budget gate, pruned after 30 days |
-| `schedule_state` | PK(city_id, provider) | Stagger day, last attempt/success, `consecutive_failures` (reset by a success or `reset-failures`), `member` (per-channel membership, #248), `quarantine_alerted_at` (when the night emailed this failure streak, #424, v21) |
+| `schedule_state` | PK(city_id, provider) | Stagger day, last attempt/success, `consecutive_failures` (reset by a success or `reset-failures`), `member` (per-channel membership, #248), `quarantine_alerted_at` (when the night emailed this failure streak or hold, #424, v21), `stalled_pauses` (consecutive exit-83 pauses that committed no new unit, #508, v23) and `crawl_hold` (NULL = not held, else `stalled` or `superseded`, #508, v23) |
 | `host_refusals` | index(host, verdict, recorded_at) | Every verdict this machine has had from a per-IP host (#444, v22): a `refused` row wherever the scheduler classifies a child exit as a host refusal (75/76/81/84) or `probe-host` is refused, a `cleared` row only from `probe-host`; `requests_before` is the host's ledger over the prior 24 h. The cross-night refusal cooldown keys on the newest `refused` row only |
 | `history_harvests` | UNIQUE(city_id, provider, harvest_date) | Out-of-band GSV capture-history harvests (#2; since #442 derived from the per-sample crawl under `experiments/`); its summary JSON is the CSV's sibling (#109) |
 | `street_networks` | UNIQUE(city_id, network_type) | Frozen OSM networks (#103); GraphML lives unpublished under `data/osm_cache/` |
@@ -98,6 +98,11 @@ The migration backfills nothing, so the first night after the deploy emails ever
 
 v22 added the `host_refusals` table ([#444](https://github.com/jonfroehlich/streetscape-tracker/issues/444)), purely additive like v2 → v3: no migration function, and the `CREATE TABLE IF NOT EXISTS` builds it on any older catalog.
 It backfills nothing, so every refusal before the deploy is in the logs only, and the first cooldown a v22 night can see is one recorded after it — a probe-host refusal included.
+
+v23 added `schedule_state.stalled_pauses` (`INTEGER NOT NULL DEFAULT 0`) and `schedule_state.crawl_hold` (`TEXT`, nullable) ([#508](https://github.com/jonfroehlich/streetscape-tracker/issues/508)), which replaced the 7-day checkpoint age wall with launch-counted crawl holds (see [`scheduler.md`](scheduler.md), "Held crawls").
+`crawl_hold` follows `last_success_at`'s convention: NULL is an event that has not happened (the pair is not held), never "not measured".
+The step (`_migrate_add_crawl_hold_columns`) runs on its v22 → v23 rung **and** on every connect, through `_add_missing_columns`, so a catalog another branch stamped v23 without the columns still gains them.
+It backfills nothing: no existing pair starts held or with a stall count.
 
 ### Row counts are not grid points (#289)
 
@@ -239,6 +244,12 @@ The scalars are copied from the summary's `panos` block, never from the catalog 
 The aggregate reads the summary and never builds it (the nightly tail opens no harvest CSV); a row whose summary is missing is skipped with a warning that names `scripts/backfill_history_json.py`.
 There is no new catalog column: the summary's name is derived from `history_harvests.csv_filename` by one helper (`json_summarizer._history_json_filename`) that the writer and the reader share.
 A harvested city with no run at all is still not an aggregate record.
+
+All three stay put across #508, which publishes a long census crawl's window.
+A resumable crawl is dated by the UTC day it COMPLETES, and since #508 no checkpoint is discarded for its age, so the window can span weeks; `json_summarizer.observation_window_start` turns `census_fetched_at` (the crawl's first commit) into `observed_from`, a `YYYY-MM-DD` UTC date, **present only when it is earlier than the run date**.
+It is carried by the per-run summary's `run` block, the aggregate's `latest` and each `runs[]` entry (read from the catalog, so a run whose JSON predates the field still gets it in the aggregate), and each streetwalk manifest entry; a gsv run never carries it.
+Existing rows gain it at the first `regenerate-aggregate` after the deploy wherever their census began on an earlier UTC date (gaps of about one to three days, never over seven, under the old wall); the per-run JSONs gain it only when rebuilt.
+The city page's snapshot selector labels such a run `YYYY-MM-DD (observed from YYYY-MM-DD)` (`runOptionLabel`, [`frontend.md`](frontend.md)).
 
 The provider screen stays at 1 across #406's measured cell (v19's `provider_screen_cells`).
 `instrument.cell` is still a string — its value is now derived from the latest pass's decoded hexagon ids instead of the literal "H3 resolution 6 (~36 km²)", which the ids contradicted (resolution 7) — and every other change is a new key: `instrument.cell_resolutions` (null for a screen that predates the measurement), `instrument.cell_area_source`, the absent-unless-unexpected `instrument.cell_warning`, and a per-date `cell_resolutions` on each `series` point.

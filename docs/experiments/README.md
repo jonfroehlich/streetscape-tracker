@@ -138,6 +138,19 @@ The deep-link format is **theirs, not our guess**: their own SPA writes `details
 What fails is the one v1 call that page depends on (`POST /details` → `osv: null`), for **every sequence probed including KartaView's own documented example** — which is the control that makes this a statement about their service rather than about our data, and the reason nobody should "fix" the URL builder.
 Generalizes past this provider: when a third-party page breaks on a link we build, probe **their** canonical example through the identical call before touching our code, and prefer a fallback keyed on geometry — the map link covers rows the photo link never could, since it needs only a position.
 
+### `korea-naver-kakao.md`
+
+The 2026-12-15 probe of Naver Street View and Kakao Road View, which are not catalog providers, at 300 random points of each GSV road walk of the Cheongju and Seoul cores ([#501](https://github.com/jonfroehlich/streetscape-tracker/issues/501)): 1,791 requests from a laptop at 1 per second, every one answered.
+Naver and Kakao each cover 97% of Cheongju's points and 100% of Seoul's within 50 m, against GSV's 11.3% (almost all third-party) and 97.7%, and their newest imagery is from 2024–2026 where GSV's Seoul imagery is 98.6% from 2018 or older; Naver keeps a median of 22 capture dates per Seoul point, Kakao 2.
+Two reading rules generalize: Kakao nodes are dated from `shot_date`, never from the `img_path` stamp `streetlevel` reads (UTC, and on old nodes not a date at all), and a GSV walk's third-party dates need the plausibility mask (Seoul's carries 1482 and 1970).
+
+### `mapillary-discovery-round3.md`
+
+Issue #503 — a re-scan of the US frame (97 z6 tiles) and seven new regions (125: Japan, Mexico, New Zealand, south-east Australia, southern South America, Taiwan, Turkey), all requests 200, from a laptop: 128 uncatalogued places pass every rule, 93 in the US and 35 in ten other countries, and a 25-place tranche (15 US with an advance prediction, falsified below 10 strict hits; 10 international, exploratory) is drawn from them.
+Two things generalize.
+**(1) Vet before you price.** Municipal boundaries in rural Brazil and Japan, and a US city limit reaching across a bay, are many times the place a 3 km score saw; registered as vetted, the 24 rows vetting priced would cost 1,751 Mapillary tiles, while the tranche as registered costs 635: 8 rows on 6 × 6 km squares (132 tiles) and 17 on their vetted grids (503).
+**(2) Re-run a screen before trusting its old numbers.** The Panoramax world screen's layer lost 102,330 of 261,913 hexagons in eleven weeks, almost all sparse flat-only cells, while its 360° total grew 5.6%; nothing in the provider's documentation announced it.
+
 ### `mapillary-discovery-screen.md`
 
 Issue #383 — finding fresh, systematic 360° Mapillary capture OUTSIDE the catalog, since road walks can only evaluate cities already in it.
@@ -181,6 +194,16 @@ Three things generalize.
 **(1) A Graph API page caps at 2,000, and a capped answer looks complete**; with `creator_username` the `paging.next` cursor is measured to work (no overlap, newest first), so exact counts cost one request per 2,000 images rather than a sample.
 **(2) The UTC date filed both older batches a day late**, because an American evening is the next UTC day; grouping by mean solar day (UTC + lon/15 h) is free and puts them back — though whether those captures really were evening or a local clock stored as UTC, `captured_at` cannot say.
 **(3) "Captured before our run" is not "seen by our run"**: the August batch predates the September run by 18 days and was still absent, so `scripts/mapillary_user_activity.py` flags `after_last_run` and `newer_than_seen` separately.
+
+### `pano-spacing-cities.md`
+
+The many-city follow-up to `pano-spacing.md`: Mapillary 360° spacing over all 317 catalog cities with at least 10,000 360° panos (46 countries, 74.9 M panos), and a dedicated 5 m GSV sweep of one random 1 km tile in each of 20 cities (808,054 requests).
+GSV is about 10 m in 18 of 20 tiles (median tile 9.86 m); Mapillary is 3.5–5 m within one sequence, depending on the unit, and pooled over every contributor 1.39 m for the typical pano (1.69 m with a contributor's same-day copies at one position collapsed) and 2.85 m for the typical city.
+Three things generalize.
+**(1) Pooled spacing is a real quantity, and it needs its own unit.** Per pano it is size-biased toward re-driven cities; per city it is not; passes per location (75.4% of imaged 10 m cells saw one pass) answers "how many independent views", which neither distance does.
+**(2) A grid run cannot measure what it samples, and a sweep has to show it converged.** GSV spacing needed its own 5 m sweep, on tiles drawn at random where both providers have imagery, never the densest block; checked against its own 10 m sub-lattice, it is a census at 10 m spacing but not in the three 3 m tiles.
+**(3) GSV's sub-5 m mode (#223) is official, local and not drive overlap**: three tiles carry it (Sydney 59%, a lower bound), and restricting to one capture month does not remove it.
+The sweep cannot be repeated, so its reduction (positions, capture months and per-tile accounting, no pano ids) is committed, and the GSV half re-runs from git alone with `--gsv-only`.
 
 ### `pano-spacing.md`
 

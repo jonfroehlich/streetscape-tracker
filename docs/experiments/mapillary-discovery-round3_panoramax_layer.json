@@ -1,0 +1,42 @@
+{
+ "generated_by": "scripts/panoramax_world_screen_compare.py --before experiments/candidate-360-cities-2026-10-01 --after experiments/mapillary-discovery-503/panoramax-world-2026-12-16 --out docs/experiments/mapillary-discovery-round3_panoramax_layer.json",
+ "hexes": {
+  "before": 261913,
+  "after": 164427
+ },
+ "shared": 159583,
+ "only_before": 102330,
+ "only_after": 4844,
+ "pictures": {
+  "before": 116562471,
+  "after": 120994404
+ },
+ "pictures_360": {
+  "before": 51980094,
+  "after": 54906293
+ },
+ "only_before_detail": {
+  "pictures": 548750,
+  "pictures_360": 104354,
+  "with_any_360": 391,
+  "median_pictures": 4.0
+ },
+ "tiles": {
+  "before_204": 34,
+  "after_204": 46,
+  "status_changed": [
+   "11,26:200->204",
+   "11,27:200->204",
+   "15,21:200->204",
+   "15,28:200->204",
+   "16,29:200->204",
+   "17,21:200->204",
+   "18,21:200->204",
+   "20,36:200->204",
+   "53,28:200->204",
+   "55,23:200->204",
+   "56,39:200->204",
+   "57,36:200->204"
+  ]
+ }
+}

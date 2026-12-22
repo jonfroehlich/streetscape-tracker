@@ -84,7 +84,6 @@ from .analysis import FLAT_ONLY as FLAT_ONLY
 from .census import dedupe_census
 from .census import status_for_capture_dates as status_for_capture_dates
 from .checkpointing import (
-    CHECKPOINT_MAX_AGE_S,
     MAPILLARY_CHECKPOINT_FORMAT_VERSION,
     SWEEP_UNIT_TILES,
     CensusCache,
@@ -1074,10 +1073,9 @@ class TileCheckpoint:
     # --network-type. None for a grid run, which has exactly one.
     variant: str | None = None
     # When the FIRST tile of this crawl was committed, carried forward across
-    # every later write. The age cap is measured from here rather than from
-    # `updated_at`, because `updated_at` advances on writes that commit no tile
-    # (see _commit_spend) and would otherwise let a nightly-refused city hold a
-    # months-old crawl under the cap forever.
+    # every later write. It is the start of the run's observation window
+    # (#508), never `updated_at`, which advances on writes that commit no tile
+    # (see _commit_spend) and so says nothing about how old the oldest row is.
     created_at: str | None = None
     # (x, y) -> committed row count. Membership means "this tile is done"; the
     # count is what distinguishes a committed empty tile from a missing part.
@@ -1198,8 +1196,8 @@ def load_tile_checkpoint(
 
     Unlike KartaView's, an unusable checkpoint here is DELETED rather than left
     in place. Its parts are named for the tiles they hold, so a stale directory
-    that is never resumed is also never overwritten, and would otherwise sit
-    there until the age cap swept it.
+    that is never resumed is also never overwritten, and nothing else would
+    ever sweep it (#508 retired the age cap).
 
     Args:
         path: the checkpoint directory. Need not exist.
@@ -1240,25 +1238,16 @@ def load_tile_checkpoint(
                 f"another one's requests"
             )
             return None
-        # MEASURED FROM created_at -- WHEN THE OLDEST ROW WAS FETCHED -- NOT FROM
-        # updated_at. This is the one guard here that protects an ARTIFACT rather
-        # than a night's work (frozen geometry never changes, so every other
-        # check still passes months later and resuming would splice last
-        # quarter's rows into a snapshot dated today), and `updated_at` cannot
-        # carry it: _commit_spend rewrites the record on a failure that committed
-        # NO tile, and a host-blocked night deliberately records no
-        # `consecutive_failures`, so the same stalest city is re-attempted every
-        # night and would refresh its own clock indefinitely. Ageing from the
-        # first commit bounds what a single dated snapshot can span, which is
-        # what the cap is actually for. See checkpointing.CHECKPOINT_MAX_AGE_S.
-        age_s = (clock.utc_now() - datetime.fromisoformat(state["created_at"])).total_seconds()
-        if age_s > CHECKPOINT_MAX_AGE_S:
-            discard(
-                f"its first tile was committed {age_s / 86400:.1f} days ago, past the "
-                f"{CHECKPOINT_MAX_AGE_S / 86400:.0f}-day limit; its rows would be spliced "
-                f"into a snapshot dated today"
-            )
-            return None
+        # THE FIRST-COMMIT STAMP MUST PARSE, and is no longer an age test
+        # (issue #508). It is the start of the run's observation window
+        # (`census_fetched_at`, published as `observed_from`), so a malformed
+        # one is refused as a corrupt record. A checkpoint is never discarded
+        # for its AGE: a multi-night crawl resumes however long it has waited,
+        # and is dated by the day it completes with its window recorded beside
+        # that date. What stops a crawl that is going nowhere is the
+        # scheduler's progress count, and what stops one a completed run has
+        # overtaken is its superseded hold -- both keep the checkpoint.
+        datetime.fromisoformat(state["created_at"])
         done, reason = _validate_tile_store(path, state, bbox=bbox, tiles=tiles)
         if reason is not None:
             discard(reason)
@@ -1415,8 +1404,9 @@ def _open_tile_checkpoint(
     the discard removes — and the fresh handle returned below would point at
     nothing, every commit would fail, ``degraded`` would latch on the first
     tile, and the city would fetch with no checkpoint at all. That is the case
-    the age cap produces, i.e. the first attempt after a multi-day block: the
-    one run that most needs protecting would be the one running without it.
+    a discard produces (a format bump, a re-registered grid), i.e. the first
+    attempt after the old crawl was refused: the run that most needs
+    protecting would be the one running without it.
     Creating afterwards still happens before the first request, which is the
     property that actually matters — an unwritable path must fail in a second
     rather than fifteen minutes in.
@@ -1514,9 +1504,9 @@ def _write_checkpoint_state(
 
     ``created_at`` is stamped by the FIRST write of a crawl and carried forward
     by every later one, including the ones that commit no tile. It is what the
-    age cap is measured against, so it must describe the oldest row this
-    checkpoint holds rather than the last time anything touched the file.
-    ``updated_at`` still moves, for an operator reading the directory.
+    start of the run's observation window (#508), so it must describe the
+    oldest row this checkpoint holds rather than the last time anything touched
+    the file. ``updated_at`` still moves, for an operator reading the directory.
     """
     created_at = cp.created_at or clock.utc_now().isoformat()
     state = {
@@ -1563,13 +1553,12 @@ def _commit_spend(
     exception carries the spend to the ledger, and writing state here would
     leave a directory behind that ``_remove_empty_checkpoint_dir`` should take.
 
-    THIS IS THE WRITE THAT MUST NOT AGE A CHECKPOINT. It runs on a night that
-    committed no tile — a city refused at request 1 — and a host-blocked night
-    records no ``consecutive_failures``, so the same stalest city is re-attempted
-    the next night and the next. If the age cap were measured from the timestamp
-    this write moves, a city could refresh its own clock forever and hold rows
-    from any distance in the past under the limit. ``created_at`` is carried
-    forward instead; see :func:`_write_checkpoint_state`.
+    THIS IS THE WRITE THAT MUST NOT RESTAMP A CHECKPOINT'S ORIGIN. It runs on a
+    night that committed no tile — a city refused at request 1 — so if it moved
+    ``created_at`` the run's observation window (#508) would claim a start later
+    than its oldest row, and the scheduler's superseded hold would compare the
+    wrong instant. ``created_at`` is carried forward instead; see
+    :func:`_write_checkpoint_state`.
     """
     if cp is None or cp.degraded or not cp.done:
         return

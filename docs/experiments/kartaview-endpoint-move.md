@@ -102,6 +102,7 @@ Nothing new was measured for this section; it records what the code does now and
 
 - The pace is not decided: 1/min keeps every type an integer at 40% less throughput, and 100/60 hits the documented figure exactly.
 - At 90/h a Singapore-class sweep (~9,974 requests, ~111 h) cannot finish inside the 7-day `CHECKPOINT_MAX_AGE_S` under the per-city ceiling, so the scheduler skips it at its first launch (above); the wall is not raised here, and whether to raise it, raise the ceiling or shrink those grids is open.
+  Settled for the wall by #508 (2026-12-20): it is retired, and the first-launch bar is one collection cadence, 3,071 requests, so Singapore is still skipped; raising the ceiling or shrinking those grids stays open.
 - Whether the authenticated tier returns: only a probe showing a bogus token refused would say so.
 - How often to re-probe `kartaview.org` (the probe script, from a laptop); `probe-host` has no KartaView entry.
 - Whether the 10-15 sweeps were already truncated.

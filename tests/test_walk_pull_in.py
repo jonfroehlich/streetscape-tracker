@@ -962,7 +962,7 @@ def test_the_dry_run_names_no_walk_outside_the_runs_channel_set(
         ("capped", "capped"),
         # KartaView's night allowance is spent by an earlier city: the grid is
         # HELD at the hold check, with the first city as the positive control.
-        # The post-plan fallthrough HELD (#477) needs a dead checkpoint, and is
+        # The post-plan fallthrough HELD (#477, defensive since #508) is
         # pinned in tests/test_kartaview_night_allowance.py.
         ("allowance", "HELD (night allowance spent)"),
     ],

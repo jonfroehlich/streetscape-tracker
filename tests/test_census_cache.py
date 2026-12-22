@@ -193,13 +193,14 @@ def test_the_cache_is_never_under_data(monkeypatch):
     assert "/data/" not in cp.census_cache_dir() + "/"
 
 
-def test_the_reuse_window_is_the_checkpoint_window():
+def test_the_reuse_window_is_its_own_seven_day_constant():
     """
-    ONE constant, not two that happen to agree. Both answer "how far apart may
-    two halves of one dated observation be?", so splitting them would let the
-    justification drift from the number.
+    Issue #508 split the reuse window from the retired checkpoint age wall: it
+    bounds how long a paired consumer may lag the crawl that paid (aged from
+    `completed_at`), not how long a crawl may run. Absolute, so a change to it
+    is a deliberate edit here rather than a drift.
     """
-    assert cp.CENSUS_REUSE_MAX_AGE_S == cp.CHECKPOINT_MAX_AGE_S
+    assert cp.CENSUS_REUSE_MAX_AGE_S == 7 * 24 * 3600
 
 
 def test_every_census_provider_declares_its_store_format_in_one_place():
@@ -447,12 +448,12 @@ def test_a_marker_less_directory_is_deleted(tmp_path, caplog):
     [
         ({"format_version": 99}, "marker format v99"),
         (
-            {"crawl_started_at": (datetime.now(UTC) - timedelta(days=8)).isoformat()},
+            {"completed_at": (datetime.now(UTC) - timedelta(days=8)).isoformat()},
             "past the 7-day reuse window",
         ),
-        ({"crawl_started_at": "not a timestamp"}, "ValueError"),
-        # No first commit to date it by: nothing bounds how old its rows are.
-        ({"crawl_started_at": None}, "TypeError"),
+        ({"completed_at": "not a timestamp"}, "ValueError"),
+        # No completion to age it from (#508): the window cannot be applied.
+        ({"completed_at": None}, "TypeError"),
     ],
 )
 def test_an_unusable_marker_is_deleted_with_a_reason(tmp_path, caplog, overrides, expected):
@@ -472,19 +473,35 @@ def test_a_corrupt_marker_degrades_rather_than_raising(tmp_path):
     assert cp.load_census_cache_marker(cache_path) is None
 
 
-def test_the_window_is_measured_from_the_crawl_start_not_the_promotion(tmp_path):
+def test_a_long_crawls_cache_entry_is_reusable_from_its_completion(tmp_path, frozen_utc_clock):
     """
-    A multi-night crawl's LAST commit says nothing about how old its oldest rows
-    are, so ageing from `completed_at` would let a census whose first tiles were
-    fetched a fortnight ago be spliced into a snapshot dated today — the one way
-    this feature could produce a wrong artifact rather than wasted work.
+    Issue #508: a crawl may now span as many nights as it needs, so the reuse
+    window is aged from `completed_at`. Aged from `crawl_started_at` (the
+    pre-#508 rule), a twelve-night crawl's entry would be refused AND DELETED
+    by its first reader, and a tail crash after promotion would lose the whole
+    crawl. An entry that completed eight days ago is still a miss.
+
+    Kills: ageing from `crawl_started_at`.
     """
-    stale_crawl_fresh_promotion = _promoted(
+    now = datetime(2026, 12, 28, 9, 0, tzinfo=UTC)
+    frozen_utc_clock(now)
+    long_crawl = _promoted(
         tmp_path,
-        crawl_started_at=(datetime.now(UTC) - timedelta(days=10)).isoformat(),
-        completed_at=datetime.now(UTC).isoformat(),
+        city="long--crawl",
+        crawl_started_at=(now - timedelta(days=12)).isoformat(),
+        completed_at=(now - timedelta(hours=1)).isoformat(),
     )
-    assert cp.load_census_cache_marker(stale_crawl_fresh_promotion) is None
+    assert cp.load_census_cache_marker(long_crawl) is not None
+    assert os.path.isdir(long_crawl), "a hit is never deleted"
+    assert cp.census_cache_probe("mapillary", "long--crawl", BBOX) is not None
+
+    lagged = _promoted(
+        tmp_path,
+        city="lagged--crawl",
+        crawl_started_at=(now - timedelta(days=9)).isoformat(),
+        completed_at=(now - timedelta(days=8)).isoformat(),
+    )
+    assert cp.load_census_cache_marker(lagged) is None
 
 
 def test_an_entry_from_last_night_is_still_reusable(tmp_path):
@@ -767,6 +784,55 @@ def test_a_hit_yields_to_a_newer_checkpoint_of_this_channel(tmp_path, caplog):
     assert "newer observation" in caplog.text
 
 
+def test_a_checkpoint_started_during_the_cached_crawl_is_superseded(tmp_path):
+    """
+    Issue #508: a cached crawl may span many nights, so a consumer's own
+    checkpoint is the NEWER observation only if it started after the cached
+    crawl COMPLETED. A walk checkpoint started on night 3 of a twelve-night grid
+    crawl began after the crawl did, yet the complete census of the same
+    lattice covers it, so it is superseded (D9). One started after completion
+    is kept and resumed.
+
+    Kills: comparing against `crawl_started_at` (the inside-the-window start
+    would then read as newer and be resumed).
+    """
+    now = datetime.now(UTC)
+    marker_args = dict(
+        crawl_started_at=(now - timedelta(days=12)).isoformat(),
+        completed_at=(now - timedelta(hours=2)).isoformat(),
+    )
+    cache_path = _promoted(tmp_path, **marker_args)
+    inside = _committed_checkpoint(
+        tmp_path, "cp-inside", created_at=(now - timedelta(days=9)).isoformat()
+    )
+    assert (
+        cp.reconcile_cache_hit(
+            cp.load_census_cache_marker(cache_path),
+            cache_path=cache_path,
+            checkpoint_path=inside,
+            channel="mapillary_streets",
+            variant="drive",
+        )
+        is True
+    )
+    assert not os.path.exists(inside)
+
+    after = _committed_checkpoint(
+        tmp_path, "cp-after", created_at=(now - timedelta(hours=1)).isoformat()
+    )
+    assert (
+        cp.reconcile_cache_hit(
+            cp.load_census_cache_marker(cache_path),
+            cache_path=cache_path,
+            checkpoint_path=after,
+            channel="mapillary_streets",
+            variant="drive",
+        )
+        is False
+    )
+    assert os.path.exists(cp._state_path(after))
+
+
 def test_an_own_entry_with_failed_work_is_handed_back_for_re_probing(tmp_path, caplog):
     """
     The crawl's OWN channel coming back after its tail died is #239/#256's
@@ -868,9 +934,7 @@ def test_the_probe_deletes_nothing_it_refuses(tmp_path):
     consumers reading these entries. Deleting is the consumer's job, under the
     lock (`load_census_cache_marker`), and the tail prune's.
     """
-    expired = _promoted(
-        tmp_path, crawl_started_at=(datetime.now(UTC) - timedelta(days=9)).isoformat()
-    )
+    expired = _promoted(tmp_path, completed_at=(datetime.now(UTC) - timedelta(days=9)).isoformat())
     assert cp.census_cache_probe("mapillary", CITY, BBOX) is None
     assert os.path.isdir(expired), "the probe refused it; it must not have removed it"
 
@@ -928,7 +992,7 @@ def test_prune_removes_expired_entries_and_settled_debris_and_keeps_the_rest(tmp
     expired = _promoted(
         tmp_path,
         city="expired--city",
-        crawl_started_at=(datetime.now(UTC) - timedelta(days=9)).isoformat(),
+        completed_at=(datetime.now(UTC) - timedelta(days=9)).isoformat(),
     )
     provider_dir = os.path.join(cp.census_cache_dir(), "mapillary")
     settled_orphan = os.path.join(provider_dir, "orphan--city")
@@ -951,12 +1015,12 @@ def test_prune_removes_expired_entries_and_settled_debris_and_keeps_the_rest(tmp
 def test_prune_never_touches_the_checkpoint_directory(tmp_path, monkeypatch):
     """
     Different directories, different lifetimes: an in-flight checkpoint is a
-    night's paid-for progress and is NOT expired by this window (its own loader
-    ages it separately). Sweeping it here would delete work in flight.
+    night's paid-for progress and is NOT expired by this window (since #508
+    nothing ages a checkpoint at all). Sweeping it here would delete work in flight.
     """
     live_checkpoint = cp.checkpoint_path_for(CITY, BBOX, "mapillary")
     os.makedirs(live_checkpoint)
-    _promoted(tmp_path, crawl_started_at=(datetime.now(UTC) - timedelta(days=9)).isoformat())
+    _promoted(tmp_path, completed_at=(datetime.now(UTC) - timedelta(days=9)).isoformat())
 
     cp.prune_census_cache()
     assert os.path.isdir(live_checkpoint)

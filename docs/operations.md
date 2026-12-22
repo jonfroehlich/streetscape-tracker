@@ -184,6 +184,31 @@ It also prints the duplicate price: for gaps of 7 days or more, each city's late
 A run that reused a sibling's census names the sibling and records 0, and never prices.
 The baseline and the read after one cycle are written up in [`docs/experiments/walk-grid-unpairing.md`](experiments/walk-grid-unpairing.md).
 
+## The pool carry-over replay: `scripts/pool_carryover_replay.py` (issue #497)
+
+Step A of #497: before a late pass over the night's pool deferrals is built (Step B), this replay reads what one would have served on past nights.
+It has the night report's posture (read-only catalog refused at any other schema version, no provider request, never lists `data/`), on the catalog host:
+
+```bash
+python scripts/pool_carryover_replay.py --config config/scheduler.makelab1.toml --since 2026-12-01
+# add --json logs/pool_carryover_<date>.json to keep the record (logs/, never data/)
+```
+
+- **Run it while the nights are still on record.**
+  `host_usage` is pruned at 30 days, so a night can be replayed only until its `ledger_pruned_from` date (the week of 12-01 by about 2026-12-31), and the scheduler log keeps 30 rotated files.
+  Read the `Retention:` line first: `covers --since: NO`, or a night listed as missing, means the log no longer holds it.
+- **A night that fails a check is LEFT OUT of every total, and the exit status is 1.**
+  The table and the JSON are still written, and the night's row and `left_out_for` say why.
+  The checks: the `Done:` line's pool-deferral count must equal the deferral lines parsed (it counts the due phase, the #380 retry and the fill alike); each deferral's quoted window start must sit 24 h before its converted log time (`clock`: a wrong `--log-tz`, whose default, this machine's zone, is right on the host that wrote the log); each deferral's quoted `used` must match the ledger; the run's start line must be in the log; and the ledger must reach back to the first deferral's window start.
+- **The loop's end and the #380 retry's end are bounds, not stamps.**
+  No line marks either, so each is the first marker line written after it (an upper bound: the retry's start line, `Fill:`, `Stopped early:`, `Done:`, or the fill's `due and not attempted` line, which can be its first) and the last line only the loop or the retry writes before it (a lower stamp), moved past any ledger row stamped before the bound; every served figure is printed as `lower / upper`.
+- **Nights are replayed independently, against the ledger as it was.**
+  A real pass stamps its spend late and so occupies the next night's window; the totals do not carry that, so they under-state the wait a sustained pass needs.
+- A night whose due loop stopped on the deadline, a SIGTERM or an error (read from its `Stopped early:` line) serves nothing, since the pass sits behind the same stop, and a pass spends only what the pace affords before the deadline less the 600 s crawl margin; nights the tile CDN refused or throttled are left out; nights the city cap ended are totalled apart as an upper bound, since the pass skips an uncounted city once the cap is reached and the log cannot say which deferred cities were counted.
+- Demand is the cache-blind estimate, so an upper bound. `freed_since_last_deferral` is gross; the wait-0 column is the net "no-wait recovers" figure.
+- The pool share is printed over active nights and over nights with deferrals, because #497's "over the replayed nights" does not say which.
+- Its JSON belongs in `docs/experiments/pool-carryover.md` with the writeup, and each night's `ledger_rows` seed Step B's deterministic test.
+
 ## Answering a partner inquiry the same day: `scheduler assess-city "City, Region"` (issue #215)
 
 **Answering a partner inquiry the same day: `scheduler assess-city "City, Region"` (issue #215).** A Project Sidewalk deployment inquiry arrives by email about a city we don't track, and the useful reply happens *that day*.
@@ -357,8 +382,9 @@ done
 ps -eo pid=,args= | awk '/streetscape_metadata_tracker[.]scheduler/ && /run-due/ {print; f=1} END {exit f}' \
   || { echo "STOP: a run-due is in flight (above); wait, then re-paste"; exit 1; }
 # 2b. Back up the catalog; refuses to overwrite an earlier pre-pass copy.
-declare -F rediff_394_names >/dev/null || { echo "STOP: define rediff_394_names first"; exit 1; }
+typeset -f rediff_394_names >/dev/null || { echo "STOP: define rediff_394_names first"; exit 1; }
 test ! -e backups/pre_rediff_394.db || { echo "STOP: backups/pre_rediff_394.db exists"; exit 1; }
+test ! -e backups/pre_rediff_394.ok || { echo "STOP: backups/pre_rediff_394.ok exists"; exit 1; }
 test -s data/streetscape_tracker.db || { echo "STOP: no catalog here; wrong directory?"; exit 1; }
 sqlite3 data/streetscape_tracker.db ".backup backups/pre_rediff_394.db"
 test -s backups/pre_rediff_394.db || { echo "STOP: the catalog backup is empty"; exit 1; }
@@ -368,6 +394,9 @@ test ! -e backups/pre_rediff_394_files.tar.gz || { echo "STOP: backups/pre_redif
 rediff_394_names > backups/pre_rediff_394_files.txt
 test -s backups/pre_rediff_394_files.txt || { echo "STOP: the file list is empty"; exit 1; }
 tar -czf backups/pre_rediff_394_files.tar.gz -C data -T backups/pre_rediff_394_files.txt
+# The sentinel 2d checks: written only after every line above succeeded, since a tar that could not
+# read a listed file (or ran out of disk) still leaves a non-empty archive behind.
+touch backups/pre_rediff_394.ok
 echo "backups OK"
 )
 # Then record the newest snapshot: find the dataset holding the checkout, and list its snapshots.
@@ -375,16 +404,32 @@ zfs list -H -o name,mountpoint | grep makeabilitylab
 # zfs list -H -t snapshot -o name -s creation DATASET_FROM_ABOVE | tail -1
 ```
 
-If 2b or 2c failed and 2d has never run, clear the partial backups and re-paste the block: `grep -qs '^== rediff_394 start' logs/rediff_394.log || rm -v backups/pre_rediff_394*`.
+If 2b or 2c failed and 2d has never run, clear the partial backups and re-paste the block (a 2d that refused for want of backups writes no start marker, so it does not block this).
+It clears only when it can see there is no log, or read one with no start marker: a `logs/` it cannot search, or a log (a dangling link included) it cannot read, stops it.
+
+```bash
+( set -euo pipefail
+D=/projects/makeabilitylab/streetscape-tracker/logs; L=$D/rediff_394.log; rc=0
+if ! { test -d "$D" && test -x "$D"; }; then rc=2
+elif test -e "$L" || test -L "$L"; then grep -q '^== rediff_394 start' "$L" || rc=$?
+else rc=1; fi
+case $rc in
+  0) echo "STOP: 2d has run; keep the backups" ;;
+  1) rm -v /projects/makeabilitylab/streetscape-tracker/backups/pre_rediff_394* ;;
+  *) echo "STOP: cannot read $L; keep the backups" ;;
+esac
+)
+```
 
 **Step 2d runs in the FOREGROUND inside `tmux new -s rediff394`** (or `screen`), so an ssh drop detaches it rather than killing it, and its exit status lands in the log.
-It refuses without both backups, and `-u` keeps the aggregate tail's stderr from splitting the summary line the gate matches:
+It refuses unless both backups and the pre-pass file list exist and 2c wrote its `backups/pre_rediff_394.ok` sentinel (so a tar that failed partway is not taken for a backup), writes its start marker only once it proceeds and runs nothing if that write fails, and `-u` keeps the aggregate tail's stderr from splitting the summary line the gate matches:
 
 ```bash
 # 2d. Apply to the catalog and the detail files, and rebuild the affected per-run JSONs.
 cd /projects/makeabilitylab/streetscape-tracker
-echo "== rediff_394 start $(date -u '+%F %T') UTC" >> logs/rediff_394.log
-if test -s backups/pre_rediff_394.db && test -s backups/pre_rediff_394_files.tar.gz; then
+if test -s backups/pre_rediff_394.db && test -s backups/pre_rediff_394_files.tar.gz \
+    && test -s backups/pre_rediff_394_files.txt && test -e backups/pre_rediff_394.ok; then
+  echo "== rediff_394 start $(date -u '+%F %T') UTC" >> logs/rediff_394.log &&
   .venv-makelab2/bin/python -B -u scripts/recompute_run_diffs.py --data-dir "$PWD/data" --provider gsv \
       --execute --regenerate-json >> logs/rediff_394.log 2>&1
 else
@@ -400,6 +445,24 @@ Exit 1 with neither line, and a traceback after the summary, is a crash in the a
 A row that fails on every re-run can never pass the gate; the operator may accept it as failed and run steps 3 and 4 by hand.
 Exit 64 is a refusal that changed nothing (the catalog's schema, an unknown `--city`, or a `run-due` in flight).
 **Resuming a pass 2d has started re-runs 2d only**: never re-paste 2a–2c, whose guards refuse anyway, because the backups must stay the PRE-pass state.
+
+The script prints the detail files it REMOVED only at its very end, after the aggregate rebuild, and a re-run removes nothing it already removed.
+So any 2d that ended without printing that list (an aggregate-rebuild crash, a kill, an out-of-memory exit) loses it, and the web server keeps those files (below).
+Recover it with the block below, in a shell where `rediff_394_names` is defined: it lists each pre-pass name that `rediff_394_names` no longer finds AND that is gone from `data/`, so a stray the pass KEPT (its row repointed, its file still on disk) is never listed.
+Cross-check the list against the log's `KEPT, NOT DELETED:` lines before deleting anything on the web server; no kept name should appear in it.
+The list is relative to THIS host's pre-pass list, and the web server's copy can differ (a name may already be gone there, and a file only it holds was never in the list, so it is never recovered), so delete there with `rm -f` or another removal that tolerates a missing file.
+
+```bash
+# Recover the list of detail files 2d removed. Prints nothing but a STOP line if any step fails.
+( set -euo pipefail
+cd /projects/makeabilitylab/streetscape-tracker
+typeset -f rediff_394_names >/dev/null || { echo "STOP: define rediff_394_names first"; exit 1; }
+removed=$(rediff_394_names | LC_ALL=C comm -23 backups/pre_rediff_394_files.txt - \
+  | while IFS= read -r n; do test -e "data/$n" || echo "$n"; done) \
+  || { echo "STOP: the list failed; nothing printed is trustworthy"; exit 1; }
+printf '%s\n' "${removed:-(none removed)}"
+)
+```
 
 ```bash
 ( set -euo pipefail
@@ -438,7 +501,7 @@ cd /projects/makeabilitylab/streetscape-tracker && .venv-makelab2/bin/python -m 
 The dry run and step 2d each load two GSV CSVs per diff row over every series, so budget hours rather than minutes for EACH; drive them into a file, never a pipe.
 Run no hand collect, `assess-city` or `import-bundle` from step 2a to step 4.
 The timer is disabled whatever the estimate says: the script checks for an in-flight `run-due` only when it starts (`--execute` is refused then), and the nightly batch never checks for this script, so a pass still running at 02:00 would race a night that catalogs new runs and diffs beside a half re-diffed series.
-The publish never passes rsync `--delete`, so a detail file the pass REMOVES stays on the web server until removed there; the pass lists those names.
+The publish never passes rsync `--delete`, so a detail file the pass REMOVES stays on the web server until removed there; the pass lists those names, and when 2d ended without printing them, the recovery block after step 2d lists them.
 
 **Rollback is valid only until step 4 re-enables a timer.**
 Once any night or hand run has written the catalog, roll FORWARD (fix the cause, re-run 2d), never restore `pre_rediff_394.db`: it would silently drop every run, diff, walk and `schedule_state` change since.
@@ -451,10 +514,16 @@ With both timers still disabled:
    They are exactly the names `rediff_394_names` finds now that the pre-pass list lacks (the pass adds no row, so the restored catalog names the same candidates):
 
    ```bash
-   # 4i. List them, and read the list before 4ii.
+   # 4i. List them, and read the list before 4ii. Without the function an empty list would read as "the pass created nothing".
+   ( set -euo pipefail
    cd /projects/makeabilitylab/streetscape-tracker
-   rediff_394_names | LC_ALL=C comm -13 backups/pre_rediff_394_files.txt - > backups/rediff_394_created.txt
+   rm -f backups/rediff_394_created.txt backups/rediff_394_created.txt.tmp   # never leave a stale list for 4ii
+   typeset -f rediff_394_names >/dev/null || { echo "STOP: define rediff_394_names first"; exit 1; }
+   rediff_394_names | LC_ALL=C comm -13 backups/pre_rediff_394_files.txt - > backups/rediff_394_created.txt.tmp \
+     || { echo "STOP: the list failed"; rm -f backups/rediff_394_created.txt.tmp; exit 1; }
+   mv backups/rediff_394_created.txt.tmp backups/rediff_394_created.txt
    cat backups/rediff_394_created.txt
+   )
    ```
 
    ```bash
@@ -546,6 +615,19 @@ v21 adds `schedule_state.quarantine_alerted_at`, which makes the quarantine aler
   Every later night counts those pairs on its `Done:` line and does not email them again.
 
 There is no backfill script and nothing to run beyond the deploy itself.
+
+### Schema v23 and a held crawl (issue #508)
+
+v23 adds `schedule_state.stalled_pauses` and `schedule_state.crawl_hold`, which replace the 7-day checkpoint age wall (see [`scheduler.md`](scheduler.md), "Held crawls").
+
+- **The migration is one-way, like v21's**, and deploys only with no `run-due` in flight; a v22 laptop bundle is refused until its checkout connects once with the new code.
+- **No checkpoint is discarded for its age after the deploy**: every in-flight checkpoint, however old, resumes on its next launch, and the run it publishes records its whole window as `observed_from`.
+- **A held crawl** is emailed once (`N crawl(s) HELD` in the subject) and listed by `scheduler status`; it recorded no failure, and its checkpoint is kept.
+  Read the preview first: `reset-failures CITY --channel C` prints the hold's reason, the stall count and every checkpoint this host holds for the city with its age and progress.
+  - **`held: no new unit in 3 launches`** (stalled): three launches in a row paused without committing anything, even at the doubled and tripled ceilings. Raise `[providers.<channel>].max_city_minutes` or shrink the grid if one root is simply too big, then `reset-failures ... --execute`; the next launch resumes the kept checkpoint at the first ceiling.
+  - **`held: checkpoint predates the last completed run`** (superseded): a newer complete run exists, so resuming would overlap it. Delete the checkpoint directory the preview names, then `reset-failures ... --execute`; the next launch crawls fresh. The reset never deletes a checkpoint itself.
+- **A walk waits on its held grid** and takes no reserved slot; releasing the grid brings both back.
+- **A resize or re-registration now names the checkpoints it orphans** (`resize_city.py`, `cap_oversized_grids.py`, `reregister_boundaries.py`); delete them by hand, since nothing ages them away.
 
 ## Backfilling the Mapillary quality block (issue #321)
 
@@ -1047,7 +1129,7 @@ Read the plan before `--execute`: a RESIZE changes that town's price (re-price i
 **4. Exclude all six from both KartaView channels, while they are still disabled.**
 `enable-city` would otherwise enrol every one of them on KartaView, since each estimate is under its 1,000-request ceiling.
 Production's standing position is that no city beyond the set already enrolled joins KartaView at the anonymous 1.5/min (`config/scheduler.makelab1.toml`, above `[providers.kartaview]`; [`experiments/kartaview-endpoint-move.md`](experiments/kartaview-endpoint-move.md)).
-Duluth's fresh crawl (718 requests) is also over the 222-request window a fresh KartaView crawl must fit, so it would be skipped at every launch and never collected.
+Duluth's fresh crawl (718 requests) was also over the 222-request window a fresh KartaView crawl had to fit then, so it would have been skipped at every launch (since #508 the window is one cadence, 3,071 requests).
 `enable-city` never overwrites a membership that is already set, and an exclusion can be pre-set on a disabled city:
 
 ```bash
