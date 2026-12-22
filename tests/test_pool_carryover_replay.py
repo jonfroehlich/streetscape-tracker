@@ -1397,6 +1397,34 @@ def test_derived_metrics_keep_the_totals_and_spread_only_the_totalled_nights():
         replay.derive_metrics([("raw.json", report)], ledger_date="2026-11-01")
 
 
+def test_derived_metrics_do_not_depend_on_the_order_the_reports_are_named():
+    """Mutation: write them as given; the committed file then depends on argv."""
+
+    def report(since):
+        keys = "generated_at until log_tz host launch_floor pace_per_min max_batch_hours"
+        keys += " bounds_note independence_note cap_note"
+        apart = ("nights_left_out", "nights_latched", "nights_held", "nights_ended_on_cap_dates")
+        night = {
+            "date": since,
+            "pool_deferrals": [],
+            "loop_end": {"upper_bound_at": None},
+            "ledger_rows": [],
+            "replay": None,
+        }
+        return {
+            **dict.fromkeys(keys.split(), "x"),
+            "since": since,
+            "waits_min": [],
+            "summary": {k: [] for k in apart},
+            "nights": [night],
+        }
+
+    raws = [("late.json", report("2026-12-01")), ("early.json", report("2026-11-23"))]
+    out = replay.derive_metrics(raws, ledger_date="2026-12-01")
+    assert [read["source"] for read in out["reads"]] == ["early.json", "late.json"]
+    assert out == replay.derive_metrics(raws[::-1], ledger_date="2026-12-01")
+
+
 def test_the_committed_metrics_are_what_the_derivation_names():
     """The figures the writeup, the config comment and the loader's refusal of 0 rest on."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

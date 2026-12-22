@@ -917,7 +917,8 @@ refusal_cooldown_h = 36
 # ONE wait of up to this many minutes for last night's spend to leave the
 # rolling window. The pool, pace, jitter, rest night and cooldown are unchanged;
 # what it adds is PRESENCE on the tile CDN later in the night (#444's H1), and
-# it can start the fill later by up to the wait. 120 is the bound the production
+# it starts the fill later, by the wait plus the crawls it then runs plus up to
+# 45 min if its own walk retry waits on Overpass. 120 is the bound the production
 # replay supports (docs/experiments/pool-carryover.md: 60 recovers less and 240
 # no more). Enabling it is its own step under #444's staged schedule, never
 # inside another step's gate window; a tile-CDN `refused` row reverts it first.

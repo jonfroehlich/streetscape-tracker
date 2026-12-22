@@ -651,8 +651,11 @@ The due loop asks each city once, and a launch the rolling-24h pool cannot fund 
 Last night's spend keeps leaving the window behind that ask, so the night can end with room nobody used.
 With the key set, the night is: due loop → #380 retry → **pool pass** → one more stranded-walk retry, for the walks the pass itself stranded → fill.
 
-- **What it offers.** Each city the pool deferred, in slate order, its channels in ONE `_run_city_channels` call: the pool-deferred ones plus any walk that stood down behind its grid's checkpoint.
-  A walk behind a grid HELD by #508 has no pool deferral beside it, so it is never offered.
+- **What it offers.** Each city the pool deferred, in slate order, its channels in ONE `_run_city_channels` call: the pool-deferred ones, plus the due walk of a deferred grid that the loop skipped for something else.
+  That is a walk that stood down behind its grid's checkpoint, one a latched host (normally Overpass) cost, or one out of its own daily budget (`HostBreaker.walks_skipped`).
+  Without it the grid would land alone, and a walk nobody asked is neither stranded nor retried nor named in the alert.
+  A walk HELD by #508, one on a held host, and one whose grid the pool did not defer are never offered.
+- **A due walk is never a pull-in here.** The call is handed the city's whole due list (`due`) beside the channels it offers, so the #496 rule reads due-ness from the first and not the second.
 - **Every launch gate is the loop's own**, because the call is: the pool, daily budgets, the launch floor, pace, holds, the breaker, and the night's one `WalkPullIns`.
   The rolling-24h ceiling is not raised.
 - **One wait, at most.** A sweep ends at the first city the pool defers again.
@@ -660,20 +663,24 @@ With the key set, the night is: due loop → #380 retry → **pool pass** → on
   The bound is the smaller of the key and the batch deadline less the time a launch of that need takes, so it never wakes for a crawl with no clock left.
   A second sweep follows, and never a second wait.
 - **It never asks a host that refuses.** A latched or held tile CDN ends it at once.
+  After the wait it also reads `host_refusals` again (`HostHolds.renew`), because another `run-due` on this machine may have been refused while this one idled, and only the catalog says so.
+  A refusal recorded since the run began starts the configured `refusal_cooldown_h`, for the fill behind it too, and under `--ignore-host-holds` too, which lifted only the holds standing at the start.
+  It writes nothing, no configured cooldown means none, and a read that fails ends the city loop as an unexpected error, so nothing is launched on it.
+- **It keeps to the run's own UTC date**, ending at the date's end or the batch deadline, whichever is first.
+  A census completed after a walk's run date is refused to that walk (`load_census_cache_marker`), so a grid landing past midnight would leave its walk to sweep the same tiles again.
+  The nightly is over by then; a hand run that reaches the pass near 16:00 PST (17:00 PDT) is what meets it.
 - **The city cap holds.** A city first launched here takes a slot by the loop's own rule; an uncounted city is skipped once the cap is reached.
 - **`stop_reason` is set only for the stop signal, the deadline and the city cap.**
-  "No room", "done", "host latched" and "host held" go in the `Done:` clause and nowhere else: `cmd_run_due` runs the fill only when `stop_reason` is None, so returning one would switch the fill off on every night the pass runs.
-- **It can start the fill later by up to the wait**, accepted as the cost.
-- **It runs on every `run-due`, filtered and `--limit` runs included**, so with the key set a hand run whose launches the pool defers can idle for up to the bound.
+  "No room", "done", "host latched", "host held" and "the end of its UTC date" go in the `Done:` clause and nowhere else: `cmd_run_due` runs the fill only when `stop_reason` is None, so returning one would switch the fill off on every night the pass runs.
+- **It can start the fill later**, accepted as the cost: by the wait, plus the crawls the pass then runs, plus up to 45 min more when its own stranded-walk retry waits for an Overpass re-check.
+- **It runs on every `run-due`, filtered and `--limit` runs included**, so with the key set a hand run whose launches the pool defers can idle for up to the bound and then crawl (the pre-run checklist in [`operations.md`](operations.md) says what to check).
 
 The `Done:` line's `N deferred for the rolling-24h budget of <host>` stays the FIRST ask's count.
 The pass adds its own clause, only when it had something to offer:
 `; late pool pass on <host>: N of M deferred launch(es) re-launched (+K sibling walk(s)), R request(s), waited W min, ended by <reason>`.
 `scripts/mapillary_night_report.py` reads it into `pool_relaunched`, `pool_late_requests`, `pool_wait_min` and `pool_pass_ended`, `n/a` (never 0) on a night without one.
+Its requests are everything stamped on the host while the pass ran, by any process, so an overlapping hand run's spend is in them.
 The presence clause shows only the first-to-last span, so `waited W min` is the only record of the gap inside it.
-
-**One case it does not cover:** a walk the loop skipped because Overpass was latched (not because the pool deferred it) is not offered with its grid.
-If the pass lands the grid, that walk stays due and reads the cached census for 0 requests the next night, one date late.
 
 Accepted on the tile CDN only, beside its `rolling_24h_request_budget`, in (0, 1440]; 0 is refused, because a pass that never waits recovers almost nothing (`docs/experiments/pool-carryover.md`).
 

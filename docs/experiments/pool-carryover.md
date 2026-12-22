@@ -57,20 +57,13 @@ No night waited longer than 96 minutes, which is why 240 buys nothing over 120.
 - The demand is an upper bound: a resumed crawl is priced at its whole estimate.
   With backlogs this deep the pool, not the demand, is what binds.
 
-### Two looks at a pass that runs every night
+### A pass that runs every night
 
-**A deterministic schedule** (`test_five_nights_on_the_12_03_ledger_serve_the_hand_computed_totals`), the real `cmd_run_due` on a simulated clock, seeded with the ledger of 2026-12-03 and a backlog that never drains:
-
-| | Unset | 120 min |
-|---|---|---|
-| Five nights, no rest night | 4,814 served, 2 nights under 900 | 5,425 served, 1 night under 900 |
-| Seven nights, Sunday rest | 6,625 served, 1 night under 900 | 6,625 served, 1 night under 900 |
-
-With the Sunday rest the two arms TIE: the pass serves 575 more on the first night and 575 fewer on the second, and the rest night then resets both.
-This is one schedule, not a forecast, but it is the shape of the independence caveat above.
-
-**A toy model** (a model, not production data, and not committed; reported in #497's plan): 10 seeds × 4 weeks with a Sunday rest gave a mean of 1,115 served per active night with no pass, 1,166 at 60 minutes, and 1,190 at both 120 and 240.
-It reproduced about half the loss reported for the week of 12-01, so it sizes nothing.
+`test_five_nights_on_the_12_03_ledger_serve_the_hand_computed_totals` (in `tests/test_late_pool_pass.py`) runs the real `cmd_run_due` on a simulated clock, from the ledger of 2026-12-03 in the metrics file and a backlog that never drains.
+Its exact totals are asserted there, not quoted here, because they are one constructed schedule and not a measurement.
+Over five nights with no rest night the pass serves more.
+**Over seven nights with the Sunday rest the two arms TIE**: what the pass adds on the first night it loses on the second, and the rest night then resets both.
+It is not a forecast, but it is the shape of the independence caveat above.
 
 ## Decision
 
@@ -88,7 +81,7 @@ The raw reports hold one row per deferred launch (megabytes) and are not committ
 # on the catalog host, read-only
 python scripts/pool_carryover_replay.py --config config/scheduler.makelab1.toml \
     --since 2026-11-23 --json <raw>
-# anywhere
+# anywhere; the raw reports may be named in any order
 python scripts/pool_carryover_replay.py --from-json <raw> [<raw> ...] \
     --metrics docs/experiments/pool-carryover_metrics.json
 ```

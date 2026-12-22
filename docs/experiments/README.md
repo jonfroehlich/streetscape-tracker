@@ -236,7 +236,7 @@ The Mapillary half is web research plus a Graph probe that stopped at request 2 
 
 Issue #497 — what offering the night's pool-deferred Mapillary launches once more would recover, replayed over 23 production nights from the scheduler log and `host_usage`, with no provider request.
 A pass with no wait recovers 0–1.14% of the pool, one wait of at most 120 minutes 10.14%, and 240 minutes no more; 14 of the 23 nights gain nothing at any wait.
-Generalizes: **a per-night replay of a shared rolling budget over-credits a change that runs every night**, because what it recovers tonight occupies tomorrow's window; the deterministic seven-night schedule beside it ties.
+Generalizes: **a per-night replay of a shared rolling budget over-credits a change that runs every night**, because what it recovers tonight occupies tomorrow's window; `test_five_nights_on_the_12_03_ledger_serve_the_hand_computed_totals` shows it, where the pass and no pass tie over seven nights with a rest night.
 
 ### `publish-duration.md`
 

@@ -1188,7 +1188,8 @@ def _spread(values: list[float]) -> dict:
 def derive_metrics(raws: list[tuple[str, dict]], *, ledger_date: str) -> dict:
     """The committed, compact form of one or more ``--json`` reports (issue #497).
 
-    ``raws`` is ``[(file name, report)]``. Per report: its own summary and one
+    ``raws`` is ``[(file name, report)]``, in any order: they are written oldest
+    ``since`` first. Per report: its own summary and one
     row per night, plus the spread over the active nights of what a pass serves,
     and over the nights it serves anything of how long it waits and the presence
     it adds, at both bounds. ``ledger_date``'s ``host_usage`` rows are kept to
@@ -1198,7 +1199,7 @@ def derive_metrics(raws: list[tuple[str, dict]], *, ledger_date: str) -> dict:
     latched, held without a deferral, or ended on the city cap.
     """
     reads, ledger = [], None
-    for name, report in raws:
+    for name, report in sorted(raws, key=lambda raw: raw[1]["since"]):
         summary = report["summary"]
         apart = {
             *summary["nights_left_out"],

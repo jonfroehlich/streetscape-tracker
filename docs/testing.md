@@ -1619,13 +1619,18 @@ The committed metrics:
 Every config goes through the loader from a temp TOML, and every night is the real `cmd_run_due` down to the launch gate, on one `SimClock` behind both the UTC clock and `time.monotonic`; the fake child spends requests, takes time and stamps `host_usage` as it finishes.
 An autouse fixture, `_no_pool_release_wait`, makes the wait instant suite-wide.
 The behaviour tests were seen failing against the commit that added only the config key; `test_unset_nothing_waits_and_the_night_is_todays` is a regression pin and passes there by design.
-Every mutation named in a docstring was run.
+Every mutation named in a docstring was run, and the first review's surviving ones were run again after its fixes.
+`_night` fails a night that asks more than 200 times, so a pass that never stops asking fails its test rather than hanging the suite.
 
 - The key: `test_the_wait_bound_loads_for_the_tile_cdn`, `test_the_key_unset_is_no_pass`, `test_an_invalid_wait_bound_is_refused` (0, negative, bool, string, nan, over a day, no budget, another host), `test_the_shipped_configs_leave_the_pass_off_and_document_it`.
 - What is offered: both deferral arms, a walk behind its grid's old checkpoint, a pair in one call with the walk at 0, a pulled walk on the night's one `WalkPullIns`, and never a grid held by #508 or the walk waiting on it.
+- A due walk the loop skipped: `test_a_walk_overpass_cost_the_loop_is_stranded_like_any_other` (the same report whether the loop or the pass lands the grid), walked when Overpass serves again, launched as due and never as a pull-in when its own budget was spent, and left alone when #508 holds it.
 - The order: slate order, and a hoisted city deferred two nights running is reached.
 - The wait: `test_the_release_instant_is_exact` (a table, including a row at exactly now − 24 h), one wait and never a second, none when room freed during the loop, the resumed and paired prices, and the last instant that leaves a launch its clock, checked against the real `_sweep_launch_plan`.
 - How it ends: `test_a_pass_that_ends_with_no_room_still_reaches_the_fill` is the load-bearing one; a stop in the wait, a refusal, a throttle, a rest night, a cooldown, the city cap, the deadline named once, and an exception that still reaches the tail.
+- A refusal met elsewhere: `test_a_refusal_recorded_during_the_wait_is_seen` (nothing asked and nothing written, `--ignore-host-holds` included), the fill held by it, one from before the run left to the run's own reading, no cooldown configured, and an unreadable record launching nothing.
+- The run's UTC date: `test_the_pass_never_crosses_the_runs_utc_date`, which also shows the marker rule that makes it matter, a crawl's cap sized to the date's end, and a pass reached after midnight.
+- What each launch is handed: the deadline clamp, the stop flag, and the night's own busy and argv counters.
 - `test_a_latched_overpass_costs_the_walk_not_the_grid` — the walk is on neither deferral list when the pass wakes, because Overpass's breaker skipped it in the first sweep; carrying only the pool's channels forward lands the grid alone.
 - `test_five_nights_on_the_12_03_ledger_serve_the_hand_computed_totals` — exact totals and last stamps, computed by hand and never with `_pool_release_at`, the rolling-24h sum at every stamp, and #497's gate that the pass serves no less than the unset arm.
   `test_the_test_ledger_is_the_committed_one` holds its seed to the committed JSON.
