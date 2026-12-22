@@ -453,8 +453,9 @@ class HostHolds:
         # host -> the night allowance in seconds (issue #464), and what this
         # run has charged against it.
         self._allowance_s = dict(allowances_s or {})
-        # When these holds were read: a refusal recorded after it is news.
-        self.taken_at = self._now()
+        # When these holds were read: a refusal recorded after it is news. Never
+        # `now()`, whose reads are the per-city ones (`current`).
+        self.taken_at = clock.utc_now()
         self._fresh: dict[str, tuple[float, int]] = {}
         self._paid: dict[str, tuple[float, int]] = {}
 

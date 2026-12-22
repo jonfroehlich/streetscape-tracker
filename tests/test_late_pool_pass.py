@@ -1229,6 +1229,34 @@ def test_a_walk_overpass_cost_the_loop_is_walked_when_overpass_serves_again(
     assert _pairs(night.ran)[-2:] == [(a, "mapillary"), (a, "mapillary_streets")]
     assert night.ran[-1].est == 0
     assert "(+1 sibling walk(s))" in night.done
+    # The loop's one skip, however often the pass asked again meanwhile.
+    assert "(1 launch(es) were skipped while it was latched)" in night.text
+
+
+def test_a_grid_that_failed_in_the_pass_is_not_asked_again(
+    conn, monkeypatch, tmp_path, sim, caplog
+):
+    """Room for one crawl frees while the loop runs. The grid takes it and fails,
+    so the walk has no census and no room; after the wait it goes alone.
+    Mutation: offer again the channels that already started."""
+    a = _city(conn, "Alpha", mapillary=100, mapillary_streets=100)
+    b = _city(conn, "Beta", gsv=90)
+    _frees_in(conn, 30, 49)
+    _frees_in(conn, 90, POOL - 49)
+    cfg = _cfg(
+        tmp_path, wait=120, walks=True, schedule="opt_in_cities_per_day = 1\nrefresh_slots = 0\n"
+    )
+
+    def grid_fails(_city, provider):
+        if provider != "mapillary":
+            return None
+        sim.advance(49 * S_PER_REQUEST)
+        db.add_api_usage(conn, TODAY, 49, provider)
+        return CollectionOutcome(False, "boom", exit_code=1)
+
+    night = _night(monkeypatch, conn, sim, cfg, caplog, gsv_s=3600, outcome=grid_fails)
+    assert _pairs(night.ran) == [(b, "gsv"), (a, "mapillary"), (a, "mapillary_streets")]
+    assert len(night.waits) == 1
 
 
 def test_a_due_walk_out_of_its_own_budget_runs_as_due_once_it_is_free(
@@ -1294,6 +1322,7 @@ def test_only_this_hosts_deferrals_and_their_own_walks_are_taken():
     )
     assert offers == [("mine", ["mapillary", "mapillary_streets"])]
     assert pooled == {("mine", "mapillary")}
+    assert not breaker.pool_deferred and not breaker.walks_skipped
 
 
 # ── a refusal somebody else met ──────────────────────────────────────────
