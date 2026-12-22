@@ -1779,6 +1779,10 @@ class SchedulerConfig:
     # crawls are held (issue #477). Empty (the default) means no allowance:
     # the night is exactly what it was before #464.
     host_night_minutes: dict[str, float] = field(default_factory=dict)
+    # [hosts.mapillary_tiles].late_pass_max_wait_minutes (issue #497): host ->
+    # the longest single wait of the late pass that re-offers the launches the
+    # host's rolling budget deferred tonight. Empty (the default) means no pass.
+    host_late_pass_minutes: dict[str, float] = field(default_factory=dict)
     # [alerts] — operator email on unhealthy runs (off by default)
     alerts: AlertConfig = field(default_factory=AlertConfig)
     # [resource_guard] — load/RAM-aware concurrency backoff on shared hosts
@@ -2117,7 +2121,19 @@ _HOST_COOLDOWN_MAX_H = 7 * 24
 # per-launch sibling. Bounded at a day, so a units typo (seconds) is caught.
 _HOST_ALLOWANCE_KEY = "max_night_minutes"
 _HOST_ALLOWANCE_MAX_MIN = 24 * 60
-_HOST_KEYS = (_HOST_BUDGET_KEY, _HOST_REST_KEY, _HOST_COOLDOWN_KEY, _HOST_ALLOWANCE_KEY)
+# The longest single wait, in minutes, of the late pass over the launches the
+# host's rolling-24h budget deferred tonight (issue #497). Unset is off. Zero is
+# refused rather than read as "a pass that never waits": the production replay
+# (docs/experiments/pool-carryover.md) found such a pass recovers almost nothing.
+_HOST_LATE_PASS_KEY = "late_pass_max_wait_minutes"
+_HOST_LATE_PASS_MAX_MIN = 24 * 60
+_HOST_KEYS = (
+    _HOST_BUDGET_KEY,
+    _HOST_REST_KEY,
+    _HOST_COOLDOWN_KEY,
+    _HOST_ALLOWANCE_KEY,
+    _HOST_LATE_PASS_KEY,
+)
 # The hosts a night allowance may be set on: KartaView's only, for the reason
 # `_CEILING_CHANNELS` is KartaView's only. A spent allowance reaches the fill
 # as a held host, and the fill's leave-to-due exception (#456 review) exists
@@ -2125,17 +2141,21 @@ _HOST_KEYS = (_HOST_BUDGET_KEY, _HOST_REST_KEY, _HOST_COOLDOWN_KEY, _HOST_ALLOWA
 # CDN would end the fill for every Mapillary-member city (#443), and one on
 # Panoramax would decline every Panoramax member's fill city whole.
 _ALLOWANCE_HOSTS = frozenset({HOST_KARTAVIEW})
+# The hosts the late pool pass may be set on (issue #497): the tile CDN's only,
+# the one host with a rolling budget on prod and the one the pass was replayed for.
+_LATE_PASS_HOSTS = frozenset({HOST_MAPILLARY_TILES})
 # Indexed by `date.weekday()`: Monday is 0.
 WEEKDAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
 class _HostSettings(NamedTuple):
-    """What ``[hosts.*]`` holds, after validation (issues #385, #444)."""
+    """What ``[hosts.*]`` holds, after validation (issues #385, #444, #464, #497)."""
 
     budgets: dict[str, int]
     rest_weekdays: dict[str, tuple[str, ...]]
     cooldown_h: dict[str, float]
     night_minutes: dict[str, float]
+    late_pass_minutes: dict[str, float]
     errors: list[str]
 
 
@@ -2212,6 +2232,12 @@ def _host_settings(table: Any, config_path) -> _HostSettings:
     fail-OPEN direction for a key whose only effect is less traffic. Zero is
     refused too: to stop the channels, set ``enabled = false``.
 
+    ``late_pass_max_wait_minutes`` (issue #497): a positive number of minutes,
+    at most a day, only on a host in ``_LATE_PASS_HOSTS`` and only beside a
+    ``rolling_24h_request_budget``, whose deferrals are what the pass re-offers.
+    Refused rather than dropped so a night never runs without a pass its config
+    asks for.
+
     A section must hold at least one known key and nothing else, and every key
     in a section must be valid for ANY of it to load: a half-applied section is
     harder to reason about than a refused one.
@@ -2221,12 +2247,14 @@ def _host_settings(table: Any, config_path) -> _HostSettings:
     rest: dict[str, tuple[str, ...]] = {}
     cooldown: dict[str, float] = {}
     night_minutes: dict[str, float] = {}
+    late_pass: dict[str, float] = {}
     errors: list[str] = []
+    settings = _HostSettings(budgets, rest, cooldown, night_minutes, late_pass, errors)
     if table is None:
-        return _HostSettings(budgets, rest, cooldown, night_minutes, errors)
+        return settings
     if not isinstance(table, dict):
         errors.append(f"[hosts] in {config_path} is not a table of [hosts.<token>] sections.")
-        return _HostSettings(budgets, rest, cooldown, night_minutes, errors)
+        return settings
     for token, section in table.items():
         where = f"[hosts.{token}] in {config_path}"
         if token not in metered:
@@ -2282,6 +2310,28 @@ def _host_settings(table: Any, config_path) -> _HostSettings:
                     f"in (0, {_HOST_ALLOWANCE_MAX_MIN}]; to stop the host's channels set "
                     f"[providers.<channel>].enabled = false instead."
                 )
+        wait_min = section.get(_HOST_LATE_PASS_KEY)
+        if _HOST_LATE_PASS_KEY in section:
+            if token not in _LATE_PASS_HOSTS:
+                section_errors.append(
+                    f"{where}: {_HOST_LATE_PASS_KEY} is accepted only on "
+                    f"{', '.join(sorted(_LATE_PASS_HOSTS))} (issue #497)."
+                )
+            elif (
+                isinstance(wait_min, bool)
+                or not isinstance(wait_min, int | float)
+                or not 0 < wait_min <= _HOST_LATE_PASS_MAX_MIN
+            ):
+                section_errors.append(
+                    f"{where}: {_HOST_LATE_PASS_KEY}={wait_min!r} is not a number of minutes "
+                    f"in (0, {_HOST_LATE_PASS_MAX_MIN}]; to turn the late pass off, remove the "
+                    f"key (issue #497)."
+                )
+            elif _HOST_BUDGET_KEY not in section:
+                section_errors.append(
+                    f"{where}: {_HOST_LATE_PASS_KEY} needs {_HOST_BUDGET_KEY} beside it: the "
+                    f"pass re-offers what that budget deferred (issue #497)."
+                )
         if section_errors:
             errors.extend(section_errors)
             continue
@@ -2293,7 +2343,9 @@ def _host_settings(table: Any, config_path) -> _HostSettings:
             cooldown[token] = float(hours)
         if _HOST_ALLOWANCE_KEY in section:
             night_minutes[token] = float(minutes)
-    return _HostSettings(budgets, rest, cooldown, night_minutes, errors)
+        if _HOST_LATE_PASS_KEY in section:
+            late_pass[token] = float(wait_min)
+    return settings
 
 
 def _config_refusals(cfg: SchedulerConfig) -> list[str]:
@@ -2458,6 +2510,7 @@ def load_scheduler_config(path: str | None = None) -> SchedulerConfig:
         host_rest_weekdays=host_settings.rest_weekdays,
         host_refusal_cooldown_h=host_settings.cooldown_h,
         host_night_minutes=host_settings.night_minutes,
+        host_late_pass_minutes=host_settings.late_pass_minutes,
         timer_watchdog_max_age_h=float(sched.get("timer_watchdog_max_age_h", 0.0)),
         batch_size=dl.get("batch_size", 100),
         connection_limit=dl.get("connection_limit", 50),
