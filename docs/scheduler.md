@@ -663,7 +663,8 @@ With the key set, the night is: due loop → #380 retry → **pool pass** → on
   The bound is the smaller of the key and the batch deadline less the time a launch of that need takes, so it never wakes for a crawl with no clock left.
   A second sweep follows, and never a second wait.
 - **It never asks a host that refuses.** A latched or held tile CDN ends it at once.
-  After the wait it also reads `host_refusals` again (`HostHolds.renew`), because another `run-due` on this machine may have been refused while this one idled, and only the catalog says so.
+  As it starts, and again after the wait, it reads `host_refusals` (`HostHolds.renew`), because another `run-due` on this machine may have been refused while this one collected or idled, and only the catalog says so.
+  A refusal this run met itself is the breaker's latch and starts no hold.
   A refusal recorded since the run began starts the configured `refusal_cooldown_h`, for the fill behind it too, and under `--ignore-host-holds` too, which lifted only the holds standing at the start.
   It writes nothing, no configured cooldown means none, and a read that fails ends the city loop as an unexpected error, so nothing is launched on it.
 - **It keeps to the run's own UTC date**, ending at the date's end or the batch deadline, whichever is first.

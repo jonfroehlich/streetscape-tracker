@@ -1398,10 +1398,11 @@ def test_derived_metrics_keep_the_totals_and_spread_only_the_totalled_nights():
 
 
 def test_derived_metrics_do_not_depend_on_the_order_the_reports_are_named():
-    """Mutation: write them as given; the committed file then depends on argv."""
+    """Mutation: write them as given, or sort on `since` alone, which leaves two
+    reads of one start as given; the committed file then depends on argv."""
 
-    def report(since):
-        keys = "generated_at until log_tz host launch_floor pace_per_min max_batch_hours"
+    def report(since, until="2026-12-21"):
+        keys = "generated_at log_tz host launch_floor pace_per_min max_batch_hours"
         keys += " bounds_note independence_note cap_note"
         apart = ("nights_left_out", "nights_latched", "nights_held", "nights_ended_on_cap_dates")
         night = {
@@ -1414,6 +1415,7 @@ def test_derived_metrics_do_not_depend_on_the_order_the_reports_are_named():
         return {
             **dict.fromkeys(keys.split(), "x"),
             "since": since,
+            "until": until,
             "waits_min": [],
             "summary": {k: [] for k in apart},
             "nights": [night],
@@ -1423,6 +1425,15 @@ def test_derived_metrics_do_not_depend_on_the_order_the_reports_are_named():
     out = replay.derive_metrics(raws, ledger_date="2026-12-01")
     assert [read["source"] for read in out["reads"]] == ["early.json", "late.json"]
     assert out == replay.derive_metrics(raws[::-1], ledger_date="2026-12-01")
+
+    same_start = [
+        ("a.json", report("2026-12-01")),
+        ("c.json", report("2026-12-01")),
+        ("b.json", report("2026-12-01", until="2026-12-10")),
+    ]
+    out = replay.derive_metrics(same_start, ledger_date="2026-12-01")
+    assert [read["source"] for read in out["reads"]] == ["b.json", "a.json", "c.json"]
+    assert out == replay.derive_metrics(same_start[::-1], ledger_date="2026-12-01")
 
 
 def test_the_committed_metrics_are_what_the_derivation_names():

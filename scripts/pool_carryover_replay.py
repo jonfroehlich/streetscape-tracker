@@ -129,8 +129,7 @@ THE MODEL (one pass, as #497's Step B specifies it)
   real pass on night N stamps its spend late, so it occupies night N+1's
   window until about the same late hour, and N+1's pass drifts later again.
   Summing independent nights therefore UNDER-STATES the wait a sustained pass
-  needs (the drift #497's toy model shows); read the wait bound with that in
-  mind.
+  needs; read the wait bound with that in mind.
 
 CHECKS -- a failed one leaves the night out of every total, with its reason
 -----------------------------------------------------------------------------
@@ -1189,7 +1188,7 @@ def derive_metrics(raws: list[tuple[str, dict]], *, ledger_date: str) -> dict:
     """The committed, compact form of one or more ``--json`` reports (issue #497).
 
     ``raws`` is ``[(file name, report)]``, in any order: they are written oldest
-    ``since`` first. Per report: its own summary and one
+    ``since`` first, then by ``until``, ``generated_at`` and file name. Per report: its own summary and one
     row per night, plus the spread over the active nights of what a pass serves,
     and over the nights it serves anything of how long it waits and the presence
     it adds, at both bounds. ``ledger_date``'s ``host_usage`` rows are kept to
@@ -1199,7 +1198,9 @@ def derive_metrics(raws: list[tuple[str, dict]], *, ledger_date: str) -> dict:
     latched, held without a deferral, or ended on the city cap.
     """
     reads, ledger = [], None
-    for name, report in sorted(raws, key=lambda raw: raw[1]["since"]):
+    for name, report in sorted(
+        raws, key=lambda raw: (raw[1]["since"], raw[1]["until"], raw[1]["generated_at"], raw[0])
+    ):
         summary = report["summary"]
         apart = {
             *summary["nights_left_out"],

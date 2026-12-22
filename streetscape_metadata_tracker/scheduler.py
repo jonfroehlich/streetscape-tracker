@@ -415,8 +415,9 @@ class HostHolds:
     it is read against the wall clock (once per city) and can end mid-run -- a
     night that starts 30 h after a refusal under a 36 h cooldown launches its
     Mapillary channels from hour 6 on. It never STARTS mid-run, since a refusal
-    tonight is the breaker's to handle, with one exception: after its wait the
-    late pool pass looks for one another process met (:meth:`renew`, #497).
+    tonight is the breaker's to handle, with one exception: as it starts and
+    after its wait, the late pool pass looks for one another process met
+    (:meth:`renew`, #497).
 
     The NIGHT ALLOWANCE (issue #464, ``[hosts.kartaview].max_night_minutes``)
     is the third kind, and the only one that STARTS mid-run: it holds FRESH
@@ -441,6 +442,7 @@ class HostHolds:
         cooldowns: dict[str, tuple[datetime, datetime]] | None = None,
         now: Callable[[], datetime] | None = None,
         allowances_s: dict[str, float] | None = None,
+        taken_at: datetime | None = None,
     ):
         # host -> the weekday name it rests on tonight. Only hosts resting
         # TONIGHT are here; the config's full weekday list is not needed.
@@ -455,7 +457,7 @@ class HostHolds:
         self._allowance_s = dict(allowances_s or {})
         # When these holds were read: a refusal recorded after it is news. Never
         # `now()`, whose reads are the per-city ones (`current`).
-        self.taken_at = clock.utc_now()
+        self.taken_at = taken_at or clock.utc_now()
         self._fresh: dict[str, tuple[float, int]] = {}
         self._paid: dict[str, tuple[float, int]] = {}
 
@@ -469,8 +471,9 @@ class HostHolds:
     def renew(self, conn, host: str, cooldown_h: float | None) -> None:
         """Start ``host``'s cooldown if a refusal was recorded since the run began.
 
-        For the late pool pass alone (issue #497), which idles long enough for
-        ANOTHER run-due on this machine to be refused meanwhile: this process's
+        For the late pool pass alone (issue #497), which starts hours into the
+        run and may then idle, long enough for ANOTHER run-due on this machine
+        to be refused meanwhile: this process's
         breaker never sees that refusal, only ``host_refusals`` does. One read,
         no write, and it raises rather than guess when the read fails. A refusal
         from before the run is left as the run judged it at the start, so
@@ -607,6 +610,8 @@ def _host_holds(
     """
     if ignore:
         return HostHolds()
+    # Before the reads below: a refusal committed behind one is news to `renew`.
+    taken_at = clock.utc_now()
     weekday = WEEKDAY_NAMES[today.weekday()]
     rest = {host: weekday for host, days in cfg.host_rest_weekdays.items() if weekday in days}
     cooldowns: dict[str, tuple[datetime, datetime]] = {}
@@ -619,6 +624,7 @@ def _host_holds(
         rest=rest,
         cooldowns=cooldowns,
         allowances_s={host: minutes * 60.0 for host, minutes in cfg.host_night_minutes.items()},
+        taken_at=taken_at,
     )
 
 
@@ -14434,22 +14440,25 @@ def _reoffer_pool_deferrals(
     that city, and ends.
 
     A latched or held ``host`` ends it at once: it never waits and then asks a
-    host that refuses, and after the wait it reads ``host_refusals`` again for a
-    refusal another process met (``HostHolds.renew``).
+    host that refuses. As it starts, and again after the wait, it reads
+    ``host_refusals`` for a refusal another process met (``HostHolds.renew``);
+    this run's own is the breaker's latch.
 
     It keeps to the run's own UTC date, ending at the date's end or the batch
     deadline, whichever is first. A census completed after ``today`` is refused
     to a walk dated ``today`` (``load_census_cache_marker``), so a grid landing
     after midnight would leave its walk to sweep the same tiles a second time.
-    Only a hand run started in the afternoon or evening (Pacific) can meet that.
+    Only a hand run can meet that: the nightly is over well before 00:00 UTC.
 
     A city it launches that the loop had not counted joins
     ``counted`` by the loop's own rule (an attempt; a paused crawl is not one),
     and an uncounted city is skipped once ``max_cities`` are in it.
 
-    The loop already counted these deferrals and skipped walks, so the
+    The loop already counted these deferrals and most skipped walks, so the
     pass's own go to scratch counters, its breaker skips are restored, and its
-    budget skips are not added. ``tally`` collects attempts as they happen, so an
+    budget skips are not added. A walk whose host latched only after the loop had
+    asked its city is thus in no skip count; it is still stranded, retried and
+    named in the alert. ``tally`` collects attempts as they happen, so an
     exception still reports the ones before it.
 
     Returns the night's stop reason -- the stop signal, the deadline or the city
@@ -14493,6 +14502,7 @@ def _reoffer_pool_deferrals(
                 # A stop during it is caught at the top of the sweep below.
                 _wait_for_pool_release(sigterm_seen, wait_s)
                 report.waited_s = (clock.utc_now() - before).total_seconds()
+            if not sigterm_seen.is_set() and host not in blocked_hosts:
                 blocked_hosts.holds.renew(conn, host, cfg.host_refusal_cooldown_h.get(host))
             while offers:
                 if sigterm_seen.is_set():
@@ -14510,7 +14520,9 @@ def _reoffer_pool_deferrals(
                     stop = f"city cap reached ({max_cities})"
                     offers = [offer for offer in offers if not out_of_slots(offer[0])]
                     continue
-                if batch_deadline - time.monotonic() <= _MIN_PACED_LAUNCH_S:
+                # One look for both: on a nightly they are the same instant.
+                looked_at = time.monotonic()
+                if batch_deadline - looked_at <= _MIN_PACED_LAUNCH_S:
                     report.ended = "the batch deadline"
                     stop = _merge_stop_reasons(
                         stop,
@@ -14518,7 +14530,7 @@ def _reoffer_pool_deferrals(
                         f"pass; {len(offers):,} deferred city(ies) not offered again",
                     )
                     return stop
-                if pass_deadline - time.monotonic() <= _MIN_PACED_LAUNCH_S:
+                if pass_deadline - looked_at <= _MIN_PACED_LAUNCH_S:
                     report.ended = "the end of its UTC date"
                     return stop
                 city_id, channels = offers.pop(0)
