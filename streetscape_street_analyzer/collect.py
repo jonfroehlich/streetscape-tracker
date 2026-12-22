@@ -87,11 +87,13 @@ from streetscape_metadata_tracker.checkpointing import (
 )
 from streetscape_metadata_tracker.config import load_config
 from streetscape_metadata_tracker.download_common import (
+    CENSUS_NOT_CACHED_EXIT_CODE,
     GSV_WALK_CONNECTION_LIMIT,
     MAPILLARY_WALK_CONNECTION_LIMIT,
     PANORAMAX_WALK_CONNECTION_LIMIT,
     SWEEP_INCOMPLETE_EXIT_CODE,
     WALK_CONNECTION_LIMITS,
+    CensusNotCachedError,
     DownloadError,
     HostUnavailableError,
     SweepIncompleteError,
@@ -378,6 +380,30 @@ def run_collect(args: argparse.Namespace) -> int:
             date.fromisoformat(args.run_date) if args.run_date else clock.snapshot_date_today()
         )
 
+        # The cheap half of required mode (issue #496), and deliberately BEFORE
+        # both the network fetch and the budget pre-flight below. Before the
+        # fetch, because with no census there is no walk to write, so a cold
+        # network must not cost an Overpass query either (a hand run; the
+        # scheduler pulls walks only on a frozen network). Before the
+        # pre-flight, because a pulled walk's channel has often spent its daily
+        # budget already, and with no census that arithmetic would price the
+        # fetch at full and refuse it with exit 1 -- a recorded
+        # consecutive_failure on a channel that was not even due. No marker
+        # means nothing to reuse, so answer 91 here, having asked nothing.
+        # --estimate is left to report as it always has.
+        if (
+            args.require_cached_census
+            and not args.estimate
+            and _cached_census_marker(city, provider, args) is None
+        ):
+            logger.info(
+                "%s: no cached %s census for this city and bbox, and "
+                "--require-cached-census forbids fetching one; asked the provider nothing",
+                city.display_name,
+                provider,
+            )
+            return CENSUS_NOT_CACHED_EXIT_CODE
+
         # Frozen network → edges (registers the #103 network row via conn).
         # A cached network costs nothing; a cold one goes to Overpass, which
         # meters by IP — so a busy or blocked host exits with that host's code
@@ -500,8 +526,11 @@ def run_collect(args: argparse.Namespace) -> int:
             # The snapshot date being written: an entry observed after it is
             # refused rather than published into a snapshot from its past.
             run_date=run_date,
+            # Reuse or ask nothing (issue #496): the fetch's own loader is the
+            # final word on the entry, and this is what makes its refusal
+            # end in 91 rather than a crawl.
+            required=args.require_cached_census,
         )
-
         # The provider and network-type tokens are what keep same-night walks
         # apart. EVERY provider walks the same deterministic sample points and
         # the scheduler runs them on one run_date -- there are four of them now,
@@ -764,6 +793,14 @@ def run_collect(args: argparse.Namespace) -> int:
                 logger.warning(
                     "Recorded %d %s requests spent by the failed crawl", spent, budget_channel
                 )
+            if isinstance(e, CensusNotCachedError):
+                # The provider's loader refused an entry the marker probe above
+                # accepted (a torn part, a newer checkpoint of this walk's own),
+                # and required mode stopped the fetch before its first request
+                # (issue #496). Not breakage: nothing was asked and nothing is
+                # owed, so INFO and its own code, ahead of the DownloadError arm.
+                logger.info("%s", e)
+                return CENSUS_NOT_CACHED_EXIT_CODE
             if isinstance(e, SweepIncompleteError):
                 # PROGRESS, not breakage: the sweep stopped at its request cap
                 # or deadline and CHECKPOINTED what it paid for, so the next
@@ -1042,6 +1079,16 @@ def build_parser() -> argparse.ArgumentParser:
              zero requests rather than re-pay a census it already bought.""",
     )
     parser.add_argument(
+        "--require-cached-census",
+        action="store_true",
+        help="""Reuse the census already in the shared cache for this city and
+             bbox, or exit 91 having asked the provider NOTHING (issue #496).
+             The scheduler passes it to a walk it pulled into its grid run's
+             night: a walk that is not due, so it must never pay a census of its
+             own. Refused with --refetch-census and with --provider gsv, which
+             has no census.""",
+    )
+    parser.add_argument(
         "--allow-panoramax-collapse",
         action="store_true",
         help="""Publish a Panoramax walk whose census holds NO imagery even
@@ -1238,7 +1285,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    # Contradictions, refused by name with argparse's exit (issue #496): a walk
+    # that may only reuse the cache can neither refetch it nor walk gsv, which
+    # has no census to reuse.
+    if args.require_cached_census and args.refetch_census:
+        parser.error("--require-cached-census cannot be combined with --refetch-census")
+    if args.require_cached_census and args.provider not in CENSUS_PROVIDERS:
+        parser.error(
+            f"--require-cached-census needs a census provider; --provider {args.provider} "
+            f"has no census to reuse"
+        )
     logging.basicConfig(
         level=getattr(logging, args.log_level),
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
