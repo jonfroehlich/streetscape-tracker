@@ -793,6 +793,9 @@ def test_a_stop_during_the_wait_ends_the_night_and_still_publishes(
     )
     assert night.ran == []
     assert night.waits == [1801.0]
+    # Not asked and refused one by one: the night report reads each such line as
+    # a channel the wind-down cut.
+    assert "not starting" not in night.text
     assert f"stopped early ({sched._STOP_REASON_SIGTERM})" in night.done
     assert "ended by the stop signal" in night.done
 
