@@ -1269,3 +1269,65 @@ def test_required_mode_refuses_a_marker_the_loader_refuses(provider, monkeypatch
     assert isinstance(outcome, CensusNotCachedError), outcome
     assert served == []
     assert not os.path.exists(tmp_path / f"cp-{provider}-{_walk_of(provider)}")
+
+
+@pytest.mark.parametrize("started", ["inside-the-window", "after-completion"])
+@pytest.mark.parametrize("provider", sorted(cp.CENSUS_PROVIDERS))
+def test_required_mode_reconciles_the_walks_own_checkpoint(
+    provider, started, monkeypatch, tmp_path
+):
+    """
+    A pulled walk (#496) with a partial checkpoint of its own, behind a grid
+    census that took twelve days to land (#508). Started inside the grid's
+    window it is superseded (D9): discarded, the census reused for 0 requests,
+    and the walk stamped with the crawl's START, so its row publishes the whole
+    window as `observed_from`. Started after the census completed it is the
+    newer observation: required mode may not resume it, so the walk is refused
+    with nothing asked and the checkpoint KEPT.
+
+    Kills: comparing the checkpoint against the crawl's start; opening the
+    checkpoint before `refuse_uncached`; carrying the completion as
+    `census_fetched_at`.
+    """
+    from streetscape_metadata_tracker.download_common import CensusNotCachedError
+    from streetscape_metadata_tracker.json_summarizer import observation_window_start
+
+    cache = str(tmp_path / "cache" / provider)
+    grid, _served = _required_fetch(
+        provider, monkeypatch, tmp_path, channel=provider, cache=cache, required=False
+    )
+    assert not isinstance(grid, Exception), grid
+    now = datetime.now(UTC)
+    crawl_start = (now - timedelta(days=12)).isoformat()
+    marker_path = os.path.join(cache, cp.CENSUS_CACHE_MARKER)
+    with open(marker_path, encoding="utf-8") as f:
+        marker = json.load(f)
+    marker["crawl_started_at"] = crawl_start
+    marker["completed_at"] = (now - timedelta(hours=2)).isoformat()
+    with open(marker_path, "w", encoding="utf-8") as f:
+        json.dump(marker, f)
+    age = timedelta(days=9) if started == "inside-the-window" else timedelta(hours=1)
+    own = _committed_checkpoint(
+        tmp_path, f"cp-{provider}-{_walk_of(provider)}", created_at=(now - age).isoformat()
+    )
+
+    walk, served = _required_fetch(
+        provider,
+        monkeypatch,
+        tmp_path,
+        channel=_walk_of(provider),
+        variant="drive",
+        cache=cache,
+        required=True,
+    )
+
+    assert served == []
+    if started == "after-completion":
+        assert isinstance(walk, CensusNotCachedError), walk
+        assert os.path.exists(cp._state_path(own))
+        return
+    assert not isinstance(walk, Exception), walk
+    assert not os.path.exists(own)
+    assert walk["api_requests"] == 0
+    assert walk["census_fetched_at"] == crawl_start
+    assert observation_window_start(walk["census_fetched_at"], now.date()) == crawl_start[:10]

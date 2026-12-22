@@ -8,8 +8,8 @@ That only works while the two channels' clocks agree. Once they drift, each
 falls due on its own night and each pays a full census of its own.
 
 The pull-in heals that from the grid side: when a census grid channel succeeds
-in the due phase, its walk -- a member, not due tonight, not failing, on a
-frozen network -- is launched right after it, in REQUIRED-cache mode, so it
+in the due phase, its walk -- a member, not due tonight, not failing or held,
+on a frozen network -- is launched right after it, in REQUIRED-cache mode, so it
 either reuses the census its grid just promoted or exits 91 having asked the
 provider nothing. These tests pin, in order:
 
@@ -42,6 +42,7 @@ from streetscape_metadata_tracker.checkpointing import (
     CENSUS_PROVIDERS,
     census_cache_marker,
     census_cache_path_for,
+    checkpoint_path_for,
     frozen_bbox,
 )
 from streetscape_metadata_tracker.download_common import (
@@ -1004,6 +1005,201 @@ def test_the_dry_run_names_no_re_pair_for_a_grid_it_shows_will_not_finish(
         assert [first in ln for ln in repair] == [True], repair
     else:
         assert not repair
+
+
+# ---------------------------------------------------------------------------
+# Beside the crawl holds (issue #508)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def cp_dir(tmp_path, monkeypatch):
+    path = tmp_path / "checkpoints"
+    monkeypatch.setenv("STREETSCAPE_CHECKPOINT_DIR", str(path))
+    return path
+
+
+def _checkpoint(conn, cid, channel, *, days_ago=20):
+    """A real paused checkpoint for the pair, 3 of 9 tiles; returns its path.
+
+    A walk's store carries its network type in the path, a grid run's does not.
+    """
+    city = db.resolve_city(conn, cid)
+    variant = "drive" if sched.is_street_channel(channel) else None
+    path = checkpoint_path_for(city.city_id, frozen_bbox(city), channel, variant)
+    os.makedirs(path)
+    with open(os.path.join(path, "state.json"), "w", encoding="utf-8") as fh:
+        json.dump(
+            {
+                "tile_count": 9,
+                "done_tiles": [[x, 0, 1] for x in range(3)],
+                "created_at": _stamp(days_ago),
+            },
+            fh,
+        )
+    return path
+
+
+def _pair_state(conn, cid, channel):
+    """The pair's row less `day_of_cycle`, which every night re-assigns."""
+    row = dict(_state(conn, cid, channel))
+    del row["day_of_cycle"]
+    return row
+
+
+def _set_state(conn, cid, channel, **columns):
+    sets = ", ".join(f"{c} = ?" for c in columns)
+    conn.execute(
+        f"UPDATE schedule_state SET {sets} WHERE city_id = ? AND provider = ?",
+        (*columns.values(), cid, channel),
+    )
+    conn.commit()
+
+
+@pytest.mark.parametrize("walk_days", [NOT_DUE, DUE], ids=["clock-not-due", "clock-past-due"])
+@pytest.mark.parametrize("reason", db.CRAWL_HOLD_REASONS)
+def test_a_held_walk_is_never_pulled(
+    conn, monkeypatch, data_dir, cp_dir, caplog, reason, walk_days
+):
+    """A HELD walk (#508) recorded no failure, so the failing check does not see
+    it, and it prices at 0 behind its grid's fresh census, so the launch plan's
+    hold arm (est > 0) does not either. Pulled, its success would clear the hold
+    and the alert stamp with no operator involved. A hold is released by
+    `reset-failures` alone. Past due is the usual shape: the hold is what keeps
+    the pair off the due list. Kills dropping the hold check from
+    `_pull_in_static`."""
+    caplog.set_level("INFO")
+    cid = _pair_city(conn, data_dir, walk_days=walk_days)
+    path = _checkpoint(conn, cid, "mapillary_streets")
+    _set_state(
+        conn,
+        cid,
+        "mapillary_streets",
+        crawl_hold=reason,
+        stalled_pauses=3,
+        quarantine_alerted_at=_stamp(2),
+    )
+    before = _pair_state(conn, cid, "mapillary_streets")
+    ran = _install(monkeypatch, conn)
+
+    assert _night(monkeypatch, conn, _cfg(data_dir)) == 0
+
+    assert _order(ran) == ["gsv", "mapillary"]
+    assert _pair_state(conn, cid, "mapillary_streets") == before
+    assert os.path.isdir(path), "the held checkpoint is kept"
+    done = _done_line(caplog)
+    assert "1 re-pair(s) not taken (crawl held 1)" in done
+    assert "quarantined: 1 (mapillary_streets 1, 1 held)" in done
+    assert any(
+        f"reset-failures {cid} --channel mapillary_streets" in r.message for r in caplog.records
+    ), "the decline names its release"
+
+
+def test_the_dry_run_names_no_re_pair_for_a_held_walk(conn, monkeypatch, data_dir, capsys):
+    """The preview reads the same static rule, so it promises no launch the
+    night refuses. Kills checking the hold on the launch path alone."""
+    cid = _pair_city(conn, data_dir)
+    _set_state(conn, cid, "mapillary_streets", crawl_hold=db.CRAWL_HOLD_STALLED)
+    _patch_night(monkeypatch, conn)
+
+    sched.cmd_run_due(_cfg(data_dir), dry_run=True, today=TODAY)
+
+    out = capsys.readouterr().out
+    assert f"  {cid}" in out
+    assert "re-pair" not in out.lower()
+
+
+def test_a_quarantined_walk_is_never_pulled(conn, monkeypatch, data_dir, caplog):
+    """At the failure cap the pair is quarantined and its alert already sent: a
+    pull would clear both with one success. Kills dropping the failing check."""
+    caplog.set_level("INFO")
+    cid = _pair_city(conn, data_dir)
+    cfg = _cfg(data_dir)
+    _set_state(
+        conn,
+        cid,
+        "mapillary_streets",
+        consecutive_failures=cfg.max_consecutive_failures,
+        quarantine_alerted_at=_stamp(2),
+    )
+    before = _pair_state(conn, cid, "mapillary_streets")
+    ran = _install(monkeypatch, conn)
+
+    _night(monkeypatch, conn, cfg)
+
+    assert _order(ran) == ["gsv", "mapillary"]
+    assert _pair_state(conn, cid, "mapillary_streets") == before
+    assert "1 re-pair(s) not taken (failing 1)" in _done_line(caplog)
+
+
+@pytest.mark.parametrize("how", ["already-held", "held-at-launch"])
+def test_a_held_grid_pulls_nothing(conn, monkeypatch, data_dir, cp_dir, caplog, how):
+    """Only a grid SUCCESS pulls. A held grid is off the due list, and one the
+    launch plan holds tonight (its checkpoint predates its last success) never
+    runs. Kills pulling on any grid the city loop passes rather than on a
+    success."""
+    caplog.set_level("INFO")
+    cid = _pair_city(conn, data_dir)
+    _checkpoint(conn, cid, "mapillary", days_ago=DUE + 5)
+    if how == "already-held":
+        _set_state(conn, cid, "mapillary", crawl_hold=db.CRAWL_HOLD_SUPERSEDED)
+    ran = _install(monkeypatch, conn)
+
+    _night(monkeypatch, conn, _cfg(data_dir))
+
+    assert _order(ran) == ["gsv"]
+    assert _state(conn, cid, "mapillary")["crawl_hold"] == db.CRAWL_HOLD_SUPERSEDED
+    assert "re-pair" not in _done_line(caplog)
+
+
+@pytest.mark.parametrize(
+    "how, stalls, held",
+    [
+        # Not a launch: the pull was declined before the child.
+        ("no-marker", 2, None),
+        # Launched and refused with nothing asked: 91 is not a pause.
+        ("exit-91", 2, None),
+        # A success clears the count, as any success does.
+        ("success", 0, None),
+        # A pause that committed nothing counts, as any launch's does (#508),
+        # and the third one holds the pair.
+        ("paused-no-unit", 3, db.CRAWL_HOLD_STALLED),
+        # A pause that committed a unit clears it.
+        ("paused-one-unit", 0, None),
+    ],
+)
+def test_a_pull_moves_the_stall_count_only_as_a_launch_does(
+    conn, monkeypatch, data_dir, cp_dir, caplog, how, stalls, held
+):
+    """`stalled_pauses` counts LAUNCHES that paused. A declined pull and an exit
+    91 leave it alone; a launch through the pull counts like any other. Required
+    mode never crawls, so the pause arms are defensive: they pin that the pulled
+    launch hands its pre-launch checkpoint to the same comparison. Kills
+    counting a stall on 91, and exempting pulled walks from the pause branch."""
+    from tests.test_crawl_holds import _advance
+
+    caplog.set_level("INFO")
+    cid = _pair_city(conn, data_dir)
+    path = _checkpoint(conn, cid, "mapillary_streets")
+    _set_state(conn, cid, "mapillary_streets", stalled_pauses=2)
+
+    def outcome(city, provider):
+        if provider != "mapillary_streets" or how == "success":
+            return True
+        if how == "exit-91":
+            return CollectionOutcome(False, "exited 91", exit_code=NOT_CACHED_EXIT)
+        if how == "paused-one-unit":
+            _advance(path)
+        return CollectionOutcome(False, "paused", exit_code=SWEEP_INCOMPLETE_EXIT_CODE)
+
+    ran = _install(monkeypatch, conn, outcome=outcome, stamp=how != "no-marker")
+
+    _night(monkeypatch, conn, _cfg(data_dir))
+
+    assert ("mapillary_streets" in _order(ran)) is (how != "no-marker")
+    state = _state(conn, cid, "mapillary_streets")
+    assert (state["stalled_pauses"], state["crawl_hold"]) == (stalls, held)
+    assert state["consecutive_failures"] == 0
 
 
 # ---------------------------------------------------------------------------

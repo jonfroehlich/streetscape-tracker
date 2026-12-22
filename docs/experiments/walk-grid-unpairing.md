@@ -29,7 +29,8 @@ They are quoted only as reported in #496, superseded by the JSON.
   When `--as-of` is today, the dates are cross-checked against `schedule_state` and the disagreements counted.
 - **Un-paired** means the two clocks are on different dates; split by which is newer and bucketed by gap: 1–6, 7–29, 30–59 and ≥ 60 days.
 - **GSV alignment.** Of the un-paired, how many have the grid on the city's latest gsv run date, and how many have the walk on the city's latest gsv walk date.
-  The pull-in moves the walk to the grid's date, so the second count is the GSV walk alignment it can cost (decision 3 in the plan).
+  The pull-in moves the walk to the grid's date, so the second count is the GSV walk alignment it can cost.
+  Those walks are pulled all the same (decided 2026-12-21), so the count is a record of the cost, not a gate.
 - **Duplicate price.** For the un-paired with a gap of 7 days or more (a smaller gap is probably re-paired next cycle by the cache window), each city's latest grid run on or before `--as-of` that fetched its census itself.
   A paying run names its OWN channel in `census_fetched_by` (each provider's fetch returns `checkpoint_channel` there, and `cli.py` writes it); a run that reused a sibling's census records 0 requests and names the sibling, and pricing from it would make the duplicate look free.
   **A NULL with a request count also prices, by choice**: the column arrived with the cache in v14, and before v14 no run could reuse a census, so such a row paid for itself.
@@ -62,7 +63,8 @@ The script opens the catalog read-only and refuses any schema version but its ow
 ## Decision
 
 The walk pull-in (#496) re-pairs a not-due census walk with its grid run on the grid's night, at 0 requests, when the grid's census was promoted; the other direction is not built (`docs/scheduler.md`, "Walk pull-in").
-`TODO(prod-run)`: whether the walk-on-gsv-walk-date count is material enough to exempt those cities (decision 3), read from the table above.
+`TODO(prod-run)`: how many walks leave their gsv walk date, read from the table above.
+They are pulled all the same (decided 2026-12-21).
 
 ## Caveats
 

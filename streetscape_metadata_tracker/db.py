@@ -3292,7 +3292,8 @@ def get_schedule_state(conn: sqlite3.Connection, city_id: str, provider: str) ->
 
     The whole row, for a caller that reads several of its columns together and
     must read them from ONE snapshot -- the walk pull-in (issue #496) asks
-    ``last_success_at`` and ``consecutive_failures`` of the same pair.
+    ``last_success_at``, ``crawl_hold`` and ``consecutive_failures`` of the
+    same pair.
     """
     return conn.execute(
         "SELECT * FROM schedule_state WHERE city_id = ? AND provider = ?",

@@ -988,8 +988,12 @@ Before #496 only the fill healed that, and the fill runs only behind a due loop 
 
 **The rule.**
 When a census GRID channel (`mapillary`, `kartaview`, `panoramax`; `CENSUS_WALK_OF`, derived from `STREET_CHANNELS` and `CENSUS_PROVIDERS`, never spelled) succeeds for a city in `run-due`'s due phase, `_pull_in_candidate` may add that city's walk to the same city's night.
-It is pulled only when the walk is in the run's channel set (a filtered `run-due --provider mapillary` never pulls the unnamed walk), not already on tonight's list, an effective member (an opt-in walk needs its own enrolment), has succeeded before but not on today's UTC date (`WALK_PULL_IN_MIN_AGE_DAYS = 1`, provisional), has no standing failure, and has a frozen network (so it never contacts Overpass).
-The last two are counted as `failing` and `network not frozen` when they decline; the rest are silent.
+It is pulled only when the walk is in the run's channel set (a filtered `run-due --provider mapillary` never pulls the unnamed walk), not already on tonight's list, an effective member (an opt-in walk needs its own enrolment), has succeeded before but not on today's UTC date (`WALK_PULL_IN_MIN_AGE_DAYS = 1`), is not a held crawl (#508), has no standing failure, and has a frozen network (so it never contacts Overpass).
+The last three are counted as `crawl held`, `failing` and `network not frozen` when they decline; the rest are silent.
+**A held walk is never pulled**, although its grid's fresh census would let it finish for 0 requests: a hold recorded no failure and the launch plan's hold arm asks only of a crawl that will spend something, so without this check the pull launched it and its success cleared the hold and the alert stamp with no operator having looked.
+Only `reset-failures` releases it, and the decline's log line prints the command; a quarantined walk is declined the same way, as `failing`.
+A held or quarantined GRID pulls nothing, because only a grid success pulls.
+A walk that sits on its gsv walk date is pulled all the same (decided 2026-12-21).
 `assess-city`, the end-of-night stranded-walk retry and the fill never pull: only `cmd_run_due` builds a `WalkPullIns`, and every other caller of `_run_city_channels` passes None.
 
 **The launch.**
@@ -1016,6 +1020,9 @@ The child is launched with `--require-cached-census` (`docs/census.md`), so a ce
   Cut short: a child that ran and stopped without a result — throttled, endpoint moved, paused at its cap (exit 83), or killed by a stop while in flight.
   Each of those paths logs its own line already.
 - **It takes no city slot**: the city is already on the slate.
+- **The stall count (#508) moves only as for any launch**: a declined pull and an exit 91 leave `stalled_pauses` alone, and a success zeroes it.
+- **The walk's own partial checkpoint** is the child's to judge (`reconcile_cache_hit`): one started before the grid's census completed is superseded and discarded (rule D9 of #508), and a newer one is kept and ends in exit 91.
+- **Its row carries the census's window**: a grid crawl that took several nights gives the pulled walk the same `observed_from`.
 
 **The `Done:` line** gains up to three clauses, before the fill's, and none of them is unhealthy alone:
 `; 3 walk(s) re-paired with their grid run for 0 requests (mapillary_streets 3); 1 re-pair(s) failed; 2 re-pair(s) not taken (deadline 1, network not frozen 1)`.
@@ -1026,8 +1033,9 @@ The child is launched with `--require-cached-census` (`docs/census.md`), so a ce
 `walk_clock_unpaired` in the night report should fall night over night while served requests stay at the pool.
 `scripts/walk_pairing_report.py` reads the dated series (`runs`, `street_walks`) as of a date, so the baseline stays readable after the pull-in lands: per census pair, the un-paired count, its gap buckets, its GSV alignment and the duplicate price from the run that paid (`docs/experiments/walk-grid-unpairing.md`).
 
-Not done here, by decision (provisional): the other direction (pulling a not-due grid into a walk-only night, which pairs the provider on a date unrelated to GSV), any pull-in that costs requests, and a config switch.
+Not done here, by decision (2026-12-21): the other direction (pulling a not-due grid into a walk-only night, which pairs the provider on a date unrelated to GSV), any pull-in that costs requests, and a config switch.
 Known costs: a 0-request walk still takes its census host's lock for the length of its local join, and a very large walk's join late in the night can outlast a clamped timeout and be SIGKILLed, which records one failure.
+Open since #508 let a grid crawl span more than a week: a walk that completed a census of its own INSIDE the grid's window is still pulled when the grid lands, so its new run's window overlaps its previous one.
 
 ## Held crawls (issue #508, added 2026-12-20)
 

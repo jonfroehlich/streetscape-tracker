@@ -181,7 +181,7 @@ CENSUS_WALK_OF: dict[str, str] = {
     grid: walk for walk, grid in STREET_CHANNELS.items() if grid in CENSUS_PROVIDERS
 }
 # The pulled walk must not have succeeded on tonight's UTC date already
-# (issue #496, provisional decision 1): a floor of ONE day. Compared by UTC
+# (issue #496, decided 2026-12-21): a floor of ONE day. Compared by UTC
 # calendar date, the date `last_success_at` and the run date share. Also the
 # `floor_days` its `early_refreshes` row records, where the fill records its
 # own `fill_min_days`.
@@ -12149,6 +12149,7 @@ MAX_PER_CHILD_CONNECTION_LIMIT = 50
 # succeeded today, the grid is not a census channel, a filtered run) is not
 # counted: nothing about it is news. Spelled once so the `Done:` clause, the
 # night report and the tests cannot drift.
+PULL_IN_MISSED_HELD = "crawl held"
 PULL_IN_MISSED_FAILING = "failing"
 PULL_IN_MISSED_NOT_FROZEN = "network not frozen"
 PULL_IN_MISSED_NOT_CACHED = "census not cached"
@@ -12171,8 +12172,8 @@ class WalkPullIns:
     The walk pull-in's switch and its tally for one ``run-due`` (issue #496).
 
     When a census GRID channel succeeds for a city in the due phase, that
-    city's road walk -- a member, not due tonight, not failing, on a frozen
-    network -- is launched right after it in REQUIRED-cache mode: it reuses
+    city's road walk -- a member, not due tonight, not failing or held, on a
+    frozen network -- is launched right after it in REQUIRED-cache mode: it reuses
     the census the grid just promoted, for 0 requests, or exits 91 having
     asked the provider nothing. Un-paired clocks (a grid and a walk that last
     succeeded on different dates) otherwise pay one census each per cycle,
@@ -12267,6 +12268,12 @@ def _pull_in_static(
     prior = row["last_success_at"]
     if (today - _utc_date_of(prior)).days < WALK_PULL_IN_MIN_AGE_DAYS:
         return None, None, None
+    if row["crawl_hold"] is not None:
+        # A HELD pair (issue #508) is the operator's to release. It recorded no
+        # failure and prices at 0 here, so neither the check below nor the
+        # launch plan's hold arm (est > 0) would stop it, and its success would
+        # clear the hold and the alert stamp with nobody having looked.
+        return walk, None, PULL_IN_MISSED_HELD
     if row["consecutive_failures"]:
         return walk, None, PULL_IN_MISSED_FAILING
     if not _walk_network_is_frozen(cfg, city, walk):
@@ -12292,14 +12299,17 @@ def _pull_in_candidate(
     walk, prior, reason = _pull_in_static(cfg, conn, city, today, grid, pull_in.channels, order)
     if reason is not None:
         pull_in.missed[reason] += 1
+        why = {
+            PULL_IN_MISSED_HELD: (
+                f"only `{_reset_failures_command(cfg, city.city_id, walk)}` releases it"
+            ),
+            PULL_IN_MISSED_FAILING: (
+                "a pulled walk with a standing failure is left to its own due night"
+            ),
+            PULL_IN_MISSED_NOT_FROZEN: "a pulled walk never contacts Overpass",
+        }[reason]
         logger.info(
-            f"{city.city_id} [{walk}]: not re-pairing with {grid} tonight -- {reason}"
-            + (
-                " (a pulled walk with a standing failure is left to its own due night)"
-                if reason == PULL_IN_MISSED_FAILING
-                else " (a pulled walk never contacts Overpass)"
-            )
-            + "."
+            f"{city.city_id} [{walk}]: not re-pairing with {grid} tonight -- {reason} ({why})."
         )
         return None
     if walk is None:

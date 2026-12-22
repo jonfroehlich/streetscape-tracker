@@ -43,7 +43,7 @@ PER PAIR (every census grid channel and its walk, from the scheduler's
 - ``grid_on_gsv_date`` / ``walk_on_gsv_streets_date``: of the un-paired, how
   many have the grid on the city's latest gsv run date, and the walk on its
   latest gsv walk date. The pull-in moves the walk to the grid's date, so the
-  second count is what it can cost GSV alignment (#496, decision 3).
+  second count is what it can cost GSV alignment (#496; pulled all the same).
 - ``duplicate_price``: for the un-paired with a gap of 7 days or more (a
   smaller gap is probably paired next cycle by the 7-day cache window), each
   city's latest grid run on or before ``--as-of`` that PAID for its census: a

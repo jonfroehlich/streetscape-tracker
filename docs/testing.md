@@ -804,6 +804,14 @@ Added after review 2 (each mutation named was run and went red):
 - `test_estimate_with_required_mode_still_reports` (`tests/test_streetwalk_mapillary.py`) — killed by dropping `not args.estimate` from the early 91 check.
 - `tests/test_walk_pairing_report.py`: the membership test adds a paired non-member (killed by counting before the paired `continue`), an opt-in walk with no membership row (killed by hardcoding the default to member) and the text clause; the cross-check test adds a NULL stamp (killed by dropping `last_success_at IS NOT NULL`); `test_main_reads_the_utc_date_once` ticks the clock over midnight between two readings (killed by `main` not passing `today`).
 
+Added when main's crawl holds (#508) were merged in:
+
+- `test_a_held_walk_is_never_pulled` — both hold reasons, with the walk's clock not due and past due: not launched, its `schedule_state` row and checkpoint untouched (hold, stall count and alert stamp included), `not taken (crawl held 1)` beside the `quarantined: ... 1 held` clause, and the release command logged; `test_the_dry_run_names_no_re_pair_for_a_held_walk` is the preview's half. Both killed by dropping the hold check from `_pull_in_static`.
+- `test_a_quarantined_walk_is_never_pulled` — the count and the alert stamp survive; killed by dropping the failing check.
+- `test_a_held_grid_pulls_nothing` — a grid held before the night, or held by tonight's launch plan as superseded; killed by calling `_pull_in_candidate` on the held launch branch.
+- `test_a_pull_moves_the_stall_count_only_as_a_launch_does` — a declined pull and an exit 91 leave the count at 2, a success and a pause that committed a unit zero it, a pause that committed nothing makes 3 and holds; killed by counting a stall on 91 and by exempting pulled walks from the pause branch.
+- `test_required_mode_reconciles_the_walks_own_checkpoint` (`tests/test_census_cache.py`) — through each provider's real fetch, behind a twelve-day grid census: a partial from inside the window is discarded and the reuse carries the crawl's START, one started after completion is kept and refused with nothing asked; killed by comparing against the crawl's start, by dropping `refuse_uncached`, and by carrying `completed_at`.
+
 ## The failure quarantine, made visible (issues #421 and #424)
 
 `tests/test_failure_quarantine.py` drives one real `cmd_run_due` per night with a fake `_run_one_city`, gsv + mapillary enabled, and `failure_threshold = 99`, so a plain failed collection sends nothing and any email a test sees came from a condition that alerts on its own.
