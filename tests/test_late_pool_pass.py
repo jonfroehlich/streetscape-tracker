@@ -74,7 +74,7 @@ def _cfg(
     path.write_text(
         "[schedule]\nmax_batch_hours = 12\n"
         + (schedule or "opt_in_cities_per_day = 0\nrefresh_slots = 0\n")
-        + "\n[download]\nsleep_between_cities_s = 0\n\n"
+        + "\n[download]\nsleep_between_cities_s = 7\n\n"
         "[providers.gsv]\nenabled = true\ndaily_request_budget = 10000000\n\n"
         f"[providers.mapillary]\nenabled = true\ndaily_request_budget = 5000\n"
         f"max_requests_per_minute = {rate}\n\n"
@@ -168,7 +168,7 @@ def test_the_shipped_configs_leave_the_pass_off_and_document_it(tmp_path):
 # ── the harness ──────────────────────────────────────────────────────────
 
 Launch = namedtuple("Launch", "city provider cap est required at")
-Night = namedtuple("Night", "rc ran waits done alerts text")
+Night = namedtuple("Night", "rc ran waits done alerts text sleeps")
 
 
 class SimClock:
@@ -298,7 +298,7 @@ def _night(
     capped. ``outcome(city_id, provider)`` returning anything but None replaces
     all of that. The wait seam advances the clock by what was asked.
     """
-    ran, waits, alerts = [], [], []
+    ran, waits, alerts, sleeps = [], [], [], []
 
     def child(
         cfg_,
@@ -348,7 +348,7 @@ def _night(
     monkeypatch.setattr(sched, "_run_one_city", child)
     monkeypatch.setattr(sched, "_wait_for_pool_release", wait, raising=False)
     monkeypatch.setattr(sched.db, "connect", lambda path: conn)
-    monkeypatch.setattr(sched.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sched.time, "sleep", sleeps.append)
     monkeypatch.setattr(sched, "generate_aggregate_v2", lambda c, d: None)
     monkeypatch.setattr(sched, "generate_streetwalk_manifest", lambda c, d: {"walks": []})
     monkeypatch.setattr(sched, "_publish", lambda cfg, summary, **kw: 0)
@@ -358,7 +358,7 @@ def _night(
         rc = sched.cmd_run_due(cfg, today=today, **kwargs)
     done = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Done: ")]
     assert len(done) == 1, done
-    return Night(rc, ran, waits, done[0], alerts, caplog.text)
+    return Night(rc, ran, waits, done[0], alerts, caplog.text, sleeps)
 
 
 def _pairs(ran):
@@ -863,6 +863,59 @@ def test_a_tile_cdn_that_refuses_the_pass_ends_it(conn, monkeypatch, tmp_path, s
     assert "stopped early" not in night.done
     # Neither city is charged with it.
     assert conn.execute("SELECT SUM(consecutive_failures) FROM schedule_state").fetchone()[0] == 0
+
+
+def test_a_refusal_of_the_last_launch_offered_is_not_reported_as_done(
+    conn, monkeypatch, tmp_path, sim, caplog
+):
+    """Mutation: read an empty list as "done" without asking the breaker."""
+    _city(conn, "Alpha", mapillary=100)
+    _frees_in(conn, 30, POOL)
+    refused = CollectionOutcome(False, "no", exit_code=HOST_EXIT_CODES[HOST_MAPILLARY_TILES])
+    night = _night(
+        monkeypatch, conn, sim, _cfg(tmp_path, wait=120), caplog, outcome=lambda c, p: refused
+    )
+    assert "1 of 1 deferred launch(es) re-launched" in night.done
+    assert "ended by host latched" in night.done
+
+
+def test_the_pass_spaces_its_cities_as_the_loop_does(conn, monkeypatch, tmp_path, sim, caplog):
+    """The loop launched nothing, so the one pause is between the pass's two
+    cities. Mutation: no inter-city sleep, or one after the last city."""
+    _city(conn, "Alpha", mapillary=100)
+    _city(conn, "Beta", mapillary=95)
+    _frees_in(conn, 30, POOL)
+    night = _night(monkeypatch, conn, sim, _cfg(tmp_path, wait=120), caplog)
+    assert len(night.ran) == 2
+    assert night.sleeps == [7]
+
+
+@pytest.mark.parametrize("fill", [False, True])
+def test_only_the_due_phase_records_what_the_pass_offers(conn, tmp_path, sim, fill):
+    """A fill crawl is not due, so nothing owes it a second ask tonight.
+    Mutation: record a pool deferral whatever `fill` is."""
+    cid = _city(conn, "Alpha", mapillary=100)
+    _frees_in(conn, 30, POOL)
+    cfg = _cfg(tmp_path, wait=120)
+    breaker = sched.HostBreaker()
+    sched._run_city_channels(
+        cfg,
+        conn,
+        db.resolve_city(conn, cid),
+        TODAY,
+        ["mapillary"],
+        blocked_hosts=breaker,
+        busy_hosts=Counter(),
+        deferred_channels=Counter(),
+        deferred_host_budget=Counter(),
+        rejected_argv=sched.ArgvRejections(),
+        deadline_deferred=Counter(),
+        ceiling_skipped=Counter(),
+        batch_deadline=sim.monotonic() + 12 * 3600,
+        stop_requested=threading.Event(),
+        fill=fill,
+    )
+    assert breaker.pool_deferred == ({} if fill else {cid: [("mapillary", HOST_MAPILLARY_TILES)]})
 
 
 @pytest.mark.parametrize("why", ["latched", "rest", "cooldown"])
