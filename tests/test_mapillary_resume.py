@@ -454,10 +454,9 @@ def test_a_complete_checkpoint_refinalizes_for_zero_requests(
         ({"channel": "mapillary_streets"}, "different api_usage ledgers"),
         ({"tile_count": 99}, "covers 99 tiles"),
         ({"census_rows": 10_000}, "commit record says 10000"),
-        (
-            {"created_at": (datetime.now(UTC) - timedelta(days=8)).isoformat()},
-            "spliced\ninto a snapshot dated today".replace("\n", " "),
-        ),
+        # A first-commit stamp that cannot date the observation window (#508);
+        # its AGE never discards it.
+        ({"created_at": "not a timestamp"}, "ValueError"),
         ({"variant": "all_public"}, "price this crawl with another one's requests"),
     ],
 )
@@ -657,8 +656,16 @@ def test_a_checkpoint_written_by_the_walk_is_refused_by_the_grid_run(
     assert len(served) == len(tiles)
 
 
-def test_the_checkpoint_is_a_seven_day_horizon(monkeypatch, tmp_path, straddling_city):
-    """Six days resumes; eight does not. The cap protects an ARTIFACT, not tidiness."""
+@pytest.mark.parametrize("age_days", [8, 20, 60])
+def test_a_checkpoint_resumes_at_any_age(monkeypatch, tmp_path, straddling_city, age_days):
+    """
+    Issue #508: no checkpoint is discarded for its age. A crawl whose first
+    commit is 8, 20 or 60 days old resumes the tiles it holds, its parts stay
+    on disk, and its `created_at` -- the start of the run's observation window
+    -- survives the resume.
+
+    Kills: restoring the loader's age arm.
+    """
     lat, lon = straddling_city
     tiles, tiles_by_xy = _golden_tiles(lat, lon)
     checkpoint = str(tmp_path / "cp")
@@ -666,46 +673,61 @@ def test_the_checkpoint_is_a_seven_day_horizon(monkeypatch, tmp_path, straddling
     _serve(monkeypatch, tiles_by_xy, block_after=1)
     with pytest.raises(HostBlockedError):
         _download(tmp_path, lat, lon, checkpoint, name="first")
-    _write_state(checkpoint, updated_at=(datetime.now(UTC) - timedelta(days=6)).isoformat())
+    aged = (datetime.now(UTC) - timedelta(days=age_days)).isoformat()
+    _write_state(checkpoint, created_at=aged, updated_at=datetime.now(UTC).isoformat())
+    parts = sorted(p for p in os.listdir(checkpoint) if p != CHECKPOINT_STATE_FILENAME)
+    assert parts, "the first night committed a part"
+
+    served = _serve(monkeypatch, tiles_by_xy, block_after=1)
+    with pytest.raises(HostBlockedError):
+        _download(tmp_path, lat, lon, checkpoint, name="second")
+    assert len(served) == 2, "the resume asked only for tiles still owed"
+    after = _state(checkpoint)
+    assert after["created_at"] == aged, "the window start survives the resume"
+    assert len(after["done_tiles"]) == 2, "the first night's tile was kept, not re-fetched"
+    for part in parts:
+        assert os.path.exists(os.path.join(checkpoint, part)), part
+
+
+# The commit record exactly as `main` wrote it before #508. An in-flight
+# checkpoint must survive the deploy, so neither a format bump nor a new
+# required key is allowed (#508 changed no state shape).
+PRE_508_MAPILLARY_KEYS = {
+    "api_requests_total",
+    "bbox",
+    "census_rows",
+    "channel",
+    "created_at",
+    "done_tiles",
+    "format_version",
+    "stuck_tiles",
+    "tile_count",
+    "updated_at",
+    "variant",
+    "zoom",
+}
+
+
+def test_a_pre_508_state_record_still_resumes(monkeypatch, tmp_path, straddling_city):
+    """
+    A record of the pre-#508 shape (format v1, exactly these keys), aged 20
+    days, resumes. Kills: a format-version bump or a new required key.
+    """
+    lat, lon = straddling_city
+    tiles, tiles_by_xy = _golden_tiles(lat, lon)
+    checkpoint = str(tmp_path / "cp")
+
+    _serve(monkeypatch, tiles_by_xy, block_after=1)
+    with pytest.raises(HostBlockedError):
+        _download(tmp_path, lat, lon, checkpoint, name="first")
+    state = _state(checkpoint)
+    assert state["format_version"] == 1
+    assert set(state) == PRE_508_MAPILLARY_KEYS, sorted(state)
+    _write_state(checkpoint, created_at=(datetime.now(UTC) - timedelta(days=20)).isoformat())
 
     served = _serve(monkeypatch, tiles_by_xy)
     _download(tmp_path, lat, lon, checkpoint, name="second")
-    assert len(served) == len(tiles) - 1, "six days is still resumable"
-
-
-# ── The age cap has to be un-resettable, or it protects nothing ────────────
-
-
-def test_the_age_is_measured_from_the_first_commit_not_the_last_write(
-    monkeypatch, tmp_path, straddling_city, caplog
-):
-    """
-    `updated_at` moves on writes that commit NO tile (see `_commit_spend`), and a
-    host-blocked night records no `consecutive_failures` — so the same stalest
-    city is re-attempted nightly. Ageing from the last write would let it
-    refresh its own clock forever and splice rows of any age into a snapshot
-    dated today, which is the one thing this cap exists to stop.
-    """
-    lat, lon = straddling_city
-    tiles, tiles_by_xy = _golden_tiles(lat, lon)
-    checkpoint = str(tmp_path / "cp")
-
-    _serve(monkeypatch, tiles_by_xy, block_after=1)
-    with pytest.raises(HostBlockedError):
-        _download(tmp_path, lat, lon, checkpoint, name="first")
-
-    # A crawl whose oldest row is 8 days old, last written a moment ago.
-    _write_state(
-        checkpoint,
-        created_at=(datetime.now(UTC) - timedelta(days=8)).isoformat(),
-        updated_at=datetime.now(UTC).isoformat(),
-    )
-
-    served = _serve(monkeypatch, tiles_by_xy)
-    with caplog.at_level("WARNING"):
-        _download(tmp_path, lat, lon, checkpoint, name="second")
-    assert "past the 7-day limit" in caplog.text
-    assert len(served) == len(tiles), "a stale crawl is refetched, not resumed"
+    assert len(served) == len(tiles) - 1
 
 
 def test_a_night_that_commits_no_tile_does_not_restamp_the_origin(
@@ -730,7 +752,7 @@ def test_a_night_that_commits_no_tile_does_not_restamp_the_origin(
         _download(tmp_path, lat, lon, checkpoint, name="second")
 
     after = _state(checkpoint)
-    assert after["created_at"] == aged, "a spend-only write must not reset the age clock"
+    assert after["created_at"] == aged, "a spend-only write must not move the window start"
     assert after["updated_at"] != before["updated_at"], "but it is still a write"
     assert after["done_tiles"] == before["done_tiles"], "and it commits no tile"
 
@@ -745,8 +767,8 @@ def test_a_discarded_checkpoint_leaves_the_rerun_still_protected(
     An unusable checkpoint here is DELETED, so the directory the run is about to
     commit into is the one the discard removed. Opening it before the load left
     every commit failing, `degraded` latched on the first tile, and the whole
-    city fetched unprotected — in exactly the case the age cap produces, i.e.
-    the first attempt after a multi-day block.
+    city fetched unprotected — in exactly the case a discard produces (here a
+    format this build does not read; until #508 also the age cap).
     """
     lat, lon = straddling_city
     _, tiles_by_xy = _golden_tiles(lat, lon)
@@ -755,9 +777,9 @@ def test_a_discarded_checkpoint_leaves_the_rerun_still_protected(
     _serve(monkeypatch, tiles_by_xy, block_after=1)
     with pytest.raises(HostBlockedError):
         _download(tmp_path, lat, lon, checkpoint, name="first")
-    _write_state(checkpoint, created_at=(datetime.now(UTC) - timedelta(days=8)).isoformat())
+    _write_state(checkpoint, format_version=99)
 
-    # Night 2 discards the stale crawl and is itself interrupted after one tile.
+    # Night 2 discards the unreadable crawl and is itself interrupted after one tile.
     _serve(monkeypatch, tiles_by_xy, block_after=1)
     with pytest.raises(HostBlockedError):
         _download(tmp_path, lat, lon, checkpoint, name="second")
@@ -1364,13 +1386,13 @@ def test_an_entry_that_does_not_describe_this_lattice_is_refused_and_deleted(
     assert load_census_cache_marker(cache_path)["fetched_by"] == "mapillary_streets"
 
 
-def test_a_stale_entry_is_refetched_rather_than_spliced_into_todays_snapshot(
+def test_an_entry_completed_past_the_reuse_window_is_refetched(
     monkeypatch, tmp_path, straddling_city, cache_path
 ):
     """
     Frozen geometry never changes, so every other check still passes a fortnight
-    later. The window is what keeps a census fetched last month out of a
-    snapshot dated today, published as one observation of one day.
+    later. The reuse window -- aged from the crawl's COMPLETION since #508 -- is
+    what keeps a consumer from pairing with a census finished last month.
     """
     lat, lon = straddling_city
     tiles, tiles_by_xy = _golden_tiles(lat, lon)
@@ -1381,13 +1403,52 @@ def test_a_stale_entry_is_refetched_rather_than_spliced_into_todays_snapshot(
     marker_path = os.path.join(cache_path, dm_checkpointing.CENSUS_CACHE_MARKER)
     with open(marker_path, encoding="utf-8") as f:
         marker = json.load(f)
-    marker["crawl_started_at"] = (datetime.now(UTC) - timedelta(days=8)).isoformat()
+    marker["completed_at"] = (datetime.now(UTC) - timedelta(days=8)).isoformat()
     with open(marker_path, "w", encoding="utf-8") as f:
         json.dump(marker, f)
 
     served = _serve(monkeypatch, tiles_by_xy)
     _fetch(tmp_path, lat, lon, channel="mapillary_streets", variant="drive", cache_path=cache_path)
     assert len(served) == len(tiles)
+
+
+def test_the_window_start_survives_the_cache_to_the_paired_walk(
+    monkeypatch, tmp_path, straddling_city, cache_path
+):
+    """
+    Issue #508: a grid crawl whose first commit was 12 days ago completes and
+    promotes; the paired walk reuses it for 0 requests and inherits the grid's
+    `created_at` as its `census_fetched_at` -- the start of the observation
+    window the walk's `street_walks` row records.
+
+    Fails on the pre-#508 code twice over: the loader discarded the 12-day
+    checkpoint, and the cache aged the entry from its start and refused it.
+    Kills: stamping completion time for a reuser, or ageing from the start.
+    """
+    lat, lon = straddling_city
+    tiles, tiles_by_xy = _golden_tiles(lat, lon)
+    grid_cp = str(tmp_path / "cp-grid")
+
+    _serve(monkeypatch, tiles_by_xy, block_after=1)
+    with pytest.raises(HostBlockedError):
+        _fetch(tmp_path, lat, lon, channel="mapillary", cache_path=cache_path, checkpoint=grid_cp)
+    aged = (datetime.now(UTC) - timedelta(days=12)).isoformat()
+    _write_state(grid_cp, created_at=aged)
+
+    served = _serve(monkeypatch, tiles_by_xy)
+    grid = _fetch(
+        tmp_path, lat, lon, channel="mapillary", cache_path=cache_path, checkpoint=grid_cp
+    )
+    assert len(served) == len(tiles) - 1, "the 12-day crawl resumed"
+    assert grid["census_fetched_at"] == aged
+
+    served = _serve(monkeypatch, tiles_by_xy)
+    walk = _fetch(
+        tmp_path, lat, lon, channel="mapillary_streets", variant="drive", cache_path=cache_path
+    )
+    assert served == [], "the walk reused the long crawl's census"
+    assert walk["census_reused"] is True
+    assert walk["census_fetched_at"] == aged, "the reuser inherits the window start"
 
 
 def test_refetch_census_ignores_the_entry_and_replaces_it(

@@ -1036,12 +1036,13 @@ def test_the_quarantine_clauses_hold_no_semicolon_past_their_leading_separator(
     parenthetical, and in a failed check's exception text, which is not ours.
     """
     rows = [
-        {"city_id": "a", "provider": "kartaview"},
-        {"city_id": "b", "provider": "kartaview"},
-        {"city_id": "c", "provider": "panoramax"},
+        {"city_id": "a", "provider": "kartaview", "crawl_hold": "stalled"},
+        {"city_id": "b", "provider": "kartaview", "crawl_hold": None},
+        {"city_id": "c", "provider": "panoramax", "crawl_hold": None},
     ]
     note = sched._quarantine_summary_note(rows, rows[:alerted])
     assert note.startswith("; quarantined: 3 (")
+    assert "1 held" in note, note
     assert note.count(";") == 1, note
 
     def boom(cfg, c):

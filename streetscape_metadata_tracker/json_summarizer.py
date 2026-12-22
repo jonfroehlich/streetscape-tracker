@@ -6,7 +6,7 @@ import logging
 import math
 import os
 from dataclasses import asdict
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import numpy as np
@@ -27,6 +27,45 @@ from .naming import parse_filename
 from .progress import progress
 
 logger = logging.getLogger(__name__)
+
+
+def observation_window_start(census_fetched_at: str | None, run_date: Any) -> str | None:
+    """The UTC date a census run's observation began, when before its run date.
+
+    A resumable census crawl (KartaView, Mapillary, Panoramax) is dated by the
+    UTC day it COMPLETES, while ``census_fetched_at`` is its first commit, the
+    instant the provider was first observed. Since #508 no checkpoint is
+    discarded for its age, so that window can span weeks; this is the one place
+    it is turned into the published ``observed_from`` field.
+
+    Returns ``census_fetched_at``'s UTC calendar date as ``YYYY-MM-DD`` when it
+    is strictly earlier than ``run_date``, else ``None`` (same day, no census,
+    or an unreadable value), so a caller emits the key only when the window
+    spans days and every other record stays byte-identical.
+
+    >>> observation_window_start("2026-12-16T03:10:00+00:00", "2026-12-28")
+    '2026-12-16'
+    >>> observation_window_start("2026-12-28T01:00:00+00:00", "2026-12-28") is None
+    True
+    >>> observation_window_start(None, "2026-12-28") is None
+    True
+    """
+    if not census_fetched_at or run_date is None:
+        return None
+    try:
+        started = datetime.fromisoformat(str(census_fetched_at))
+        run_day = run_date if isinstance(run_date, date) else date.fromisoformat(str(run_date))
+    except ValueError:
+        return None
+    if isinstance(run_day, datetime):
+        run_day = run_day.date()
+    if started.tzinfo is None:
+        # Every writer stamps UTC (clock.utc_now_iso); a naive value is read as
+        # UTC rather than as this host's local time (#347).
+        started = started.replace(tzinfo=UTC)
+    start_day = started.astimezone(UTC).date()
+    return start_day.isoformat() if start_day < run_day else None
+
 
 # ── Capture-history summaries (issue #109) ─────────────────────────────────
 #
@@ -444,10 +483,15 @@ def generate_city_metadata_summary_as_json(
     is_baseline: bool = False,
     change_from_previous_run: dict[str, Any] | None = None,
     provider: str = "gsv",
+    census_fetched_at: str | None = None,
 ) -> str:
     """
     Generate and save download statistics for an individual city run to a
     compressed JSON file (schema v2).
+
+    ``census_fetched_at`` (a census run's first commit, #290) adds
+    ``run.observed_from`` when it falls on an earlier UTC date than
+    ``run_date`` (#508, ``observation_window_start``); absent otherwise.
 
     Returns the .json.gz filename with path
 
@@ -552,13 +596,20 @@ def generate_city_metadata_summary_as_json(
         )[:10]
     )
 
+    run_block: dict[str, Any] = {
+        "run_date": (run_date.isoformat() if run_date is not None else None),
+        "is_baseline": is_baseline,
+    }
+    # Issue #508. Present only when the census window spans UTC days, so every
+    # other run's JSON is byte-identical and the schema stays v2.
+    observed_from = observation_window_start(census_fetched_at, run_date)
+    if observed_from is not None:
+        run_block["observed_from"] = observed_from
+
     metadata = {
         "schema_version": 2,
         "provider": provider,
-        "run": {
-            "run_date": (run_date.isoformat() if run_date is not None else None),
-            "is_baseline": is_baseline,
-        },
+        "run": run_block,
         "change_from_previous_run": change_from_previous_run,
         "data_file": {
             "filename": os.path.basename(csv_gz_path),
@@ -843,8 +894,8 @@ def regenerate_run_json(conn, run_id: int, data_dir: str) -> str | None:
     from datetime import date
 
     row = conn.execute(
-        "SELECT run_id, city_id, provider, run_date, csv_filename, is_baseline "
-        "FROM runs WHERE run_id = ?",
+        "SELECT run_id, city_id, provider, run_date, csv_filename, is_baseline, "
+        "census_fetched_at FROM runs WHERE run_id = ?",
         (run_id,),
     ).fetchone()
     if row is None:
@@ -900,6 +951,7 @@ def regenerate_run_json(conn, run_id: int, data_dir: str) -> str | None:
         is_baseline=bool(row["is_baseline"]),
         change_from_previous_run=_replay_change_block(conn, run_id),
         provider=row["provider"],
+        census_fetched_at=row["census_fetched_at"],
     )
     basename = os.path.basename(json_path)
     db.update_run_json_filename(conn, run_id, basename)
@@ -1037,6 +1089,12 @@ def _build_provider_summary(
     # omit google_panos (frontends fall back to all-pano stats).
     if "copyright_info_available" in latest_json:
         latest_block["copyright_info_available"] = latest_json["copyright_info_available"]
+    # Issue #508: the census window's start, from the CATALOG (so a run whose
+    # per-run JSON predates the field still gets it); absent unless it spans
+    # UTC days, so the aggregate keeps schema_version 4.
+    latest_observed_from = observation_window_start(latest.census_fetched_at, latest.run_date)
+    if latest_observed_from is not None:
+        latest_block["observed_from"] = latest_observed_from
     google_panos = latest_json.get("google_panos")
     if google_panos:
         panorama_counts["unique_google_panos"] = google_panos["duplicate_stats"][
@@ -1087,6 +1145,9 @@ def _build_provider_summary(
         # follows for its v17 columns).
         if (r.city_id, r.provider, r.run_date) in early_refreshes:
             entry["early_refresh"] = True
+        observed_from = observation_window_start(r.census_fetched_at, r.run_date)
+        if observed_from is not None:
+            entry["observed_from"] = observed_from
         runs_out.append(entry)
     return {
         "latest": latest_block,
@@ -1391,6 +1452,12 @@ def generate_streetwalk_manifest(conn, data_dir: str) -> dict[str, Any]:
         breakdown = _trim_coverage_by_highway(row["coverage_by_highway"])
         if breakdown:
             entry["coverage_by_highway"] = breakdown
+        # Issue #508: when the walk's census was first observed, if on an
+        # earlier UTC date than the walk's run date. Absent otherwise, so the
+        # manifest keeps schema_version 1.
+        observed_from = observation_window_start(row["census_fetched_at"], row["run_date"])
+        if observed_from is not None:
+            entry["observed_from"] = observed_from
         # "Since the last walk" change block (issue #101), from the walk-diff
         # catalog like the aggregate's change key. Key ABSENT (not null) when
         # no diff exists — most walks are still first walks, and an additive

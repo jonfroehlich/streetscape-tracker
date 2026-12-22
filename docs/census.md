@@ -161,7 +161,8 @@ One further date hazard is **not** a KartaView property but a pandas one, and it
 — so the vectorized parser pins `format="ISO8601"` and a test pins the pin.
 **Pacing and the host lock:** KartaView documents 100 req/hour anonymous and 1,000 authenticated (the FAQ is reachable only by scraping `kartaview.org/main.*.js` — the docs are a JS SPA
 — corroborated by Bellingcat), returns **no** `X-RateLimit-*` or `Retry-After` headers at all, and enforced neither figure when measured (130 consecutive requests, zero 429s).
-A client therefore cannot observe its own budget, so we pace to the published number regardless: `DEFAULT_SWEEP_REQUESTS_PER_MINUTE` is **1.5 (90/hour, under the documented ANONYMOUS ceiling)** since #452, because `api.kartaview.org` validates no token and the authenticated tier (16/min, kept as `AUTH_SWEEP_REQUESTS_PER_MINUTE`) is unverifiable — at that pace a Singapore-class sweep (~111 h) cannot finish inside the 7-day checkpoint wall under the per-city ceiling, so the scheduler skips it at its first launch — logged, not a failure, it stays due and takes no reserved slot (#456 review) — rather than start a crawl the wall would discard,
+A client therefore cannot observe its own budget, so we pace to the published number regardless: `DEFAULT_SWEEP_REQUESTS_PER_MINUTE` is **1.5 (90/hour, under the documented ANONYMOUS ceiling)** since #452, because `api.kartaview.org` validates no token and the authenticated tier (16/min, kept as `AUTH_SWEEP_REQUESTS_PER_MINUTE`) is unverifiable
+— at that pace a Singapore-class sweep (~111 h) cannot finish in one collection cadence under the per-city ceiling (~270 launches of ~37 against 83 nights), so the scheduler skips it at its first launch — logged, not a failure, it stays due and takes no reserved slot (#456 review, re-based on the cadence by #508) — rather than start a crawl that would still be paused when its pair fell due again,
 the sweep is **serial** (pacing is the bottleneck, the next question depends on the last answer, and fanning out into a server that answers 400 under load is #198's shape), and one `host_lock(HOST_KARTAVIEW)` is held for the whole sweep
 — which for Singapore is hours, so any concurrent KartaView work gets the busy code rather than a queue.
 KartaView is the **third** locked host (`HOST_LABELS` is the registry; there is no separate set) and has its own exit codes
@@ -187,10 +188,11 @@ Its cadence is measured in **requests** (`DEFAULT_CHECKPOINT_REQUEST_INTERVAL` =
 — measured on this schema, a username of "NA" and a way_id of "null" both return as `<NA>`
 — so a resumed run would publish *different* rows than an uninterrupted one, in a repo whose census output is pinned byte-for-byte by a golden fixture (`keep_default_na=False` only mirrors the bug: every genuine null becomes `""`).
 Parts are also read strictly in **index order**, never by a directory glob, because index order is fetch order and `dedupe_census` keeps a repeated id at its **first** position — and the sweep re-sees ~π/2 of everything by construction.
-**The age cap is measured from `created_at` — when the FIRST commit landed — not from `updated_at` (issue #272), and the commit record is format v2 because of it.**
+**`created_at` records when the FIRST commit landed, never `updated_at` (issue #272), and the commit record is format v2 because of it.**
 The `finally` commit rewrites the record on nights that swept nothing: a host block, a rejected credential, a budget stop at request 1.
-A host-blocked night deliberately records no `consecutive_failures`, so the same stalest city is re-attempted the next night and the next — and ageing from the last write would let such a city refresh its own clock forever and hold rows from any distance in the past under the limit.
-That is the same fix Mapillary's checkpoint already carried; a v1 record has no first-commit stamp at all, and adopting `updated_at` in its place would be exactly the bug, so it is discarded by the ordinary format-mismatch arm and its sweep restarts once.
+So `updated_at` says nothing about how old the oldest row is, and `created_at` is what the run's observation window starts from (`census_fetched_at`, published as `observed_from`, #508) and what the scheduler's superseded hold compares with the pair's `last_success_at`.
+Until #508 it was also what the 7-day age cap was measured from; that cap is retired (below).
+That is the same stamp Mapillary's checkpoint already carried; a v1 record has no first-commit stamp at all, and adopting `updated_at` in its place would be exactly the bug, so it is discarded by the ordinary format-mismatch arm and its sweep restarts once.
 
 **(3) The radius is pinned in the checkpoint**, since a refusal is time-varying (Horace again) and a re-calibrating resume could land on a different rung, re-tiling the bbox so that `roots_done` indexes a lattice it was never recorded against.
 **(4) A commit always writes the sweep as of the last completed boundary — a root's, or a re-probed failed cell's**
@@ -209,9 +211,12 @@ Consequently `max_requests` stops meaning "destroy the night" and starts meaning
 A complete checkpoint with no failed cells is a **finalize-only resume**, costing zero requests — one carrying failed cells spends only their re-probes
 — which also recovers a crash in the caller's artifact-writing tail
 — and that last part is why **the caller, not this module, calls `discard_checkpoint`**: the census comes back as a DataFrame and the dated CSV, stats, `runs` row, JSON and diff are all written afterwards, so a delete before returning would cover every interruption except the ones happening after it.
-Two things bound a caller that forgets: `load_checkpoint` says `COMPLETE … discard_checkpoint` at WARNING, and `CHECKPOINT_MAX_AGE_S` (**7 days**) discards any checkpoint older than that rather than resuming it.
-That age bound is the one guard here protecting an *artifact* rather than a night's work: frozen geometry never changes, so every other check still passes months later, and a city interrupted and then sat out a long gap (a channel switched off after a per-IP block, `consecutive_failures` quarantining it for a 90-day cycle) would otherwise splice last quarter's rows into a snapshot dated today.
-Seven days is well above the worst legitimate multi-night sweep (~10.4 h) and well under the 80-day `min_days_since_last_run`.
+Two things bound a caller that forgets: `load_checkpoint` says `COMPLETE … discard_checkpoint` at WARNING, and the scheduler holds the pair as **superseded** when the leftover checkpoint's first commit predates the pair's `last_success_at` (#508).
+**No checkpoint is discarded or refused for its AGE (#508).**
+Until #508, `CHECKPOINT_MAX_AGE_S` (7 days from the first commit) discarded an older one, to keep a run dated today from splicing in rows fetched weeks earlier.
+That threw collected data away: Mount Vernon, OH reached 25 of 42 root cells twice and was restarted from zero both times, and seven Mapillary checkpoints starved by tile-CDN pool deferrals were past the wall before their second launch.
+The dating concern is answered by recording the window instead: a multi-night run is dated by the UTC day it completes, and its first commit is carried as `census_fetched_at` and published as `observed_from`.
+A crawl that is going nowhere is the scheduler's to catch, by counting **launches** that committed no new unit, never days (docs/scheduler.md, "Held crawls").
 This is what turns the whole-catalog pass the cost study calls "not affordable yet" into "a pass takes N nights".
 **Collectable by hand, not scheduled (#225 phase 3b).** `download_kartaview_metadata_async` is the grid-run wrapper
 — preamble → `census.build_grid` → the sweep → `census.write_census_grid_run`
@@ -252,11 +257,11 @@ A **zero-row tile gets a record and no file**: most tiles over a real bbox are e
 **Checkpointing here fails OPEN, which is a deliberate divergence from KartaView's fail-fast.**
 There the trade is right — ten hours of paid-for crawl is worth more than the night that loses it.
 The worst Mapillary city is ~15 minutes, so an unwritable directory or a failing commit logs one warning, latches, and lets the fetch carry on unprotected: a city must never fail over its own safety net.
-An unusable checkpoint (format, bbox, zoom, channel, variant, tile count, age, a missing or short part) is **discarded and refetched**, never raised on — and unlike KartaView's it is deleted rather than left, because tile-keyed part names are never overwritten by a crawl that does not resume them.
+An unusable checkpoint (format, bbox, zoom, channel, variant, tile count, an unparseable first-commit stamp, a missing or short part — never its age, #508) is **discarded and refetched**, never raised on — and unlike KartaView's it is deleted rather than left, because tile-keyed part names are never overwritten by a crawl that does not resume them.
 
 **Because the discard DELETES, the checkpoint is loaded before its directory is created, and that order is load-bearing.**
 Creating first means the directory the fresh handle is about to commit into is the one the discard just removed: every commit fails, `degraded` latches on the first tile, and the whole city fetches unprotected.
-The case that produces is the age cap, i.e. the first attempt after a multi-day block — so the one run that most needs the safety net would be the one running without it.
+The case that produces is any discard (a format this build does not read, a re-registered grid; until #508 also the age cap) — so the one run that most needs the safety net would be the one running without it.
 Creating afterwards still happens before the first request, which is the property that actually matters: an unwritable path must fail in a second rather than fifteen minutes in.
 
 **A part is fsynced before it is renamed, and the directory after**, the same four fsyncs per commit `download_kartaview._commit_checkpoint` spends and for the same reason.
@@ -267,9 +272,8 @@ What that leaves is not a wrong artifact, since the loader's footer check catche
 Without that, a resumed run's catalog row prices the city below what it actually cost, because those requests die with the process while the ledger keeps them.
 It is skipped when nothing was committed, so a city blocked on request 1 still leaves no directory behind.
 
-**That write is also why the age cap is measured from `created_at` — when the FIRST tile was committed — and never from the last write.**
-`_commit_spend` rewrites the record on a night that committed no tile at all, and a host-blocked night deliberately records no `consecutive_failures`, so the same stalest city is re-attempted the next night and the next.
-Ageing from the last write would let a city refresh its own clock indefinitely and hold rows from any distance in the past under the limit — defeating the one guard in this design that protects an **artifact** rather than a night's work.
+**That write is also why the observation window starts at `created_at` — when the FIRST tile was committed — and never at the last write.**
+`_commit_spend` rewrites the record on a night that committed no tile at all, so a window started from the last write would claim a start later than the crawl's oldest row (#508).
 `created_at` is stamped by the first write of a crawl and carried forward by every later one; `updated_at` still moves, for an operator reading the directory.
 
 **The path key is (city, grid geometry, channel, variant), and the variant is what separates two WALKS of one city.**
@@ -379,9 +383,10 @@ So a promoted entry is validated by the same geometric/footer cascade a resume i
 Promotion is refused for anything short of that — a `degraded` Mapillary checkpoint whose commits latched off, an interrupted crawl, a `SweepIncompleteError` pause.
 KartaView needs one clause more, because its `finally` commit is deliberately best-effort: its failure is swallowed, which can leave the on-disk store lagging the in-memory census while the counters still read complete, so promotion additionally requires that last commit to have landed (`final_commit_ok`), nothing left uncommitted, and the recorded failed set to equal the session's.
 
-**The reuse window is `CENSUS_REUSE_MAX_AGE_S`, which IS `CHECKPOINT_MAX_AGE_S` (7 days) rather than a second constant that happens to agree**, because both answer the same question: how far apart may two halves of one dated observation be?
-It is aged from `crawl_started_at` — the crawl's first commit, when the provider was actually observed — which every promoter records (both promote only a crawl that committed), so a marker without one is refused rather than dated from its completion.
-A multi-night crawl's last commit says nothing about how old its oldest rows are.
+**The reuse window is `CENSUS_REUSE_MAX_AGE_S` (7 days), aged from the marker's `completed_at` since #508**: it bounds how long a paired consumer may lag the crawl that paid, not how long a crawl may run.
+Aged from `crawl_started_at`, as it was until #508, a twelve-night crawl's entry would be refused and deleted by its first reader, and a tail crash after promotion would lose the whole crawl.
+The reuser still inherits `crawl_started_at` — the crawl's first commit, which every promoter records — as its `census_fetched_at`, so its observation window is recorded rather than hidden.
+`reconcile_cache_hit` likewise calls a consumer's own checkpoint the newer observation only if it started after the cached crawl **completed**; one started inside the crawl's window is superseded by the complete census of the same lattice and discarded, the one automatic deletion of collected data the design keeps (#508 D9).
 The window cannot see the other direction, and the consumer's `run_date` (carried in `CensusCache`) is that guard: an entry whose crawl finished after the snapshot date being written is refused **without being deleted** — a backdated `--force --run-date` must not publish rows Mapillary served after the snapshot's own ceiling, which `plausible_capture_mask` would then drop as "cannot be true", while the same entry is exactly right for the consumer dated tomorrow.
 Both sides of that comparison are the UTC calendar: `census_cache_marker` stamps `completed_at` from `clock.utc_now()`, and every producer's default `run_date` is `clock.snapshot_date_today()` — the grid CLI, the scheduler (which passes it to both children as `--run-date`) and, since #347, the road-walk collector.
 The walk's default was the local `date.today()`, so west of UTC an evening walk was refused the entry its own grid run had just promoted and re-paid the census against a per-IP host, dated itself a day before that grid run, and wrote its spend to a ledger day the next `run-due` never read; the nightly was unaffected only because the scheduler dates both children itself.
@@ -395,7 +400,7 @@ The crawl's OWN channel is therefore never let inherit its own holes: `reconcile
 **A reused census restamps `query_timestamp` with when the provider was observed; a fresh one keeps this process's clock.**
 Every row of a reused census was fetched by another collection, possibly on an earlier night, and `json_summarizer` reports a run's start/end from that column.
 Gating the restamp on reuse rather than on the provenance being present is what keeps #256's byte-identity contract between an interrupted census and an uninterrupted one, which is written against `started_at`.
-`calculate_run_stats` still ages imagery against `run_date`, so a reused census can skew a pano age by at most the window — 7 days against an 80-day cadence.
+`calculate_run_stats` still ages imagery against `run_date`, so a census can skew a pano age by at most the crawl's own length plus the reuse window (#508 lifted the 7-day cap on the first); `observed_from` is the honest record of that span.
 
 **`api_requests` is 0 for every reuser; `api_requests_total` is not, and the asymmetry is easy to get backwards.**
 The daily ledger is additive and keyed by (date, provider), so charging a reuser anything would bill one channel's spend against another's budget gate — the per-IP figure #241/#267/#286 reason about.
@@ -450,7 +455,7 @@ That work has landed, and what it actually buys is that the five nights are **co
 Since #273 a healthy sweep takes the **pause** rather than the SIGKILL: `_run_city_channels` hands the child a request cap, and sizes it to the wall clock as well as the ledger — `min(budget − used, what its own timeout can pace)` — so a sweep that would overrun exits 83, which records no failure and consumes no city-cap slot.
 The clock term is not optional, and neither is the ledger one — which of the two binds moves with the config, which is why the cap is a `min` rather than whichever was smaller when it was written.
 At the 10 h batch #273 was written against, prod's 16/min paced ~9,600 requests against a 10,000 budget, so a cap set to a fresh night's remainder was unreachable by arithmetic outright and the arm actually taken stayed the kill; at the 12 h batch (raised 2026-09-02) the same rate paced ~11,520 and the budget was the smaller term; at the anonymous 1.5/min (#452) the clock binds again, held to the per-city ceiling.
-The five-night bound therefore no longer binds a paused city at all; what bounds it is `CHECKPOINT_MAX_AGE_S`, seven days from the checkpoint's first commit.
+The five-night bound therefore no longer binds a paused city at all, and since #508 neither does its age (until then `CHECKPOINT_MAX_AGE_S`, seven days from the first commit, discarded it): it resumes until it completes, and only the crawl holds in `docs/scheduler.md` ("Held crawls") stop it, keeping the checkpoint.
 A child running **slower** than the assumed `rate × _SWEEP_ACHIEVED_RATE_FRACTION`, which no request cap can bound, pauses itself on the clock since #344: every resumable crawler takes a `deadline_monotonic` beside `max_requests`, checked at the same tile/cell boundary and taking the same path (checkpoint, `SweepIncompleteError`, and the plain `DownloadError` when nothing was committed).
 The SIGKILL arm, and the five-night bound that is that arm's, remains for what the clock cannot see — a non-resumable channel, a finalize tail that overruns after the last unit was admitted, and a launch whose timeout is at or under the margin and so gets no clock — see docs/scheduler.md.
 
@@ -477,27 +482,26 @@ A sweep is not all-or-nothing: it spends what tonight affords, checkpoints the u
 
 The one floor that remains is `_crawl_pricing(channel).launch_floor`, it is read against the **final cap** rather than the budget remainder, and it is derived rather than chosen.
 For the sweep it is the ladder's own documented bound (`len(RADIUS_LADDER_M) * (probes + retries)`, 30 at the defaults) plus one root cell's full attempt, read from those constants so retuning the ladder carries it along: a night exhausted during radius **calibration** raises a plain `DownloadError` — "nothing was swept and nothing is checkpointed" — not `SweepIncompleteError`, so it takes none of the exit-83 amnesty and counts a real `consecutive_failure`, and that is as true of a city whose clamped timeout is nearly spent as of one on an exhausted budget.
-For a **tile census** it is `TILE_MAX_TRIES`, one tile's full retry budget, and it is a different number because it prevents a different failure: there is no ladder to clear, but a cap under that can be spent whole on a single transiently-404ing tile, commit nothing, and still cost a night and a day of the checkpoint's seven (#318).
+For a **tile census** it is `TILE_MAX_TRIES`, one tile's full retry budget, and it is a different number because it prevents a different failure: there is no ladder to clear, but a cap under that can be spent whole on a single transiently-404ing tile, commit nothing, and still cost a night (#318; since #508 also a stalled pause toward the crawl's hold).
 
 **The floor is applied only when the channel is actually going to crawl.**
 A walk whose census is already in the shared cache (#290) prices at 0 and never walks the ladder at all, so the ladder's cost cannot be a reason to defer it — and a nearly-spent budget is exactly the night the free pairing is worth most.
 Reading the floor before `est` was the version of this that skipped the cheapest channel of the night for the cost of work it was not going to do.
 
-**A checkpoint at the age wall is REFUSED, not annotated (#274 review).**
-`CHECKPOINT_MAX_AGE_S` is measured from the checkpoint's first commit, and `load_checkpoint` discards an older one with a warning in the CHILD's log, after which the sweep re-commits on the same path with a fresh `created_at` — so a city whose cost exceeds ~7 nights of remainder re-sweeps from root 0 every week, forever, and nothing upstream sees it: a pause records no `consecutive_failure`, sets no `unhealthy` component and sends no email, and the discard night reads as ordinary progress because the state file it reports from has just been reset.
-So `_sweep_launch_plan` reads the checkpoint BEFORE launching: within a night of the wall (`_CHECKPOINT_AGE_WALL_MARGIN_S`) and with more of the lattice left than tonight's cap can plausibly cover, it logs at WARNING, refuses to launch, and records a **real failure** for that (city, channel).
-That last part is the fix rather than a side effect — the failure is what puts it in `attempted - succeeded`, which is what `_finish_batch` alerts on, and what the five-night backstop eventually quarantines the city with instead of discarding ~60k requests a cycle.
-"Cannot finish tonight" is projected from `roots_done/root_count` against `est`, deliberately simply: root cells are not uniform and `est` is a floor, so a sweep 799 root cells into 800 is still resumed on its last night, which is the crawl the wall exists to protect.
+**A checkpoint is never refused for its age; a crawl that stops progressing is HELD (#508).**
+Until #508, `load_checkpoint` discarded a checkpoint older than seven days and the sweep re-committed from root 0, and `_sweep_launch_plan` refused one near that age with a recorded failure (#274 review) so the weekly re-sweep would at least alert; both are gone.
+`_sweep_launch_plan` now reads the checkpoint before launching for two other questions: has the pair paused three launches in a row without committing a unit (`stalled_pauses`, counted only at an exit-83 pause), and does the checkpoint's first commit predate the pair's last success (superseded).
+Either one is a hold — no launch, no failure, the checkpoint kept, emailed once, released by `reset-failures` — and a stalled pair's ceiling is doubled, then tripled (three times `max_city_minutes`, so three hours at the default 60), before it is held, so a KartaView root costing more than one launch is cured rather than stopped.
 
 **A road walk never sweeps a lattice its grid sibling is already sweeping.**
 `kartaview_streets` ranks immediately after `kartaview` for the same city, and a PAUSED grid sweep leaves a *checkpoint*, not a cache entry — so the walk prices at full, and with the budget gates gone for resumable channels it would launch a second, independently checkpointed sweep of the same bbox against the same per-IP host.
 The grid's census then lands in the cache, `reconcile_cache_hit` discards the walk's older checkpoint, and everything the walk spent is thrown away.
 It defers instead: an INFO line and its own counter in the night's summary, no failure and no budget skip, until the grid completes and the walk prices at 0.
-The pairing is read from `STREET_CHANNELS` — the table that already maps every walk to the provider whose census it reads — and never spelled into the launch site; and the deferral is conditional on the sibling being on TONIGHT's slate for that city, because waiting on a channel nothing is going to run is the same open-ended silence the age wall arm exists to end.
+The pairing is read from `STREET_CHANNELS` — the table that already maps every walk to the provider whose census it reads — and never spelled into the launch site; and the deferral is conditional on the sibling being on TONIGHT's slate for that city, or HELD with its checkpoint (#508), because waiting on a channel nothing is going to run, and nothing holds, is an open-ended silence.
 
 **`run-due --dry-run` makes the same decision, from the same helper.**
 It used to print `OVER BUDGET (deferred)` whenever `est > budget_left`, which is the right question for an all-or-nothing channel and the wrong one for a sweep that pauses: the preview an operator reads before a night said a metro was deferred while the live path launched it capped.
-Both now call `_sweep_launch_plan`, so the preview names the cap the child will actually get and applies the same three skips.
+Both now call `_sweep_launch_plan`, so the preview names the cap the child will actually get and applies the same four skips.
 The one input it cannot share is the deadline clamp — a preview has no night in progress — so a previewed cap is an upper bound on what a city launched late in a real batch receives.
 
 The road walk is no longer absent: #258 generalized `collect_mapillary.build_streetwalk_rows` into the shared `census_walk.py` scorer and added `collect_kartaview.py`, and #299 made `kartaview_streets` the sixth scheduler channel — opt-in, like the grid channel it pairs with.
@@ -544,7 +548,7 @@ Before #407 a 204 fell through `raise_for_status` (not an error) and `read()` re
 The guard with no Mapillary counterpart is that **a lattice where every tile 404s is refused by name** as a moved endpoint, before the generic tolerance would refuse it as "N tiles failed" and point the operator at the night instead of the URL.
 **It reads the WHOLE lattice, never this invocation's share**, so it can never refuse a city the tolerance accepts.
 A 404 is never committed, so every re-run asks again for exactly the tiles that 404ed — a resume, a re-finalize under `--force`, or `reconcile_cache_hit` handing the crawl's own cache entry back so its failed tiles are re-probed.
-Keyed on `todo`, a 324-tile city with two persistent 404s published at 0.6% on night 1 and was refused as a moved endpoint on every re-run until the seven-day wall.
+Keyed on `todo`, a 324-tile city with two persistent 404s published at 0.6% on night 1 and was refused as a moved endpoint on every re-run until the pair was quarantined.
 A resume whose remaining tiles all 404 is priced by the tolerance instead, which names the endpoint itself when every failure it counted was a 404.
 **It keys on the 404, never on emptiness**: a lattice of 204s is a city the host says holds nothing, which 730 of 1,144 catalog cities genuinely do, and it publishes as ZERO_RESULTS.
 

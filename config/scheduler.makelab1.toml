@@ -640,10 +640,10 @@ jitter = 0.6
 # nights — so what this number now buys is how FAST a metro finishes, not
 # whether it is attempted. 10,000 clears the largest city the cost study
 # measured (Singapore, ~9,974) in a single night; both seed cities are far under
-# it. Set it too low for an enrolled metro and the sweep cannot finish inside
-# CHECKPOINT_MAX_AGE_S, at which point the scheduler refuses to resume it and
-# records a failure rather than re-sweeping from zero every week (#274); a
-# FRESH crawl the per-city ceiling cannot finish before that wall is skipped at
+# it. Set it too low for an enrolled metro and the sweep only takes longer:
+# since #508 no checkpoint is discarded or refused for its age (until then the
+# 7-day wall did both, #274); a FRESH crawl the per-city ceiling cannot finish
+# in one collection cadence (83 launches, 3,071 at the default) is skipped at
 # its first launch instead, not failed (#456 review).
 #
 # max_requests_per_minute is load-bearing beyond pacing: _kartaview_timeout_seconds
@@ -653,8 +653,8 @@ jitter = 0.6
 # then) is unverifiable since 2026-10-22, because api.kartaview.org validates no
 # token. KARTAVIEW_ACCESS_TOKEN is still required in .env and still sent. At this
 # pace a 12 h night paces at most ~1,080 KartaView requests, and a Singapore-class
-# sweep (~111 h) cannot finish inside the 7-day checkpoint wall, so it is skipped
-# at its first launch under the per-city ceiling (code default 60 min).
+# sweep (~111 h) cannot finish in one collection cadence under the per-city
+# ceiling (code default 60 min), so it is skipped at its first launch.
 #
 # See config/scheduler.toml for the full field docs.
 # PAUSED 2026-10-23: kartaview.org stopped routing /1.0/list/nearby-photos/
@@ -668,7 +668,8 @@ jitter = 0.6
 # RESUMED 2026-11-09 (resume plan step 2 in
 # docs/experiments/kartaview-endpoint-move.md), after step 3's dry run on prod:
 # the due queue is the 313 enrolled cities never collected, 12,180 grid
-# requests in all, none over the 222-request unfinishable wall. The pace stays
+# requests in all, none over the then 222-request unfinishable wall (3,071
+# since #508). The pace stays
 # the anonymous tier until the token is verifiable, so that backlog is ~135 h
 # of KartaView: night 1's slate alone needs ~20 h against the 12 h deadline,
 # the drain takes >= ~11 nights, and no city beyond the enrolled set is
@@ -918,8 +919,9 @@ refusal_cooldown_h = 36
 # census is never held, so every resume launched after the allowance is spent
 # runs on top of it: the night can overshoot it by up to one launch per live
 # checkpoint plus one per fill resume of a paused crawl, and the Done line
-# reports those minutes as "over the allowance". A dead checkpoint (7 days or older, or unstamped) is held as the
-# fresh crawl it is, after the age wall has had its say. A held crawl is no
+# reports those minutes as "over the allowance". An unstamped (v1) checkpoint
+# is held as the fresh crawl it is; a stamped one of any age is exempt (#508
+# retired the 7-day wall). A held crawl is no
 # attempt and no failure; the city stays due. It
 # lowers KartaView's nightly volume and launch minutes. It does NOT shorten
 # KartaView's presence span on the Done line: exempt resumes, cached walks,

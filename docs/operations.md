@@ -596,6 +596,19 @@ v21 adds `schedule_state.quarantine_alerted_at`, which makes the quarantine aler
 
 There is no backfill script and nothing to run beyond the deploy itself.
 
+### Schema v23 and a held crawl (issue #508)
+
+v23 adds `schedule_state.stalled_pauses` and `schedule_state.crawl_hold`, which replace the 7-day checkpoint age wall (see [`scheduler.md`](scheduler.md), "Held crawls").
+
+- **The migration is one-way, like v21's**, and deploys only with no `run-due` in flight; a v22 laptop bundle is refused until its checkout connects once with the new code.
+- **No checkpoint is discarded for its age after the deploy**: every in-flight checkpoint, however old, resumes on its next launch, and the run it publishes records its whole window as `observed_from`.
+- **A held crawl** is emailed once (`N crawl(s) HELD` in the subject) and listed by `scheduler status`; it recorded no failure, and its checkpoint is kept.
+  Read the preview first: `reset-failures CITY --channel C` prints the hold's reason, the stall count and every checkpoint this host holds for the city with its age and progress.
+  - **`held: no new unit in 3 launches`** (stalled): three launches in a row paused without committing anything, even at the doubled and tripled ceilings. Raise `[providers.<channel>].max_city_minutes` or shrink the grid if one root is simply too big, then `reset-failures ... --execute`; the next launch resumes the kept checkpoint at the first ceiling.
+  - **`held: checkpoint predates the last completed run`** (superseded): a newer complete run exists, so resuming would overlap it. Delete the checkpoint directory the preview names, then `reset-failures ... --execute`; the next launch crawls fresh. The reset never deletes a checkpoint itself.
+- **A walk waits on its held grid** and takes no reserved slot; releasing the grid brings both back.
+- **A resize or re-registration now names the checkpoints it orphans** (`resize_city.py`, `cap_oversized_grids.py`, `reregister_boundaries.py`); delete them by hand, since nothing ages them away.
+
 ## Backfilling the Mapillary quality block (issue #321)
 
 #321 adds a `quality` block to every Mapillary run's `mapillary_meta` (the `quality_score` distribution and its on-foot split; [`census.md`](census.md)), and `grid.html` builds its "Imagery quality" group from it.
@@ -1096,7 +1109,7 @@ Read the plan before `--execute`: a RESIZE changes that town's price (re-price i
 **4. Exclude all six from both KartaView channels, while they are still disabled.**
 `enable-city` would otherwise enrol every one of them on KartaView, since each estimate is under its 1,000-request ceiling.
 Production's standing position is that no city beyond the set already enrolled joins KartaView at the anonymous 1.5/min (`config/scheduler.makelab1.toml`, above `[providers.kartaview]`; [`experiments/kartaview-endpoint-move.md`](experiments/kartaview-endpoint-move.md)).
-Duluth's fresh crawl (718 requests) is also over the 222-request window a fresh KartaView crawl must fit, so it would be skipped at every launch and never collected.
+Duluth's fresh crawl (718 requests) was also over the 222-request window a fresh KartaView crawl had to fit then, so it would have been skipped at every launch (since #508 the window is one cadence, 3,071 requests).
 `enable-city` never overwrites a membership that is already set, and an exclusion can be pre-set on a disabled city:
 
 ```bash

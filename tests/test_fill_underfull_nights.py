@@ -807,7 +807,7 @@ def test_a_v17_catalog_gains_the_early_refreshes_table(tmp_path):
     conn.close()
 
     conn = db.connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 22
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
     cid = _register(conn, "Bend")
     db.record_early_refresh(
         conn, cid, "gsv", TODAY, prior_success_at="2026-08-01T00:00:00+00:00", floor_days=30
@@ -1612,6 +1612,23 @@ def test_a_checkpointed_crawl_is_not_left_to_the_due_schedule(conn, monkeypatch)
     assert sched._fill_leaves_to_due_schedule(cfg, conn, city, "mapillary") is None, "no ceiling"
 
 
+def _price_kartaview(monkeypatch, city_id, est):
+    """Price ``city_id``'s KartaView crawl at ``est``; every other channel and city is real.
+
+    Since #508 the first-launch bar is one cadence (3,071 requests at prod's
+    pace), above any frozen grid the 40 km cap admits (a 40 km square prices
+    ~1,513), so an unfinishable city is priced here rather than drawn.
+    """
+    real = sched._channel_estimate
+
+    def fake(cfg_, city, provider, conn_=None, **kw):
+        if city.city_id == city_id and provider == "kartaview":
+            return est
+        return real(cfg_, city, provider, conn_, **kw)
+
+    monkeypatch.setattr(sched, "_channel_estimate", fake)
+
+
 def test_an_unfinishable_due_kartaview_pair_does_not_hold_the_fill(conn, monkeypatch, caplog):
     """#456 third round, finding 1(a): a due-only-on-kartaview city the ceiling
     cannot finish is skipped at launch (no attempt recorded), so it read as a
@@ -1625,7 +1642,8 @@ def test_an_unfinishable_due_kartaview_pair_does_not_hold_the_fill(conn, monkeyp
     big = _city(conn, "Big", {"gsv": 10, "mapillary": 10}, width=40_000, height=40_000)
     db.set_channel_membership(conn, big, "kartaview", True, cycle_days=90)
     cfg = _opt_in_cfg()
-    assert sched._channel_estimate(cfg, db.resolve_city(conn, big), "kartaview", conn) > 222
+    _price_kartaview(monkeypatch, big, 5_000)
+    assert sched._channel_estimate(cfg, db.resolve_city(conn, big), "kartaview", conn) > 3071
     fill = _city(
         conn, "Enrolled", {"gsv": 60, "mapillary": 60, "kartaview": 60}, width=10_000, height=10_000
     )
@@ -1641,7 +1659,7 @@ def test_an_unfinishable_due_kartaview_pair_does_not_hold_the_fill(conn, monkeyp
     assert "left to the due schedule: kartaview 1 (over the per-city ceiling)" in done
     assert (
         f"{big} [kartaview]: due and not attempted, but a fresh crawl too big to finish "
-        f"before the checkpoint wall under its per-city ceiling, which the launch skips "
+        f"in one collection cadence under its per-city ceiling, which the launch skips "
         f"(not a failure); it does not hold the fill"
     ) in caplog.text
 
@@ -1838,6 +1856,7 @@ def test_the_dry_run_spends_no_cap_slot_on_a_city_skipped_as_unfinishable(
 
     big = _city(conn, "Big", {"gsv": 10, "mapillary": 10}, width=40_000, height=40_000)
     db.set_channel_membership(conn, big, "kartaview", True, cycle_days=90)
+    _price_kartaview(monkeypatch, big, 5_000)
     due = _register(conn, "Due")
     cfg = dataclasses.replace(_opt_in_cfg(), max_cities_per_day=1, fill_min_days=None)
     monkeypatch.setattr(sched.db, "connect", lambda path: conn)
@@ -2529,13 +2548,20 @@ def test_the_fills_own_spend_excludes_what_was_already_in_the_window(conn, monke
 
 
 def test_old_fill_attempts_are_pruned(conn, monkeypatch):
-    """`fill_attempts` keeps only what can still hold a live checkpoint."""
+    """`fill_attempts` keeps what the resumers may still need: one cadence
+    (`cycle_days - grace_days`), since #508 retired the 7-day checkpoint wall
+    that once bounded it at 8 days. A 30-day row is KEPT (a paused fill crawl
+    a month old is still live and the resumers must find it); one older than
+    the cadence is pruned. Mutation: leave the horizon at 8 days (the 30-day
+    row is pruned)."""
+    cfg = _grid_cfg()
+    horizon = cfg.cycle_days - cfg.grace_days
     cid = _city(conn, "Old", {"gsv": 10, "mapillary": 10})
+    db.record_fill_attempt(conn, cid, TODAY - timedelta(days=horizon + 1))
     db.record_fill_attempt(conn, cid, TODAY - timedelta(days=30))
-    db.record_fill_attempt(conn, cid, TODAY - timedelta(days=2))
-    _run_night(monkeypatch, conn, _grid_cfg())
+    _run_night(monkeypatch, conn, cfg)
     days = [r[0] for r in conn.execute("SELECT run_date FROM fill_attempts")]
-    assert days == [(TODAY - timedelta(days=2)).isoformat()]
+    assert days == [(TODAY - timedelta(days=30)).isoformat()]
 
 
 def test_the_dry_run_credits_a_city_its_own_tomorrow(conn, monkeypatch, capsys):

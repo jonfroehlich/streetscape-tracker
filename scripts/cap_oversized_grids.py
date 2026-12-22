@@ -57,6 +57,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from streetscape_metadata_tracker import db  # noqa: E402
+from streetscape_metadata_tracker.checkpointing import orphaned_checkpoint_lines  # noqa: E402
 from streetscape_metadata_tracker.city_registration import MAX_GRID_DIM_M  # noqa: E402
 from streetscape_metadata_tracker.paths import get_default_data_dir  # noqa: E402
 
@@ -248,6 +249,8 @@ def main() -> int:
             f"(no files are deleted; only diff continuity is lost)."
         )
     _report_untouched_disabled(disabled, args.include_disabled)
+    for line in orphaned_checkpoint_lines(c["city_id"] for c in targets):
+        print(line)
 
     if not args.execute:
         print("\nDRY RUN — no catalog changes. Re-run with --execute to apply.")
