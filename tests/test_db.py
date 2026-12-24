@@ -1360,6 +1360,153 @@ def test_register_street_walk_round_trips_the_v12_lengths(tmp_path):
     conn.close()
 
 
+# ── The best-area columns (schema v24, issue #493) ──────────────────────────
+
+_FOUND_BLOCK = {
+    "definition": 1,
+    "status": "found",
+    "side_km": 3,
+    "capped": False,
+    "coverage_pct": 99.6,
+    "length_km": 126.481,
+    "center_lat": 47.61,
+    "center_lon": -122.33,
+    "bounds": [-122.35, 47.59, -122.31, 47.63],
+    "median_age_years": 4.25,
+    "fresh_pct": 11.0,
+    "dated_pct": 98.7,
+}
+
+
+def _best_area_city(conn):
+    return db.register_city(
+        conn,
+        city_name="Bend",
+        state_name="Oregon",
+        state_code="OR",
+        country_name="United States",
+        country_code="US",
+        center_lat=44.05,
+        center_lon=-121.31,
+        grid_width_m=5000,
+        grid_height_m=5000,
+        step_m=20,
+    )
+
+
+@pytest.mark.parametrize("stamp", [23, 24])
+@pytest.mark.parametrize("dropped", ["all", "last half"])
+def test_migrate_v23_to_v24_adds_the_best_area_columns(tmp_path, stamp, dropped):
+    """A v23 catalog gains the ten columns as NULL ("not computed") and keeps
+    its walks; so does one ANOTHER branch stamped v24 without them, and one
+    whose migration was interrupted half way. Mutations: a rung-only step (the
+    stamp-24 cases), an early return when the first column exists (the "last
+    half" cases), an ADD COLUMN with a DEFAULT."""
+    path = str(tmp_path / "cat.db")
+    conn = db.connect(path)
+    cid = _best_area_city(conn)
+    db.register_street_walk(
+        conn,
+        city_id=cid,
+        run_date=date(2026, 5, 1),
+        csv_filename="w.csv.gz",
+        coverage_pct_by_length=61.2,
+    )
+    columns = list(db._V24_STREET_WALK_COLUMNS)
+    assert len(columns) == 10
+    for column in columns if dropped == "all" else columns[5:]:
+        conn.execute(f"ALTER TABLE street_walks DROP COLUMN {column}")
+    conn.execute(f"PRAGMA user_version = {stamp}")
+    conn.commit()
+    conn.close()
+
+    conn = db.connect(path)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 24
+    walk = db.get_latest_street_walk(conn, cid)
+    assert walk["coverage_pct_by_length"] == 61.2
+    assert [walk[c] for c in columns] == [None] * 10
+    conn.close()
+    db.connect(path).close()
+
+
+def test_a_migrated_catalog_declares_the_same_best_area_columns_as_a_fresh_one(tmp_path):
+    """The CREATE TABLE and the migration spell the types separately. Mutation:
+    either side losing a column or changing a type."""
+    conn = db.connect(str(tmp_path / "c.db"))
+    fresh = {
+        r[1]: r[2]
+        for r in conn.execute("PRAGMA table_info(street_walks)").fetchall()
+        if r[1].startswith("best_area_")
+    }
+    conn.close()
+    assert fresh == db._V24_STREET_WALK_COLUMNS
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        _FOUND_BLOCK,
+        _FOUND_BLOCK | {"side_km": 6, "capped": True, "median_age_years": None, "dated_pct": 0.0},
+        {"definition": 1, "status": "below_threshold"},
+        {"definition": 1, "status": "no_urban_area"},
+        None,
+    ],
+)
+def test_a_best_area_block_round_trips_through_the_row(conn, block):
+    """Block -> columns -> block, for every status and for "not computed". The
+    row does not hold ``definition`` or ``bounds`` (both stay in the artifact).
+    A non-found status leaves every figure NULL, never 0. Mutations: a swapped
+    column pair, ``capped`` read back as an int, a figure stored for a
+    non-found status."""
+    cid = _best_area_city(conn)
+    db.register_street_walk(
+        conn, city_id=cid, run_date=date(2026, 5, 1), csv_filename="w.csv.gz", best_area=block
+    )
+    row = db.get_latest_street_walk(conn, cid)
+    expected = (
+        None
+        if block is None
+        else {k: v for k, v in block.items() if k not in ("definition", "bounds")}
+    )
+    got = db.best_area_block_from_row(row)
+    assert got == expected
+    if block is None or block["status"] != "found":
+        figures = [c for c in db._V24_STREET_WALK_COLUMNS if c != "best_area_status"]
+        assert [row[c] for c in figures] == [None] * 9
+    else:
+        assert got["capped"] is block["capped"]
+        assert isinstance(row["best_area_capped"], int)
+
+
+def test_recollecting_a_walk_replaces_its_best_area(conn):
+    """The upsert covers the v24 columns, to a new block and back to NULL when
+    the re-collection computed none. Mutation: dropping them from DO UPDATE SET."""
+    cid = _best_area_city(conn)
+    for block in (_FOUND_BLOCK, {"status": "no_urban_area"}, None):
+        db.register_street_walk(
+            conn, city_id=cid, run_date=date(2026, 5, 1), csv_filename="w.csv.gz", best_area=block
+        )
+        row = db.get_latest_street_walk(conn, cid)
+        assert row["best_area_status"] == (block or {}).get("status")
+        assert row["best_area_side_km"] == (block or {}).get("side_km")
+
+
+def test_a_best_area_block_with_an_unknown_status_is_refused():
+    """A malformed block must not become a row that reads as computed."""
+    for block in ({"status": "huge"}, {"side_km": 3}, "found"):
+        with pytest.raises(ValueError, match="best_area"):
+            db.best_area_columns(block)
+
+
+def test_the_tracker_and_analyzer_agree_on_the_best_area_vocabulary():
+    """The tracker package never imports the analyzer, so the definition number
+    and the statuses are spelled in both; bumping one alone fails here."""
+    from streetscape_street_analyzer import best_area
+
+    assert db.BEST_AREA_DEFINITION == best_area.DEFINITION
+    assert db.BEST_AREA_STATUSES == best_area.STATUSES
+
+
 def test_migrate_v8_catalog_reaches_current_schema_in_one_connect(tmp_path):
     """A v8 catalog must flow through every terminal ladder step in ONE connect.
 
@@ -1390,6 +1537,8 @@ def test_migrate_v8_catalog_reaches_current_schema_in_one_connect(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM street_walk_diffs").fetchone()[0] == 0
     # v12: the absolute-length columns.
     assert set(db._V12_STREET_WALK_COLUMNS) <= cols
+    # v24: the best-area columns.
+    assert set(db._V24_STREET_WALK_COLUMNS) <= cols
     # v13: the per-channel membership column.
     sched_cols = {r[1] for r in conn.execute("PRAGMA table_info(schedule_state)").fetchall()}
     assert set(db._V13_SCHEDULE_STATE_COLUMNS) <= sched_cols
@@ -1911,7 +2060,7 @@ def test_a_v15_catalog_takes_both_rungs_backfill_and_columns(tmp_path, frozen_ut
     raw.close()
 
     conn = db.connect(db_path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 24
     cols = {r[1] for r in conn.execute("PRAGMA table_info(runs)").fetchall()}
     assert set(db._QUERY_RADIUS_RUN_COLUMNS) <= cols
     assert _host_rows(conn) == [("2026-09-28T06:00:00+00:00", "mapillary_tiles", "mapillary", 194)]
@@ -1974,7 +2123,7 @@ def test_migrate_v19_to_v20_adds_total_grid_points_as_null(tmp_path):
     count that overstates the grid -- and every stored stat survives. Killed by
     an ADD COLUMN with a DEFAULT, or a backfill from total_points."""
     conn = db.connect(_pre_total_grid_points_catalog(tmp_path))
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 24
     cols = {r[1] for r in conn.execute("PRAGMA table_info(runs)").fetchall()}
     assert "total_grid_points" in cols
     run = db.get_latest_run(conn, "bend--or", provider="mapillary")
@@ -2026,7 +2175,7 @@ def test_migrate_v20_to_v21_adds_quarantine_alerted_at_as_null(tmp_path):
     survives. Killed by an ADD COLUMN with a DEFAULT, or a backfill -- either
     would silence the one email a pre-#423 quarantine never got."""
     conn = db.connect(_pre_quarantine_alerted_catalog(tmp_path))
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 24
     cols = {r[1] for r in conn.execute("PRAGMA table_info(schedule_state)").fetchall()}
     assert "quarantine_alerted_at" in cols
     row = conn.execute(
@@ -2232,7 +2381,7 @@ def test_migrate_v15_to_v16_backfills_two_utc_dates_of_metered_channels(tmp_path
     raw.close()
 
     conn = db.connect(db_path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 24
     assert _host_rows(conn) == [
         ("2026-09-27T23:59:59+00:00", "kartaview", "kartaview", 16),
         ("2026-09-27T23:59:59+00:00", "mapillary_tiles", "mapillary", 1198),
@@ -2528,7 +2677,7 @@ def test_a_v21_catalog_gains_host_refusals_and_keeps_its_rows(tmp_path):
     conn.close()
 
     conn = db.connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 24
     cols = [r[1] for r in conn.execute("PRAGMA table_info(host_refusals)").fetchall()]
     assert cols == [
         "id",

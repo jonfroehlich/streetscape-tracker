@@ -596,11 +596,13 @@ cd ~/streetscape-tracker && git pull          # deploy; no run-due in flight (pg
 #    (the publish never passes rsync --delete).
 ```
 
-A refused series (missing GraphML, sample-frame or edge-id mismatch) is skipped whole and makes the pass exit 1; the report names it, and `--city`/`--provider` re-run the rest.
+A refused series (missing GraphML, sample-frame or edge-id mismatch, or a best-area figure that cannot be computed) is skipped whole and makes the pass exit 1; the report names it, and `--city`/`--provider` re-run the rest.
 **No grid recompute and no `recompute_run_diffs` pass are needed for #425**: measured under both parsers, no stored grid stat, grid key or query-radius status moves, and diff detail files carry pano coordinates, which the change does not touch.
 A per-run JSON generated after the deploy can differ from one generated before in the last digit of `query_bounds`; that is not a definition change and nothing re-generates the old ones for it.
 A later `recompute_run_stats.py --regenerate-json` pass rewrites the per-run JSONs it rebuilds for its own reasons, so those carry the new last digit too: rsync churn, not a moved number.
 **Re-run the walk recompute after any `import-bundle` of walks collected on a pre-#425 checkout**: a bundle's walk stats are carried, not recomputed, so they land on the old definition after this pass.
+Likewise a bundle whose walks were collected before schema v24 imports without best-area figures, and no night counts them.
+Run the backfill in the laptop checkout that collected them and re-copy the bundle BEFORE importing: a series is append-only, and this host may refuse a walk another platform sampled. The backfill here is the fallback.
 
 ### Schema v21 and the quarantine alert stamp (issue #424)
 
@@ -628,6 +630,60 @@ v23 adds `schedule_state.stalled_pauses` and `schedule_state.crawl_hold`, which 
   - **`held: checkpoint predates the last completed run`** (superseded): a newer complete run exists, so resuming would overlap it. Delete the checkpoint directory the preview names, then `reset-failures ... --execute`; the next launch crawls fresh. The reset never deletes a checkpoint itself.
 - **A walk waits on its held grid** and takes no reserved slot; releasing the grid brings both back.
 - **A resize or re-registration now names the checkpoints it orphans** (`resize_city.py`, `cap_oversized_grids.py`, `reregister_boundaries.py`); delete them by hand, since nothing ages them away.
+
+### Schema v24 and the best-area columns (issue #493)
+
+v24 adds ten `street_walks.best_area_*` columns.
+**The migration is one-way, like v21's**, and deploys only with no `run-due` in flight; a v23 laptop bundle is refused until its checkout connects once with the new code.
+New walks carry the figure from the first night; older ones need the backfill below.
+
+**Before deploying, run the walk recompute's dry run on the code production already has** (the command is in "The walk recompute" above, without `--execute`).
+It names the series that are stale under the current coverage definition, and those are recomputed first: the backfill refuses their walks as `covered count mismatch`.
+**After deploying, run `scheduler status` once with production's `--config`**: connecting is what migrates the catalog, and until something does, the dry runs of the backfill and the recompute exit 64 on the old schema version (neither ever migrates).
+After that the same recompute dry run lists every older walk, because each lacks the best-area block; the report puts those under "Walks that lack only the best-area figure", but the run on the old code is the clean read.
+
+## Backfilling the best area (issue #493)
+
+`scripts/backfill_streetwalk_best_area.py` computes the figure for every walk whose `best_area_status` is NULL, from the coverage artifact and the snapshot CSV on disk.
+It makes no request of any kind.
+**Run it on the host that collected the walks, never on a Mac against copied data**: samples are matched on coordinates rounded to 9 decimals, and on macOS about 28 of 512 walks were refused because 1–6 regenerated samples had no CSV row.
+The likely cause is a last-digit difference between the two platforms' projection arithmetic, which is reasoned, not measured.
+
+```bash
+cd ~/streetscape-tracker
+# 0. Once after the deploy: connecting migrates the catalog to v24. The dry runs never do.
+.venv-makelab2/bin/python -m streetscape_metadata_tracker.scheduler \
+    --config config/scheduler.makelab1.toml status
+# 1. Dry run: what it would fill, and every refusal by reason. Start with a few.
+.venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
+    --data-dir /projects/makeabilitylab/streetscape-tracker/data --limit 20
+.venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
+    --data-dir /projects/makeabilitylab/streetscape-tracker/data >> logs/backfill_493_dry.log 2>&1
+# 2. How much a publish will have to send: every filled walk's artifact is rewritten.
+find /projects/makeabilitylab/streetscape-tracker/data -maxdepth 1 -name '*_coverage.json.gz' -print0 \
+    | du -ch --files0-from=- | tail -1
+# 3. Apply, in the daytime. Safe to stop and re-run: it resumes with the walks still NULL.
+nohup nice ionice -c3 .venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
+    --data-dir /projects/makeabilitylab/streetscape-tracker/data \
+    --execute >> logs/backfill_493.log 2>&1 &
+# 4. Push the artifacts by hand, outside the batch window (preview with --dry-run first).
+#    This is the config's own publish_script, and it publishes the data/ beside it.
+bash /projects/makeabilitylab/streetscape-tracker/sync_data_to_server.sh --local >> logs/publish_493.log 2>&1
+# 5. Then the ordinary publish, which now has little left to send.
+.venv-makelab2/bin/python -m streetscape_metadata_tracker.scheduler \
+    --config config/scheduler.makelab1.toml regenerate-aggregate --publish
+```
+
+- **Do not leave step 4 to the nightly publish.**
+  A full pass rewrites about 5,400 artifacts, and every publish the scheduler starts is stopped at 600 s (`PUBLISH_TIMEOUT_S`).
+  If the pass may not be published before 02:00, disable the timer for the night (`systemctl --user disable --now streetscape-tracker.timer`, and `enable --now` afterwards).
+- **A refused walk stays NULL**, is listed by name and counted by reason, and makes the pass exit 1.
+  `covered count mismatch` means an artifact under an older coverage definition: `recompute_streetwalk_stats.py --city … --execute` rewrites it and fills the figure in the same pass.
+  A handful of `missing sample key` refusals is the platform effect above; many on the collecting host is something else, so stop and look.
+  The frame check is never loosened to make them pass.
+  In the recompute the same walk refuses its whole series, coverage repairs included, so a series named `best area` there needs a look before the next definition change.
+  PR A's production run over 3,978 walks met no `missing sample key` at all.
+- `--execute` is refused while a `run-due` is in flight and checks again before each walk's writes; it cannot see a manual `collect` or `assess-city`.
 
 ## Backfilling the Mapillary quality block (issue #321)
 

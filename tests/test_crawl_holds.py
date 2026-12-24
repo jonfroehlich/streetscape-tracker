@@ -652,7 +652,7 @@ def test_migrate_v22_to_v23_adds_the_crawl_hold_columns(tmp_path, stamp):
     conn.close()
 
     conn = db.connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 23
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 24
     row = conn.execute(
         "SELECT consecutive_failures, stalled_pauses, crawl_hold FROM schedule_state "
         "WHERE city_id = ? AND provider = 'kartaview'",

@@ -1126,6 +1126,19 @@ Review round 2 added Echo (found, 34% city-wide, its densest window not qualifyi
 Input handling: `is_wal` reads either version byte (1/2 and 2/1); a deflate stream with a flipped byte (asserted to raise `zlib.error`) is `unreadable artifact`; a `#` in the catalog's directory opens that file read-only, not a new one; `limit=0` is no walks; a cut, non-object or non-JSON artifact is `unreadable artifact` and a NULL CSV name `missing CSV`; a label with a space round-trips through `generated_by`; the module path survives `relpath` raising.
 The same file pins the committed production record, `docs/experiments/street-best-area_metrics.json` and `_walks.csv`: its `generated_by` parses under the script's own parser (placeholders substituted for the paths it never records); the CSV has one row per (city, provider) and recomputes every per-provider status, side, refusal and under-50% count in the JSON; an empty `status` occurs exactly on the rows with a named `refusal`; and the writeup's refusal diagnosis holds (50 of the 1,007 Mapillary and Panoramax walks through 2026-10-14, 0 of the 770 after, none for GSV or KartaView).
 
+**The best area through the pipeline (schema v24).**
+
+- `tests/test_db.py`: the v23 → v24 migration adds the ten columns, including on a catalog already stamped v24 without them; a migrated table declares them as a fresh one does; each status round-trips through the row; a re-collection replaces the figures; an unknown status is refused; and the tracker's copy of the definition and status names equals `best_area.py`'s.
+- `tests/test_best_area_pipeline.py`, on walks collected by the real `collect.run_collect` from a dense synthetic network:
+  - the collector writes one block to the artifact and the row, and an error in it is logged and leaves a complete walk with a NULL status;
+  - the recompute fills a missing block, reports it apart from moved stats, treats a wrong one (in the artifact or in the row alone) as moved, and refuses the series on a frame error;
+  - the backfill's dry run writes nothing, a second pass finds nothing for each status (`no_urban_area` included, whose figures are all NULL), a crash between the artifact and the row is healed, a batch starting mid-pass stops the next write, `--limit` counts computed walks, a replaced row is left alone, and each refusal reason is counted and leaves the row NULL;
+  - collector, backfill and recompute give identical artifact blocks and rows for a found and a not-found walk;
+  - the night counts only walks dated today with an artifact and no status, alerts and exits nonzero on them, and a failing count never costs the tail.
+- `tests/test_scheduler.py` and `tests/test_import_bundle.py`: salvage and import carry the block; salvage drops an unusable one, and an import that disagrees with its artifact, or was made under another definition, is refused whole.
+- `tests/test_streetwalk_manifest.py`: `best_area` is absent, not null, on a walk with no status.
+- `tests/test_e2e_fixture.py`: the committed fixture carries all three statuses, with `found` beside `below_threshold` on one streets row, and each manifest block matches its artifact's.
+
 ## The census seam
 
 - Census grid-run tail (the three populations written in pano → FLAT_ONLY → empty order with the provider's own column order, a flat-only point's null capture date, a pano at a point outranking a flat there, the *first* flat at a point staying its representative

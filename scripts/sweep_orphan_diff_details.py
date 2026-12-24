@@ -139,10 +139,21 @@ def open_catalog_readonly(db_path: str) -> sqlite3.Connection:
         conn.execute("PRAGMA query_only = ON")
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version != db.SCHEMA_VERSION:
+            if version > db.SCHEMA_VERSION:
+                advice = "written by newer code: update this checkout"
+            elif version == 0:
+                advice = "not a catalog"
+            else:
+                # Never a bare "run status": from a branch or a copied script it
+                # migrates production under older code (the 2026-10-18 outage).
+                advice = (
+                    "this script never migrates a catalog. Connecting does, one-way, so run "
+                    "`python -m streetscape_metadata_tracker.scheduler status` with the host's "
+                    "--config ONLY from the checkout that host runs, never a branch or a copy"
+                )
             raise CatalogRefused(
                 f"{db_path} is schema version {version}, not this code's {db.SCHEMA_VERSION} "
-                "(not a catalog, or one this code would have to migrate; the sweep never "
-                "writes the catalog, so it refuses rather than migrating)"
+                f"({advice})"
             )
         if newest_catalog_date(conn) is None:
             raise CatalogRefused(f"{db_path} catalogs no runs or walks (wrong --db-path?)")

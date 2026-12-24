@@ -59,6 +59,12 @@ per reason in the summary:
   sample's own repr. Duplicate CSV rows (one location twice) are accepted and
   counted, exactly as the collector's own `drop_duplicates(keep="first")`
   accepts them.
+- **best area.** The best-area figure (issue #493) could not be computed:
+  either `best_area.score_walk`'s frame check failed, or it raised. The check
+  is stricter than the tolerance above -- every sample's 9-decimal key must be
+  a CSV row -- so a walk with a tolerance-only match is refused here rather than
+  accepted with a note, whatever its status (the unmatched sample scores as
+  uncovered, which can itself hide a square).
 - **NULL column / missing CSV / recompute error.** A NULL
   `spacing_m`/`match_dist_m`/`coverage_filename` (nothing to reproduce the
   collection with, or nowhere to publish it), a missing snapshot CSV, or any
@@ -78,7 +84,10 @@ What --execute writes, per series that moved:
    edges_total, edges_fully_covered, mean_edge_coverage,
    coverage_pct_by_length, coverage_pct_by_length_any, coverage_by_highway,
    length_km, length_km_covered, length_km_covered_any,
-   median_covered_age_years.
+   median_covered_age_years, and the ten best_area_* columns. A walk whose
+   only difference is a best-area figure never computed (every walk from before
+   schema v24, until `backfill_streetwalk_best_area.py` runs) is repaired the
+   same way but listed under its own heading, apart from moved stats.
 3. Every walk diff that disagrees with a diff of the recomputed artifacts --
    an existing row whose counters, `from_walk_id`, detail pointer or detail
    file (presence or content) differ, a row the orchestrator would now remove
@@ -177,6 +186,11 @@ from streetscape_metadata_tracker.walk_diff import (  # noqa: E402
     compute_and_record_walk_diff,
     compute_walk_diff,
 )
+from streetscape_street_analyzer.best_area import (  # noqa: E402
+    VERIFY_ALL,
+    BestAreaFrameError,
+    attach_best_area,
+)
 
 # graph_to_edges is the collector's own flattening; only the LOAD differs (the
 # collector's fetch_graph may go to Overpass, this script never may).
@@ -205,6 +219,7 @@ STAT_COLUMNS = (
     "length_km_covered",
     "length_km_covered_any",
     "median_covered_age_years",
+    *db.best_area_columns(None),
 )
 
 # The street_walk_diffs columns compute_walk_diff owns (detail_filename is
@@ -237,6 +252,7 @@ KEY_MISMATCH = "sample key mismatch"
 EDGE_MISMATCH = "edge id mismatch"
 NULL_COLUMN = "NULL column"
 MISSING_CSV = "missing CSV"
+BEST_AREA = "best area"
 RECOMPUTE_ERROR = "recompute error"
 REASONS = (
     MISSING_GRAPHML,
@@ -245,6 +261,7 @@ REASONS = (
     EDGE_MISMATCH,
     NULL_COLUMN,
     MISSING_CSV,
+    BEST_AREA,
     RECOMPUTE_ERROR,
 )
 
@@ -269,6 +286,8 @@ class Report:
     walks_scanned: int = 0
     unchanged_series: int = 0
     changed_walks: list = field(default_factory=list)
+    # Walks whose only difference is a best-area figure never computed (#493).
+    lacking_best_area: list = field(default_factory=list)
     changed_diffs: list = field(default_factory=list)
     left_stale: list = field(default_factory=list)  # what --catalog-only did not write
     refused: list = field(default_factory=list)
@@ -290,6 +309,7 @@ class Recomputed:
     stats: dict
     moved: dict  # column -> (stored, recomputed)
     artifact_stale: bool
+    lacks_only_best_area: bool = False
 
 
 def _equalish(a, b) -> bool:
@@ -321,7 +341,27 @@ def stats_from_geojson(geojson: dict) -> dict:
         "length_km_covered": totals["length_km_covered"],
         "length_km_covered_any": totals["length_km_covered_any"],
         "median_covered_age_years": totals["median_covered_age_years"],
+        **db.best_area_columns(meta["best_area"]),
     }
+
+
+def _lacks_only_best_area(row, moved: dict, stored: dict, geojson: dict) -> bool:
+    """Whether the walk differs from its recomputation ONLY by a best-area
+    figure that was never computed (issue #493): every walk from before schema
+    v24, until it is backfilled. A figure that is present and wrong is a moved
+    stat like any other."""
+    if any(not c.startswith("best_area_") for c in moved):
+        return False
+    if moved and row["best_area_status"] is not None:
+        return False
+    if stored == geojson:
+        return bool(moved)
+    meta = (stored.get("properties") or {}).get("metadata") if isinstance(stored, dict) else None
+    if not isinstance(meta, dict) or "best_area" in meta:
+        return False
+    block = geojson["properties"]["metadata"]["best_area"]
+    with_block = stored["properties"] | {"metadata": meta | {"best_area": block}}
+    return stored | {"properties": with_block} == geojson
 
 
 def _stat_equal(column: str, stored, new) -> bool:
@@ -503,6 +543,26 @@ def recompute_walk(row, edges, data_dir: str, report: Report) -> Recomputed:
     # Normalized through JSON so it compares equal to what reads back off disk
     # (geometry coordinates are tuples in memory, lists in a loaded file).
     geojson = json.loads(json.dumps(geojson))
+    # Strict, unlike the collector (issue #493): there is no paid-for crawl to
+    # save here, and a series is recomputed whole or not at all. VERIFY_ALL
+    # because match_frame lets a tolerance-only match through: that sample
+    # scores as uncovered, so it can itself turn a `found` walk into the
+    # `below_threshold` the default mode would store unchecked.
+    try:
+        attach_best_area(
+            geojson,
+            df,
+            run_date=row["run_date"],
+            provider=row["provider"],
+            spacing_m=spacing,
+            match_dist_m=match_dist,
+            verify_frame=VERIFY_ALL,
+        )
+    except BestAreaFrameError as exc:
+        raise WalkRefused(BEST_AREA, f"{exc.reason}: {exc}") from exc
+    except Exception as exc:
+        logger.exception(f"{_label(row)}: the best-area figure failed")
+        raise WalkRefused(BEST_AREA, f"{type(exc).__name__}: {exc}") from exc
     stats = stats_from_geojson(geojson)
     moved = {c: (row[c], stats[c]) for c in STAT_COLUMNS if not _stat_equal(c, row[c], stats[c])}
 
@@ -526,7 +586,14 @@ def recompute_walk(row, edges, data_dir: str, report: Report) -> Recomputed:
             f"in the network, {len(stored_ids - regenerated_ids)} only in the artifact): the "
             "network was refreshed since this walk",
         )
-    return Recomputed(row, geojson, stats, moved, stored != geojson)
+    return Recomputed(
+        row,
+        geojson,
+        stats,
+        moved,
+        stored != geojson,
+        _lacks_only_best_area(row, moved, stored, geojson),
+    )
 
 
 def _edge_ids(geojson) -> set:
@@ -614,6 +681,12 @@ def stale_diffs(conn, recomputed: list, data_dir: str) -> list:
 
 def _walk_line(rec: Recomputed, catalog_only: bool) -> str | None:
     """What this pass writes for one walk, or None when it writes nothing."""
+    if rec.lacks_only_best_area:
+        if catalog_only and not rec.moved:
+            return None
+        block = rec.geojson["properties"]["metadata"]["best_area"]
+        side = f", {block['side_km']} km" if block["status"] == "found" else ""
+        return f"{_label(rec.row)}: {block['status']}{side}"
     notes = [
         f"{c} {old} -> {new}" for c, (old, new) in rec.moved.items() if c != "coverage_by_highway"
     ]
@@ -671,12 +744,16 @@ def process_series(
             return False
 
     diffs = stale_diffs(conn, recomputed, data_dir)
-    walk_lines = [line for r in recomputed if (line := _walk_line(r, catalog_only))]
+    walk_lines, lacking_lines = [], []
+    for r in recomputed:
+        if line := _walk_line(r, catalog_only):
+            (lacking_lines if r.lacks_only_best_area else walk_lines).append(line)
     stale_artifacts = [r for r in recomputed if r.artifact_stale]
-    if not walk_lines and not diffs and not stale_artifacts:
+    if not walk_lines and not lacking_lines and not diffs and not stale_artifacts:
         report.unchanged_series += 1
         return False
     report.changed_walks.extend(walk_lines)
+    report.lacking_best_area.extend(lacking_lines)
     diff_lines = [f"{_label(cur.row)} diff: {note}" for cur, _, note, _ in diffs]
     if catalog_only:
         report.left_stale.extend(
@@ -926,6 +1003,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {verb}: {line}")
         for line in report.changed_diffs:
             print(f"  {verb}: {line}")
+        if report.lacking_best_area:
+            print(
+                f"  Walks that {'lacked' if args.execute else 'lack'} only the best-area figure "
+                f"({len(report.lacking_best_area)}); no other stat moved:"
+            )
+            for line in report.lacking_best_area:
+                print(f"    {line}")
         for line in report.left_stale:
             print(f"  left stale (--catalog-only): {line}")
         for line in report.notes:
@@ -940,14 +1024,21 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"\n{report.series_scanned} series ({report.walks_scanned} walks) scanned, "
             f"{report.unchanged_series} unchanged, {len(report.changed_walks)} walks and "
-            f"{len(report.changed_diffs)} diffs {verb}, {len(report.refused)} series refused"
+            f"{len(report.changed_diffs)} diffs {verb}, "
+            f"{len(report.lacking_best_area)} lacking only the best-area figure, "
+            f"{len(report.refused)} series refused"
             f"{f' ({reasons})' if reasons else ''}, {len(report.failed)} failed"
         )
         if args.catalog_only:
             print(CATALOG_ONLY_WARNING)
         exit_code = 1 if (report.refused or report.failed) else 0
         if not args.execute:
-            if report.changed_walks or report.changed_diffs or report.left_stale:
+            if (
+                report.changed_walks
+                or report.lacking_best_area
+                or report.changed_diffs
+                or report.left_stale
+            ):
                 print("Dry run complete. Re-run with --execute to apply.")
             return exit_code
 

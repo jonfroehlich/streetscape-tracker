@@ -6578,6 +6578,7 @@ def _orphan_walk(
     write_csv=True,
     coverage_by_highway=None,
     lengths=None,
+    best_area=None,
 ):
     """A finished road walk with artifacts on disk but no catalog row — the
     Berlin shape: the crawl completed and both files were written, then the
@@ -6636,6 +6637,8 @@ def _orphan_walk(
             metadata["network_type"] = network_type
         if coverage_by_highway is not None:
             metadata["coverage_by_highway"] = coverage_by_highway
+        if best_area is not None:
+            metadata["best_area"] = best_area
         with gzip.open(os.path.join(data_dir, coverage_name), "wt", encoding="utf-8") as fh:
             json.dump(
                 {"type": "FeatureCollection", "features": [], "properties": {"metadata": metadata}},
@@ -6725,6 +6728,43 @@ def test_reconcile_orphaned_walk_tolerates_an_artifact_without_lengths(conn, dat
     assert row["coverage_pct_by_length"] == 82.2  # the walk is still cataloged
     assert row["length_km"] is None
     assert row["median_covered_age_years"] is None
+
+
+def test_reconcile_orphaned_walk_carries_the_best_area_block(conn, data_dir, monkeypatch):
+    """A salvaged walk keeps the figure the collector already computed (#493).
+    Mutation: not passing the block to register_street_walk."""
+    from streetscape_metadata_tracker import scheduler as sched
+
+    monkeypatch.setattr(sched, "generate_streetwalk_manifest", lambda c, d: {"walks": []})
+    city, _, _ = _orphan_walk(
+        conn, data_dir, best_area={"definition": 1, "status": "found", "side_km": 6, "capped": True}
+    )
+    cfg = _street_cfg(data_dir=data_dir)
+    assert _reconcile_orphaned_walk(conn, cfg, city, "gsv_streets", WALK_DATE) is True
+    row = _walk_row(conn, city.city_id)
+    assert (row["best_area_status"], row["best_area_side_km"], row["best_area_capped"]) == (
+        "found",
+        6,
+        1,
+    )
+
+
+@pytest.mark.parametrize("block", [None, {"status": "nonsense"}, "found"])
+def test_reconcile_orphaned_walk_tolerates_an_unusable_best_area_block(
+    conn, data_dir, monkeypatch, block
+):
+    """An absent or malformed block leaves NULL (a backfill candidate); it never
+    fails a salvage, which would re-crawl the city at full cost. Mutation:
+    letting best_area_columns' ValueError propagate."""
+    from streetscape_metadata_tracker import scheduler as sched
+
+    monkeypatch.setattr(sched, "generate_streetwalk_manifest", lambda c, d: {"walks": []})
+    city, _, _ = _orphan_walk(conn, data_dir, best_area=block)
+    cfg = _street_cfg(data_dir=data_dir)
+    assert _reconcile_orphaned_walk(conn, cfg, city, "gsv_streets", WALK_DATE) is True
+    row = _walk_row(conn, city.city_id)
+    assert row["coverage_pct_by_length"] == 82.2
+    assert row["best_area_status"] is None
 
 
 def test_reconcile_orphaned_walk_refreshes_the_manifest(conn, data_dir, monkeypatch):
