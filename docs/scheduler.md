@@ -985,6 +985,86 @@ Success is read off `schedule_state.last_success_at` having moved since admissio
 Not done here: an operator-facing `status` view of fill eligibility, publishing the mark for walks, and any change to Panoramax pacing (#405).
 The provider forums were not re-read for this change: it raises no rate, no budget and no ceiling, and its one new per-IP number (2,260) is a figure this project already measured clean — but it DOES call KartaView and Panoramax more often for their enrolled cities (inside their unchanged daily budgets), which CLAUDE.md's READ THIS FIRST rule asks to be checked against those providers' forums before deploying.
 
+## Walk pull-in: re-pairing a census walk with its grid run (issue #496, added 2026-12-08)
+
+**A census provider's grid run and road walk read the same census of the same frozen bbox, so on a night both run the second reuses the first's from `census_cache/` for 0 requests (#290).**
+Once the two clocks drift apart — a rest night, a pool deferral that lands on one channel, a stranded walk, a hand-run catch-up — each falls due about 80 days after its own success, long after the other's 7-day cache entry has gone, and each pays a census of its own.
+Before #496 only the fill healed that, and the fill runs only behind a due loop that ended on its own, so a backlogged night never reaches it (the issue reports it held on most nights since 2026-11-09; not measured here).
+
+**The rule.**
+When a census GRID channel (`mapillary`, `kartaview`, `panoramax`; `CENSUS_WALK_OF`, derived from `STREET_CHANNELS` and `CENSUS_PROVIDERS`, never spelled) succeeds for a city in `run-due`'s due phase, `_pull_in_candidate` may add that city's walk to the same city's night.
+It is pulled only when the walk is in the run's channel set (a filtered `run-due --provider mapillary` never pulls the unnamed walk), not already on tonight's list, an effective member (an opt-in walk needs its own enrolment), has succeeded before but not on today's UTC date (`WALK_PULL_IN_MIN_AGE_DAYS = 1`), is not a held crawl (#508), has no standing failure, and has a frozen network (so it never contacts Overpass).
+The last three are counted as `crawl held`, `failing` and `network not frozen` when they decline; the rest are silent.
+**A held walk is never pulled**, although its grid's fresh census would let it finish for 0 requests: a hold recorded no failure and the launch plan's hold arm asks only of a crawl that will spend something, so without this check the pull launched it and its success cleared the hold and the alert stamp with no operator having looked.
+Only `reset-failures` releases it, and the decline's log line prints the command; a quarantined walk is declined the same way, as `failing`.
+A held or quarantined GRID pulls nothing, because only a grid success pulls.
+A walk that sits on its gsv walk date is pulled all the same (decided 2026-12-21).
+`assess-city`, the end-of-night stranded-walk retry and the fill never pull: only `cmd_run_due` builds a `WalkPullIns`, and every other caller of `_run_city_channels` passes None.
+
+**The launch.**
+The walk is inserted into `pending` at its canonical `CHANNEL_RANK`, which at one lane is right after its grid, so the entry it reuses is minutes old.
+It then takes every normal launch gate unchanged — the host breaker, the holds, the single-street-child affinity deferral, the launch plan — plus four of its own, at the point where everyone else's price is read:
+
+1. a cache marker must be on hand (`census not cached` otherwise: the grid succeeded without promoting, or the entry aged out);
+2. the marker must not be this walk's OWN crawl with failed tiles (`own census has holes`: the child's reconcile would hand it back to the walk's checkpoint and re-probe them);
+3. the census must have BEGUN after the walk last succeeded (`census not newer than the walk`, `_census_newer_than_walk`): the marker's `crawl_started_at` against `last_success_at`, as instants and never as calendar dates, with equality and an unreadable stamp both declining;
+4. more than `_MIN_PACED_LAUNCH_S` (600 s) must be left before the batch deadline (`deadline`).
+
+The marker is probed once and its answer handed to `_channel_estimate(..., cached=True)`, so the walk is priced at 0 and no pool or daily-budget gate can defer it.
+**The deadline floor is flat on purpose**: the cache-blind need prices the census the walk will not fetch, and for a big KartaView city it would rule out the pull-in on every night; what has to fit is the walk's local join.
+The child is launched with `--require-cached-census` (`docs/census.md`), so a census the launch saw but the child's loader refuses ends in exit 91 having asked the provider nothing.
+
+**The accounting.**
+
+- **Exit 91** is neither an attempt nor a failure: no `record_attempt`, the walk keeps its clock, and it is counted `census unusable at launch`. It is amnestied by code for any channel, like the other amnestied families; only a pulled walk passes the flag.
+- **A success** is recorded as any success is, then marked in `early_refreshes` from the prior it was pulled from, with `floor_days = 1` (the fill writes `fill_min_days`; the column is NOT NULL and `fill_min_days` is None whenever the fill is off).
+- **A failure** is recorded as the walk's failure, as any launch is. The `consecutive_failures == 0` gate bounds that to one before the walk stops being pulled, and the fill's existing rule then skips the city until the walk next succeeds.
+- **A pulled walk is never STRANDED.** It was not due, so losing it to a refused, throttled, moved or busy host leaves the city exactly as far from its next walk as before the night; the `lost_to_host` loop skips it. The deadline stranding loop needs no exclusion, because only the non-resumable deadline gate fills it and every census walk is resumable.
+- **On a stop** (a requested wind-down, SIGTERM), a pulled walk still pending is counted `stopped` and logged on its own line, not named among the declined due channels.
+- **Any other end** is counted `skipped or cut short`, so every pulled walk lands in exactly one of re-paired, failed or not taken.
+  Skipped: passed over at launch by a standing hold or the night's breaker, or a child that came back busy, refused or argv-rejected without running.
+  Cut short: a child that ran and stopped without a result — throttled, endpoint moved, paused at its cap (exit 83), or killed by a stop while in flight.
+  Each of those paths logs its own line already.
+- **It takes no city slot**: the city is already on the slate.
+- **The stall count (#508) moves only as for any launch**: a declined pull and an exit 91 leave `stalled_pauses` alone, and a success zeroes it.
+- **The walk's own partial checkpoint** is the child's to judge (`reconcile_cache_hit`): one started before the grid's census completed is superseded and discarded (rule D9 of #508), and a newer one is kept and ends in exit 91.
+- **Its row carries the census's window**: a grid crawl that took several nights gives the pulled walk the same `observed_from`.
+
+**The `Done:` line** gains up to three clauses, before the fill's, and none of them is unhealthy alone:
+`; 3 walk(s) re-paired with their grid run for 0 requests (mapillary_streets 3); 1 re-pair(s) failed; 2 re-pair(s) not taken (deadline 1, network not frozen 1)`.
+`scripts/mapillary_night_report.py` parses the Mapillary share into its `re-paired` column.
+`run-due --dry-run` prints one `re-pair with <grid> if its census lands` line per candidate from the static half of the rule (`_pull_in_static`), with no spend, and only for a grid the preview itself runs in full (a held, deferred, skipped or capped grid promotes no census): a preview still cannot know whether that census will land.
+When the grid is priced off a census already on hand, checks 2 and 3 are asked of that same marker (`_pull_in_marker_decline`, no second probe), and a decline prints `not re-paired with <grid>: <reason>` instead.
+
+**Measuring it.**
+`walk_clock_unpaired` in the night report should fall night over night while served requests stay at the pool, though not to zero: check 3 leaves a pair that shares one census a day or two apart.
+`scripts/walk_pairing_report.py` reads the dated series (`runs`, `street_walks`) as of a date, so the baseline stays readable after the pull-in lands: per census pair, the un-paired count, its gap buckets, its GSV alignment and the duplicate price from the run that paid (`docs/experiments/walk-grid-unpairing.md`).
+
+Not done here, by decision (2026-12-21): the other direction (pulling a not-due grid into a walk-only night, which pairs the provider on a date unrelated to GSV), any pull-in that costs requests, and a config switch.
+Known costs: a 0-request walk still takes its census host's lock for the length of its local join, and a very large walk's join late in the night can outlast a clamped timeout and be SIGKILLed, which records one failure.
+
+**The census must be newer than the walk (PROVISIONAL: taken on review of PR #499, not yet confirmed by the maintainer).**
+Check 3 above exists for two cases, and in neither does a pull save a request:
+
+- **The walk's own census, walked again.** The walk ran first and paid, and the grid reused that entry a day or two later; without the check the grid's success pulled the walk over the identical census.
+- **An overlapping window.** Since #508 a grid crawl can span more than a week, and a walk that completed a census of its own inside that window would get a second run overlapping its first.
+  No automated night produces this (a walk defers behind its grid's checkpoint); it takes a filtered run, a direct `collect` or `import-bundle`.
+
+Measured by one-off queries on a copy of the production catalog (2026-12-22, not a committed script).
+Of 3,522 non-baseline census grid runs with a recorded `census_fetched_at` (1,317 KartaView, 1,709 Mapillary, 496 Panoramax), 113 have a drive walk dated on or after the crawl's start date and before the grid's date (12 Mapillary, 101 Panoramax).
+**All 113 are the first case**: the grid run's `census_fetched_by` names the walk channel, 111 with a gap of 1 day and 2 with 2 days; none is the second.
+That history was collected under the old 7-day checkpoint wall, so it does not bound how often the second can happen now.
+
+**What it leaves un-paired.**
+105 enabled cities (98 Panoramax, 7 Mapillary) have a latest grid run that reused their latest walk's census, and a city that repeats that order keeps its 1–2 day gap.
+They lose no request by it, because the cache window already shares the census; what they do not get is one date.
+
+**Three residual cases**, all rare:
+
+- a walk whose last success REUSED an older entry, recorded after the grid's crawl began, is declined although its data does not overlap: at most one more un-paired cycle;
+- `crawl_started_at` is the crawl's first COMMIT, slightly after its first request, so a walk that succeeded between the two is not declined;
+- a walk run by hand with `streetscape_street_analyzer.collect` never touches `schedule_state`, so if it paid its census and the grid reuses that entry, the walk is pulled again over the identical census: one duplicate walk, 0 requests.
+
 ## Held crawls (issue #508, added 2026-12-20)
 
 **No checkpoint is discarded or refused for its age.**

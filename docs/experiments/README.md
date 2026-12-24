@@ -262,6 +262,14 @@ Hence `--catalog-label`, recorded in the metrics file: it is the only thing sepa
 KartaView appears in both frames — the catalog (a census of our runs, 6 of them holding imagery) and an API sample read from `kartaview-shotdate-audit_metrics.json` — and the two are reported side by side and never pooled.
 Both are proxies for the road-walk share, which no walk recorded until #257 added `dated_covered_samples`.
 
+### `walk-grid-unpairing.md`
+
+Issue #496 — how many enabled cities' census grid run and road walk last ran on different dates, per census pair, and what the duplicate census costs per cycle: the baseline for the walk pull-in, which re-pairs a not-due walk with its grid run for 0 requests.
+On 2026-12-22, read from a copy of the production catalog: 321 of 1,335 Mapillary cities un-paired, 247 of them by 7 days or more, whose duplicate censuses price at 13,781 requests a cycle (median 18, p90 180.8); 46 of 880 for KartaView and 118 of 472 for Panoramax.
+Two method points generalize.
+**(1) A baseline that must be read again after the change cannot come from a newest-only table**: `schedule_state` keeps one stamp per channel, so the script reads the dated `runs` and `street_walks` series as of a date.
+**(2) Price a duplicate from the run that paid, and read the provenance column the writer actually writes**: a run that reused a sibling's census records 0 requests, so pricing from the latest run makes the duplicate look free — and a paying run names its own channel in `census_fetched_by`, never NULL, which the agreed plan got wrong and review caught (a fixture inserting rows by hand had written a NULL no writer produces).
+
 The generating code is `scripts/{topic}_{collect,analyze,common}.py` (kept so the result can be reproduced, not because it runs routinely) and its test pins the sampling invariant.
 What is genuinely identical across studies lives in one place instead: `scripts/experiment_style.py` for the figure palette, `scripts/experiment_stats.py` for the percentile/`describe` summary every writeup quotes.
 That second one exists because the same linear-interpolation percentile had been written three times, and two writeups quoting p90s computed by two implementations are comparing numbers nobody checked agree.
