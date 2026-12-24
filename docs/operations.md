@@ -596,12 +596,13 @@ cd ~/streetscape-tracker && git pull          # deploy; no run-due in flight (pg
 #    (the publish never passes rsync --delete).
 ```
 
-A refused series (missing GraphML, sample-frame or edge-id mismatch) is skipped whole and makes the pass exit 1; the report names it, and `--city`/`--provider` re-run the rest.
+A refused series (missing GraphML, sample-frame or edge-id mismatch, or a best-area figure that cannot be computed) is skipped whole and makes the pass exit 1; the report names it, and `--city`/`--provider` re-run the rest.
 **No grid recompute and no `recompute_run_diffs` pass are needed for #425**: measured under both parsers, no stored grid stat, grid key or query-radius status moves, and diff detail files carry pano coordinates, which the change does not touch.
 A per-run JSON generated after the deploy can differ from one generated before in the last digit of `query_bounds`; that is not a definition change and nothing re-generates the old ones for it.
 A later `recompute_run_stats.py --regenerate-json` pass rewrites the per-run JSONs it rebuilds for its own reasons, so those carry the new last digit too: rsync churn, not a moved number.
 **Re-run the walk recompute after any `import-bundle` of walks collected on a pre-#425 checkout**: a bundle's walk stats are carried, not recomputed, so they land on the old definition after this pass.
-Likewise a bundle whose walks were collected before schema v24 imports without best-area figures; the import prints the backfill command for that city, and no night counts them.
+Likewise a bundle whose walks were collected before schema v24 imports without best-area figures, and no night counts them.
+Run the backfill in the laptop checkout that collected them and re-copy the bundle BEFORE importing: a series is append-only, and this host may refuse a walk another platform sampled. The backfill here is the fallback.
 
 ### Schema v21 and the quarantine alert stamp (issue #424)
 
@@ -680,6 +681,8 @@ bash /projects/makeabilitylab/streetscape-tracker/sync_data_to_server.sh --local
   `covered count mismatch` means an artifact under an older coverage definition: `recompute_streetwalk_stats.py --city … --execute` rewrites it and fills the figure in the same pass.
   A handful of `missing sample key` refusals is the platform effect above; many on the collecting host is something else, so stop and look.
   The frame check is never loosened to make them pass.
+  In the recompute the same walk refuses its whole series, coverage repairs included, so a series named `best area` there needs a look before the next definition change.
+  PR A's production run over 3,978 walks met no `missing sample key` at all.
 - `--execute` is refused while a `run-due` is in flight and checks again before each walk's writes; it cannot see a manual `collect` or `assess-city`.
 
 ## Backfilling the Mapillary quality block (issue #321)

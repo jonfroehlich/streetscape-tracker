@@ -7996,9 +7996,11 @@ def cmd_import_bundle(
     if no_figure:
         # No night counts these: they are dated before the import (issue #493).
         print(
-            f"  best area: {no_figure} walk(s) carry no best-area figure and import without one; "
-            f"after the import, run `python scripts/backfill_streetwalk_best_area.py "
-            f"--city {bundle.city_id} --execute`"
+            f"  best area: {no_figure} walk(s) carry no best-area figure and would import without "
+            f"one. Better: run `python scripts/backfill_streetwalk_best_area.py --city "
+            f"{bundle.city_id} --execute` in the checkout that collected them, re-copy the bundle, "
+            f"then import (a series is append-only, and another platform can refuse the walk). "
+            f"The same command here after the import is the fallback"
         )
     for net in bundle.networks:
         kept = db.get_street_network(conn, bundle.city_id, net["network_type"]) is not None

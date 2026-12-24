@@ -386,6 +386,7 @@ def test_a_catalog_not_yet_migrated_is_refused_with_the_way_forward(
     conn.close()
     assert (_backfill if tool == "backfill" else _recompute)(data_dir) == 64
     assert "scheduler status" in caplog.text
+    assert "never a branch or a copy" in caplog.text
     db.connect(os.path.join(data_dir, "streetscape_tracker.db")).close()
     assert (_backfill if tool == "backfill" else _recompute)(data_dir) == 0
 
@@ -685,6 +686,19 @@ def test_collector_backfill_and_recompute_give_identical_values(tmp_path, monkey
         assert snapshot() != collected
         assert fill(data_dir, "--execute") == 0
         assert snapshot() == collected
+
+
+def test_a_catalog_from_newer_code_is_never_told_to_migrate(tmp_path, monkeypatch, caplog):
+    """Mutation: one message for both directions."""
+    data_dir = setup_walk(tmp_path, monkeypatch)
+    _collect(data_dir, D1, monkeypatch, old_definition=False)
+    conn = _conn(data_dir)
+    conn.execute(f"PRAGMA user_version = {db.SCHEMA_VERSION + 1}")
+    conn.commit()
+    conn.close()
+    assert _backfill(data_dir) == 64
+    assert "update this checkout" in caplog.text
+    assert "scheduler status" not in caplog.text
 
 
 # ── The night's count of walks without a figure ─────────────────────────────
