@@ -1092,10 +1092,14 @@ def _set_bundle_best_area(bundle_dir, *, artifact, row):
 @pytest.mark.parametrize(
     "block", [BEST_AREA, {"definition": db.BEST_AREA_DEFINITION, "status": "no_urban_area"}, None]
 )
-def test_a_walks_best_area_is_carried(cfg, bundle_dir, block):
+def test_a_walks_best_area_is_carried(cfg, bundle_dir, capsys, block):
     """The imported row holds the bundle's figures; a walk that has none (not
-    computed) imports with NULLs. Mutation: dropping the carry."""
+    computed) imports with NULLs, and the preview names the backfill, since no
+    night counts it. Mutations: dropping the carry; printing it for every walk."""
     _set_bundle_best_area(bundle_dir, artifact=block, row=block)
+    assert cmd_import_bundle(cfg, str(bundle_dir), execute=False) == 0
+    out = capsys.readouterr().out
+    assert ("backfill_streetwalk_best_area.py --city" in out) is (block is None)
     assert cmd_import_bundle(cfg, str(bundle_dir), execute=True) == 0
     row = _prod(cfg).execute("SELECT * FROM street_walks").fetchone()
     assert {c: row[c] for c in db._V24_STREET_WALK_COLUMNS} == db.best_area_columns(block)

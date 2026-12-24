@@ -601,6 +601,7 @@ A refused series (missing GraphML, sample-frame or edge-id mismatch) is skipped 
 A per-run JSON generated after the deploy can differ from one generated before in the last digit of `query_bounds`; that is not a definition change and nothing re-generates the old ones for it.
 A later `recompute_run_stats.py --regenerate-json` pass rewrites the per-run JSONs it rebuilds for its own reasons, so those carry the new last digit too: rsync churn, not a moved number.
 **Re-run the walk recompute after any `import-bundle` of walks collected on a pre-#425 checkout**: a bundle's walk stats are carried, not recomputed, so they land on the old definition after this pass.
+Likewise a bundle whose walks were collected before schema v24 imports without best-area figures; the import prints the backfill command for that city, and no night counts them.
 
 ### Schema v21 and the quarantine alert stamp (issue #424)
 
@@ -637,7 +638,8 @@ New walks carry the figure from the first night; older ones need the backfill be
 
 **Before deploying, run the walk recompute's dry run on the code production already has** (the command is in "The walk recompute" above, without `--execute`).
 It names the series that are stale under the current coverage definition, and those are recomputed first: the backfill refuses their walks as `covered count mismatch`.
-After the deploy the same dry run lists every older walk, because each lacks the best-area block; the report puts those under "Walks that lack only the best-area figure", but the run on the old code is the clean read.
+**After deploying, run `scheduler status` once with production's `--config`**: connecting is what migrates the catalog, and until something does, the dry runs of the backfill and the recompute exit 64 on the old schema version (neither ever migrates).
+After that the same recompute dry run lists every older walk, because each lacks the best-area block; the report puts those under "Walks that lack only the best-area figure", but the run on the old code is the clean read.
 
 ## Backfilling the best area (issue #493)
 
@@ -648,6 +650,9 @@ The likely cause is a last-digit difference between the two platforms' projectio
 
 ```bash
 cd ~/streetscape-tracker
+# 0. Once after the deploy: connecting migrates the catalog to v24. The dry runs never do.
+.venv-makelab2/bin/python -m streetscape_metadata_tracker.scheduler \
+    --config config/scheduler.makelab1.toml status
 # 1. Dry run: what it would fill, and every refusal by reason. Start with a few.
 .venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
     --data-dir /projects/makeabilitylab/streetscape-tracker/data --limit 20

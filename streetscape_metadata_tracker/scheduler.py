@@ -7992,6 +7992,14 @@ def cmd_import_bundle(
             f"{walk.row['coverage_pct_by_length']}% of "
             f"{walk.row['length_km']} street-km"
         )
+    no_figure = sum(walk.row["best_area_status"] is None for walk in bundle.walks)
+    if no_figure:
+        # No night counts these: they are dated before the import (issue #493).
+        print(
+            f"  best area: {no_figure} walk(s) carry no best-area figure and import without one; "
+            f"after the import, run `python scripts/backfill_streetwalk_best_area.py "
+            f"--city {bundle.city_id} --execute`"
+        )
     for net in bundle.networks:
         kept = db.get_street_network(conn, bundle.city_id, net["network_type"]) is not None
         print(
@@ -11184,6 +11192,8 @@ def cmd_run_due(
     # The instant the fill's backlog test reads attempts against (issue #404):
     # a due channel the night attempted carries a later last_attempt_at.
     batch_started_iso = clock.utc_now_iso()
+    # So the tail counts only what THIS batch leaves without a figure (#493).
+    best_area_before = _walks_without_best_area(conn, today)
     fill_off = _fill_off_reason(
         cfg, requested_providers=requested_providers, requested_cities=requested_cities, limit=limit
     )
@@ -11801,7 +11811,7 @@ def cmd_run_due(
     quarantine_error = "; ".join(e for e in (claim_error, snapshot_error) if e)
     quarantine_alerts = quarantine_alerts or []
     quarantined = quarantined or []
-    best_area_missing, best_area_error = _walks_without_best_area(conn, today)
+    best_area_missing, best_area_error = _new_walks_without_best_area(conn, today, best_area_before)
     summary = (
         f"run-due {today}{filter_note}: {succeeded}/{attempted} runs succeeded across "
         f"{processed} cities{cities_note} in {elapsed_h:.2f} h"
@@ -16675,16 +16685,30 @@ def _quarantine_snapshot(cfg: SchedulerConfig, conn) -> tuple[list | None, str |
         return None, f"quarantine check FAILED ({reason})"
 
 
-def _walks_without_best_area(conn, today: date) -> tuple[int, str | None]:
-    """``db.count_walks_without_best_area`` for the run date, guarded like
-    ``_quarantine_snapshot``: ``(count, None)``, or ``(0, error)`` on any
-    exception, so a reporting query never costs the tail (issue #493)."""
+def _walks_without_best_area(conn, today: date) -> tuple[set[int], str | None]:
+    """``db.walks_without_best_area`` for the run date, guarded like
+    ``_quarantine_snapshot``: ``(ids, None)``, or ``(set(), error)`` on any
+    exception, so a reporting query never costs the batch (issue #493)."""
     try:
-        return db.count_walks_without_best_area(conn, today.isoformat()), None
+        return db.walks_without_best_area(conn, today.isoformat()), None
     except Exception as exc:
         logger.exception("Best-area count failed")
         reason = f"{type(exc).__name__}: {exc}".replace(";", ",")
-        return 0, f"best-area count FAILED ({reason})"
+        return set(), f"best-area count FAILED ({reason})"
+
+
+def _new_walks_without_best_area(
+    conn, today: date, before: tuple[set[int], str | None]
+) -> tuple[int, str | None]:
+    """How many of the date's walks lack a figure NOW that did not at the start
+    of this batch (``before``). A UTC date holds the 02:00 night and any hand
+    run until 16:00 Pacific, so without the subtraction a later batch re-reports
+    the earlier one's walks as its own. A failed read at either end is the
+    error clause, never a count that cannot be told from an old walk's."""
+    before_ids, before_error = before
+    now_ids, now_error = _walks_without_best_area(conn, today)
+    error = before_error or now_error
+    return (0, error) if error else (len(now_ids - before_ids), None)
 
 
 def _claim_quarantine_alerts(cfg: SchedulerConfig, conn) -> tuple[list | None, str | None]:
@@ -17214,7 +17238,7 @@ def _finish_batch(
     quarantine_note = _quarantine_alert_note(cfg, quarantine_alerts)
     sigterm_note = _tail_sigterm_alert_note(tail_sigterm, publish_retry_note)
     best_area_note = (
-        f"{best_area_missing} walk(s) collected tonight were cataloged without their best-area "
+        f"{best_area_missing} walk(s) this run collected were cataloged without their best-area "
         "figure (issue #493). The walks themselves are complete; the traceback is in each "
         "walk's logs/collect_*.log. Once the cause is fixed, "
         "`python scripts/backfill_streetwalk_best_area.py --execute` fills them in."

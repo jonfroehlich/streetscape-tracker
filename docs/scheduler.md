@@ -256,7 +256,6 @@ The scheduler builds every child argv itself, so under `run-due` a child exit 2 
 Before #359 five such nights quarantined a city for the rest of its cycle, with no alert telling it from a city that was not due.
 It is classified on the LAUNCHER side rather than by a code each child emits, so every parser — present and future, and the interpreter's own exit 2 for a missing script — is covered with no per-child code to forget.
 It is deliberately **not** a breaker: per-city argv differs (the connection share, the request cap), so the next city's launch is still asked.
-
 The per-channel `rejected_argv` counter reaches the `Done:` line (`N launch(es) REJECTED by our own CLI (<channels>)`) and `_finish_batch`, which alerts unconditionally and exits nonzero under its own subject part, because the operator's next move is a config edit rather than waiting or hunting a process.
 The "two settings that disagree" are named by the parser itself, and the alert quotes it per rejection rather than pointing into the recent-log tail, which on a full night has scrolled past the `exited 2` lines: `rejected_argv` is an `ArgvRejections` — a per-channel `Counter` that also keeps one `(city_id, provider, reason)` per launch — and `_rejected_argv_alert_note` lists the first `_ARGV_REJECTIONS_LISTED` (10) of them, like the stranded-city list.
 Each reason carries the redacted argv, the parser's last `prog: error:` line (lifted from the child-log tail by `_run_collection_subprocess`), and the child log's name.
@@ -280,7 +279,7 @@ So the `Done:` count, the subject and the named cities are what is STILL strande
 **A recovered busy strand still makes the night unhealthy**, exactly as a refusal that recovered does (both cost launches, and the lock's other holder — most often a hand prefreeze pass, or the chained one beside a night started by hand mid-pass — is still worth finding): the subject says `N host(s) BUSY then recovered`, mirroring `REFUSED then recovered`, the body names the host and the recovered count, and the night exits nonzero.
 A refusal whose stranded walks the pass all landed likewise still alerts `REFUSED then recovered` and exits nonzero, because the breaker's host set is monotone.
 
-**A walk collected without its best-area figure is counted too (#493)**: `N walk(s) without a best-area figure` on the `Done:` line, for walks dated today that have a coverage artifact and a NULL `best_area_status`.
+**A walk collected without its best-area figure is counted too (#493)**: `N walk(s) without a best-area figure` on the `Done:` line, for walks dated today that have a coverage artifact and a NULL `best_area_status` and did not when this batch started (a hand run shares the night's UTC date until 16:00 Pacific, and must not re-report its walks).
 The collector swallows that error on purpose, to keep the walk, so this alert (`N walk(s) WITHOUT BEST AREA`, with a nonzero exit) is the only place a systematic defect shows; its body names the backfill.
 If the count itself fails, the line says `best-area count FAILED (…)` and the tail goes on.
 

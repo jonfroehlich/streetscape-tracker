@@ -62,8 +62,9 @@ per reason in the summary:
 - **best area.** The best-area figure (issue #493) could not be computed:
   either `best_area.score_walk`'s frame check failed, or it raised. The check
   is stricter than the tolerance above -- every sample's 9-decimal key must be
-  a CSV row -- so a walk with a tolerance-only match AND a qualifying square is
-  refused here rather than accepted with a note.
+  a CSV row -- so a walk with a tolerance-only match is refused here rather than
+  accepted with a note, whatever its status (the unmatched sample scores as
+  uncovered, which can itself hide a square).
 - **NULL column / missing CSV / recompute error.** A NULL
   `spacing_m`/`match_dist_m`/`coverage_filename` (nothing to reproduce the
   collection with, or nowhere to publish it), a missing snapshot CSV, or any
@@ -186,6 +187,7 @@ from streetscape_metadata_tracker.walk_diff import (  # noqa: E402
     compute_walk_diff,
 )
 from streetscape_street_analyzer.best_area import (  # noqa: E402
+    VERIFY_ALL,
     BestAreaFrameError,
     attach_best_area,
 )
@@ -542,7 +544,10 @@ def recompute_walk(row, edges, data_dir: str, report: Report) -> Recomputed:
     # (geometry coordinates are tuples in memory, lists in a loaded file).
     geojson = json.loads(json.dumps(geojson))
     # Strict, unlike the collector (issue #493): there is no paid-for crawl to
-    # save here, and a series is recomputed whole or not at all.
+    # save here, and a series is recomputed whole or not at all. VERIFY_ALL
+    # because match_frame lets a tolerance-only match through: that sample
+    # scores as uncovered, so it can itself turn a `found` walk into the
+    # `below_threshold` the default mode would store unchecked.
     try:
         attach_best_area(
             geojson,
@@ -551,6 +556,7 @@ def recompute_walk(row, edges, data_dir: str, report: Report) -> Recomputed:
             provider=row["provider"],
             spacing_m=spacing,
             match_dist_m=match_dist,
+            verify_frame=VERIFY_ALL,
         )
     except BestAreaFrameError as exc:
         raise WalkRefused(BEST_AREA, f"{exc.reason}: {exc}") from exc

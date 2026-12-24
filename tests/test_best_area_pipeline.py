@@ -18,6 +18,7 @@ import os
 import zlib
 
 import networkx as nx
+import pandas as pd
 import pytest
 
 import scripts.backfill_streetwalk_best_area as backfill
@@ -343,11 +344,50 @@ def test_a_best_area_refusal_skips_the_whole_series_by_name(tmp_path, monkeypatc
         assert row_values(data_dir, day)["best_area_status"] is None
 
 
+@pytest.mark.parametrize("status", list(STATUS_CASES))
+def test_a_tolerance_only_match_is_refused_whatever_the_status(
+    tmp_path, monkeypatch, capsys, status
+):
+    """match_frame accepts a sample within 1e-8 degrees of its CSV row, but the
+    best area scores it as uncovered, so no status may be stored from it.
+    Mutation: the collector's default, verify_frame="found"."""
+    data_dir = setup_walk(tmp_path, monkeypatch, status)
+    _collect(data_dir, D1, monkeypatch, old_definition=False)
+    clear_row(data_dir)
+    csv_path = os.path.join(data_dir, _walk(data_dir, D1)["csv_filename"])
+    frame = pd.read_csv(csv_path, compression="gzip", dtype=str, keep_default_na=False)
+    frame.loc[0, "query_lat"] = repr(float(frame.loc[0, "query_lat"]) + 5e-9)
+    frame.to_csv(csv_path, index=False, compression="gzip")
+    assert _recompute(data_dir, "--execute") == 1
+    out = capsys.readouterr().out
+    assert "1 series refused (best area 1)" in out
+    assert best_area.MISSING_SAMPLE_KEY in out
+    assert row_values(data_dir)["best_area_status"] is None
+
+
 # ── The backfill ────────────────────────────────────────────────────────────
 
 
 def _backfill(data_dir, *flags):
     return backfill.main(["--data-dir", data_dir, *flags])
+
+
+@pytest.mark.parametrize("tool", ["backfill", "recompute"])
+def test_a_catalog_not_yet_migrated_is_refused_with_the_way_forward(
+    tmp_path, monkeypatch, caplog, tool
+):
+    """Right after a deploy the catalog is still at the old version, and neither
+    dry run migrates it. The refusal has to name what does."""
+    data_dir = setup_walk(tmp_path, monkeypatch)
+    _collect(data_dir, D1, monkeypatch, old_definition=False)
+    conn = _conn(data_dir)
+    conn.execute(f"PRAGMA user_version = {db.SCHEMA_VERSION - 1}")
+    conn.commit()
+    conn.close()
+    assert (_backfill if tool == "backfill" else _recompute)(data_dir) == 64
+    assert "scheduler status" in caplog.text
+    db.connect(os.path.join(data_dir, "streetscape_tracker.db")).close()
+    assert (_backfill if tool == "backfill" else _recompute)(data_dir) == 0
 
 
 def _digest(data_dir):
@@ -676,8 +716,12 @@ def test_only_tonights_uncomputed_walks_with_an_artifact_are_counted(tmp_path, m
         _bare_walk(conn, D1, name="computed", provider="kartaview", best={"status": "found"})
         _bare_walk(conn, D1, name="no_artifact", provider="panoramax", coverage=None)
         _bare_walk(conn, "2026-07-07", name="yesterday")
-        assert db.count_walks_without_best_area(conn, D1) == 2
-        assert db.count_walks_without_best_area(conn, "2026-07-09") == 0
+        names = {
+            r["walk_id"]: r["csv_filename"].split(".")[0]
+            for r in conn.execute("SELECT walk_id, csv_filename FROM street_walks")
+        }
+        assert {names[i] for i in db.walks_without_best_area(conn, D1)} == {"tonight1", "tonight2"}
+        assert db.walks_without_best_area(conn, "2026-07-09") == set()
     finally:
         conn.close()
 
@@ -724,6 +768,56 @@ def test_a_night_whose_walks_carry_no_best_area_says_so_and_alerts(conn, monkeyp
     assert rc == 1
 
 
+def _earlier_walk(conn, *, provider="panoramax"):
+    """A walk of the same UTC date with no figure, cataloged before the batch:
+    the 02:00 night's, or one from before schema v24."""
+    from tests import test_failure_quarantine as night
+
+    db.register_street_walk(
+        conn,
+        city_id=night._register(conn, "Bend"),
+        run_date=night.TODAY,
+        csv_filename=f"{provider}.csv.gz",
+        provider=provider,
+        coverage_filename=f"{provider}_coverage.json.gz",
+    )
+
+
+@pytest.mark.parametrize("blocks", [[{"status": "no_urban_area"}], [None]])
+def test_a_batch_never_reports_a_walk_that_was_there_when_it_started(
+    conn, monkeypatch, caplog, blocks
+):
+    """A hand run shares the night's UTC date until 16:00 Pacific. Mutation:
+    counting the whole date, which alerts on a run that collected no such walk."""
+    _earlier_walk(conn)
+    rc, alerts, done = _night_with_walks(conn, monkeypatch, caplog, blocks)
+    mine = blocks.count(None)
+    assert ("; 1 walk(s) without a best-area figure" in done) is bool(mine)
+    assert len(alerts) == mine
+    assert rc == mine
+
+
+def test_a_failed_count_at_the_start_is_reported_not_counted(conn, monkeypatch, caplog):
+    """Without the starting set an old walk cannot be told from a new one.
+    Mutation: dropping the start's error, which counts the earlier walk."""
+    from streetscape_metadata_tracker import scheduler as sched
+
+    _earlier_walk(conn)
+    real, calls = sched.db.walks_without_best_area, []
+
+    def first_read_fails(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise RuntimeError("locked")
+        return real(*args)
+
+    monkeypatch.setattr(sched.db, "walks_without_best_area", first_read_fails)
+    _rc, _alerts, done = _night_with_walks(conn, monkeypatch, caplog, [{"status": "found"}])
+    assert len(calls) == 2
+    assert "; best-area count FAILED (RuntimeError: locked)" in done
+    assert "without a best-area figure" not in done
+
+
 def test_a_night_whose_walks_all_carry_one_says_nothing(conn, monkeypatch, caplog):
     rc, alerts, done = _night_with_walks(
         conn, monkeypatch, caplog, [{"status": "no_urban_area"}, {"status": "below_threshold"}]
@@ -741,6 +835,6 @@ def test_a_failing_best_area_count_never_costs_the_tail(conn, monkeypatch, caplo
     def boom(*args):
         raise RuntimeError("locked; busy")
 
-    monkeypatch.setattr(sched.db, "count_walks_without_best_area", boom)
+    monkeypatch.setattr(sched.db, "walks_without_best_area", boom)
     _rc, _alerts, done = _night_with_walks(conn, monkeypatch, caplog, [None])
     assert "; best-area count FAILED (RuntimeError: locked, busy)" in done

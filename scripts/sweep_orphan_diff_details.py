@@ -141,8 +141,10 @@ def open_catalog_readonly(db_path: str) -> sqlite3.Connection:
         if version != db.SCHEMA_VERSION:
             raise CatalogRefused(
                 f"{db_path} is schema version {version}, not this code's {db.SCHEMA_VERSION} "
-                "(not a catalog, or one this code would have to migrate; the sweep never "
-                "writes the catalog, so it refuses rather than migrating)"
+                "(not a catalog, or one this code would have to migrate; this script never "
+                "migrates a catalog. If this checkout was just deployed, run "
+                "`python -m streetscape_metadata_tracker.scheduler status` with the host's "
+                "--config first: connecting migrates it)"
             )
         if newest_catalog_date(conn) is None:
             raise CatalogRefused(f"{db_path} catalogs no runs or walks (wrong --db-path?)")
