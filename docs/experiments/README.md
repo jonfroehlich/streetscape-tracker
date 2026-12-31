@@ -160,6 +160,8 @@ Three things generalize.
 **(2) Distance to a centre is not membership.** A frozen grid can be 40 km across; 37 places on the thinned list the 10 km rule admitted were already inside one.
 **(3) Score the unit you will act on.** Connected-cell clusters merged a statewide sweep into one 10,687 km blob; scoring each place from its own point is what ranks towns.
 It also registered its first 25 candidates on production and enabled them the same day, and found that the uploader, not the town, is the unit that generalizes.
+Five tranches later (#441), 64 of 95 discovery towns meet the strict bar on their first walk, while re-walking 695 cities already tracked made none of them strict.
+It recommends against a scheduled `screen-provider mapillary` for now: the scan is the cheap step, so it stays an on-demand laptop run.
 
 ### `mapillary-europe-screen.md`
 

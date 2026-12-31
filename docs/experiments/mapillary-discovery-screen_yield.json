@@ -1,0 +1,997 @@
+{
+ "_about": {
+  "generated_by": "scripts/mapillary_discovery_tranche3_outcome.py --yield-record --earlier-snapshot experiments/mapillary-discovery-383/prod/prod_snapshot.csv --earlier-label makelab2-prod-f1885f5-2026-10-02 --prod-snapshot experiments/mapillary-discovery-503/prod_snapshot_2026-12-16.csv --snapshot-label makelab2-prod-87d7aed-2026-12-16 --place-features experiments/mapillary-discovery-383/tier_2026-11-05/work/place_features.parquet --out docs/experiments/mapillary-discovery-screen_yield.json",
+  "catalog_snapshot": "makelab2-prod-87d7aed-2026-12-16",
+  "earlier_catalog_snapshot": "makelab2-prod-f1885f5-2026-10-02",
+  "strict_bar": {
+   "coverage_pct_at_least": 50.0,
+   "age_yr_at_most": 2.0
+  }
+ },
+ "tranches": {
+  "tranche1": {
+   "first_walk_basis": "inferred from dates, not counted: absent from the 2026-10-02 snapshot, walked 2026-10-03, and the same walk in the 11-05, 11-25 and 12-16 snapshots",
+   "n": 25,
+   "walked": 25,
+   "strict_hits": 21,
+   "coverage_at_least_50pct": 21,
+   "missed_on_coverage": [
+    "apex--north-carolina--united-states",
+    "lexington--virginia--united-states",
+    "mont-vernon--new-hampshire--united-states",
+    "state-college--pennsylvania--united-states"
+   ],
+   "missed_on_age_only": [],
+   "towns": [
+    {
+     "city_id": "kaysville--utah--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 85.0,
+     "median_covered_age_years": 1.12,
+     "length_km": 473.2,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "lexington--virginia--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 18.1,
+     "median_covered_age_years": 0.49,
+     "length_km": 94.6,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "petersburg--virginia--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 61.0,
+     "median_covered_age_years": 0.94,
+     "length_km": 574.1,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "foothill-farms--california--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 92.0,
+     "median_covered_age_years": 0.56,
+     "length_km": 180.3,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "trophy-club--texas--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 58.1,
+     "median_covered_age_years": 0.11,
+     "length_km": 166.5,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "orangevale--california--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 91.3,
+     "median_covered_age_years": 0.64,
+     "length_km": 160.8,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "waipio-acres--hawaii--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 70.2,
+     "median_covered_age_years": 1.07,
+     "length_km": 55.0,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "francestown--new-hampshire--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 74.8,
+     "median_covered_age_years": 1.08,
+     "length_km": 161.9,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "new-boston--new-hampshire--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 52.2,
+     "median_covered_age_years": 1.08,
+     "length_km": 248.7,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "ewa-gentry--hawaii--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 77.2,
+     "median_covered_age_years": 1.08,
+     "length_km": 64.9,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "hopewell--virginia--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 76.3,
+     "median_covered_age_years": 0.83,
+     "length_km": 321.0,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "fond-du-lac--wisconsin--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 63.0,
+     "median_covered_age_years": 1.26,
+     "length_km": 569.4,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "los-altos--california--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 86.7,
+     "median_covered_age_years": 1.36,
+     "length_km": 570.4,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "sunnyslope--california--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 51.5,
+     "median_covered_age_years": 0.18,
+     "length_km": 59.5,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "cedar-falls--iowa--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 78.9,
+     "median_covered_age_years": 0.24,
+     "length_km": 544.5,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "bedford--massachusetts--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 84.1,
+     "median_covered_age_years": 0.98,
+     "length_km": 239.4,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "cottonwood-heights--utah--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 54.5,
+     "median_covered_age_years": 0.22,
+     "length_km": 489.0,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "heber-overgaard--arizona--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 75.3,
+     "median_covered_age_years": 0.49,
+     "length_km": 248.7,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "eureka--california--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 83.6,
+     "median_covered_age_years": 0.37,
+     "length_km": 382.9,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "mont-vernon--new-hampshire--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 27.2,
+     "median_covered_age_years": 1.08,
+     "length_km": 120.1,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "apex--north-carolina--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 19.2,
+     "median_covered_age_years": 1.01,
+     "length_km": 1103.2,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "foster-city--california--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 80.0,
+     "median_covered_age_years": 0.9,
+     "length_km": 239.3,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "morton--illinois--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 53.0,
+     "median_covered_age_years": 1.2,
+     "length_km": 325.9,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "lindon--utah--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 65.7,
+     "median_covered_age_years": 1.02,
+     "length_km": 195.1,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "state-college--pennsylvania--united-states",
+     "walked": true,
+     "run_date": "2026-10-03",
+     "coverage_pct_by_length": 43.2,
+     "median_covered_age_years": 2.34,
+     "length_km": 170.7,
+     "meets_coverage": false,
+     "meets_age": false,
+     "strict": false
+    }
+   ]
+  },
+  "tranche2": {
+   "first_walk_basis": "inferred from dates, not counted: absent from the 2026-10-02 snapshot, walked 2026-10-08 or 10-09, and the same walk in the 11-05, 11-25 and 12-16 snapshots",
+   "n": 14,
+   "walked": 14,
+   "strict_hits": 4,
+   "coverage_at_least_50pct": 7,
+   "missed_on_coverage": [
+    "atwater--california--united-states",
+    "buffalo--minnesota--united-states",
+    "fergus-falls--minnesota--united-states",
+    "keene--new-hampshire--united-states",
+    "phoenixville--pennsylvania--united-states",
+    "reno--nevada--united-states",
+    "toms-river--new-jersey--united-states"
+   ],
+   "missed_on_age_only": [
+    "galesburg--illinois--united-states",
+    "payson--utah--united-states",
+    "woodland--california--united-states"
+   ],
+   "towns": [
+    {
+     "city_id": "tracy--california--united-states",
+     "walked": true,
+     "run_date": "2026-10-08",
+     "coverage_pct_by_length": 63.6,
+     "median_covered_age_years": 0.24,
+     "length_km": 917.3,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "reno--nevada--united-states",
+     "walked": true,
+     "run_date": "2026-10-09",
+     "coverage_pct_by_length": 28.0,
+     "median_covered_age_years": 1.18,
+     "length_km": 3416.7,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "woodland--california--united-states",
+     "walked": true,
+     "run_date": "2026-10-08",
+     "coverage_pct_by_length": 75.2,
+     "median_covered_age_years": 2.03,
+     "length_km": 424.1,
+     "meets_coverage": true,
+     "meets_age": false,
+     "strict": false
+    },
+    {
+     "city_id": "perris--california--united-states",
+     "walked": true,
+     "run_date": "2026-10-08",
+     "coverage_pct_by_length": 58.4,
+     "median_covered_age_years": 1.57,
+     "length_km": 758.0,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "payson--utah--united-states",
+     "walked": true,
+     "run_date": "2026-10-08",
+     "coverage_pct_by_length": 54.0,
+     "median_covered_age_years": 4.18,
+     "length_km": 322.2,
+     "meets_coverage": true,
+     "meets_age": false,
+     "strict": false
+    },
+    {
+     "city_id": "galesburg--illinois--united-states",
+     "walked": true,
+     "run_date": "2026-10-08",
+     "coverage_pct_by_length": 61.9,
+     "median_covered_age_years": 2.39,
+     "length_km": 502.0,
+     "meets_coverage": true,
+     "meets_age": false,
+     "strict": false
+    },
+    {
+     "city_id": "phoenixville--pennsylvania--united-states",
+     "walked": true,
+     "run_date": "2026-10-08",
+     "coverage_pct_by_length": 22.5,
+     "median_covered_age_years": 1.63,
+     "length_km": 152.0,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "fergus-falls--minnesota--united-states",
+     "walked": true,
+     "run_date": "2026-10-08",
+     "coverage_pct_by_length": 8.8,
+     "median_covered_age_years": 0.5,
+     "length_km": 299.5,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "atwater--california--united-states",
+     "walked": true,
+     "run_date": "2026-10-08",
+     "coverage_pct_by_length": 34.2,
+     "median_covered_age_years": 0.06,
+     "length_km": 262.0,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "keene--new-hampshire--united-states",
+     "walked": true,
+     "run_date": "2026-10-08",
+     "coverage_pct_by_length": 34.3,
+     "median_covered_age_years": 1.22,
+     "length_km": 345.0,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "buffalo--minnesota--united-states",
+     "walked": true,
+     "run_date": "2026-10-08",
+     "coverage_pct_by_length": 29.4,
+     "median_covered_age_years": 0.41,
+     "length_km": 228.1,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "delavan-lake--wisconsin--united-states",
+     "walked": true,
+     "run_date": "2026-10-08",
+     "coverage_pct_by_length": 63.3,
+     "median_covered_age_years": 0.14,
+     "length_km": 67.1,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "como--wisconsin--united-states",
+     "walked": true,
+     "run_date": "2026-10-08",
+     "coverage_pct_by_length": 62.3,
+     "median_covered_age_years": 0.85,
+     "length_km": 98.8,
+     "meets_coverage": true,
+     "meets_age": true,
+     "strict": true
+    },
+    {
+     "city_id": "toms-river--new-jersey--united-states",
+     "walked": true,
+     "run_date": "2026-10-09",
+     "coverage_pct_by_length": 23.2,
+     "median_covered_age_years": 0.89,
+     "length_km": 1653.8,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    }
+   ]
+  },
+  "tranche4": {
+   "first_walk_basis": "inferred from dates, not counted: no walk in the 2026-11-25 snapshot, walked 2026-11-27 to 11-30; only the 12-16 snapshot holds the walk",
+   "n": 6,
+   "walked": 6,
+   "strict_hits": 0,
+   "coverage_at_least_50pct": 0,
+   "missed_on_coverage": [
+    "beaver-dam--wisconsin--united-states",
+    "duluth--minnesota--united-states",
+    "genoa-city--wisconsin--united-states",
+    "lake-geneva--wisconsin--united-states",
+    "walworth--wisconsin--united-states",
+    "williams-bay--wisconsin--united-states"
+   ],
+   "missed_on_age_only": [],
+   "towns": [
+    {
+     "city_id": "beaver-dam--wisconsin--united-states",
+     "walked": true,
+     "run_date": "2026-11-27",
+     "coverage_pct_by_length": 16.5,
+     "median_covered_age_years": 0.24,
+     "length_km": 256.5,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "lake-geneva--wisconsin--united-states",
+     "walked": true,
+     "run_date": "2026-11-27",
+     "coverage_pct_by_length": 29.4,
+     "median_covered_age_years": 0.98,
+     "length_km": 173.1,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "williams-bay--wisconsin--united-states",
+     "walked": true,
+     "run_date": "2026-11-27",
+     "coverage_pct_by_length": 44.4,
+     "median_covered_age_years": 0.99,
+     "length_km": 76.6,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "genoa-city--wisconsin--united-states",
+     "walked": true,
+     "run_date": "2026-11-27",
+     "coverage_pct_by_length": 31.0,
+     "median_covered_age_years": 0.99,
+     "length_km": 66.5,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "walworth--wisconsin--united-states",
+     "walked": true,
+     "run_date": "2026-11-27",
+     "coverage_pct_by_length": 32.2,
+     "median_covered_age_years": 0.99,
+     "length_km": 53.3,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    },
+    {
+     "city_id": "duluth--minnesota--united-states",
+     "walked": true,
+     "run_date": "2026-11-30",
+     "coverage_pct_by_length": 24.1,
+     "median_covered_age_years": 1.03,
+     "length_km": 1887.4,
+     "meets_coverage": false,
+     "meets_age": true,
+     "strict": false
+    }
+   ]
+  }
+ },
+ "catalog_outside_discovery": {
+  "walked_earlier": {
+   "n": 1223,
+   "coverage_at_least_50pct": 56,
+   "strict": 15
+  },
+  "walked_later": {
+   "n": 1240,
+   "coverage_at_least_50pct": 61,
+   "strict": 15
+  },
+  "first_walks": {
+   "n": 17,
+   "coverage_at_least_50pct": [
+    "antwerp--flanders--belgium",
+    "brussels--belgium",
+    "vilnius--lithuania",
+    "waterloo--iowa--united-states"
+   ],
+   "strict": [
+    "waterloo--iowa--united-states"
+   ]
+  },
+  "rewalked": {
+   "n": 695,
+   "became_strict": [],
+   "stopped_being_strict": [
+    "montpelier--vermont--united-states"
+   ],
+   "reached_50pct": [
+    "san-francisco--california--united-states"
+   ],
+   "fell_below_50pct": []
+  },
+  "not_rewalked": 528
+ },
+ "mapillary_360_cities_latest_walk": {
+  "n": 14,
+  "walked": 14,
+  "strict_hits": 0,
+  "coverage_at_least_50pct": 3,
+  "missed_on_coverage": [
+   "barcelona--catalonia--spain",
+   "copenhagen--capital-region--denmark",
+   "dar-es-salaam--tanzania",
+   "johns-creek--georgia--united-states",
+   "malmo--skane--sweden",
+   "melbourne--victoria--australia",
+   "milan--lombardy--italy",
+   "munich--bavaria--germany",
+   "ottawa--ontario--canada",
+   "prague--czechia",
+   "sandusky--ohio--united-states"
+  ],
+  "missed_on_age_only": [
+   "brussels--belgium",
+   "clovis--new-mexico--united-states",
+   "vilnius--lithuania"
+  ],
+  "towns": [
+   {
+    "city_id": "ottawa--ontario--canada",
+    "walked": true,
+    "run_date": "2026-09-25",
+    "coverage_pct_by_length": 14.1,
+    "median_covered_age_years": 7.33,
+    "length_km": 2361.4,
+    "meets_coverage": false,
+    "meets_age": false,
+    "strict": false
+   },
+   {
+    "city_id": "melbourne--victoria--australia",
+    "walked": true,
+    "run_date": "2026-10-07",
+    "coverage_pct_by_length": 0.9,
+    "median_covered_age_years": 0.58,
+    "length_km": 13522.4,
+    "meets_coverage": false,
+    "meets_age": true,
+    "strict": false
+   },
+   {
+    "city_id": "vilnius--lithuania",
+    "walked": true,
+    "run_date": "2026-10-08",
+    "coverage_pct_by_length": 62.4,
+    "median_covered_age_years": 2.27,
+    "length_km": 3329.9,
+    "meets_coverage": true,
+    "meets_age": false,
+    "strict": false
+   },
+   {
+    "city_id": "prague--czechia",
+    "walked": true,
+    "run_date": "2026-10-07",
+    "coverage_pct_by_length": 9.5,
+    "median_covered_age_years": 6.34,
+    "length_km": 5259.3,
+    "meets_coverage": false,
+    "meets_age": false,
+    "strict": false
+   },
+   {
+    "city_id": "copenhagen--capital-region--denmark",
+    "walked": true,
+    "run_date": "2026-10-06",
+    "coverage_pct_by_length": 18.1,
+    "median_covered_age_years": 7.32,
+    "length_km": 1746.0,
+    "meets_coverage": false,
+    "meets_age": false,
+    "strict": false
+   },
+   {
+    "city_id": "munich--bavaria--germany",
+    "walked": true,
+    "run_date": "2026-10-06",
+    "coverage_pct_by_length": 24.7,
+    "median_covered_age_years": 1.23,
+    "length_km": 3910.5,
+    "meets_coverage": false,
+    "meets_age": true,
+    "strict": false
+   },
+   {
+    "city_id": "milan--lombardy--italy",
+    "walked": true,
+    "run_date": "2026-10-06",
+    "coverage_pct_by_length": 34.9,
+    "median_covered_age_years": 1.48,
+    "length_km": 3051.7,
+    "meets_coverage": false,
+    "meets_age": true,
+    "strict": false
+   },
+   {
+    "city_id": "barcelona--catalonia--spain",
+    "walked": true,
+    "run_date": "2026-10-06",
+    "coverage_pct_by_length": 9.1,
+    "median_covered_age_years": 5.69,
+    "length_km": 2616.6,
+    "meets_coverage": false,
+    "meets_age": false,
+    "strict": false
+   },
+   {
+    "city_id": "brussels--belgium",
+    "walked": true,
+    "run_date": "2026-10-06",
+    "coverage_pct_by_length": 85.2,
+    "median_covered_age_years": 2.87,
+    "length_km": 2909.5,
+    "meets_coverage": true,
+    "meets_age": false,
+    "strict": false
+   },
+   {
+    "city_id": "malmo--skane--sweden",
+    "walked": true,
+    "run_date": "2026-09-10",
+    "coverage_pct_by_length": 18.7,
+    "median_covered_age_years": 6.54,
+    "length_km": 1141.8,
+    "meets_coverage": false,
+    "meets_age": false,
+    "strict": false
+   },
+   {
+    "city_id": "dar-es-salaam--tanzania",
+    "walked": true,
+    "run_date": "2026-10-07",
+    "coverage_pct_by_length": 10.7,
+    "median_covered_age_years": 1.84,
+    "length_km": 11555.1,
+    "meets_coverage": false,
+    "meets_age": true,
+    "strict": false
+   },
+   {
+    "city_id": "clovis--new-mexico--united-states",
+    "walked": true,
+    "run_date": "2026-09-10",
+    "coverage_pct_by_length": 69.3,
+    "median_covered_age_years": 6.69,
+    "length_km": 648.4,
+    "meets_coverage": true,
+    "meets_age": false,
+    "strict": false
+   },
+   {
+    "city_id": "johns-creek--georgia--united-states",
+    "walked": true,
+    "run_date": "2026-09-10",
+    "coverage_pct_by_length": 35.8,
+    "median_covered_age_years": 8.73,
+    "length_km": 1286.7,
+    "meets_coverage": false,
+    "meets_age": false,
+    "strict": false
+   },
+   {
+    "city_id": "sandusky--ohio--united-states",
+    "walked": true,
+    "run_date": "2026-12-03",
+    "coverage_pct_by_length": 5.9,
+    "median_covered_age_years": 0.56,
+    "length_km": 294.7,
+    "meets_coverage": false,
+    "meets_age": true,
+    "strict": false
+   }
+  ]
+ },
+ "point_scores": {
+  "v4_at_least": 0.7,
+  "tranches_1_and_2": {
+   "n": 34,
+   "coverage_at_least_50pct": 27,
+   "strict_hits": 24
+  },
+  "tranche2": {
+   "n": 11,
+   "coverage_at_least_50pct": 6,
+   "strict_hits": 3
+  },
+  "round3_us_places_not_listed_2026_11_05": {
+   "n": 32,
+   "already_at_least": 13,
+   "already_at_least_and_over_60000_people": 8,
+   "newly_at_least": 19
+  },
+  "towns": [
+   {
+    "tranche": "tranche1",
+    "city_id": "kaysville--utah--united-states",
+    "v4": 1.0743
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "lexington--virginia--united-states",
+    "v4": 0.4775
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "petersburg--virginia--united-states",
+    "v4": 1.0743
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "foothill-farms--california--united-states",
+    "v4": 1.1141
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "trophy-club--texas--united-states",
+    "v4": 0.9947
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "orangevale--california--united-states",
+    "v4": 1.0146
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "waipio-acres--hawaii--united-states",
+    "v4": 0.7759
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "francestown--new-hampshire--united-states",
+    "v4": 0.9549
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "new-boston--new-hampshire--united-states",
+    "v4": 0.8754
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "ewa-gentry--hawaii--united-states",
+    "v4": 1.0146
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "hopewell--virginia--united-states",
+    "v4": 0.9151
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "fond-du-lac--wisconsin--united-states",
+    "v4": 1.134
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "los-altos--california--united-states",
+    "v4": 1.1738
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "sunnyslope--california--united-states",
+    "v4": 0.7759
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "cedar-falls--iowa--united-states",
+    "v4": 0.9748
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "bedford--massachusetts--united-states",
+    "v4": 1.0146
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "cottonwood-heights--utah--united-states",
+    "v4": 1.0544
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "heber-overgaard--arizona--united-states",
+    "v4": 0.9748
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "eureka--california--united-states",
+    "v4": 0.9549
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "mont-vernon--new-hampshire--united-states",
+    "v4": 0.5769
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "apex--north-carolina--united-states",
+    "v4": 0.9549
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "foster-city--california--united-states",
+    "v4": 0.9151
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "morton--illinois--united-states",
+    "v4": 0.9748
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "lindon--utah--united-states",
+    "v4": 1.0146
+   },
+   {
+    "tranche": "tranche1",
+    "city_id": "state-college--pennsylvania--united-states",
+    "v4": 0.8206
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "tracy--california--united-states",
+    "v4": 1.0345
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "reno--nevada--united-states",
+    "v4": 1.0743
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "woodland--california--united-states",
+    "v4": 1.129
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "perris--california--united-states",
+    "v4": 1.0345
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "payson--utah--united-states",
+    "v4": 1.0743
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "galesburg--illinois--united-states",
+    "v4": 1.0345
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "phoenixville--pennsylvania--united-states",
+    "v4": 0.5968
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "fergus-falls--minnesota--united-states",
+    "v4": 0.9151
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "atwater--california--united-states",
+    "v4": 0.8157
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "keene--new-hampshire--united-states",
+    "v4": 1.0146
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "buffalo--minnesota--united-states",
+    "v4": 0.7162
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "delavan-lake--wisconsin--united-states",
+    "v4": 0.6963
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "como--wisconsin--united-states",
+    "v4": 0.7958
+   },
+   {
+    "tranche": "tranche2",
+    "city_id": "toms-river--new-jersey--united-states",
+    "v4": 0.4576
+   }
+  ]
+ }
+}

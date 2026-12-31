@@ -2373,6 +2373,14 @@ The arm split is read from the metrics' `rows` and refuses a manifest those rows
 `main --tranche europe1`, re-run over walks rebuilt from the committed outcome's own towns with its own recorded argv, must reproduce that outcome exactly, so the large arm's `outside_arm` keeps no verdict or floor through `main`, not only in the committed file.
 The default `--tranche` stays `tranche3`, because the committed tranche-3 outcome's `generated_by` names none: re-run without the flag over that outcome's own walks, `main` must reproduce 20 of 25, `held`, and write no `outside_arm`.
 
+`tests/test_mapillary_discovery_yield.py` holds the yield record and table (`--yield-record`, #441).
+A tranche with no prediction gets no verdict and no floor, and its unwalked town is not a miss;
+the catalog comparison leaves out discovery towns and calls a city re-walked when its `run_date` moved, even if the result did not;
+V4 at a GeoNames point is the best of the three discs, and a place missing from the features file is refused;
+the committed record agrees with the re-score's earlier pooled count of tranches 1 and 2 (39, 28, 25);
+the writeup's table is parsed and compared cell for cell with the three committed records, and its quoted counts with the yield record;
+and every root `mapillary_discovery_cities*.csv` is a `TRANCHES` row or in `UNWALKED_MANIFESTS`, since a manifest in neither would have its towns counted as catalog cities.
+
 ## The Mapillary candidate probe (#406)
 
 **Added after the 2026-08-22 split.**
