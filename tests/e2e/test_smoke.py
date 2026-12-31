@@ -3756,13 +3756,19 @@ def test_a_drag_onto_another_world_copy_keeps_every_overlay(page: Page, base_url
         return {p: page.evaluate("() => {" + _pane_ink_js(p) + "}") for p in panes}
 
     lng, before, popup_x = _center_lng(page), ink(), popup.bounding_box()["x"]
-    assert all(before.values()), before
+    # Not the streets: their segments are far under a pixel long at this zoom, and
+    # Linux Chromium draws none of them. They are checked zoomed back in, below.
+    assert before["overlay"] and before["diffOverlay"], before
 
     _drag_map_east(page, _WORLD_PX_Z3)
     assert _center_lng(page) == pytest.approx(lng, abs=0.5)
     assert ink() == before
     expect(popup).to_be_visible()
     assert popup.bounding_box()["x"] == pytest.approx(popup_x, abs=2)
+
+    page.evaluate("void map.setZoom(15, {animate: false})")
+    for pane in panes:
+        _expect_pane_ink(page, pane, drawn=True)
     assert errors == []
 
 
