@@ -184,6 +184,9 @@ let captureHistoryChart = null;
 
 // Reset selection when clicking the map background.
 map.on("click", (e) => {
+  // A coast that ended on another copy under a press that never moved: no drag
+  // began, so no moveend follows.
+  if (returnToCityCopy()) return;
   if (e.originalEvent.target !== map._container) return;
   selectedDate = null;
   activeYears.clear();
@@ -204,7 +207,8 @@ map.on("click", (e) => {
  *
  * Never while a drag has hold of the map: grabbing a coasting map ends the
  * coast after Leaflet has recorded where the drag started, and moving the view
- * there makes it jump. The drag's own moveend brings it back.
+ * there makes it jump. The drag's own moveend brings it back, or the click does
+ * if the press never moved.
  *
  * @returns {boolean} Whether the view was on another copy, where there is
  *   nothing to plan: the move back, or the drag's end, fires moveend again.
@@ -212,8 +216,10 @@ map.on("click", (e) => {
 function returnToCityCopy() {
   if (cityLng == null) return false;
   const { lat, lng } = map.getCenter();
+  // Half a world and a degree: at exactly half, pixel rounding could send the
+  // view back and forth forever, since setView fires moveend within the call.
+  if (Math.abs(lng - cityLng) < 181) return false;
   const worlds = Math.round((lng - cityLng) / 360);
-  if (worlds === 0) return false;
   if (L.Draggable._dragging) {
     popupAutoPanning = false; // the auto-pan, if this was one, was cut short
   } else {

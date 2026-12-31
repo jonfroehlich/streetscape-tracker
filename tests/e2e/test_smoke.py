@@ -3746,7 +3746,21 @@ def _drag_map_east(page: Page, px: int):
 
 
 def _center_lng(page: Page) -> float:
-    return page.evaluate("map.getCenter().lng")
+    """The centre once drawn: Leaflet applies a mouse move on the next frame."""
+    return page.evaluate("""() => new Promise((done) => requestAnimationFrame(() =>
+      requestAnimationFrame(() => done(map.getCenter().lng))))""")
+
+
+def _log_plans(page: Page):
+    """Log each plan of the dots as whether it was made on the city's own copy."""
+    page.evaluate("""() => {
+      const plan = planMapView;
+      window.__planned = [];
+      window.planMapView = (s) => {
+        window.__planned.push(Math.abs(map.getCenter().lng - cityLng) <= 180);
+        return plan(s);
+      };
+    }""")
 
 
 def _open_alpha_at_z3(page: Page, base_url):
@@ -3754,6 +3768,7 @@ def _open_alpha_at_z3(page: Page, base_url):
     page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
     expect(page.locator("table.legend-stats")).to_be_visible()
     page.wait_for_function("mapReady")
+    _expect_pane_ink(page, "streetCoverage", drawn=True)  # fetched after the dots
     page.evaluate("void map.setZoom(3, {animate: false})")
 
 
@@ -3806,10 +3821,7 @@ def test_arrow_keys_onto_another_world_copy_keep_the_dots(page: Page, base_url):
     """
     errors = _capture_errors(page)
     _open_alpha_at_z3(page, base_url)
-    page.evaluate("""() => {
-      window.__pans = 0;
-      map.on('moveend', () => { window.__pans += map.getCenter().lng <= cityLng + 180; });
-    }""")
+    page.evaluate("window.__pans = 0; void map.on('moveend', () => { window.__pans += 1; })")
     page.locator("#map").focus()
 
     # 80 px a press, so 26 presses are 2,080 px: just over one world. Leaflet
@@ -3849,8 +3861,8 @@ def test_a_wheel_zoom_on_the_city_lands_on_its_dots(page: Page, base_url, zoom, 
       const p = map.latLngToContainerPoint([...onMap][0].getLatLng());
       return [p.x, p.y];
     }""")
-    if zoom == 1:
-        x += 512
+    # The copy that is on screen, so a wrapped view fails below and not by timeout.
+    x = x + 512 if zoom == 1 else x % _WORLD_PX_Z3
     page.mouse.move(x, y)
     # To a zoom, not a number of ticks: Leaflet zooms further per tick on Linux
     # than on macOS, and the pointer's sub-pixel aim is lost if it goes too deep.
@@ -3885,7 +3897,7 @@ def test_grabbing_a_map_coasting_onto_another_copy_does_not_jump(page: Page, bas
     page.mouse.move(x - 10, y)  # past the click tolerance: the drag starts
     lng = _center_lng(page)
     # The coast runs at 20 px (3.5 degrees) a second until the grab.
-    assert coasting < lng < coasting + 20, "the view jumped as the drag began"
+    assert coasting - 0.5 < lng < coasting + 20, "the view jumped as the drag began"
     page.mouse.move(x - 110, y, steps=5)
     assert _center_lng(page) == pytest.approx(lng + 100 * 360 / _WORLD_PX_Z3, abs=0.5)
 
@@ -3910,14 +3922,7 @@ def test_the_dense_city_is_planned_once_on_its_own_copy(page: Page, base_url, de
     page.evaluate("void map.setZoom(3, {animate: false})")
     page.evaluate("void [...onMap][0].openPopup()")
     page.wait_for_timeout(600)
-    page.evaluate("""() => {
-      const plan = planMapView;
-      window.__planned = [];
-      window.planMapView = (s) => {
-        window.__planned.push(Math.abs(map.getCenter().lng - cityLng) <= 180);
-        return plan(s);
-      };
-    }""")
+    _log_plans(page)
 
     page.evaluate(f"void map.panBy([{_WORLD_PX_Z3}, 0], {{animate: false}})")
     assert page.evaluate("window.__planned") == [True]
@@ -3934,4 +3939,72 @@ def test_the_dense_city_is_planned_once_on_its_own_copy(page: Page, base_url, de
     # The freeze was for that one move.
     page.evaluate("void map.panBy([10, 0], {animate: false})")
     assert _dense_state(page)["tier"] == "complete"
+    assert errors == []
+
+
+def test_a_press_held_while_a_coast_ends_plans_nothing_on_the_empty_copy(
+    page: Page, base_url, dense_cities
+):
+    """A coast that ends on another copy under a still press comes back at release.
+
+    No drag began, so no moveend follows the release and the click has to bring
+    the view back. Left on the empty copy, the dense city reads "Showing all
+    0 panoramas" and announces that every one is drawn (review 2 of PR #514).
+    """
+    errors = _capture_errors(page)
+    _open_census_city(page, base_url, dense_cities)
+    page.evaluate("void map.setZoom(3, {animate: false})")
+    _log_plans(page)
+    x, y = _bare_map_point(page)
+    page.mouse.move(x, y)
+
+    def press_through_a_coast(px):
+        page.evaluate(f"void map.panBy([{px}, 0], {{animate: true, duration: 1.5}})")
+        page.mouse.down()
+        page.wait_for_function("!map._panAnim._inProgress")
+        assert _center_lng(page) > page.evaluate("cityLng") + 190  # held: not moved back
+        assert page.evaluate("window.__planned") == []
+        page.mouse.up()
+        assert abs(_center_lng(page) - page.evaluate("cityLng")) <= 180
+        assert page.evaluate("window.__planned.splice(0)") == [True]
+        return _dense_state(page)
+
+    s = press_through_a_coast(1700)
+    assert (s["tier"], s["onMap"], s["inViewTotal"]) == ("sampled", 40_000, 45_000), s
+    assert s["status"] == ""
+
+    # A popup's auto-pan that ended under the press does not leave its freeze
+    # behind: this view comes back 948 px west of the city, where only a frozen
+    # plan stays sampled.
+    page.evaluate("void map.setView([map.getCenter().lat, cityLng], 3, {animate: false})")
+    page.evaluate("window.__planned = []; void map.fire('autopanstart')")
+    s = press_through_a_coast(1100)
+    assert (s["tier"], s["paddedTotal"]) == ("complete", 0), s
+    assert errors == []
+
+
+@pytest.mark.parametrize("zoom", [0, 1])
+def test_a_view_exactly_half_a_world_away_comes_to_rest(page: Page, base_url, zoom):
+    """The move back fires moveend, which must not send the view back again.
+
+    With the city's longitude on the pixel grid, half a world is as far one way
+    as the other, and at these zooms the return bounced between the two until the
+    stack overflowed (review 2 of PR #514).
+    """
+    errors = _capture_errors(page)
+    _open_alpha_at_z3(page, base_url)
+    away = page.evaluate(
+        """(zoom) => {
+          map.setZoom(zoom, {animate: false});
+          map.panBy([10, 0], {animate: false});
+          cityLng = map.getCenter().lng;
+          return [1, -1].map((way) => {
+            map.setView([0, cityLng], zoom, {animate: false});
+            map.panBy([way * 128 * 2 ** zoom, 0], {animate: false});
+            return Math.abs(map.getCenter().lng - cityLng);
+          });
+        }""",
+        zoom,
+    )
+    assert away == pytest.approx([180, 180], abs=1.5)  # a pixel at zoom 0 is 1.4 degrees
     assert errors == []

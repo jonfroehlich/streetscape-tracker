@@ -311,16 +311,18 @@ Rules that must survive without a read:
 
 **A view on another copy of the world comes back to the city's (issue #478).**
 Leaflet repeats the basemap across world copies but draws an overlay on one copy only, so a view one world over showed an empty map, and the dot tier truthfully counted 0 panoramas in it.
-`returnToCityCopy` (`city.js`) runs first in the `moveend` handler: a view that ended more than half a world from the fitted one moves by whole worlds to the same place on the city's copy, whichever way it got there (a drag, the arrow keys, a wheel-zoom, a fling).
-Three rules in it:
+`returnToCityCopy` (`city.js`) runs first in the `moveend` handler: a view that ended more than half a world (and a degree) from the fitted one moves by whole worlds to the same place on the city's copy, whichever way it got there (a drag, the arrow keys, a wheel-zoom, a fling).
+Four rules in it:
 
 - **Before anything is planned**, and before the popup's freeze flag is consumed: the move back fires `moveend` again, and that is the one plan the reader gets.
   Planned first, a dense city would earn "complete" from a count of 0 on the empty copy and announce it.
 - **Measured from the city, not from longitude 0.**
   Leaflet's own `worldCopyJump` keeps the centre within ±180°, so it wraps a view that still shows the city onto a copy with no overlays, and leaves its drag wrap stale after the arrow keys; it was tried and dropped ([`docs/experiments/city-map-world-copy-jump.md`](experiments/city-map-world-copy-jump.md)).
+- **Not at exactly half a world.**
+  `setView` fires `moveend` within the call, and with the city's longitude on the pixel grid a view 180° away was as far one way as the other, so at zooms 0 and 1 it bounced until the stack overflowed; the extra degree is what stops that.
 - **Never while a drag has hold of the map** (`L.Draggable._dragging`, private to Leaflet, and read as "no drag" if it ever goes away).
   Grabbing a coasting map ends the coast after Leaflet has recorded where the drag started, so moving the view there makes it jump; the drag's own `moveend` brings it back.
-  What this leaves: a press that ends without moving, during which a coast or a zoom onto another copy finished, leaves the view there until the next move.
+  A press that never moves ends in no `moveend` of its own, so the map's `click` handler asks for the return too, before it re-plans: a coast that ended on another copy during the press would otherwise leave a dense city "complete" there from a count of 0.
 
 While a drag is still held the other copy shows no overlays; they appear when it ends.
 Each return reprojects every drawn dot, as a zoom does: about 0.2 s at the 40,000-dot cap on a real 501,479-pano run, once per crossing.

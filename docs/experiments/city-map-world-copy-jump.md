@@ -68,6 +68,13 @@ It is paid once per crossing.
 - The script is a one-off protocol. The e2e tests (`docs/testing.md`) guard the behaviour.
 
 An earlier version of this record compared only the option on and off, and read each fling after 1.5 s, while the map was still coasting; its "about half of flings escape" was a figure for a moving map, and it counted the 19 cities above as affected.
+It also counted a view as on another copy when its centre was outside ±180°, where this one counts more than half a world from the city: by the older definition the option still leaves 16 of the 35 flings at rest on another copy, so the move to 32 is the definition as well as the reading at rest.
+
+In the JSON, the option's `dense_real_run` `one_world` timings are of a landing on an empty copy, as main's are: Leaflet does not wrap a non-animated `panBy`.
+Only the shipped version's are quoted above.
+
+Two later changes to `returnToCityCopy` are not in the JSON, whose `www_tree` is the version before them: the click handler calls it too, and it leaves a view within a degree of exactly half a world alone.
+No route measured here holds a press still while a coast ends, or rests on that line.
 
 ## Decision
 

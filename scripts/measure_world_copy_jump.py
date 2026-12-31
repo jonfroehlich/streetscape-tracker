@@ -47,6 +47,7 @@ from experiment_stats import describe  # noqa: E402
 from measure_city_map_render import VIEWPORT, _git, _portable, _serve  # noqa: E402
 
 RETURN_LINE = "  if (returnToCityCopy()) return;\n"
+RETURN_CALLS = 2  # the moveend and the click handler; the "main" variant has neither
 MAP_OPTIONS = "preferCanvas: true }"
 FIXTURE_DIR = os.path.join(_PROJECT_ROOT, "tests", "e2e", "fixture")
 ALPHA_RUN = "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-04-15.csv.gz"
@@ -371,9 +372,9 @@ def main():
     www = os.path.join(_PROJECT_ROOT, "www")
     with open(os.path.join(www, "js", "city.js"), encoding="utf-8") as f:
         city_js = f.read()
-    for text in (RETURN_LINE, MAP_OPTIONS):
-        if city_js.count(text) != 1:
-            sys.exit(f"www/js/city.js does not hold {text.strip()!r} exactly once")
+    for text, times in ((RETURN_LINE, RETURN_CALLS), (MAP_OPTIONS, 1)):
+        if city_js.count(text) != times:
+            sys.exit(f"www/js/city.js does not hold {text.strip()!r} {times} time(s)")
     main_js = city_js.replace(RETURN_LINE, "")
     variants = {
         "main": main_js,
