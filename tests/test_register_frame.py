@@ -9,6 +9,9 @@ re-runs. The geocoding seam is monkeypatched — no network.
 """
 
 import csv
+import os
+import shutil
+import sqlite3
 
 import pytest
 
@@ -558,8 +561,9 @@ def test_same_identity_other_query_is_one_city_in_both_modes(
         assert "same city/admin/country" in _row_line(out, 2)
         assert _counts(out) == "1 reused-existing=0 newly-registered=1 failed=0"
         assert f"{_MERGED_BY_NAME} 1 row(s)" in out
-    assert "by manifest points" in _row_line(dry, 2)
-    assert "by manifest points" not in _row_line(executed, 2)
+    # Both points are the manifest's here, so both modes measure 1 degree.
+    assert "; 111 km away by manifest points;" in _row_line(dry, 2)
+    assert "; 111 km away;" in _row_line(executed, 2)
     # No alias for row 2's query: at 111 km it may be another place, and an
     # alias would outlive the manifest fix.
     assert _catalog_state(catalog) == (["testville--testland"], {})
@@ -666,6 +670,29 @@ def test_no_merge_notice_without_a_merge(tmp_path, catalog, fake_geocode, capsys
     assert _row_line(out, 1).endswith("-> already registered as testville--testland")
 
 
+def test_a_query_that_is_an_earlier_rows_city_id_names_that_row(
+    tmp_path, catalog, fake_geocode, capsys
+):
+    """Row 1 registers under a query of its own; row 2's query is not that
+    query but the city_id row 1 took."""
+    rows = [
+        frame_row(query_string="Testville City, Testland"),
+        frame_row(city="Otherville", lat="11.0"),
+    ]
+    for out in _both_modes(tmp_path, catalog, capsys, fake_geocode, rows):
+        assert "via row [1] Testville City, Testland; 111 km away" in _row_line(out, 2)
+        assert f"{_MERGED_BY_NAME} 1 row(s)" in out
+
+
+def test_reusing_a_city_under_its_own_identity_writes_no_self_alias(
+    tmp_path, catalog, fake_geocode, capsys
+):
+    existing_id = _register_existing(catalog, city_name="Testville", center=(10.0, 20.05))
+    rows = [frame_row(query_string="Testville City, Testland")]
+    _both_modes(tmp_path, catalog, capsys, fake_geocode, rows)
+    assert _catalog_state(catalog)[1] == {"testville-city--testland": existing_id}
+
+
 def test_same_query_nearby_counts_as_already_registered_in_both_modes(
     tmp_path, catalog, fake_geocode, capsys
 ):
@@ -747,6 +774,172 @@ def test_in_batch_reuse_of_the_same_identity_does_not_hinge_on_drift(
     assert "unless" not in _row_line(dry, 2)
     assert "already registered as testville--testland" in _row_line(executed, 2)
     assert _catalog_state(catalog)[0] == ["testville--testland"]
+
+
+def test_an_in_batch_reuse_of_a_registered_identity_never_warns_later_rows(
+    tmp_path, catalog, fake_geocode, capsys
+):
+    """Row 2 is row 1's city by name as well as by distance, so it cannot
+    become a city and capture row 3, 11 km from it. (An in-batch reuse of a NEW
+    identity still can: test_a_row_the_dry_run_would_alias_still_warns_later_rows.)"""
+    rows = [
+        _TESTVILLE,
+        frame_row(query_string="Testville City, Testland", lon="20.05"),
+        frame_row(**{**_ROW_C, "lon": "20.15"}),  # 16.4 km from row 1, reach 16
+    ]
+    flags = ("--overlap-km", "6", "--max-center-km", "10")
+    dry, executed = _both_modes(tmp_path, catalog, capsys, fake_geocode, rows, *flags)
+    assert "REUSE IN-BATCH [1] Testville, Testland" in _row_line(dry, 2)
+    assert "WARNING" not in dry and "0 warning(s)" in dry
+    for out in (dry, executed):
+        assert _counts(out) == "0 reused-existing=1 newly-registered=2 failed=0"
+
+
+# --- the dry run only READS the catalog file (PR #515 review 1) ---------------
+
+
+@pytest.fixture
+def catalog_dir(tmp_path):
+    """A directory holding nothing but the catalog, so a stray file shows."""
+    d = tmp_path / "catalog"
+    d.mkdir()
+    return d
+
+
+def _files(directory):
+    """{name: bytes} of every file in ``directory``."""
+    return {p.name: p.read_bytes() for p in directory.iterdir()}
+
+
+@pytest.mark.parametrize("state", ["closed", "open elsewhere", "crashed", "crashed, no -shm"])
+def test_dry_run_leaves_every_catalog_byte_alone(
+    tmp_path, catalog_dir, fake_geocode, capsys, state
+):
+    """
+    The database, -wal and -shm, whichever exist. A mode=ro connection fails
+    all four (it writes -shm, or creates the pair); immutable=1 ignores the WAL
+    that alone holds the city in the last three, so it prints NEW.
+    """
+    path = str(catalog_dir / "catalog.db")
+    db.connect(path).close()
+    assert sorted(_files(catalog_dir)) == ["catalog.db"]
+    if state == "closed":
+        _register_existing(path)
+        holder = None
+    else:
+        source = path if state == "open elsewhere" else str(tmp_path / "live.db")
+        holder = db.connect(source)
+        db.set_city_enabled(holder, _register_existing(source), False)
+        if source != path:
+            for suffix in ("", "-wal") if "no -shm" in state else ("", "-wal", "-shm"):
+                shutil.copyfile(source + suffix, path + suffix)
+        # The city is in the WAL and not yet in the database file.
+        assert b"oldtown--testland" not in (catalog_dir / "catalog.db").read_bytes()
+    try:
+        before = _files(catalog_dir)
+        out = _run_mode(tmp_path, path, capsys, [_TESTVILLE])
+        assert _files(catalog_dir) == before
+    finally:
+        if holder is not None:
+            holder.close()
+    assert "REUSE existing oldtown--testland" in _row_line(out, 1)
+
+
+def test_dry_run_previews_an_older_schema_without_migrating_it(
+    tmp_path, catalog_dir, fake_geocode, capsys, caplog
+):
+    path = str(catalog_dir / "catalog.db")
+    existing_id = _register_existing(path)
+    conn = sqlite3.connect(path)
+    conn.execute("ALTER TABLE schedule_state DROP COLUMN crawl_hold")
+    conn.execute("ALTER TABLE schedule_state DROP COLUMN stalled_pauses")
+    conn.execute("PRAGMA user_version = 22")
+    conn.commit()
+    conn.close()
+    before = _files(catalog_dir)
+
+    with caplog.at_level("INFO"):
+        out = _run_mode(tmp_path, path, capsys, [_TESTVILLE])
+
+    assert f"REUSE existing {existing_id}" in _row_line(out, 1)
+    assert "Catalog is at schema v22; migrating the dry run's in-memory copy only" in caplog.text
+    assert _files(catalog_dir) == before  # user_version lives in these bytes
+    conn = rf.preview_copy(path)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    conn.close()
+
+
+def test_dry_run_refuses_a_newer_schema_like_execute(tmp_path, catalog_dir, fake_geocode):
+    path = str(catalog_dir / "catalog.db")
+    conn = db.connect(path)
+    conn.execute(f"PRAGMA user_version = {db.SCHEMA_VERSION + 1}")
+    conn.close()
+    manifest = tmp_path / "frame.csv"
+    write_manifest(manifest, [_TESTVILLE])
+    for flags in ([], ["--execute"]):
+        with pytest.raises(RuntimeError, match="newer than this code"):
+            rf.main(["--manifest", str(manifest), "--db-path", path, *flags])
+
+
+def test_dry_run_on_a_missing_catalog_previews_an_empty_one(tmp_path, fake_geocode, capsys, caplog):
+    """--execute would create it, so every row is NEW; the warning is what tells
+    a mistyped --db-path from a fresh catalog."""
+    path = tmp_path / "absent" / "catalog.db"
+    out = _run_mode(tmp_path, str(path), capsys, [_TESTVILLE])
+    assert f"No catalog at {path}; previewing against an empty one" in caplog.text
+    assert "-> NEW" in _row_line(out, 1)
+    assert not path.parent.exists()
+
+
+def test_dry_run_reads_a_legacy_named_catalog_in_place(
+    tmp_path, catalog_dir, fake_geocode, capsys, caplog
+):
+    """db.connect adopts gsv_tracker.db by renaming it; the dry run reads it."""
+    existing_id = _register_existing(str(catalog_dir / "gsv_tracker.db"))
+    before = _files(catalog_dir)
+    out = _run_mode(tmp_path, str(catalog_dir / "streetscape_tracker.db"), capsys, [_TESTVILLE])
+    assert f"REUSE existing {existing_id}" in _row_line(out, 1)
+    assert "No catalog at" not in caplog.text
+    assert _files(catalog_dir) == before
+
+
+@pytest.mark.parametrize("quiet_after", [1, None])
+def test_preview_copy_never_mixes_two_generations_of_the_catalog(
+    catalog_dir, monkeypatch, quiet_after
+):
+    """
+    A writer commits, checkpoints and starts the WAL over between the copy of
+    the database and the copy of its WAL. That pair opens cleanly and has lost
+    the first commit, so it must be thrown away and copied again, and refused
+    if the catalog never holds still.
+    """
+    path = str(catalog_dir / "catalog.db")
+    writer = db.connect(path)
+    real_copy, copies = shutil.copyfile, []
+
+    def copy_then_write(src, dst):
+        real_copy(src, dst)
+        if src == os.path.realpath(path) and len(copies) != quiet_after:
+            copies.append(src)
+            n = len(copies)
+            _register_existing(path, city_name=f"Early{n}")
+            writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            db.add_alias(writer, f"late{n}", f"early{n}--testland")
+
+    monkeypatch.setattr(rf.shutil, "copyfile", copy_then_write)
+    monkeypatch.setattr(rf.time, "sleep", lambda s: None)
+    try:
+        if quiet_after is None:
+            with pytest.raises(RuntimeError, match="changed during each of"):
+                rf.preview_copy(path)
+            assert len(copies) == rf.SNAPSHOT_TRIES
+        else:
+            conn = rf.preview_copy(path)
+            assert [c.city_id for c in db.get_all_cities(conn)] == ["early1--testland"]
+            assert db.resolve_city(conn, "late1").city_id == "early1--testland"
+            conn.close()
+    finally:
+        writer.close()
 
 
 def test_in_batch_neighbour_reach_is_inclusive_like_find_overlap():

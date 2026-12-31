@@ -36,7 +36,8 @@ center sit that far from its manifest point (issue #460).
 
 Rows that resolve by NAME are previewed by the code --execute runs, against an
 in-memory copy of the catalog that takes the writes --execute would make
-(issue #467). Both modes ask the same questions of each row, in this order:
+(issue #467). The catalog file itself is only read: a dry run neither creates
+nor migrates it. Both modes ask the same questions of each row, in this order:
 its query (already registered), distance (reused), its city/admin/country
 (already registered, since that is what the city_id is derived from), and only
 then register it. A row that matches on city/admin/country alone sits farther
@@ -78,8 +79,11 @@ import csv
 import logging
 import math
 import os
+import shutil
 import sqlite3
 import sys
+import tempfile
+import time
 from typing import NamedTuple
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -111,6 +115,7 @@ DEFAULT_MANIFEST = os.path.join(
 DEFAULT_NOTES_LABEL = "worldwide frame"
 DEFAULT_OVERLAP_KM = 25.0
 DEFAULT_MAX_CENTER_KM = 50.0
+SNAPSHOT_TRIES = 5
 
 
 def load_frame(manifest_path):
@@ -336,23 +341,103 @@ def register_frame_city(conn, row, step, use_geonames_center, max_center_km, not
     return db.resolve_city(conn, city_id)
 
 
-def preview_copy(conn):
+def _catalog_signature(db_path):
     """
-    An in-memory copy of the catalog, closing ``conn``.
+    What changes if ``db_path`` is checkpointed, or its WAL restarted, removed
+    or created: the file's identity, size and mtime, and the WAL header, whose
+    salts SQLite changes each time it starts the WAL over.
+    """
+    st = os.stat(db_path)
+    try:
+        with open(db_path + "-wal", "rb") as f:
+            wal_header = f.read(32)
+    except FileNotFoundError:
+        wal_header = None
+    return st.st_ino, st.st_size, st.st_mtime_ns, wal_header
+
+
+def _snapshot_catalog_files(db_path, dest):
+    """
+    Copy ``db_path`` and its ``-wal`` to ``dest`` as one consistent catalog,
+    while another process may be writing it.
+
+    The database is copied before the WAL, and the pair is kept only if the
+    signature did not move meanwhile. An unmoved WAL header means the WAL was
+    never started over, so any page a checkpoint wrote into the database during
+    the copy is still in the copied WAL, which outranks it; a commit torn at the
+    WAL's tail fails its checksum and is ignored, as after a crash.
+    """
+    for attempt in range(SNAPSHOT_TRIES):
+        if attempt:
+            time.sleep(0.2)
+        before = _catalog_signature(db_path)
+        shutil.copyfile(db_path, dest)
+        try:
+            shutil.copyfile(db_path + "-wal", dest + "-wal")
+        except FileNotFoundError:
+            if os.path.exists(dest + "-wal"):  # from an earlier attempt
+                os.unlink(dest + "-wal")
+        if _catalog_signature(db_path) == before:
+            return
+    raise RuntimeError(
+        f"{db_path} changed during each of {SNAPSHOT_TRIES} attempts to copy it for the dry "
+        f"run; re-run when its writer is quieter"
+    )
+
+
+def preview_copy(db_path):
+    """
+    An in-memory copy of the catalog at ``db_path``, at the current schema.
 
     The dry run resolves names with the same ``db`` calls ``--execute`` uses,
     and those depend on the rows and aliases earlier manifest rows wrote (alias
     precedence, first alias wins, the display_name match). Writing them here
-    keeps that logic in ``db`` and leaves the caller no handle on the real
-    catalog, so a preview cannot write to it (issue #467).
+    keeps that logic in ``db`` and out of the real catalog (issue #467).
+
+    SQLite never opens the real file. ``db.connect`` would create or migrate
+    it, and even a ``mode=ro`` connection to a WAL-mode catalog writes its
+    ``-shm``, or creates the ``-wal``/``-shm`` pair and leaves it behind;
+    ``immutable=1`` writes nothing but ignores a live WAL, so it would preview
+    a stale catalog. So the bytes are copied to a temporary directory and
+    opened there.
+
+    A missing file is previewed as the empty catalog ``--execute`` would
+    create, with a notice, and is not created.
     """
+    source = os.path.realpath(db_path)
+    if not os.path.exists(source):
+        # db.connect adopts a legacy-named catalog by renaming it.
+        legacy = os.path.join(os.path.dirname(source), db._LEGACY_DB_FILENAME)
+        source = legacy if os.path.exists(legacy) else None
+
+    copy = sqlite3.connect(":memory:")
     try:
-        copy = sqlite3.connect(":memory:")
-        conn.backup(copy)
-    finally:
-        conn.close()
-    copy.row_factory = sqlite3.Row
-    copy.execute("PRAGMA foreign_keys=ON")
+        if source is None:
+            logger.warning(
+                f"No catalog at {db_path}; previewing against an empty one, which "
+                f"--execute would create."
+            )
+        else:
+            with tempfile.TemporaryDirectory(prefix="register_frame_") as tmp:
+                snapshot = os.path.join(tmp, "catalog.db")
+                _snapshot_catalog_files(source, snapshot)
+                on_disk = sqlite3.connect(snapshot)
+                try:
+                    on_disk.backup(copy)
+                finally:
+                    on_disk.close()
+            version = copy.execute("PRAGMA user_version").fetchone()[0]
+            if version < db.SCHEMA_VERSION:
+                logger.info(
+                    f"Catalog is at schema v{version}; migrating the dry run's in-memory "
+                    f"copy only, not {source}"
+                )
+        copy.row_factory = sqlite3.Row
+        copy.execute("PRAGMA foreign_keys=ON")
+        db.init_schema(copy)
+    except BaseException:
+        copy.close()
+        raise
     return copy
 
 
@@ -502,9 +587,7 @@ def main(argv=None):
         frame = frame[: args.limit]
 
     db_path = args.db_path or db.get_default_db_path(get_default_data_dir())
-    conn = db.connect(db_path)
-    if not args.execute:
-        conn = preview_copy(conn)
+    conn = db.connect(db_path) if args.execute else preview_copy(db_path)
 
     already = reused = new = failed = 0
     needs_review = []
@@ -512,8 +595,9 @@ def main(argv=None):
     # coordinates, and how many later rows sit close enough to one of them that
     # --execute could alias instead of register.
     would_be_new = []
-    # Every row the dry run did not send to an EXISTING catalog city, REUSE
-    # IN-BATCH rows included; warnings are checked against all of them.
+    # Every row that could still become a city of its own under --execute,
+    # REUSE IN-BATCH rows of a new identity included; warnings are checked
+    # against all of them.
     in_batch_candidates = []
     in_batch_reuse = in_batch_at_risk = in_batch_notes = 0
     # Dry run only: the preview city_id each NEW row's label stands for.
@@ -623,8 +707,8 @@ def main(argv=None):
                     names.registered(label, row, preview_ids[label])
                     would_be_new.append((label, lat, lon))
                     new += 1
-                # Warn against EVERY earlier candidate, a REUSE IN-BATCH row
-                # included: that row is registered after all if its own target
+                # Warn against EVERY earlier candidate, a REUSE IN-BATCH row of a
+                # new identity included: that row is registered after all if its own target
                 # geocodes away, and can then capture this one. Over-reporting a
                 # chain is the safe side; missing one is not.
                 others = [c for c in in_batch_candidates if nominal is None or c[0] != nominal[0]]
@@ -640,9 +724,10 @@ def main(argv=None):
                         f"onto it."
                     )
                     in_batch_at_risk += 1
-                # A row merged by identity never becomes a city, so it cannot
-                # capture a later one.
-                if nominal is not None or same_identity is None:
+                # A row whose identity is already a city never becomes one, even
+                # if the row it would be aliased onto geocodes away, so it cannot
+                # capture a later row.
+                if same_identity is None:
                     in_batch_candidates.append((label, lat, lon))
                 continue
             if same_identity is not None:
