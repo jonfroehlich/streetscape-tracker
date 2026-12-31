@@ -257,12 +257,12 @@ def test_load_current_geometry_reads_the_resize_note_resize_city_writes(
     # The summary says how many deferrals are kept hand fits, so an operator
     # can see the guard fired (round 5). Kuna and Boise get the same small
     # UNDER row; only the hand-fitted one is deferred.
-    def summary(city_names):
+    def summary(city_names, not_found=()):
         report = tmp_path / "report.csv"
         rows = [
             row("UNDER", osm_w=13000, osm_h=12000, sug_lat=43.5, sug_lon=-116.4, city_id=ids[n])
             for n in city_names
-        ]
+        ] + [row("NOT_FOUND", city_id=ids[n]) for n in not_found]
         with open(report, "w", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=list(rows[0]))
             writer.writeheader()
@@ -277,7 +277,11 @@ def test_load_current_geometry_reads_the_resize_note_resize_city_writes(
     out = summary(["Kuna", "Boise"])
     assert "Re-register (recenter + resize): 1" in out
     assert "Deferred to manual review:       1" in out
-    assert "of which hand-chosen (kept):   1" in out
+    assert "of which recorded hand-chosen:  1" in out
+    # Boise deferred too, for an ordinary reason: only Kuna is counted.
+    both = summary(["Kuna"], not_found=["Boise"])
+    assert "Deferred to manual review:       2" in both
+    assert "of which recorded hand-chosen:  1" in both
     assert "hand-chosen" not in summary(["Boise"])  # no line when the guard did not fire
 
 
@@ -386,16 +390,19 @@ def test_a_geometry_applied_from_the_review_page_is_deferred(tmp_path, monkeypat
     assert (d.rec_width_m, d.rec_height_m) == (4900, 5700)
 
 
-def test_a_registration_with_an_explicit_size_is_deferred(tmp_path, geocode_as):
-    """R2: --width/--height is a person's rectangle; an auto-sized grid is not."""
+@pytest.mark.parametrize(
+    "center", [dict(lat=43.5, lng=-116.4), {}], ids=["with-center", "size-only"]
+)
+def test_a_registration_with_an_explicit_size_is_deferred(tmp_path, geocode_as, center):
+    """R2: --width/--height is a person's rectangle, with or without a center
+    (the CLI accepts a size alone); an auto-sized grid is not."""
     conn = db.connect(str(tmp_path / "catalog.db"))
     geocode_as("Kuna")
-    sized = _register_through_the_real_path(
-        conn, "Kuna, Idaho", lat=43.5, lng=-116.4, width=4900, height=5700
-    )
+    sized = _register_through_the_real_path(conn, "Kuna, Idaho", width=4900, height=5700, **center)
     geocode_as("Boise")
     auto = _register_through_the_real_path(conn, "Boise, Idaho")
     current = rr.load_current_geometry(conn)
+    conn.close()
 
     assert auto.notes is None
     # Premise: the auto size is small enough that only a note could defer it.
@@ -422,6 +429,7 @@ def test_a_center_only_registration_is_not_a_hand_chosen_grid(
     assert ((city.grid_width_m, city.grid_height_m) == (1000, 1000)) is is_placeholder
     assert city.notes is None
     current = rr.load_current_geometry(conn)[city.city_id]
+    conn.close()
     assert rr.decide(_small_under_row(city.city_id), current).action == "RESIZE"
 
 
@@ -472,6 +480,8 @@ def test_every_hand_chosen_note_defers_and_is_quoted(tmp_path, note):
         assert "resize_city.py" not in d.reason + d.rec_basis
     assert d.rec_basis.startswith("keep current: ")
     assert "resized it since" not in d.reason + d.rec_basis
+    # The basis opens with the record, so it carries only the reason's last clause.
+    assert d.rec_basis.count(note) == 1
 
 
 @pytest.mark.parametrize(
@@ -517,6 +527,42 @@ def test_the_last_choice_decides_whose_grid_it_is_and_every_note_is_quoted(tmp_p
     assert "resized it since" not in d.reason + d.rec_basis
     for note in (db.EXPLICIT_GEOMETRY_NOTE, db.MANUAL_RESIZE_NOTE):
         assert f'"{note}"' in d.reason and f'"{note}"' in d.rec_basis
+
+
+@pytest.mark.parametrize("ends_with", ["person", "audit"])
+def test_a_repeated_note_is_ordered_by_its_last_occurrence(tmp_path, ends_with):
+    """R4: update_city_geometry appends without deduplicating, so undoing an
+    audit resize with the same tool leaves that tool's note twice."""
+    person, audit = db.MANUAL_RESIZE_NOTE, rr.REGEOM_NOTE
+    written = [person, audit, person] if ends_with == "person" else [audit, person, audit]
+    conn = db.connect(str(tmp_path / "catalog.db"))
+    city_id = db.register_city(
+        conn,
+        city_name="Kuna",
+        state_name="Idaho",
+        state_code="ID",
+        country_name="United States",
+        country_code="US",
+        center_lat=43.5,
+        center_lon=-116.4,
+        grid_width_m=4900,
+        grid_height_m=5700,
+        step_m=20,
+    )
+    for note in written:
+        db.update_city_geometry(
+            conn,
+            city_id=city_id,
+            center_lat=43.5,
+            center_lon=-116.4,
+            grid_width_m=4900,
+            grid_height_m=5700,
+            notes=note,
+        )
+    assert db.resolve_city(conn, city_id).notes.split("\n") == written  # premise: repeats are kept
+    current = rr.load_current_geometry(conn)[city_id]
+    conn.close()
+    assert current.resized_by_audit_since is (ends_with == "audit")
 
 
 def test_unknown_city_skipped():

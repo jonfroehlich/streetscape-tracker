@@ -170,9 +170,11 @@ The guard diverts only a would-be RESIZE (NOCHANGE, SKIP and the over-threshold 
 `load_current_geometry` reads the note that `resize_city.py --execute` really writes, appended after another note or onto NULL notes.
 The same catalog then drives the script's dry run: its summary counts the kept hand-chosen grids among the deferrals, and prints no such line when there are none.
 The other two notes the guard reads (#476) are pinned through their real writers, each beside the same city without the note, which is resized:
-`apply_decisions.py --execute`, and `resolve_or_register_city` with an explicit size.
+`apply_decisions.py --execute`, and `resolve_or_register_city` with an explicit size, with and without a center.
 A center-only registration is pinned as NOT stamped, including the failed geocode that freezes the 1 km placeholder.
 A sweep over `db.HAND_CHOSEN_GEOMETRY_NOTES` checks that each note defers and is quoted, and that the wording changes when the audit resized the grid after the last choice, by the order of the notes rather than their presence.
+A repeated note is ordered by its LAST occurrence, in both directions, over rows written by `db.update_city_geometry`, which never deduplicates.
+`tests/test_import_bundle.py` pins that a new city's notes survive the import, or a laptop's explicit-size note would never reach this guard.
 The negative case matters most: a row carrying only `REGEOM_NOTE` is still resized, because that note shares the prefix `regeom #91` with the reviewed-decision note and a prefix match would defer every city the audit ever resized.
 The three texts are pinned as literals, since rewording one unprotects the rows that already hold it.
 

@@ -405,7 +405,7 @@ def decide(row: dict, current: Current | None, threshold_m: float = REVIEW_THRES
 
 def _resized_by_audit_since(notes: str | None, hand_chosen: tuple[str, ...]) -> bool:
     """Whether REGEOM_NOTE was appended after the last hand-chosen note."""
-    if not hand_chosen:
+    if not notes or not hand_chosen:
         return False
     return notes.rfind(REGEOM_NOTE) > max(notes.rfind(note) for note in hand_chosen)
 
@@ -532,10 +532,11 @@ def main() -> int:
     print(f"Already at target (no change):   {len(nochange)}")
     print(f"Deferred to manual review:       {len(defer)}")
     # Shows the issue #459 guard fired: these rows recommend their own geometry.
+    # "Recorded", since the audit may have resized one after the choice.
     # (A DEFER always has a catalog row: decide() SKIPs an unknown city.)
     hand_chosen = sum(bool(current_by_id[d.city_id].hand_chosen_notes) for d in defer)
     if hand_chosen:
-        print(f"  of which hand-chosen (kept):   {hand_chosen}")
+        print(f"  of which recorded hand-chosen:  {hand_chosen}")
     print(
         f"Grid-point delta from resizes:   {point_delta:+,} "
         f"(one-time; free GSV metadata, ~{point_delta // 90:+,}/day over the 90-day cycle)"

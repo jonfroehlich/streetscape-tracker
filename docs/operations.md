@@ -1077,6 +1077,7 @@ Since #476 the guard recognises three notes (`db.HAND_CHOSEN_GEOMETRY_NOTES`), e
 
 The audit's own `REGEOM_NOTE` starts with the same `regeom #91` as the last one and is not a person's choice.
 When it follows a recognised note, the audit resized the grid after the person chose it, so the deferral says the current grid is the audit's instead of "keep current".
+Only that note counts as a later machine resize: a hand-chosen grid that `cap_oversized_grids.py` cut afterwards still reads "keep current".
 
 These paths still freeze a chosen geometry with no recognised note, so such a city is still resized unattended when it grades `UNDER` below the threshold:
 
@@ -1091,6 +1092,9 @@ To protect one such city, append the note by hand; this is idempotent and touche
 ```bash
 python -c 'import sys; from streetscape_metadata_tracker import db; conn = db.connect(sys.argv[1]); print(db.append_city_note(conn, sys.argv[2], db.EXPLICIT_GEOMETRY_NOTE))' "$DATA/streetscape_tracker.db" <city_id>
 ```
+
+The city's deferral then quotes "explicit grid size at registration", whichever of these paths chose the grid.
+On a row that already holds that note the command prints `False` and changes nothing, so it cannot turn "the current grid is the audit's" back into "keep current".
 
 `resize_city.py` refuses a city with real runs unless `--force`; these have none, so no `--force` is needed, and a refusal means something collected them — stop.
 
