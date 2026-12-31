@@ -33,9 +33,10 @@ import sys
 import tempfile
 from datetime import UTC, date, datetime, timedelta
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.dirname(_HERE), _HERE]
 
-import night_length_analyze as nla  # noqa: E402  (scripts/ is this file's own directory)
+import night_length_analyze as nla  # noqa: E402
 
 from streetscape_metadata_tracker import db  # noqa: E402
 from streetscape_metadata_tracker.scheduler import (  # noqa: E402
@@ -144,14 +145,13 @@ def due_summary(due: dict[str, dict]) -> dict:
 def first_due_again(conn) -> dict:
     """channel -> when its already-collected pairs fall due at the new wall."""
     out = {}
-    for channel in CHANNELS:
-        # Due on a day far enough out is every live, member pair.
-        pairs = due_pairs(conn, SNAPSHOT_DAY + timedelta(days=400), NEW_CYCLE)[channel]
+    # Due on a day far enough out is every live, member pair.
+    for channel, pairs in due_pairs(conn, SNAPSHOT_DAY + timedelta(days=400), NEW_CYCLE).items():
         days = [first_due(last, NEW_WALL) for last in pairs.values() if last]
         halves = collections.Counter(f"{d:%Y-%m}-{'01' if d.day < 16 else '16'}" for d in days)
         out[channel] = {
             "pairs": len(days),
-            "first": min(days).isoformat(),
+            "first": min(days).isoformat() if days else None,
             "by_half_month_from": dict(sorted(halves.items())),
         }
     return out
@@ -163,7 +163,8 @@ def first_due(last_success_at: str, wall: int) -> date:
     >>> first_due("2026-09-01T09:30:00+00:00", 173)
     datetime.date(2027, 2, 22)
     """
-    at = datetime.fromisoformat(last_success_at) + timedelta(days=wall)
+    # In UTC, as SQLite's julianday() reads the stamp.
+    at = datetime.fromisoformat(last_success_at).astimezone(UTC) + timedelta(days=wall)
     return (
         at.date()
         if at == at.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -195,12 +196,12 @@ def paused_pairs(conn, launches: list[dict]) -> dict:
         key = (launch["city"], launch["channel"])
         if key not in newest or nla.launch_interval(launch) > nla.launch_interval(newest[key]):
             newest[key] = launch
-    # One night's own band: due by the old wall, held pairs included.
+    # One night's own band: due by the old wall, not failing, held pairs included.
     band = {
         (row["city_id"], row["provider"]): row["crawl_hold"]
         for row in conn.execute(
             "SELECT s.*, julianday(?) - julianday(last_success_at) AS age FROM schedule_state s"
-            " JOIN cities USING (city_id) WHERE enabled = 1",
+            " JOIN cities USING (city_id) WHERE enabled = 1 AND consecutive_failures = 0",
             (SNAPSHOT_DAY.isoformat(),),
         )
         if row["age"] is not None and OLD_WALL <= row["age"] < NEW_WALL
