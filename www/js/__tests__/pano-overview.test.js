@@ -20,7 +20,16 @@ const {
   mortonEncode,
   mortonDecode,
   createPanoColumns,
+  dayNumber,
   populationFilter,
+  SQUARE_FLOOR_M,
+  SQUARE_ALPHA,
+  SQUARE_DIM_ALPHA,
+  squareLevel,
+  squaresFilter,
+  squaresKey,
+  binSquares,
+  squarePixels,
   indexLayout,
   buildPanoIndex,
   indexCellOf,
@@ -33,6 +42,7 @@ const {
   planMapView,
   drawnNoticeText,
 } = require("../pano-overview.js");
+const { PROVIDERS, getColor } = require("../streetscape-utils.js");
 
 // --- helpers ------------------------------------------------------------------
 
@@ -287,6 +297,171 @@ test("populationFilter is the mode and year rule", () => {
       const want = (!officialOnly || cols.official[id] === 1) && (year == null || cols.year[id] === year);
       assert.equal(accept(id), want);
     }
+  }
+});
+
+// --- the wide view's squares -------------------------------------------------------
+
+/** A square's side on the ground at a latitude, from the projection itself. */
+const squareMetres = (level, lat) => (2 * Math.PI * 6378137 * Math.cos((lat * Math.PI) / 180)) / 2 ** level;
+
+/** Columns of [lat, lon, year, official, day] rows. */
+function columnsOf(rows) {
+  const cols = createPanoColumns(2);
+  for (const row of rows) cols.push(...row);
+  return cols.finish();
+}
+
+const EVERY = { officialOnly: false, year: null, day: null };
+
+test("squareLevel: 2 px squares, floored in ground metres at the city's latitude, for every provider", () => {
+  assert.deepEqual(Object.keys(SQUARE_FLOOR_M).sort(), Object.keys(PROVIDERS).sort());
+  for (const provider of Object.keys(PROVIDERS)) {
+    const floor = SQUARE_FLOOR_M[provider];
+    assert.ok(floor > 0, provider);
+    for (const lat of [0, 40.44, 42.8, 43.1, 60, -61.2]) {
+      for (let zoom = 3; zoom <= 19; zoom++) {
+        const level = squareLevel(zoom, lat, provider);
+        assert.ok(level >= zoom && level <= zoom + 7, `${provider} z${zoom}: ${level}`);
+        const at = `${provider} at ${lat}, z${zoom}`;
+        // On the ground: never under the floor (unless the tile itself is)...
+        assert.ok(level === zoom || squareMetres(level, lat) >= floor, at);
+        // ...and never coarser than it has to be: a finer level breaks one rule.
+        assert.ok(level === zoom + 7 || squareMetres(level + 1, lat) < floor, at);
+      }
+    }
+  }
+  // Spelled out. The same zoom and provider differ by latitude: level 21 is
+  // 14.5 m in Pittsburgh, but 13.9 m at 43.3 N and 9.2 m in Anchorage.
+  assert.equal(squareLevel(12, 40.44, "gsv"), 19);
+  assert.equal(squareLevel(16, 40.44, "gsv"), 21);
+  assert.equal(squareLevel(16, 43.3, "gsv"), 20);
+  assert.equal(squareLevel(16, 61.2, "gsv"), 20);
+  assert.equal(squareLevel(17, 42.35, "mapillary"), 23);
+  assert.throws(() => squareLevel(12, 40, "nobody"), RangeError);
+});
+
+test("binSquares: tiles covering a city hold every admitted pano once, in the square mercatorCell names", () => {
+  const box = STRADDLING_CITY;
+  const seeded = seededColumns(3000, box, 77);
+  const rows = [];
+  for (let id = 0; id < seeded.length; id++) {
+    rows.push([seeded.lat[id], seeded.lon[id], seeded.year[id], seeded.official[id] === 1]);
+  }
+  // Panos exactly on tile edges: whole columns of a zoom-12 tile lie on dyadic
+  // longitudes, which the projection reproduces exactly.
+  for (let k = 0; k < 8; k++) {
+    rows.push([Z8_CORNER_LAT + 0.01 * k, ((43 * 16 + k) / 4096) * 360 - 180, 2015, true]);
+  }
+  const cols = columnsOf(rows);
+  const index = buildPanoIndex(cols);
+  // Zooms on both sides of the index level (16), where a tile is one of an
+  // index cell's descendants rather than its ancestor.
+  for (const [z, level] of [[9, 16], [12, 19], [17, 19]]) {
+    for (const filter of FILTERS) {
+      const accept = squaresFilter(cols, { ...filter, day: null });
+      const want = new Map();
+      const tiles = new Map();
+      let population = 0;
+      for (let id = 0; id < cols.length; id++) {
+        if (!accept(id)) continue;
+        population++;
+        const { x, y } = mercatorCell(cols.lat[id], cols.lon[id], level);
+        want.set(`${x},${y}`, (want.get(`${x},${y}`) ?? 0) + 1);
+        // Every tile that touches the pano, so a double count would show.
+        const t = mercatorCell(cols.lat[id], cols.lon[id], z);
+        for (const dx of [-1, 0]) for (const dy of [-1, 0]) {
+          tiles.set(`${t.x + dx},${t.y + dy}`, { x: t.x + dx, y: t.y + dy, z });
+        }
+      }
+      let total = 0;
+      const got = new Map();
+      for (const tile of tiles.values()) {
+        const bins = binSquares(index, cols, tile, level, accept);
+        assert.equal(bins.side, 2 ** (level - z));
+        bins.count.forEach((k, s) => {
+          if (!k) return;
+          total += k;
+          got.set(`${tile.x * bins.side + (s % bins.side)},${tile.y * bins.side + Math.floor(s / bins.side)}`, k);
+        });
+      }
+      const what = `z${z} ${JSON.stringify(filter)}`;
+      assert.equal(total, population, what);
+      assert.deepEqual([...got].sort(), [...want].sort(), what);
+    }
+  }
+});
+
+test("binSquares: a square's year is the lower median of its panos, any year at all", () => {
+  const yearsAt = (years) => {
+    const cols = columnsOf(years.map((y) => [40.44, -80, y, true]));
+    const tile = { ...mercatorCell(40.44, -80, 12), z: 12 };
+    const bins = binSquares(buildPanoIndex(cols), cols, tile, 19, () => true);
+    const lit = [...bins.count.keys()].filter((s) => bins.count[s]);
+    assert.equal(lit.length, 1);
+    assert.equal(bins.count[lit[0]], years.length);
+    assert.equal(bins.year.filter((y) => y).length, 1, "an empty square has no year");
+    return bins.year[lit[0]];
+  };
+  assert.equal(yearsAt([2010, 2020, 2020]), 2020);
+  assert.equal(yearsAt([2024, 2010, 2011]), 2011); // neither newest, mean nor first
+  assert.equal(yearsAt([2020, 2010]), 2010);
+  assert.equal(yearsAt([1987]), 1987);
+  assert.equal(yearsAt([2044, 2044, 2008]), 2044);
+});
+
+test("squaresFilter: the selected day joins the year's panos, in the imagery mode only", () => {
+  const cols = columnsOf([
+    [40, -80, 2019, true, 20190704],
+    [40, -80, 2022, true, 20220501],
+    [40, -80, 2022, false, 20220501],
+    [40, -80, 2022, true, 20220502],
+  ]);
+  const admitted = (filter) => [0, 1, 2, 3].filter(squaresFilter(cols, filter));
+  assert.deepEqual(admitted({ officialOnly: true, year: 2019, day: 20220501 }), [0, 1]);
+  assert.deepEqual(admitted({ officialOnly: false, year: 2019, day: 20220501 }), [0, 1, 2]);
+  assert.deepEqual(admitted({ officialOnly: true, year: 2019, day: null }), [0]);
+  // With no year filter a date narrows nothing.
+  assert.deepEqual(admitted({ officialOnly: true, year: null, day: 20220501 }), [0, 1, 3]);
+});
+
+test("squaresKey changes with the mode, the year and the date, and not otherwise", () => {
+  const base = { officialOnly: true, year: null, day: null };
+  const keys = [
+    base, { ...base, officialOnly: false }, { ...base, year: 2019 }, { ...base, year: 2020 },
+    { ...base, day: 20190704 }, { ...base, day: 20190705 }, { ...base, year: 2019, day: 20190704 },
+  ].map(squaresKey);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.equal(squaresKey({ ...base }), squaresKey(base));
+});
+
+test("squarePixels: the median year's colour; a date dims every square that lacks it", () => {
+  // Three squares apart in one tile: 2012; 2020 with the date; 2020 without.
+  const day = dayNumber(new Date(2020, 4, 1));
+  assert.equal(day, 20200501);
+  const cols = columnsOf([
+    [40.44, -80.00, 2012, true, 20120501],
+    [40.44, -79.98, 2020, true, day],
+    [40.44, -79.98, 2020, true, 20200502],
+    [40.44, -79.96, 2020, true, 20200502],
+  ]);
+  const tile = { ...mercatorCell(40.44, -80, 10), z: 10 };
+  const bins = binSquares(buildPanoIndex(cols), cols, tile, 17, squaresFilter(cols, EVERY), day);
+  const lit = [...bins.count.keys()].filter((s) => bins.count[s]).sort((a, b) => a % bins.side - (b % bins.side));
+  assert.equal(lit.length, 3);
+  const colorOf = (y) => getColor(2026 - y, "gsv");
+  const full = Math.round(255 * SQUARE_ALPHA);
+  const dim = Math.round(255 * SQUARE_DIM_ALPHA);
+  assert.ok(dim < full / 2);
+  const rgb = (y) => colorOf(y).match(/\d+/g).map(Number);
+  const at = (pixels, s) => [...pixels.subarray(4 * s, 4 * s + 4)];
+  const plain = squarePixels(bins, colorOf, false);
+  assert.deepEqual(lit.map((s) => at(plain, s)), [[...rgb(2012), full], [...rgb(2020), full], [...rgb(2020), full]]);
+  const dated = squarePixels(bins, colorOf, true);
+  assert.deepEqual(lit.map((s) => at(dated, s)), [[...rgb(2012), dim], [...rgb(2020), full], [...rgb(2020), dim]]);
+  // Nothing else is painted, in either.
+  for (const pixels of [plain, dated]) {
+    assert.equal(pixels.filter((v, i) => i % 4 === 3 && v > 0).length, 3);
   }
 });
 

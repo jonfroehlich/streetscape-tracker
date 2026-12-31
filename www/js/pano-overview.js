@@ -207,21 +207,21 @@ function mortonAtLevel(code, fromLevel, toLevel) {
  * Growable typed columns for the run's dated pano markers, appended in marker
  * order so a pano's id is its index here and in city.js's marker array.
  *
- * 19 bytes of data per pano: lat and lon as Float64, the capture YEAR as
- * Uint16 (the year filter's key), and whether the pano is official imagery
- * (the Google-only mode's key) as Uint8. The buffers grow by doubling and
- * `finish()` returns views rather than copies, so up to twice that is
- * retained: 19 to 38 bytes per pano, depending on how far the count sits past
- * a power of two. The selected capture DATE is deliberately not a column: it
- * only restyles dots and never decides which are drawn.
+ * 23 bytes of data per pano: lat and lon as Float64, the capture YEAR as
+ * Uint16 (the year filter's key), whether the pano is official imagery (the
+ * Google-only mode's key) as Uint8, and the capture DAY (dayNumber) as Int32,
+ * which the wide view's squares are highlighted by. The buffers grow by
+ * doubling and `finish()` returns views rather than copies, so up to twice that
+ * is retained: 23 to 46 bytes per pano, depending on how far the count sits
+ * past a power of two.
  *
  * @example
  *   const cols = createPanoColumns();
- *   cols.push(47.6, -122.3, 2019, true);
- *   const { lat, lon, year, official, length } = cols.finish();
+ *   cols.push(47.6, -122.3, 2019, true, 20190704);
+ *   const { lat, lon, year, official, day, length } = cols.finish();
  *
  * @param {number} [initialCapacity=1024]
- * @returns {{push: function(number, number, number, boolean): number,
+ * @returns {{push: function(number, number, number, boolean, number=): number,
  *   length: number, finish: function(): PanoColumns}}
  */
 function createPanoColumns(initialCapacity = 1024) {
@@ -230,6 +230,7 @@ function createPanoColumns(initialCapacity = 1024) {
   let lon = new Float64Array(cap);
   let year = new Uint16Array(cap);
   let official = new Uint8Array(cap);
+  let day = new Int32Array(cap);
   let n = 0;
   const grow = () => {
     cap *= 2;
@@ -237,15 +238,17 @@ function createPanoColumns(initialCapacity = 1024) {
     const no = new Float64Array(cap); no.set(lon); lon = no;
     const ny = new Uint16Array(cap); ny.set(year); year = ny;
     const nf = new Uint8Array(cap); nf.set(official); official = nf;
+    const nd = new Int32Array(cap); nd.set(day); day = nd;
   };
   return {
     /** Append one pano; returns its id. */
-    push(la, lo, yr, isOfficial) {
+    push(la, lo, yr, isOfficial, dayNo = 0) {
       if (n === cap) grow();
       lat[n] = la;
       lon[n] = lo;
       year[n] = yr;
       official[n] = isOfficial ? 1 : 0;
+      day[n] = dayNo;
       return n++;
     },
     get length() {
@@ -261,6 +264,7 @@ function createPanoColumns(initialCapacity = 1024) {
         lon: lon.subarray(0, n),
         year: year.subarray(0, n),
         official: official.subarray(0, n),
+        day: day.subarray(0, n),
         length: n,
       };
     },
@@ -273,8 +277,23 @@ function createPanoColumns(initialCapacity = 1024) {
  * @property {Float64Array} lon
  * @property {Uint16Array} year - Capture year.
  * @property {Uint8Array} official - 1 = in mode under Google-only.
+ * @property {Int32Array} day - Capture day as dayNumber gives it; 0 = not given.
  * @property {number} length
  */
+
+/**
+ * A date as one integer, by its LOCAL calendar day: the same day the date
+ * filter's `toDateString()` keys name.
+ *
+ * @example
+ *   dayNumber(new Date(2019, 6, 4)); // 20190704
+ *
+ * @param {Date} date
+ * @returns {number}
+ */
+function dayNumber(date) {
+  return date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate();
+}
 
 /**
  * The predicate for "this pano is in the population the map draws from": in
@@ -577,6 +596,192 @@ function idsInBounds(index, cols, bounds, accept) {
   return out;
 }
 
+// ── The wide view's squares ─────────────────────────────────────
+
+/** Web Mercator's equator in metres (its sphere's radius is 6,378,137 m). */
+const EQUATOR_M = 40075016.686;
+
+/** A 256 px tile holds 2^7 squares a side when a square is 2 CSS px. */
+const SQUARE_LEVELS = 7;
+
+/**
+ * Smallest a square may be on the ground, per provider, so that neighbouring
+ * panoramas along a covered street land in touching squares and the street
+ * stays a line. GSV's official panoramas are about 10 m apart; a census's are
+ * a metre or two apart. Every registered provider needs a row.
+ * docs/experiments/city-map-wide-view.md has the spacing behind both numbers;
+ * KartaView's is the census value, unmeasured.
+ */
+const SQUARE_FLOOR_M = {
+  gsv: 14,
+  kartaview: 3.5,
+  mapillary: 3.5,
+  panoramax: 3.5,
+};
+
+/**
+ * The slippy-map level whose cells are the squares at a zoom: 2 CSS px, or the
+ * finest level still at least the provider's floor on the ground, whichever is
+ * coarser. Never coarser than the tile itself.
+ *
+ * @example
+ *   squareLevel(12, 40.44, "gsv"); // 19: 2 px
+ *   squareLevel(16, 40.44, "gsv"); // 21: 14.5 m, 8 px
+ *   squareLevel(16, 61.2, "gsv");  // 20: 18.4 m; level 21 would be 9.2 m
+ *
+ * @param {number} zoom - The tile zoom.
+ * @param {number} lat - The city's latitude, one for the whole run.
+ * @param {string} provider - Provider registry key.
+ * @returns {number}
+ */
+function squareLevel(zoom, lat, provider) {
+  const floor = SQUARE_FLOOR_M[provider];
+  if (!(floor > 0)) throw new RangeError(`no square size for provider ${provider}`);
+  const finest = Math.floor(Math.log2((EQUATOR_M * Math.cos((lat * Math.PI) / 180)) / floor));
+  return Math.max(zoom, Math.min(zoom + SQUARE_LEVELS, finest));
+}
+
+/**
+ * The predicate for "this pano is counted in the squares": the population,
+ * plus the selected day's panos in the current imagery mode, so that a date
+ * outside the year filter is still shown (as it is at street level, where a
+ * selected date only ever adds).
+ *
+ * @param {PanoColumns} cols
+ * @param {{officialOnly: boolean, year: ?number, day: ?number}} filter
+ * @returns {function(number): boolean} id -> admitted
+ */
+function squaresFilter(cols, { officialOnly, year, day }) {
+  const inPopulation = populationFilter(cols, { officialOnly, year });
+  if (year == null || day == null) return inPopulation;
+  const inMode = populationFilter(cols, { officialOnly, year: null });
+  return (id) => inPopulation(id) || (cols.day[id] === day && inMode(id));
+}
+
+/**
+ * Names what the squares show. The run's columns never change once loaded, so
+ * equal keys mean equal squares and a map move needs no rebuild.
+ *
+ * @param {{officialOnly: boolean, year: ?number, day: ?number}} filter
+ * @returns {string}
+ */
+function squaresKey({ officialOnly, year, day }) {
+  return `${officialOnly}|${year}|${day}`;
+}
+
+/**
+ * First index-cell whose Morton code is at least `code` (cellMorton ascends).
+ *
+ * @param {PanoIndex} index
+ * @param {number} code
+ * @returns {number}
+ */
+function firstCellFrom(index, code) {
+  let lo = 0;
+  let hi = index.cellCount;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (index.cellMorton[mid] < code) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Bin one map tile's admitted panos into squares: how many each holds, their
+ * median capture year (the LOWER median, so it is always a year that occurs),
+ * and whether any was captured on the selected day.
+ *
+ * A pano belongs to the square `mercatorCell` names, so tiles share no pano and
+ * miss none, wherever the pano sits on an edge. Only the index cells under the
+ * tile are walked: they are one contiguous run of Morton codes.
+ *
+ * @example
+ *   const bins = binSquares(index, cols, { x: 284, y: 385, z: 10 }, 17, accept);
+ *   bins.count[row * bins.side + col]; // panos in that square
+ *
+ * @param {PanoIndex} index
+ * @param {PanoColumns} cols
+ * @param {{x: number, y: number, z: number}} tile
+ * @param {number} level - From squareLevel; >= tile.z.
+ * @param {function(number): boolean} accept - From squaresFilter.
+ * @param {?number} [day] - The selected day (dayNumber), or null.
+ * @returns {{side: number, count: Uint32Array, year: Uint16Array, marked: Uint8Array}}
+ *   Row by row from the north-west; `year` is 0 where `count` is.
+ */
+function binSquares(index, cols, { x, y, z }, level, accept, day = null) {
+  const side = 2 ** (level - z);
+  const cellsPerAxis = 2 ** level;
+  const count = new Uint32Array(side * side);
+  const year = new Uint16Array(side * side);
+  const marked = new Uint8Array(side * side);
+
+  const keyLevel = Math.min(z, index.level);
+  const code = mortonEncode(x >> (z - keyLevel), y >> (z - keyLevel));
+  const span = 4 ** (index.level - keyLevel);
+  const first = firstCellFrom(index, code * span);
+  const last = firstCellFrom(index, (code + 1) * span);
+  const from = first < last ? index.cellStart[first] : 0;
+  const to = first < last ? index.cellEnd[last - 1] : 0;
+
+  const squareOf = new Uint32Array(to - from);
+  const yearOf = new Uint16Array(to - from);
+  let n = 0;
+  for (let i = from; i < to; i++) {
+    const id = index.order[i];
+    if (!accept(id)) continue;
+    const { u, v } = mercatorUnit(cols.lat[id], cols.lon[id]);
+    const col = unitToCell(u, cellsPerAxis) - x * side;
+    const row = unitToCell(v, cellsPerAxis) - y * side;
+    if (col < 0 || row < 0 || col >= side || row >= side) continue;
+    const square = row * side + col;
+    squareOf[n] = square;
+    yearOf[n++] = cols.year[id];
+    count[square]++;
+    if (day != null && cols.day[id] === day) marked[square] = 1;
+  }
+
+  // Group the years by square, then take each group's lower median.
+  const next = new Uint32Array(side * side);
+  for (let s = 1; s < next.length; s++) next[s] = next[s - 1] + count[s - 1];
+  const grouped = new Uint16Array(n);
+  for (let k = 0; k < n; k++) grouped[next[squareOf[k]]++] = yearOf[k];
+  for (let s = 0; s < count.length; s++) {
+    if (count[s] === 0) continue;
+    const years = grouped.subarray(next[s] - count[s], next[s]);
+    if (count[s] > 1) years.sort();
+    year[s] = years[(count[s] - 1) >> 1];
+  }
+  return { side, count, year, marked };
+}
+
+/** Opacity of a square, and of one dimmed because it lacks the selected date. */
+const SQUARE_ALPHA = 0.9;
+const SQUARE_DIM_ALPHA = 0.2;
+
+/**
+ * One tile's squares as RGBA pixels, one pixel a square; an empty square is
+ * transparent.
+ *
+ * @param {{side: number, count: Uint32Array, year: Uint16Array, marked: Uint8Array}} bins
+ * @param {function(number): string} colorOf - Year -> "rgb(r, g, b)".
+ * @param {boolean} dateSelected - Dim every square without a pano of the date.
+ * @returns {Uint8ClampedArray} For `new ImageData(pixels, side, side)`.
+ */
+function squarePixels(bins, colorOf, dateSelected) {
+  const pixels = new Uint8ClampedArray(4 * bins.count.length);
+  const rgbOf = new Map();
+  for (let s = 0; s < bins.count.length; s++) {
+    if (bins.count[s] === 0) continue;
+    const y = bins.year[s];
+    if (!rgbOf.has(y)) rgbOf.set(y, colorOf(y).match(/\d+/g).map(Number));
+    pixels.set(rgbOf.get(y), 4 * s);
+    const alpha = dateSelected && !bins.marked[s] ? SQUARE_DIM_ALPHA : SQUARE_ALPHA;
+    pixels[4 * s + 3] = Math.round(255 * alpha);
+  }
+  return pixels;
+}
+
 // ── The view planner ────────────────────────────────────────────
 
 /**
@@ -859,7 +1064,16 @@ if (typeof module !== "undefined" && module.exports) {
     mortonEncode,
     mortonDecode,
     createPanoColumns,
+    dayNumber,
     populationFilter,
+    SQUARE_FLOOR_M,
+    SQUARE_ALPHA,
+    SQUARE_DIM_ALPHA,
+    squareLevel,
+    squaresFilter,
+    squaresKey,
+    binSquares,
+    squarePixels,
     indexLayout,
     buildPanoIndex,
     indexCellOf,
