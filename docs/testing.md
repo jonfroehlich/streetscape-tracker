@@ -242,6 +242,18 @@ It pins no frozen geometry, because nothing was registered when it was written.
 It also joins tranche 1 (`mapillary_discovery_cities.csv`, registered from a cities500 download and never joined back before) on geonameid against cities15000 plus the supplement, on name, coordinates and population; the two Hawaiian names whose ʻokina the tranche-1 generator dropped (`Waipi'o Acres`, `'Ewa Gentry` in GeoNames' ASCII) are named departures, since the registered manifest is not edited.
 That manifest landed with PR #419; the join skips only on a checkout without it, and its ten cities500-only rows are pinned as literals that are joined to the supplement unconditionally and, with the file present, must equal its cities500-only rows exactly.
 
+
+`tests/test_capped_center_offset.py` pins `scripts/capped_center_offset_analyze.py` (#185, `docs/experiments/capped-grid-centers.md`), whose failure mode is a flattering answer.
+It requires `capped-grid-centers_metrics.json` to equal what the script derives from the committed per-city CSV and `data_sources/`; the `build` step that writes that CSV has no test, since its inputs are not committed.
+Matching: a name in the wrong admin1 is refused, two candidates in one admin1 are refused even when one is 1 km from the center (taking the nearest would bias the offset toward zero), and a manifest's `geonameid` outranks the name.
+The margin is measured on a 40 x 20 km window, so swapped width and height cannot pass, and it is negative outside the window.
+A city centered on its GeoNames point leaves the denominator and the geocoder comparison, because its offset is zero by construction.
+The verdict has a case on each side of its thresholds, a point exactly on the edge or on the 5 km line is not counted, and leaving out the city on the edge (Kangding) takes it out of the population too.
+The frozen window is scored on its own center, with the cached box's midpoint and the geocoder's point both placed elsewhere.
+Every hand-table entry must name a real vendored row, for a capped city the rule cannot match.
+Worldwide-frame membership is by `geonameid`, pinned on Sao Paulo, whose manifest row derives another slug.
+Each was checked by mutation.
+
 `tests/test_vet_manifest_geometry.py` pins `scripts/vet_manifest_geometry.py` through register_frame's own geocoding seam, patched exactly as `test_register_frame.py` patches it: the preview goes through `register_frame.resolve_frame_geometry`, the function `register_frame_city` freezes from, so a preview that drifted from the registration would have to edit that one function.
 Prices are asserted EQUAL to `scheduler.estimate_requests` on the stored (integer) geometry, so the table quotes what the scheduler will budget rather than a formula of its own; `--step` and `--flag-offset-km` are pinned by mutating them, and `--max-center-km` and `--center-from-geonames` through `main` itself (an 11 km geocode that fails the default guard and passes a 50 km one, or is recentered);
 the tile prices are taken at the geocoded center, at a center whose Mapillary and Panoramax tile counts are asserted to differ from the GeoNames point's; the offset reported under `--center-from-geonames` is the geocode's, not the 0.0 of the GeoNames center that replaced it; a guard failure is a FAILED row, not a crash; and the script refuses a `makelab*` host before any geocode and never opens a catalog.
