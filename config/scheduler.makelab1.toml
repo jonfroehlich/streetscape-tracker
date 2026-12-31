@@ -929,7 +929,8 @@ network_type = "drive"
 # [providers.mapillary] 1,500 -> 1,750 so this pool stays the binding term.
 # Taken only once `scripts/mapillary_night_report.py --since 2026-12-01`
 # (step 3's first night) read `criterion met: yes` on prod, short nights
-# included and none set aside by hand (decided 2026-12-17). Pace (40/min at
+# included and none set aside by hand (decided 2026-12-17; it read yes on
+# 2026-12-30, at 20 of 25 active nights, exactly the 80% needed). Pace (40/min at
 # CV 0.6), the Sunday rest and the 36 h cooldown are unchanged, so each
 # night is longer on the host, by ~7.5 min of fetching at the full pool. At
 # one rest night the ~930/night #385 steady state is 62% of this pool,

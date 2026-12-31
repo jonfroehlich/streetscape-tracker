@@ -843,13 +843,27 @@ At the full pool it adds about 7.5 minutes of fetching to a night: 300 requests 
 The mechanical rule governs (decided 2026-12-17; see below): merge only once `scripts/mapillary_night_report.py --config config/scheduler.makelab1.toml --since 2026-12-01` reads `criterion met: yes`; 2026-12-01 is step 3's first night.
 Run it on prod, whose config still holds the 1,200 pool, never from this branch: the script judges every night against the pool in the config it is given, so this branch's 1,500 would move the design point from 900 to 1,125 and count a 900–1,124 night as short.
 Read on 2026-12-08 after that night finished: 5 of 7 active nights at the design point, 0 refusals, 0 429/5xx, 0 3xx, `criterion met: no`.
-At least 15 active nights are needed, with at least 4 of every 5 at the design point, so the earliest night it can read `yes` is **2026-12-17**, and only if at most one more night runs short.
-`config/scheduler.makelab1.toml` is tracked, so any deploy applies this step: do not merge it before then.
+At least 15 active nights are needed, with at least 4 of every 5 at the design point, so the earliest night it could read `yes` was **2026-12-17**, and only if at most one more night ran short.
+Three more did: 12-12 (857), 12-16 (693) and 12-17 (768).
 
-Four things are done in PR #495, which takes this step, before it merges, so the merged record shows what the step was taken on:
+**Read on 2026-12-30 on prod, config still at the 1,200 pool, after that night finished: 20 of 25 active nights at the design point, 0 refusals, 0 429/5xx, 0 3xx, `criterion met: yes`.**
 
-- **The passing read is recorded here** (as "Step 3 first" records its 11-28 read): the date it was read, N of M active nights at the design point, refusals, 429/5xx, 3xx, and `criterion met: yes`.
-  TODO before merge: add that read; until it is here, this section says only that the gate was not met.
+- **It passes at exactly the threshold, with no margin**: 20 of 25 is 80%, and the clause is "at least 4 of every 5".
+  One more short night makes it 20 of 26 (77%), `criterion met: no`; one more design night makes it 21 of 26 (81%).
+- The five short nights are 12-04 (622), 12-05 (800), 12-12 (857), 12-16 (693) and 12-17 (768); every tile on them answered 200.
+- **2026-12-25 is not among the 25, by the script's own rule.**
+  It served 0: a host reboot at 08:17 Pacific on 12-24 killed that day's batch after it had spent the whole pool (1,200), and the 12-25 run then deferred 545 Mapillary launches for the pool and launched no crawl (`n/a (0/0)` in the tiles column).
+  `scripts/mapillary_night_report.py` counts a night as active only when `served` > 0, so 12-25 leaves both sides of the ratio, as the Sunday rest nights do; nobody set it aside by hand.
+  **If it counted, the read would be 20 of 26 (77%) and the gate would not be met.**
+- 12-24 itself does count (1,200 served, status lines present), though its batch died without a `Done:` line.
+- The 12-31 row in the same read is a run with a start line and no `Done:` line, 0 served, so it does not count either way.
+
+`config/scheduler.makelab1.toml` is tracked, so any deploy applies this step.
+The read holds only until another night finishes: if the merge slips past the next one, run it again, and merge only if it still says `yes`.
+
+Four things were done in PR #495, which takes this step, before it merged, so the merged record shows what the step was taken on:
+
+- **The passing read is recorded here**, above (as "Step 3 first" records its 11-28 read).
 - **Mapillary's API documentation (the rate-limits section and the changelog) and the forum are re-read on the merge day**, and the dated re-read below is updated to that date.
   The 12-08 re-read will be at least 9 days old at the earliest merge, and the 11-19 read-out places that re-read at deploy time.
   TODO before merge: re-read and update the date.
@@ -862,9 +876,9 @@ Four things are done in PR #495, which takes this step, before it merges, so the
 **Which rule governs this gate: the mechanical criterion, short nights included, with no night set aside by hand (the Maintainer, 2026-12-17).**
 "Step 3 first" says that if step 3's first nights serve below the design volume, the choice reverts to the Maintainer, and 12-04 and 12-05 did.
 This section states the mechanical criterion instead.
-The criterion is cumulative over the window (design nights at least 80% of active nights, `scripts/mapillary_night_report.py`), and the window already holds 5 of 7.
+The criterion is cumulative over the window (design nights at least 80% of active nights, `scripts/mapillary_night_report.py`), and on 2026-12-08 the window already held 5 of 7.
 If two short nights in each six-night week recur, every further week adds 4 of 6 (67%), so the criterion does not pass for as long as that pattern holds, on nights "Two short nights" below calls uninformative about the CDN.
-The earliest date is 12-17, the night 15 active nights since 12-01 are first reached.
+The earliest date was 12-17, the night 15 active nights since 12-01 were first reached.
 **Decided:** merge only when the read on prod says `criterion met: yes`, with no night set aside by hand.
 The alternative considered was an exclusion: a short night with 0 refusals, 0 429/5xx/3xx and only pool deferrals carried over from the previous night's spend would leave the 80% clause but still count toward the 15 active nights.
 It was rejected for two reasons.
@@ -872,12 +886,13 @@ As proposed, the clause had no floor: an excluded night still counted toward the
 And it rested on reading the scheduler log by hand, since the report does not classify deferrals.
 A second opinion from Gemini 4 Neon raised the floor problem.
 If the pool carry-over ever stalls a later gate, the fix is at the source, #497's Step B (a late pass over the night's pool deferrals), never in the gate.
-**Timing:** deploy as soon as that read passes (the earliest is the 2026-12-17 night), with no hold for another Fri/Sat pair, because the revert rule below already covers the uncertainty about run positions 5 and 6.
+**Timing:** deploy as soon as that read passes (it did on 2026-12-30), with no hold for another Fri/Sat pair, because the revert rule below already covers the uncertainty about run positions 5 and 6.
 
 **Why this step, and why now.**
 On 2026-12-08 the Mapillary-only-due population was 268 cities (197 grid-due, 71 walk-only), priced at up to 16,193 requests.
 The pool deferrals for 12-01..12-07 were 367 / 369 / 398 / 404 / 393 / 441, with Sunday 12-06 rested: a weekly mean of about 395, against 61 / 106 / 197 for the three weeks to 11-26.
 That week is confounded, since the European tranche was enabled through 12-02, so it does not by itself fire step 3's falsifier.
+By the 2026-12-30 read the population had grown to 437 cities (266 grid-due, 171 walk-only), priced at up to 27,129 requests, with 626, 46 and 678 pool deferrals on 12-28, 12-29 (a night a SIGTERM ended) and 12-30.
 The case is the inflow projection in the 10-28..11-19 read-out: about 9,300 requests a week of Mapillary work comes due through the week of 2027-01-04 (an upper bound, inferred).
 At six nights a week the 1,200 pool serves at most 7,200; 1,500 serves 9,000.
 **So the backlog still grows at this step**, more slowly, until the inflow falls in mid-January; this step narrows the gap, it does not close it.
@@ -885,7 +900,7 @@ Read against #385's steady state of ~800/day instead, a night needs ~930 at one 
 The two models disagree because the projection prices December's bunched due dates and un-paired walks, which the steady state averages away; the projection is the one that describes the next six weeks.
 
 **Two short nights, and why they say nothing about the host.**
-12-04 served 622 and 12-05 served 800, the only active nights since 12-01 below the design point.
+12-04 served 622 and 12-05 served 800, the only active nights from 12-01 to 12-08 below the design point (the three later ones are listed in "The gate" above; their logs were not read for a cause).
 Neither was a refusal or a throttle: every tile in both nights' status lines answered 200.
 They are a property of the rolling window and of our own launch order.
 12-03 served its 1,200 between 13:39 and 17:54 UTC.
