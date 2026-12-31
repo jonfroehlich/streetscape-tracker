@@ -254,9 +254,9 @@ def test_load_current_geometry_reads_the_resize_note_resize_city_writes(
     assert current[ids["Boise"]].hand_chosen_notes == ()  # NULL notes
     assert current[ids["Kuna"]].width_m == 4900
 
-    # The summary says how many deferrals are kept hand fits, so an operator
-    # can see the guard fired (round 5). Kuna and Boise get the same small
-    # UNDER row; only the hand-fitted one is deferred.
+    # The summary says how many deferred cities have a recorded hand-chosen
+    # grid (round 5). Kuna and Boise get the same small UNDER row; only the
+    # hand-fitted one is deferred.
     def summary(city_names, not_found=()):
         report = tmp_path / "report.csv"
         rows = [
@@ -277,12 +277,12 @@ def test_load_current_geometry_reads_the_resize_note_resize_city_writes(
     out = summary(["Kuna", "Boise"])
     assert "Re-register (recenter + resize): 1" in out
     assert "Deferred to manual review:       1" in out
-    assert "of which recorded hand-chosen:  1" in out
+    assert "of which recorded hand-chosen: 1" in out
     # Boise deferred too, for an ordinary reason: only Kuna is counted.
     both = summary(["Kuna"], not_found=["Boise"])
     assert "Deferred to manual review:       2" in both
-    assert "of which recorded hand-chosen:  1" in both
-    assert "hand-chosen" not in summary(["Boise"])  # no line when the guard did not fire
+    assert "of which recorded hand-chosen: 1" in both
+    assert "hand-chosen" not in summary(["Boise"])  # no line when there is none
 
 
 # --- issue #476: the other two ways a person's rectangle gets frozen ----------

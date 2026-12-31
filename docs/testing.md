@@ -168,7 +168,7 @@ on every deferring branch and not only the would-be RESIZE (over-threshold, `NO_
 there the basis carries the audit's own reason and its generic advice, the advice labelled as written for a grid that was not chosen by hand.
 The guard diverts only a would-be RESIZE (NOCHANGE, SKIP and the over-threshold DEFER are unchanged), including one that would only have recentered a hand fit larger than its bbox.
 `load_current_geometry` reads the note that `resize_city.py --execute` really writes, appended after another note or onto NULL notes.
-The same catalog then drives the script's dry run: its summary counts the kept hand-chosen grids among the deferrals, and prints no such line when there are none.
+The same catalog then drives the script's dry run: its summary counts the recorded hand-chosen grids among the deferrals, and prints no such line when there are none.
 The other two notes the guard reads (#476) are pinned through their real writers, each beside the same city without the note, which is resized:
 `apply_decisions.py --execute`, and `resolve_or_register_city` with an explicit size, with and without a center.
 A center-only registration is pinned as NOT stamped, including the failed geocode that freezes the 1 km placeholder.
