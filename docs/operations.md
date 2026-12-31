@@ -1399,8 +1399,8 @@ The prediction is scored on each small-arm place's FIRST Mapillary drive walk, s
 
 ## Deploying the twice-a-year refresh (prepared 2026-12-31, not yet run)
 
-Production's `cycle_days` 90 → 180 and `fill_min_days` 30 → 60 ([`scheduler.md`](scheduler.md), "Revisiting about twice a year"; the figures are in [`experiments/refresh-cycle-180.md`](experiments/refresh-cycle-180.md)).
-**Steps 2, 4 and 5 each need the maintainer's explicit approval on the day**: the deploy, the catalog write that adopts paused crawls, and enabling cities.
+Production's `cycle_days` 90 → 180, with a higher `fill_min_days` ([`scheduler.md`](scheduler.md), "Revisiting about twice a year"; the figures are in [`experiments/refresh-cycle-180.md`](experiments/refresh-cycle-180.md)).
+**Steps 1b, 2, 4 and 5 each need the maintainer's explicit approval on the day**: the hand run, the deploy, the catalog write that adopts paused crawls, and enabling cities.
 Nothing here has been run on production; steps 3 and 4 are the same block, and `test_the_runbooks_adoption_block_brings_paused_crawls_back` runs that block against a fixture catalog.
 Every step waits for the day's `run-due` to finish (its `Done:` line in the scheduler log, and `pgrep -af '[s]cheduler .*run-due'` printing nothing).
 
@@ -1416,6 +1416,40 @@ $PY scripts/mapillary_night_report.py --config $CFG --since 2026-12-26        # 
 
 If the range crosses schema v24, "Schema v24 and the best-area columns" above comes first: its recompute dry run belongs on the OLD code.
 **Never preview with `run-due --dry-run` on a temporary copy of the config**: a dry run rewrites `day_of_cycle` in the real catalog.
+
+**1b. Let Melbourne and Dar es Salaam finish their Mapillary grids first.**
+Adoption cannot help these two.
+The fill prices a resumed grid whole and its walk again on top, 882 and 648 requests against its ceiling of 600, so it declines the city every night and its paused KartaView crawl with it.
+Under the 90-day cycle both are due with a paused crawl, which the opt-in reservation takes first, and on the extract they were 167 and 201 tiles from done.
+So the first choice is to wait: hold the deploy until the nights have finished them.
+
+```bash
+$PY - "$CFG" <<'EOF'
+import sqlite3, sys
+from streetscape_metadata_tracker import scheduler as sched
+c = sqlite3.connect(f"file:{sched.load_scheduler_config(sys.argv[1]).db_path}?mode=ro", uri=True)
+for row in c.execute("SELECT city_id, provider, last_success_at FROM schedule_state WHERE provider LIKE 'mapillary%' "
+                     "AND city_id IN ('melbourne--victoria--australia', 'dar-es-salaam--tanzania')"):
+    print(*row)     # finished once all four read later than 2026-10-07
+EOF
+```
+
+If the deploy cannot wait for that, a hand run finishes them **(needs approval, and the checklist in "Before any hand run or catch-up" above)**.
+Start it on a **Sunday after 16:00 Pacific** and well before 02:00: the UTC date is then Monday, so the rest day is over, and Saturday's spend has left the 24 h window.
+On any other day the night has already spent the pool and the run collects nothing.
+
+```bash
+$PY -m streetscape_metadata_tracker.scheduler --config $CFG status | tail -20    # no refusal cooldown on the tile CDN, or stop
+$PY -m streetscape_metadata_tracker.scheduler --config $CFG run-due --provider mapillary,mapillary_streets \
+    --city melbourne--victoria--australia --city dar-es-salaam--tanzania >> logs/hand_refresh180.log 2>&1
+```
+
+- **It shortens the tile CDN's weekly rest** from about 36 h to about 26 h, and #444's working explanation of the blocks is how continuously this address is present.
+- Its ~368 tiles stay in the window through Monday's night, which leaves due work 832 of the 1,200 and the fill 232 of its 600.
+  An adopted crawl priced above 232 (California City's walk, 360) is declined that night and resumes on a later one.
+- **Deploy only after its `Done:` line.** From then on the two pairs are not due, and `--city` never forces.
+
+If neither happens, deploy anyway and record that these two cities' Mapillary and KartaView crawls stay unfinished until they fall due on 2027-03-30.
 
 **2. Deploy (needs approval).**
 Not on a day whose next 02:00 night is a Sunday, the tile CDN's rest day.
@@ -1468,6 +1502,18 @@ for row in conn.execute(
         adopt.setdefault(city.city_id, []).append(channel)
         print(f"{city.city_id} [{channel}]: last success {age:.0f} d ago, "
               f"{progress['units_done']} of {progress['unit_count']} units done")
+ceiling = cfg.fill_host_ceilings.get("mapillary_tiles")
+for city_id, channels in adopt.items():
+    # As the fill prices a resume: the grid whole, and the walk waiting on it again.
+    run = {c for c in channels if c.startswith("mapillary")}
+    if "mapillary" in run and "mapillary_streets" in cfg.enabled_providers():
+        row = conn.execute("SELECT * FROM schedule_state WHERE city_id = ? AND provider = "
+                           "'mapillary_streets'", (city_id,)).fetchone()
+        run |= {"mapillary_streets"} if sched._resumable_member(row, "mapillary_streets", set()) else set()
+    asked = sum(sched._channel_estimate(cfg, db.resolve_city(conn, city_id), c, conn) for c in run)
+    if ceiling is not None and asked > ceiling:
+        print(f"{city_id}: DOES NOT FIT the fill, {asked} Mapillary requests against {ceiling}; "
+              "adopting it resumes nothing (step 1b)")
 conn.close()
 print(f"{sum(map(len, adopt.values()))} paused pairs in {len(adopt)} cities")
 if execute:
@@ -1494,7 +1540,7 @@ adopt --execute    # one fill_attempts row per listed city
 adopt              # now lists nothing: "0 paused pairs in 0 cities"
 ```
 
-The next fill resumes them before any other city.
+The next fill resumes them before any other city, except one listed as `DOES NOT FIT`, and as far as its room on the tile CDN goes; the rest follow on later nights.
 **Side effect:** where the resume covers every per-IP channel the city has, the fill also re-runs its `gsv` and `gsv_streets` (free metadata) to put them on the resume's date, days after their last run and again on each night that stays true.
 On the extract only Piedmont and Dar es Salaam are in that state.
 `--execute` prints the `DELETE` that undoes it, by city: the date alone would also delete what that morning's own fill wrote, since both carry one UTC date until 16:00 Pacific. Keep the line, and run it only before the next night.
@@ -1558,7 +1604,10 @@ $PY scripts/mapillary_night_report.py --config $CFG --since 2027-01-01        # 
 ```
 
 Expect the fill to serve at most 600 Mapillary requests less whatever the last 24 h already spent, due work and the previous night's fill included: on the night the new places are collected, that is nothing.
-A fill clause that reads `0 cities` on a night that was not a Sunday, with `ended by candidates exhausted`, means the floor left nothing to do: compare it with the candidate counts in the writeup.
+A fill clause of few or `0 cities`, on a night that was not a Sunday, reads one of two ways:
+
+- `ended by budget (mapillary_tiles)`: the last 24 h already spent the fill's 600. **This is the ordinary reading on alternate nights.**
+- `ended by candidates exhausted`: the floor left nothing to do; compare it with the candidate counts in the writeup.
 
 **Rollback.**
 Set `cycle_days` back to 90 and `fill_min_days` to 30 in a PR and deploy it.
