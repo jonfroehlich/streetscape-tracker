@@ -2924,14 +2924,19 @@ def test_a_fill_report_the_fill_never_finished_prints_no_left_clause():
 # ---------------------------------------------------------------------------
 
 
-def _adopt(config_path, capsys, *flags):
-    """Run the runbook's own adoption block, as `python - CONFIG [--execute]` would."""
+def _runbook(after, argv):
+    """Run the first Python heredoc of the runbook that follows the text ``after``."""
     with open(os.path.join(_PROJECT_ROOT, "docs", "operations.md"), encoding="utf-8") as fh:
         section = fh.read().split("## Deploying the twice-a-year refresh", 1)[1]
-    block = section.split("adopt() {", 1)[1].split("<<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
+    block = section.split(after, 1)[1].split("<<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("sys.argv", ["-", str(config_path), *flags])
+        mp.setattr("sys.argv", ["-", *map(str, argv)])
         exec(compile(block, "docs/operations.md", "exec"), {"__name__": "__main__"})
+
+
+def _adopt(config_path, capsys, *flags):
+    """Run the runbook's own adoption block, as `python - CONFIG [--execute]` would."""
+    _runbook("adopt() {", [config_path, *flags])
     return capsys.readouterr().out
 
 
@@ -2961,7 +2966,8 @@ def test_the_runbooks_adoption_block_brings_paused_crawls_back(
         encoding="utf-8",
     )
     ages = {"gsv": 2, "mapillary": 100}
-    paused = _city(conn, "Paused", ages)
+    paused = _city(conn, "Pau'sed", ages)  # three enabled cities have an apostrophe
+    assert "'" in paused
     _city(conn, "Idle", ages)
     due = _city(conn, "Due", {"gsv": 2, "mapillary": 180})
     held = _city(conn, "Held", ages)
@@ -3007,7 +3013,7 @@ def test_the_runbooks_adoption_block_brings_paused_crawls_back(
 
     listed = _adopt(toml, capsys)
     assert listed == (
-        f"{paused} [mapillary]: last success 100 d ago, 1 of 2 units done\n"
+        f"{paused} [mapillary]: last success {TODAY - timedelta(days=100)}, 100 d ago, 1 of 2 units done\n"
         "1 paused pairs in 1 cities\n"
     )
     assert attempts() == before, "listing writes nothing"
@@ -3021,9 +3027,14 @@ def test_the_runbooks_adoption_block_brings_paused_crawls_back(
     # A row the night itself wrote on the same UTC date: the undo must spare it.
     db.record_fill_attempt(conn, due, TODAY)
     before = attempts()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(db, "record_fill_attempt", lambda *a: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            _adopt(toml, capsys, "--execute")
+    assert "to undo before the next night: " in capsys.readouterr().out, "printed before any write"
     out = _adopt(toml, capsys, "--execute")
     assert f"adopted 1 cities, dated {TODAY}" in out
-    undo = out.split("to undo before the next night: ", 1)[1].strip()
+    undo = out.split("to undo before the next night: ", 1)[1].splitlines()[0]
     conn.execute("SAVEPOINT undo")
     conn.execute(undo)
     assert attempts() == before
@@ -3032,8 +3043,20 @@ def test_the_runbooks_adoption_block_brings_paused_crawls_back(
     assert attempts() == sorted([*before, (paused, TODAY.isoformat())])
     assert _adopt(toml, capsys) == "0 paused pairs in 0 cities\n"
 
+    # What opens step 5: the listing's Mapillary pairs, each collected since it was taken.
+    listing = tmp_path / "adopt.txt"
+    listing.write_text(listed, encoding="utf-8")
+
+    def still_waiting():
+        _runbook("What opens this step", [toml, listing])
+        return capsys.readouterr().out
+
+    assert still_waiting() == f"WAITING {paused} [mapillary]\n1 of 1 still waiting\n"
+
     ran, _ = _run_night(monkeypatch, conn, _grid_cfg(**cycle))
     assert (paused, "mapillary") in ran
+    monkeypatch.setattr(sched.db, "connect", _REAL_CONNECT)
+    assert still_waiting() == "0 of 1 still waiting\n"
     # The runbook's side effect: gsv re-run two days after its last success.
     assert (paused, "gsv") in ran
 

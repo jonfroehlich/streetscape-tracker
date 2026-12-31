@@ -1435,7 +1435,7 @@ EOF
 ```
 
 If the deploy cannot wait for that, a hand run finishes them **(needs approval, and the checklist in "Before any hand run or catch-up" above)**.
-Start it on a **Sunday after 16:00 Pacific** and well before 02:00: the UTC date is then Monday, so the rest day is over, and Saturday's spend has left the 24 h window.
+Start it on a **Sunday evening once `date -u` reads Monday** (16:00 Pacific in winter, 17:00 in summer) and well before 02:00: the rest day is then over, and Saturday's spend has left the 24 h window.
 On any other day the night has already spent the pool and the run collects nothing.
 
 ```bash
@@ -1447,7 +1447,10 @@ $PY -m streetscape_metadata_tracker.scheduler --config $CFG run-due --provider m
 - **It shortens the tile CDN's weekly rest** from about 36 h to about 26 h, and #444's working explanation of the blocks is how continuously this address is present.
 - Its ~368 tiles stay in the window through Monday's night, which leaves due work 832 of the 1,200 and the fill 232 of its 600.
   An adopted crawl priced above 232 (California City's walk, 360) is declined that night and resumes on a later one.
-- **Deploy only after its `Done:` line.** From then on the two pairs are not due, and `--city` never forces.
+- **Its `Done:` line does not mean they finished**: with the pool spent it logs `0/0 runs succeeded` and exits 0.
+  Run the four-row query above again, and deploy only if all four stamps moved; after the deploy the two pairs are not due, and `--city` never forces.
+- **If the log says the tile CDN refused or throttled the run (exit 75 or 87), stop: do not run it again that evening.**
+  A refusal's 36 h cooldown also holds Mapillary on Monday's night.
 
 If neither happens, deploy anyway and record that these two cities' Mapillary and KartaView crawls stay unfinished until they fall due on 2027-03-30.
 
@@ -1500,7 +1503,7 @@ for row in conn.execute(
     progress = sched._sweep_checkpoint_progress(cfg, city, channel)
     if progress is not None:
         adopt.setdefault(city.city_id, []).append(channel)
-        print(f"{city.city_id} [{channel}]: last success {age:.0f} d ago, "
+        print(f"{city.city_id} [{channel}]: last success {row['last_success_at'][:10]}, {age:.0f} d ago, "
               f"{progress['units_done']} of {progress['unit_count']} units done")
 ceiling = cfg.fill_host_ceilings.get("mapillary_tiles")
 for city_id, channels in adopt.items():
@@ -1519,18 +1522,18 @@ print(f"{sum(map(len, adopt.values()))} paused pairs in {len(adopt)} cities")
 if execute:
     if busy := sched._run_due_in_flight():
         sys.exit(f"STOP: a run-due is in flight ({busy}); nothing written")
+    ids = ", ".join("'" + city_id.replace("'", "''") + "'" for city_id in adopt)
+    if ids:     # before the first write, so a crash part-way still leaves the undo
+        print("to undo before the next night: DELETE FROM fill_attempts "
+              f"WHERE run_date = '{today}' AND city_id IN ({ids});", flush=True)
     conn = db.connect(cfg.db_path)
     for city_id in adopt:
         db.record_fill_attempt(conn, city_id, today)
     conn.close()
     print(f"adopted {len(adopt)} cities, dated {today}")
-    ids = ", ".join(f"'{city_id}'" for city_id in adopt)
-    if ids:
-        print("to undo before the next night: DELETE FROM fill_attempts "
-              f"WHERE run_date = '{today}' AND city_id IN ({ids});")
 EOF
 }
-adopt
+adopt | tee logs/adopt_refresh180.txt     # keep it: step 5 reads it
 ```
 
 **4. Adopt them (a production catalog write, needs approval).**
@@ -1542,11 +1545,32 @@ adopt              # now lists nothing: "0 paused pairs in 0 cities"
 
 The next fill resumes them before any other city, except one listed as `DOES NOT FIT`, and as far as its room on the tile CDN goes; the rest follow on later nights.
 **Side effect:** where the resume covers every per-IP channel the city has, the fill also re-runs its `gsv` and `gsv_streets` (free metadata) to put them on the resume's date, days after their last run and again on each night that stays true.
-On the extract only Piedmont and Dar es Salaam are in that state.
-`--execute` prints the `DELETE` that undoes it, by city: the date alone would also delete what that morning's own fill wrote, since both carry one UTC date until 16:00 Pacific. Keep the line, and run it only before the next night.
+On the extract, once step 1b is done, only Piedmont is in that state.
+`--execute` prints the `DELETE` that undoes it, by city: the date alone would also delete what that morning's own fill wrote, since both carry one UTC date.
+Keep the line, and run it only before the next night.
 
 **5. Register and enable round 3's 25 places (enabling needs approval).**
-**After the first night that resumed the adopted crawls, not on the same day as step 4**: these places are 635 Mapillary tiles of due work, which leaves the fill (at most 600 in 24 h, due work included) no room that night, so nothing adopted on Mapillary would resume.
+**Not until the adopted Mapillary crawls have finished**: these places are 635 Mapillary tiles of due work, which leaves the fill (at most 600 in 24 h, due work included) no room that night, nor the next while those tiles are still inside the 24 h.
+Admission prices the adopted Mapillary crawls at 964 requests together (without the two cities of step 1b), so they take at least two nights, usually with an empty one between.
+What opens this step is this reading `0 of N still waiting`:
+
+```bash
+$PY - "$CFG" logs/adopt_refresh180.txt <<'EOF'
+import re, sqlite3, sys
+from streetscape_metadata_tracker import scheduler as sched
+c = sqlite3.connect(f"file:{sched.load_scheduler_config(sys.argv[1]).db_path}?mode=ro", uri=True)
+pairs = re.findall(r"^(.+) \[(mapillary\w*)\]: last success ([\d-]+)", open(sys.argv[2]).read(), re.M)
+waiting = 0
+for city, channel, listed in pairs:     # collected since, its last success has moved
+    stamp = c.execute("SELECT last_success_at FROM schedule_state WHERE city_id = ? AND provider = ?",
+                      (city, channel)).fetchone()[0]
+    if stamp.startswith(listed):
+        waiting += 1
+        print(f"WAITING {city} [{channel}]")
+print(f"{waiting} of {len(pairs)} still waiting")
+EOF
+```
+
 **Never enable for a night whose UTC date is a Sunday**, the tile CDN's rest day: GSV would collect and Mapillary would not.
 A Friday-morning deploy and a next-day enable is exactly that case.
 The steps are the first European tranche's, above, with these values:
@@ -1603,7 +1627,7 @@ grep -h 'Done: ' $(ls -tr logs/streetscape_scheduler.log*) | tail -3   # oldest 
 $PY scripts/mapillary_night_report.py --config $CFG --since 2027-01-01        # served, refusals, 429/5xx
 ```
 
-Expect the fill to serve at most 600 Mapillary requests less whatever the last 24 h already spent, due work and the previous night's fill included: on the night the new places are collected, that is nothing.
+Expect the fill to serve at most 600 Mapillary requests less whatever the last 24 h already spent, due work and the previous night's fill included: on the night the new places are collected, and on the one after, that is nothing or close to it.
 A fill clause of few or `0 cities`, on a night that was not a Sunday, reads one of two ways:
 
 - `ended by budget (mapillary_tiles)`: the last 24 h already spent the fill's 600. **This is the ordinary reading on alternate nights.**
