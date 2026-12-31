@@ -165,10 +165,16 @@ The report is distance-only: rows that `--execute` merges by name (a shared quer
 `tests/test_reregister.py` pins the manual-resize guard (#459) with its premise: the same Kuna-shaped city is RESIZEd without the note and DEFERred with it.
 Its advisory recommendation is the CURRENT grid with a basis that says why (the review page shows the basis in place of the reason, and offers any other rectangle as a one-click choice),
 on every deferring branch and not only the would-be RESIZE (over-threshold, `NO_POLYGON` and `WRONG_PLACE` are parametrized, each against the same city without the note);
-there the basis carries the audit's own reason and its generic advice, the advice labelled as written for a grid that was not fitted by hand.
+there the basis carries the audit's own reason and its generic advice, the advice labelled as written for a grid that was not chosen by hand.
 The guard diverts only a would-be RESIZE (NOCHANGE, SKIP and the over-threshold DEFER are unchanged), including one that would only have recentered a hand fit larger than its bbox.
 `load_current_geometry` reads the note that `resize_city.py --execute` really writes, appended after another note or onto NULL notes.
-The same catalog then drives the script's dry run: its summary counts the kept hand fits among the deferrals, and prints no such line when there are none.
+The same catalog then drives the script's dry run: its summary counts the kept hand-chosen grids among the deferrals, and prints no such line when there are none.
+The other two notes the guard reads (#476) are pinned through their real writers, each beside the same city without the note, which is resized:
+`apply_decisions.py --execute`, and `resolve_or_register_city` with an explicit size.
+A center-only registration is pinned as NOT stamped, including the failed geocode that freezes the 1 km placeholder.
+A sweep over `db.HAND_CHOSEN_GEOMETRY_NOTES` checks that each note defers and is quoted, and that the wording changes when the audit resized the grid after the last choice, by the order of the notes rather than their presence.
+The negative case matters most: a row carrying only `REGEOM_NOTE` is still resized, because that note shares the prefix `regeom #91` with the reviewed-decision note and a prefix match would defer every city the audit ever resized.
+The three texts are pinned as literals, since rewording one unprotects the rows that already hold it.
 
 `tests/test_mapillary_360_cities_manifest.py` IS the provenance of `mapillary_360_cities.csv`.
 The city list is curated, but its values are a GeoNames join keyed by `geonameid` and there is no generator script to name in a `generated_by`, so the test re-runs that join in reverse: city, admin, country, continent, population and coordinates must match the vendored records, and `query_string` must equal what `build_worldwide_frame.query_string` writes, so a query here behaves exactly like a frame query at the geocoder.
