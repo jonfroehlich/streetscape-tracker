@@ -9,10 +9,11 @@ No network request, no catalog access, and no change to how any grid is centered
 ## Verdict
 
 **In 6 of the 37 capped cities matched by rule (16%), the city's GeoNames point is outside the window we sample; in 8 of 37 (22%) it is outside or within 5 km of an edge.**
+The 6 is firm; the 8 is not, because two more cities (Sao Paulo and Phoenix) sit within 0.1 km of the 5 km line, so it is 8 to 10 depending on how a degree is scaled.
 The rule below calls that GENERAL: a better center is worth having, and #185 stays open.
 
 The cases cluster.
-Of the 12 matched cities that are in the worldwide sampling frame, 5 are outside, against 1 of the other 25.
+Of the 13 matched cities that are in the worldwide sampling frame, 5 are outside, against 1 of the other 24.
 
 ## The question
 
@@ -42,7 +43,7 @@ The verdict is also GENERAL with the BAD line at 0, 2 or 10 km, and with Kangdin
 
 **Population.**
 A capped city has a side of exactly 40,000 m; there are 45.
-Nine more have a side over 40,000 m and were never cut, so they are reported apart and never pooled.
+Nine more have a side over 40,000 m and so the cap did not set their size; they are reported apart and never pooled.
 Melbourne and Dar es Salaam were registered on their GeoNames point, so their offset says nothing about what a cap does; that leaves **43 measurable**.
 
 **Input.**
@@ -52,7 +53,7 @@ The committed CSV holds the reduced per-city inputs and is the earliest re-runna
 **Match.**
 The nearest GeoNames place to a grid's center would bias the offset toward zero, which is the quantity under test, so a match is by rule or refused:
 
-1. a `geonameid` from a committed manifest, joined through the identity functions registration uses (12 cities);
+1. a `geonameid` from a committed manifest, joined through the identity functions registration uses (12 cities; a frame row for a city already tracked under another slug is missed here, and Sao Paulo then matches by name);
 2. else the name, country and admin1 agreeing with exactly one vendored row (25 cities);
 3. anything else is unmatched and named (6 cities).
 
@@ -65,7 +66,7 @@ The margin is the distance from the GeoNames point to the nearest edge of the fr
 
 **Is the window what was really sampled?**
 Yes.
-The published aggregate's bounds are computed from the points a run collected, not from the catalog's center and size, and they confirm the windows: no edge differs by more than 0.0012 degrees, and the same six cities fall outside them.
+The published aggregate's bounds are computed from the points a run queried, not from the catalog's center and size, and they confirm the windows: no edge differs by more than 0.0012 degrees, and the same six cities fall outside them.
 The aggregate's center is itself the mean of those points, so it is not a second witness to the catalog's; it was compared with the frozen centers read from production for the plan, and agrees within 0.0002 degrees for all 45.
 Sydney's runs span longitude 150.586 to 151.019, and its GeoNames point is at 151.207.
 
@@ -97,13 +98,15 @@ With the five hand matches (n = 42) the counts are 6 outside and 9 outside or wi
 
 Sao Paulo and Phoenix sit on the 5 km line.
 The prototype quoted in the plan counted them as BAD (10 of 37) because it used 111.32 km for a degree of latitude, which overstates a north-south offset; the frozen rectangle's own scale puts both just inside.
-Either count gives the same verdict.
+Any count from 8 to 10 gives the same verdict.
 
 | Group | Matched | Outside | Outside or within 5 km |
 |---|---|---|---|
-| in `worldwide_frame.csv` | 12 | 5 | 6 |
-| other capped cities | 25 | 1 | 2 |
-| over the cap, never cut | 7 of 9 | 0 | 0 |
+| in `worldwide_frame.csv` | 13 | 5 | 6 |
+| other capped cities | 24 | 1 | 2 |
+| over the cap | 7 of 9 | 0 | 0 |
+
+Frame membership is by `geonameid`, so it includes Toronto and Sao Paulo, which were tracked before the frame existed.
 
 **Every capped city already has dated runs**, so #185's idea of re-centering only never-collected cities now applies to none of them.
 The series are short:
@@ -120,15 +123,21 @@ The series are short:
 The boundary audit's geocoder cache (2026-07-06) holds the geocoder's point and bounding box for 32 of the 45 cities, 31 of them with a GeoNames match.
 The two points agree closely: median 0.4 km apart, p90 4.4 km, max 6.0 km.
 
-For the 27 whose bounding box is over 40 km on some axis, this is where each rule would have put the window:
+For the 27 whose cached bounding box is over 40 km on some axis (22 matched by rule and 5 by hand), the first row is the window as it is and the others are where each rule would have put it, given that box:
 
 | Center | Outside | Outside or within 5 km | Min margin, km | Median margin, km |
 |---|---|---|---|---|
-| bounding-box midpoint (today's rule) | 1 | 6 | -7.2 | 11.6 |
+| **frozen window, as it is** | 1 | 3 | -7.2 | 13.9 |
+| cached bounding box's midpoint | 1 | 6 | -7.2 | 11.6 |
 | geocoder point, both axes | 0 | 0 | 9.5 | 18.7 |
 | geocoder point on the cut axes only | 0 | 0 | 6.4 | 15.9 |
 
-This supports the geocoder's point as a center, with two limits.
+The midpoint row is a counterfactual, not today's state: the cached box is not always the one a grid was frozen from.
+It is the fair comparison for the two geocoder rows, which use the same box.
+
+The two zero rows follow almost directly from the distances above: a window centered on one point holds any other point a few kilometres away.
+What the comparison adds is that the geocoder's point is that close to the GeoNames point in these cities.
+That supports it as a center, with two limits.
 The cache lacks 13 cities, five of the six outside cases among them, so only Rio de Janeiro tests the rule where it is needed most.
 It was also filled with structured queries, where registration sends free-form ones, so a new registration could get a different answer.
 

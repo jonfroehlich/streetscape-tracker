@@ -187,10 +187,11 @@ def build(aggregate_path: Path, cache_path: Path, out: Path) -> None:
         aggregate = json.load(f)
     with open(cache_path, encoding="utf-8") as f:
         geocoder = {entry["city_id"]: entry for entry in map(json.loads, f)}
+    rows = build_rows(aggregate, geocoder)
     with open(out, "w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, CSV_COLUMNS, restval="", lineterminator="\n")
         writer.writeheader()
-        writer.writerows(build_rows(aggregate, geocoder))
+        writer.writerows(rows)
     print(f"wrote {out}")
 
 
@@ -337,7 +338,7 @@ def split_population(results: list[dict]) -> dict[str, list[dict]]:
 def verdict(population: int, margins: list[float], bad_below_km: float = BAD_MARGIN_KM) -> str:
     """The decision rule over a population's matched margins."""
     matched = len(margins)
-    if 100 * matched < MIN_MATCHED_PCT * population:
+    if not matched or 100 * matched < MIN_MATCHED_PCT * population:
         return "INCONCLUSIVE"
     bad = sum(m < bad_below_km for m in margins)
     if 100 * bad > MAX_BAD_PCT * matched:
@@ -405,7 +406,10 @@ def compare_centers(cities: list[dict], places: dict[str, City]) -> dict:
     """
     Where three center rules would have put the window, over the cached cities.
 
-    Each rule is scored on the city's frozen dimensions. ``clamped_axes`` takes
+    ``frozen_window`` is the window as it is, for comparison. The cached box is
+    not always the one a grid was frozen from, so ``bbox_midpoint`` is a
+    counterfactual too. Every row is scored on the city's frozen dimensions.
+    ``geocoder_clamped_axes`` takes
     the geocoder's coordinate only on an axis the cap cut, and the bounding
     box's midpoint on the other.
     """
@@ -425,6 +429,7 @@ def compare_centers(cities: list[dict], places: dict[str, City]) -> dict:
         clamped.append(city["city_id"])
         middle = ((bbox[0] + bbox[1]) / 2, (bbox[2] + bbox[3]) / 2)
         centers = {
+            "frozen_window": (city["center_lat"], city["center_lon"]),
             "bbox_midpoint": middle,
             "geocoder_both_axes": geo,
             "geocoder_clamped_axes": (geo[0] if tall else middle[0], geo[1] if wide else middle[1]),
@@ -438,6 +443,7 @@ def compare_centers(cities: list[dict], places: dict[str, City]) -> dict:
         "cache_fetched_on": sorted({c["geocoder_fetched_at"][:10] for c in cached}),
         "geocoder_to_geonames_km": _distribution(distances),
         "bbox_over_cap": len(clamped),
+        "bbox_over_cap_hand_matched": sum(city_id in HAND_MATCHES for city_id in clamped),
         "margin_by_center_rule": {
             rule: {**_counts(values), "margin_km": _distribution(values)}
             for rule, values in margins.items()
@@ -449,7 +455,9 @@ def derive(cities_csv: Path, root: Path) -> dict:
     """Everything the writeup quotes, from the committed CSV and vendored data."""
     cities = load_cities_csv(cities_csv)
     gazetteer = load_gazetteer(root)
-    frame = set(_manifest_ids(root, FRAME_MANIFEST))
+    # By geonameid, not city_id: a frame city tracked before the frame existed
+    # kept its older slug, so its manifest row derives a different one.
+    frame = {row["geonameid"] for row in load_frame(root / FRAME_MANIFEST)}
 
     capped = [c for c in cities if MAX_GRID_DIM_M in (c["width_m"], c["height_m"])]
     over = [c for c in cities if c not in capped]
@@ -467,6 +475,9 @@ def derive(cities_csv: Path, root: Path) -> dict:
     over_matched = [r for r in over_results if "margin_km" in r]
     # A point outside by under 1 km is on the edge, given what a point means here.
     clear = [r for r in matched if not -1 < r["margin_km"] < 0]
+
+    for result in matched + hand:
+        result["in_worldwide_frame"] = result["geonameid"] in frame
 
     everyone = split["by_construction"] + matched + hand
     places = {r["city_id"]: gazetteer.by_id[r["geonameid"]] for r in everyone}
@@ -510,7 +521,9 @@ def derive(cities_csv: Path, root: Path) -> dict:
             },
             "without_cities_outside_by_under_1_km": {
                 **_counts([r["margin_km"] for r in clear]),
-                "result": verdict(len(measurable), [r["margin_km"] for r in clear]),
+                "result": verdict(
+                    len(measurable) - len(matched) + len(clear), [r["margin_km"] for r in clear]
+                ),
             },
         },
         "matched_by_rule": {
@@ -520,8 +533,8 @@ def derive(cities_csv: Path, root: Path) -> dict:
             ],
         },
         "with_hand_matches": _summary(matched + hand),
-        "worldwide_frame": _counts([r["margin_km"] for r in matched if r["city_id"] in frame]),
-        "other_capped": _counts([r["margin_km"] for r in matched if r["city_id"] not in frame]),
+        "worldwide_frame": _counts([r["margin_km"] for r in matched if r["in_worldwide_frame"]]),
+        "other_capped": _counts([r["margin_km"] for r in matched if not r["in_worldwide_frame"]]),
         "sampled_extent": {
             "note": "the aggregate's bounds, computed from the points a run queried",
             "max_edge_gap_deg": round(max(window_gap), 4),
@@ -556,8 +569,9 @@ def main(argv: list[str] | None = None) -> int:
         build(args.aggregate, args.geocoder_cache, cities_csv)
         return 0
     out = args.docs_dir / METRICS_JSON
+    metrics = derive(cities_csv, REPO_ROOT)
     with open(out, "w", encoding="utf-8") as f:
-        json.dump(derive(cities_csv, REPO_ROOT), f, indent=2, ensure_ascii=False)
+        json.dump(metrics, f, indent=2, ensure_ascii=False)
         f.write("\n")
     print(f"wrote {out}")
     return 0

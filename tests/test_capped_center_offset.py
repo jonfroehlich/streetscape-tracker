@@ -128,6 +128,7 @@ def test_a_city_centered_on_its_geonames_point_leaves_the_denominator():
 @pytest.mark.parametrize(
     "population, margins, expected",
     [
+        (0, [], "INCONCLUSIVE"),
         (10, [9.0] * 7, "INCONCLUSIVE"),
         (10, [9.0] * 8, "CLOSE"),  # exactly 80% matched is enough
         (10, [9.0] * 9 + [4.9], "CLOSE"),  # exactly 10% bad, none outside
@@ -142,6 +143,41 @@ def test_a_city_centered_on_its_geonames_point_leaves_the_denominator():
 def test_the_verdict_at_each_boundary(population, margins, expected):
     """Killed by: flipping any one of the rule's comparisons."""
     assert cco.verdict(population, margins) == expected
+
+
+def test_a_point_on_the_edge_or_on_the_5_km_line_is_not_counted():
+    """Killed by: ``<=`` for ``<`` in either count."""
+    counts = cco._counts([-0.1, 0.0, 4.9, 5.0])
+    assert (counts["outside"], counts["outside_or_within_5_km"]) == (1, 3)
+
+
+# --- the center rules --------------------------------------------------------
+
+
+def test_the_frozen_window_is_scored_apart_from_the_cached_box_midpoint():
+    """
+    The cached box is not always the one a grid was frozen from, so its
+    midpoint is a counterfactual and not the window as it is. Here the frozen
+    center is on the point and the box's midpoint is 11 km north of it.
+    Killed by: scoring ``frozen_window`` on the midpoint.
+    """
+    city = _city(
+        geocoder_fetched_at="2026-07-06",
+        geocoder_lat=37.2,
+        geocoder_lon=-93.3,
+        geocoder_bbox_south=37.0,
+        geocoder_bbox_north=37.6,
+        geocoder_bbox_west=-93.5,
+        geocoder_bbox_east=-93.1,
+    )
+    place = _place("1", "Springfield", "MO", 37.2, -93.3)
+    rules = cco.compare_centers([city], {city["city_id"]: place})["margin_by_center_rule"]
+    assert {rule: row["margin_km"]["p50"] for rule, row in rules.items()} == {
+        "frozen_window": 20.0,
+        "bbox_midpoint": 8.9,
+        "geocoder_both_axes": 20.0,
+        "geocoder_clamped_axes": 20.0,
+    }
 
 
 # --- the hand table and the committed record ---------------------------------
@@ -160,13 +196,28 @@ def vendored():
 def test_every_hand_match_is_a_real_row_the_rule_could_not_find(committed_rows, vendored):
     """
     Killed by: a wrong id (the pinned name no longer agrees), and by an entry
-    for a city the rule already matches or that is not in the population.
+    for a city the rule already matches or that was not capped (``derive``
+    would ignore it).
     """
-    by_id = {r["city_id"]: r for r in committed_rows}
+    by_id = {
+        r["city_id"]: r
+        for r in committed_rows
+        if cco.MAX_GRID_DIM_M in (r["width_m"], r["height_m"])
+    }
     for city_id, (geonameid, name) in cco.HAND_MATCHES.items():
         assert vendored.by_id[geonameid].name == name, city_id
-        assert city_id in by_id, f"{city_id} is not a measured city"
+        assert city_id in by_id, f"{city_id} is not a capped city"
         assert vendored.match(by_id[city_id])[0] is None, f"{city_id} matches by rule"
+
+
+def test_frame_membership_is_by_geonameid():
+    """
+    Sao Paulo is a frame city whose manifest row derives another slug, because
+    it was tracked before the frame existed. Killed by: keying on city_id.
+    """
+    derived = cco.derive(DOCS / cco.CITIES_CSV, REPO_ROOT)["capped_cities"]
+    in_frame = {r["city_id"] for r in derived if r["in_worldwide_frame"]}
+    assert "são-paulo--são-paulo--brazil" in in_frame
 
 
 def test_the_committed_metrics_are_what_the_script_derives():
