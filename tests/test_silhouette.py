@@ -97,7 +97,9 @@ def test_a_failed_request_is_no_answer_and_zero_results_is_not():
 
 def test_a_real_answer_beats_a_failure_at_the_same_point():
     df = _lattice(2, 1, lambda r, c: "OVER_QUERY_LIMIT", extra_rows=[(0, 0, "ZERO_RESULTS")])
-    assert _build(df, 2, 1)["no_answer"] == "0f"
+    # Either order: whichever row a reader meets first must not decide.
+    for frame in (df, df[::-1]):
+        assert _build(frame, 2, 1)["no_answer"] == "0f"
 
 
 def test_flat_only_has_its_own_channel():
@@ -110,9 +112,10 @@ def test_flat_only_has_its_own_channel():
 
 
 def test_quantization_keeps_exact_zero_and_exact_full_to_themselves():
-    n = np.array([64, 64, 64, 64, 0])
-    covered = np.array([0, 1, 63, 64, 0])
-    assert silhouette.quantize(covered, n) == "01ef."
+    n = np.array([64, 64, 64, 64, 64, 0])
+    # 5 of 64 is 1.17 levels: it rounds up to 2, not to the nearest.
+    covered = np.array([0, 1, 5, 63, 64, 0])
+    assert silhouette.quantize(covered, n) == "012ef."
 
 
 @pytest.mark.parametrize(("corner", "index"), [((0, 0), 0), ((0, 4), 4), ((2, 0), 10)])
@@ -159,7 +162,9 @@ def test_the_bounds_cover_the_whole_pixel_lattice_when_the_last_pixel_is_partial
 
 
 def test_a_single_point_run_is_one_pixel_with_real_bounds():
-    block = _build(_lattice(1, 1, lambda r, c: "OK"), 1, 1)
+    # errstate: a 0/0 cast to an integer happens to be 0 on some CPUs only.
+    with np.errstate(all="raise"):
+        block = _build(_lattice(1, 1, lambda r, c: "OK"), 1, 1)
     assert (block["width"], block["height"], block["pano"]) == (1, 1, "f")
     b = block["bounds"]
     assert b["min_lat"] < LAT0 < b["max_lat"] and b["min_lon"] < LON0 < b["max_lon"]
