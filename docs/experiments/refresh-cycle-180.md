@@ -68,7 +68,7 @@ Cities the fill may refresh, every member channel at least the floor old and not
 | Floor | 01-04 | 01-11 | 01-18 | 02-01 | 02-15 | 03-01 |
 |---|---|---|---|---|---|---|
 | 30 | 513 | 663 | 845 | 1,334 | 1,290 | 1,256 |
-| **60** | 147 | 167 | 283 | 472 | 753 | 1,256 |
+| 60 | 147 | 167 | 283 | 472 | 753 | 1,256 |
 | 90 | 0 | 76 | 110 | 147 | 257 | 357 |
 | 120 | 0 | 0 | 0 | 0 | 110 | 144 |
 | 150 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -85,7 +85,8 @@ They are refreshed when they fall due, never early, whatever the floor.
 What the fill may spend is asked of the scheduler's own `_fill_host_room` over a 24 h ledger, and a test plays the same catalog through `run-due` and through the model and compares the nights.
 That rolling window matters most: a night that fills leaves the next one, 24 h later, almost no room, so **fill-only nights alternate**.
 
-It leaves out new cities, resumed fill crawls, the two reservations, failures, Overpass, lanes and the walk pull-in.
+It leaves out new cities, resumed fill crawls, the two reservations, failures, Overpass, lanes, the walk pull-in, and the fill finishing a city the due phase partly ran that night.
+A city is assumed to take 3 minutes plus its Mapillary and KartaView requests at their paces; that figure was not fitted.
 It was not checked against real nights.
 Compare rows; do not read a figure as a forecast.
 
