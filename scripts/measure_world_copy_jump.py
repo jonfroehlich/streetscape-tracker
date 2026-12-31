@@ -182,7 +182,7 @@ def _arrow(page, key, presses):
 
 def _open(page, base, csv, *, zoom=None):
     page.goto(f"{base}/city.html?file={csv}")
-    page.wait_for_function("typeof mapReady !== 'undefined' && mapReady", timeout=600_000)
+    page.wait_for_function("typeof mapReady !== 'undefined' && mapReady", timeout=180_000)
     page.wait_for_timeout(1000)  # the street overlay loads after the run
     if zoom is not None:
         page.evaluate(f"void map.setZoom({zoom}, {{animate: false}})")
@@ -341,7 +341,9 @@ def main():
     ap.add_argument("--work-dir", required=True, help="where the dense city is written")
     ap.add_argument("--catalog", help="a catalog DB, opened read-only (optional)")
     ap.add_argument("--catalog-label", help="what that catalog is, for the record")
-    ap.add_argument("--dense-run", help="a real run CSV to time the return on (optional)")
+    ap.add_argument(
+        "--dense-run", help="a real run CSV, its JSON beside it, to time the return on (optional)"
+    )
     ap.add_argument("--repeats", type=int, default=5, help="fling runs per variant")
     ap.add_argument("--out", help="JSON output (default: stdout)")
     args = ap.parse_args()
@@ -371,8 +373,9 @@ def main():
     def data(route):
         name = route.request.url.split("/data/")[-1].split("?")[0]
         paths = [os.path.join(d, name) for d in (FIXTURE_DIR, args.work_dir)]
-        if args.dense_run and name == os.path.basename(args.dense_run):
-            paths.append(args.dense_run)
+        # The page fetches the run's summary JSON, beside its CSV, as well.
+        if args.dense_run and name.split(".")[0] == os.path.basename(args.dense_run).split(".")[0]:
+            paths.append(os.path.join(os.path.dirname(args.dense_run), name))
         for path in paths:
             if os.path.isfile(path):
                 with open(path, "rb") as f:
