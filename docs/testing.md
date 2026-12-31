@@ -167,9 +167,9 @@ distance outranks identity, and an identity slug that is only an alias is not a 
 an alias written by a registration, a catalog reuse or an in-batch reuse resolves a later row in the dry run too, and the line names the row that wrote it only when that write is what resolved it (not when a real city shadows the alias, nor when an earlier run had already written it);
 the `Merged by name` notice stays silent on a clean manifest and on its re-run, even for a city geocoded farther than `--overlap-km` from its manifest point.
 Every dry run in that set also asserts the real catalog's cities and aliases are unchanged.
-A dry run only reads the catalog file, which is pinned on BYTES, with the directory listing: closed, held open by another connection with the city still only in its `-wal`, and crashed with and without its `-shm`;
-a schema v22 file is previewed and stays v22, a newer schema is refused as `--execute` refuses it, a missing file (or directory) is previewed as empty with a warning and not created, and a legacy-named one is read in place;
-and a writer that checkpoints and restarts the WAL in the middle of the copy makes the preview copy again, or refuse if it never holds still.
+A row merged by identity warns no later row, unless the row that would register that city can itself be aliased; the two-drift chain is run under `--execute` to show the later row really captured.
+A dry run opens the catalog read-only: its content (the database and any non-empty `-wal`) is byte-identical afterwards and a city still only in the `-wal` is seen, whether the catalog is closed, open elsewhere, or crashed with or without its `-shm`;
+a schema v22 file is previewed and stays v22, a newer schema is refused as `--execute` refuses it, a missing file (or directory) is previewed as empty with a warning and not created, a legacy-named one is read in place, and a locked one raises instead of hanging.
 
 `tests/test_reregister.py` pins the manual-resize guard (#459) with its premise: the same Kuna-shaped city is RESIZEd without the note and DEFERred with it.
 Its advisory recommendation is the CURRENT grid with a basis that says why (the review page shows the basis in place of the reason, and offers any other rectangle as a one-click choice),

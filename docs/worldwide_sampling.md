@@ -156,7 +156,7 @@ scheduler host (makelab2), after the merged code is deployed there.
 
 1. **Register + freeze geometry** (no download, no provider API calls):
    `python scripts/register_frame.py` previews (dry run is the default, and it
-   only reads the catalog file: nothing is created or migrated;
+   opens the catalog read-only: nothing is created or migrated;
    overlap detection needs no geocoding, so the preview is instant; rows of
    the same manifest are compared at their manifest coordinates, and a
    `REUSE IN-BATCH` or `WARNING` line means `--execute` may alias one row onto

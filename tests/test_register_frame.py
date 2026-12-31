@@ -9,7 +9,6 @@ re-runs. The geocoding seam is monkeypatched — no network.
 """
 
 import csv
-import os
 import shutil
 import sqlite3
 
@@ -795,6 +794,41 @@ def test_an_in_batch_reuse_of_a_registered_identity_never_warns_later_rows(
         assert _counts(out) == "0 reused-existing=1 newly-registered=2 failed=0"
 
 
+@pytest.mark.parametrize("third", ["in-batch reuse", "identity hit"])
+def test_a_shared_identity_still_warns_when_its_city_may_not_register(
+    tmp_path, catalog, fake_geocode, capsys, third
+):
+    """
+    Row 2 is within reach of row 1, so a drift can alias it onto row 1. Row 3,
+    which shares row 2's city/admin/country, then registers that city itself,
+    and a second drift captures row 4.
+    """
+    lat = "10.0" if third == "in-batch reuse" else "11.0"
+    row3_lon = "20.05" if third == "in-batch reuse" else "20.0"
+    rows = [
+        frame_row(query_string="Othercity, Testland", city="Othercity", lon="19.9"),
+        frame_row(query_string="Testville Center, Testland"),
+        frame_row(query_string="Testville City, Testland", lat=lat, lon=row3_lon),
+        frame_row(**{**_ROW_C, "lat": lat, "lon": str(float(row3_lon) + 0.1)}),  # 11 km on
+    ]
+    fake_geocode["center_by_query"] = {
+        "Othercity, Testland": (10.0, 19.955),  # 4.9 km from row 2
+        "Testville City, Testland": (float(lat), float(row3_lon) + 0.055),  # 4.9 from row 4
+    }
+    flags = ("--overlap-km", "6", "--max-center-km", "10")
+    dry, executed = _both_modes(tmp_path, catalog, capsys, fake_geocode, rows, *flags)
+
+    # The hazard is real:
+    assert "reused existing othercity--testland" in _row_line(executed, 2)
+    assert "registered testville--testland" in _row_line(executed, 3)
+    assert "reused existing testville--testland" in _row_line(executed, 4)
+    # and the dry run says so.
+    assert "from [3] Testville City, Testland" in dry.split("[4/4]")[1]
+    if third == "in-batch reuse":
+        assert "REUSE IN-BATCH [2]" in _row_line(dry, 3)
+        assert "unless that row is itself aliased (see its WARNING)" in _row_line(dry, 3)
+
+
 # --- the dry run only READS the catalog file (PR #515 review 1) ---------------
 
 
@@ -806,39 +840,41 @@ def catalog_dir(tmp_path):
     return d
 
 
-def _files(directory):
-    """{name: bytes} of every file in ``directory``."""
-    return {p.name: p.read_bytes() for p in directory.iterdir()}
+def _content(directory):
+    """
+    {name: bytes} of the files that hold catalog content: all but the ``-shm``
+    (lock state) and an empty ``-wal``, which a read-only connection may touch
+    or leave behind.
+    """
+    files = {p.name: p.read_bytes() for p in directory.iterdir() if not p.name.endswith("-shm")}
+    return {name: data for name, data in files.items() if data or not name.endswith("-wal")}
 
 
 @pytest.mark.parametrize("state", ["closed", "open elsewhere", "crashed", "crashed, no -shm"])
-def test_dry_run_leaves_every_catalog_byte_alone(
+def test_dry_run_reads_the_wal_and_changes_no_content(
     tmp_path, catalog_dir, fake_geocode, capsys, state
 ):
     """
-    The database, -wal and -shm, whichever exist. A mode=ro connection fails
-    all four (it writes -shm, or creates the pair); immutable=1 ignores the WAL
-    that alone holds the city in the last three, so it prints NEW.
+    In the last three states the city is only in the -wal, so immutable=1,
+    which ignores it, would print NEW.
     """
     path = str(catalog_dir / "catalog.db")
     db.connect(path).close()
-    assert sorted(_files(catalog_dir)) == ["catalog.db"]
     if state == "closed":
         _register_existing(path)
         holder = None
     else:
         source = path if state == "open elsewhere" else str(tmp_path / "live.db")
         holder = db.connect(source)
-        db.set_city_enabled(holder, _register_existing(source), False)
+        _register_existing(source)
         if source != path:
             for suffix in ("", "-wal") if "no -shm" in state else ("", "-wal", "-shm"):
                 shutil.copyfile(source + suffix, path + suffix)
-        # The city is in the WAL and not yet in the database file.
         assert b"oldtown--testland" not in (catalog_dir / "catalog.db").read_bytes()
     try:
-        before = _files(catalog_dir)
+        before = _content(catalog_dir)
         out = _run_mode(tmp_path, path, capsys, [_TESTVILLE])
-        assert _files(catalog_dir) == before
+        assert _content(catalog_dir) == before
     finally:
         if holder is not None:
             holder.close()
@@ -856,14 +892,14 @@ def test_dry_run_previews_an_older_schema_without_migrating_it(
     conn.execute("PRAGMA user_version = 22")
     conn.commit()
     conn.close()
-    before = _files(catalog_dir)
+    before = _content(catalog_dir)
 
     with caplog.at_level("INFO"):
         out = _run_mode(tmp_path, path, capsys, [_TESTVILLE])
 
     assert f"REUSE existing {existing_id}" in _row_line(out, 1)
     assert "Catalog is at schema v22; migrating the dry run's in-memory copy only" in caplog.text
-    assert _files(catalog_dir) == before  # user_version lives in these bytes
+    assert _content(catalog_dir) == before  # user_version lives in these bytes
     conn = rf.preview_copy(path)
     assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     conn.close()
@@ -896,76 +932,32 @@ def test_dry_run_reads_a_legacy_named_catalog_in_place(
 ):
     """db.connect adopts gsv_tracker.db by renaming it; the dry run reads it."""
     existing_id = _register_existing(str(catalog_dir / "gsv_tracker.db"))
-    before = _files(catalog_dir)
+    before = _content(catalog_dir)
     out = _run_mode(tmp_path, str(catalog_dir / "streetscape_tracker.db"), capsys, [_TESTVILLE])
     assert f"REUSE existing {existing_id}" in _row_line(out, 1)
     assert "No catalog at" not in caplog.text
-    assert _files(catalog_dir) == before
+    assert _content(catalog_dir) == before
 
 
-def test_catalog_signature_moves_on_each_change_the_other_half_cannot_see(catalog_dir):
-    path = str(catalog_dir / "catalog.db")
-    writer = db.connect(path)
-    city_id = _register_existing(path)
-    writer.close()
-
-    # A whole open-commit-close cycle: no -wal before it and none after.
-    before = rf._catalog_signature(path)
-    conn = db.connect(path)
-    db.add_alias(conn, "cycle", city_id)
-    conn.close()
-    after = rf._catalog_signature(path)
-    assert before[-1] is None and after[-1] is None
-    assert after != before
-
-    # A fully checkpointed WAL starts over on the next commit, which does not
-    # touch the database file.
-    conn = db.connect(path)
-    db.add_alias(conn, "first", city_id)
-    conn.execute("PRAGMA wal_checkpoint(FULL)").fetchall()
-    before = rf._catalog_signature(path)
-    db.add_alias(conn, "second", city_id)
-    after = rf._catalog_signature(path)
-    conn.close()
-    assert after[:-1] == before[:-1]
-    assert after != before
-
-
-@pytest.mark.parametrize("quiet_after", [1, None])
-def test_preview_copy_never_mixes_two_generations_of_the_catalog(
-    catalog_dir, monkeypatch, quiet_after
+def test_dry_run_reports_a_locked_catalog_instead_of_hanging(
+    tmp_path, catalog_dir, fake_geocode, monkeypatch
 ):
     """
-    A writer commits, checkpoints and starts the WAL over between the copy of
-    the database and the copy of its WAL. That pair opens cleanly and has lost
-    the first commit, so it must be thrown away and copied again, and refused
-    if the catalog never holds still.
+    In rollback-journal mode a writer's uncommitted pages reach the database
+    file. The dry run must neither preview them nor wait on them forever, which
+    is what backup() alone does.
     """
     path = str(catalog_dir / "catalog.db")
-    writer = db.connect(path)
-    real_copy, copies = shutil.copyfile, []
-
-    def copy_then_write(src, dst):
-        real_copy(src, dst)
-        if src == os.path.realpath(path) and len(copies) != quiet_after:
-            copies.append(src)
-            n = len(copies)
-            _register_existing(path, city_name=f"Early{n}")
-            writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            db.add_alias(writer, f"late{n}", f"early{n}--testland")
-
-    monkeypatch.setattr(rf.shutil, "copyfile", copy_then_write)
-    monkeypatch.setattr(rf.time, "sleep", lambda s: None)
+    _register_existing(path)
+    writer = sqlite3.connect(path)
+    writer.execute("PRAGMA journal_mode=DELETE")
+    writer.execute("BEGIN EXCLUSIVE")
+    monkeypatch.setattr(rf, "LOCK_TIMEOUT_S", 0.05)
+    manifest = tmp_path / "frame.csv"
+    write_manifest(manifest, [_TESTVILLE])
     try:
-        if quiet_after is None:
-            with pytest.raises(RuntimeError, match="changed during each of"):
-                rf.preview_copy(path)
-            assert len(copies) == rf.SNAPSHOT_TRIES
-        else:
-            conn = rf.preview_copy(path)
-            assert [c.city_id for c in db.get_all_cities(conn)] == ["early1--testland"]
-            assert db.resolve_city(conn, "late1").city_id == "early1--testland"
-            conn.close()
+        with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+            rf.main(["--manifest", str(manifest), "--db-path", path])
     finally:
         writer.close()
 
