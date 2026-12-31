@@ -3,15 +3,21 @@ Boundary re-registration policy (scripts/reregister_boundaries.py, issue #91).
 
 Exercises the pure decision function over the four branches (offset->recenter,
 undersized->grow, huge-bbox->defer, wrong-place->defer) plus idempotency. No
-network, no DB — decide() takes the report row and current geometry directly.
+network. Most need no DB (decide() takes the report row and current geometry
+directly); the hand-chosen-geometry tests (#459, #476) drive the scripts and the
+registration that write the notes, against a scratch catalog.
 """
 
 import csv
 import importlib.util
 import os
 import sys
+import types
 
 import pytest
+
+from streetscape_metadata_tracker import db
+from streetscape_metadata_tracker.city_registration import resolve_or_register_city
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -40,14 +46,14 @@ def row(verdict, *, osm_w=None, osm_h=None, sug_lat=None, sug_lon=None, city_id=
     }
 
 
-def cur(lat, lon, w, h, step=20, manually_resized=False):
+def cur(lat, lon, w, h, step=20, hand_chosen_notes=()):
     return rr.Current(
         center_lat=lat,
         center_lon=lon,
         width_m=w,
         height_m=h,
         step_m=step,
-        manually_resized=manually_resized,
+        hand_chosen_notes=hand_chosen_notes,
     )
 
 
@@ -126,6 +132,7 @@ def test_idempotent_after_applying_target():
 # Kuna, Idaho's shape (#457): a 4.9 x 5.7 km grid fitted to its streets inside
 # a boundary bbox several times that size, well under the 30 km threshold.
 _FITTED_ROW = dict(osm_w=12000, osm_h=11000, sug_lat=43.49, sug_lon=-116.42)
+_FITTED = (db.MANUAL_RESIZE_NOTE,)
 
 
 def test_a_manually_resized_grid_is_deferred_not_grown_back():
@@ -133,9 +140,9 @@ def test_a_manually_resized_grid_is_deferred_not_grown_back():
     # The premise: without the note this exact city IS resized unattended.
     assert rr.decide(r, cur(43.49753, -116.42638, 4900, 5700)).action == "RESIZE"
 
-    d = rr.decide(r, cur(43.49753, -116.42638, 4900, 5700, manually_resized=True))
+    d = rr.decide(r, cur(43.49753, -116.42638, 4900, 5700, hand_chosen_notes=_FITTED))
     assert d.action == "DEFER"
-    assert d.reason == rr.MANUAL_RESIZE_REASON
+    assert db.MANUAL_RESIZE_NOTE in d.reason and rr.AUDIT_WOULD_HAVE in d.reason
     # Geometry untouched.
     assert d.new_width_m is None and d.new_height_m is None
     assert (d.old_width_m, d.old_height_m) == (4900, 5700)
@@ -145,8 +152,8 @@ def test_a_manually_resized_grid_is_deferred_not_grown_back():
     # recommend()'s generic "grow to full OSM bbox" (PR #466 review).
     assert (d.rec_center_lat, d.rec_center_lon) == (43.49753, -116.42638)
     assert (d.rec_width_m, d.rec_height_m) == (4900, 5700)
-    assert "fitted by hand" in d.rec_basis and "grow to full" not in d.rec_basis
-    assert rr.MANUAL_RESIZE_REASON in d.rec_basis  # the page shows the basis, not the reason
+    assert db.MANUAL_RESIZE_NOTE in d.rec_basis and "grow to full" not in d.rec_basis
+    assert rr.AUDIT_WOULD_HAVE in d.rec_basis  # the page shows the basis, not the reason
     generic = rr.recommend(r, cur(43.49753, -116.42638, 4900, 5700))
     assert generic["rec_width_m"] == 12000 and "grow to full" in generic["rec_basis"]  # premise
 
@@ -159,16 +166,15 @@ def test_a_hand_fit_larger_than_its_bbox_is_spared_a_recenter():
     moved = rr.decide(r, cur(43.517, -116.42, 14000, 14000))
     assert moved.action == "RESIZE"
     assert (moved.new_width_m, moved.new_height_m) == (14000, 14000)  # recentered, not grown
-    d = rr.decide(r, cur(43.517, -116.42, 14000, 14000, manually_resized=True))
-    assert d.action == "DEFER" and d.reason == rr.MANUAL_RESIZE_REASON
-    assert "recentered it on or grown it" in rr.MANUAL_RESIZE_REASON
+    d = rr.decide(r, cur(43.517, -116.42, 14000, 14000, hand_chosen_notes=_FITTED))
+    assert d.action == "DEFER" and "recentered it on or grown it" in d.reason
 
 
 def test_the_manual_resize_guard_diverts_only_a_would_be_resize():
     # Already at the audit's target: nothing would change, so nothing to review.
-    at_target = cur(43.49, -116.42, 12000, 11000, manually_resized=True)
+    at_target = cur(43.49, -116.42, 12000, 11000, hand_chosen_notes=_FITTED)
     assert rr.decide(row("UNDER", **_FITTED_ROW), at_target).action == "NOCHANGE"
-    fitted = cur(43.49753, -116.42638, 4900, 5700, manually_resized=True)
+    fitted = cur(43.49753, -116.42638, 4900, 5700, hand_chosen_notes=_FITTED)
     assert rr.decide(row("OK"), fitted).action == "SKIP"
     over_threshold = rr.decide(
         row("UNDER", osm_w=194000, osm_h=153000, sug_lat=43.49, sug_lon=-116.42), fitted
@@ -191,13 +197,13 @@ def test_every_deferral_of_a_hand_fitted_grid_recommends_keeping_it(audit_row):
     review page must not be handed a recommendation to grow it (PR #466
     review round 2). The branch's own reason is kept."""
     plain = rr.decide(audit_row, cur(43.49753, -116.42638, 4900, 5700))
-    fitted = rr.decide(audit_row, cur(43.49753, -116.42638, 4900, 5700, manually_resized=True))
+    fitted = rr.decide(audit_row, cur(43.49753, -116.42638, 4900, 5700, hand_chosen_notes=_FITTED))
     assert plain.action == fitted.action == "DEFER"
     assert fitted.reason == plain.reason
     assert (fitted.rec_width_m, fitted.rec_height_m) == (4900, 5700)
     assert (fitted.rec_center_lat, fitted.rec_center_lon) == (43.49753, -116.42638)
-    assert fitted.rec_basis.startswith("keep current: this grid was fitted by hand")
-    assert "fitted by hand" not in plain.rec_basis  # premise: the generic advice differs
+    assert fitted.rec_basis.startswith("keep current: a hand-chosen geometry was recorded")
+    assert "hand-chosen" not in plain.rec_basis  # premise: the generic advice differs
     # The review page shows rec_basis IN PLACE OF the reason, so the deferral's
     # own explanation and the generic branch advice must both be in the basis
     # (round 3): a WRONG_PLACE city still has to say "verify geocode first".
@@ -214,8 +220,6 @@ def test_load_current_geometry_reads_the_resize_note_resize_city_writes(
 ):
     """End to end across the two scripts: the note resize_city.py really writes
     is the note reregister_boundaries.py really reads, among other notes."""
-    from streetscape_metadata_tracker import db
-
     catalog = str(tmp_path / "catalog.db")
     conn = db.connect(catalog)
     ids = {}
@@ -245,20 +249,20 @@ def test_load_current_geometry_reads_the_resize_note_resize_city_writes(
     conn = db.connect(catalog)
     current = rr.load_current_geometry(conn)
     conn.close()
-    assert current[ids["Kuna"]].manually_resized is True
-    assert current[ids["Magna"]].manually_resized is True  # appended after another note
-    assert current[ids["Boise"]].manually_resized is False  # NULL notes
+    assert current[ids["Kuna"]].hand_chosen_notes == _FITTED
+    assert current[ids["Magna"]].hand_chosen_notes == _FITTED  # appended after another note
+    assert current[ids["Boise"]].hand_chosen_notes == ()  # NULL notes
     assert current[ids["Kuna"]].width_m == 4900
 
-    # The summary says how many deferrals are kept hand fits, so an operator
-    # can see the guard fired (round 5). Kuna and Boise get the same small
-    # UNDER row; only the hand-fitted one is deferred.
-    def summary(city_names):
+    # The summary says how many deferred cities have a recorded hand-chosen
+    # grid (round 5). Kuna and Boise get the same small UNDER row; only the
+    # hand-fitted one is deferred.
+    def summary(city_names, not_found=()):
         report = tmp_path / "report.csv"
         rows = [
             row("UNDER", osm_w=13000, osm_h=12000, sug_lat=43.5, sug_lon=-116.4, city_id=ids[n])
             for n in city_names
-        ]
+        ] + [row("NOT_FOUND", city_id=ids[n]) for n in not_found]
         with open(report, "w", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=list(rows[0]))
             writer.writeheader()
@@ -273,8 +277,292 @@ def test_load_current_geometry_reads_the_resize_note_resize_city_writes(
     out = summary(["Kuna", "Boise"])
     assert "Re-register (recenter + resize): 1" in out
     assert "Deferred to manual review:       1" in out
-    assert "of which hand-fitted (kept):   1" in out
-    assert "hand-fitted" not in summary(["Boise"])  # no line when the guard did not fire
+    assert "of which recorded hand-chosen: 1" in out
+    # Boise deferred too, for an ordinary reason: only Kuna is counted.
+    both = summary(["Kuna"], not_found=["Boise"])
+    assert "Deferred to manual review:       2" in both
+    assert "of which recorded hand-chosen: 1" in both
+    assert "hand-chosen" not in summary(["Boise"])  # no line when there is none
+
+
+# --- issue #476: the other two ways a person's rectangle gets frozen ----------
+
+# A town of about 8 x 9 km, so an auto-sized grid stays under the 30 km review
+# threshold: over it, an audit row defers whatever the notes say.
+_TOWN_CENTER = (43.50, -116.40)
+
+
+def _small_under_row(city_id):
+    """An UNDER row under the threshold, centered away from ``_TOWN_CENTER``."""
+    return row("UNDER", osm_w=12000, osm_h=11000, sug_lat=43.49, sug_lon=-116.42, city_id=city_id)
+
+
+@pytest.fixture
+def geocode_as(monkeypatch):
+    """Answer every Nominatim lookup registration makes with one chosen city.
+
+    ``geocode_as("Kuna")`` sets it, ``geocode_as(None)`` is a failed geocode.
+    The real ``get_search_dimensions`` runs, so an auto-sized grid is really
+    derived from the stub's bbox and a failed geocode really freezes the
+    1000 x 1000 m placeholder.
+    """
+    from streetscape_metadata_tracker import city_registration, geoutils
+
+    lat, lon = _TOWN_CENTER
+    state = {"loc": None}
+
+    def set_city(name):
+        state["loc"] = name and types.SimpleNamespace(
+            city=name,
+            state="Idaho",
+            state_code="ID",
+            country="United States",
+            country_code="us",
+            latitude=lat,
+            longitude=lon,
+            bbox_center=(lat, lon),
+            raw={"boundingbox": [lat - 0.04, lat + 0.04, lon - 0.05, lon + 0.05]},
+        )
+
+    for module in (city_registration, geoutils):
+        monkeypatch.setattr(module, "get_city_location_data", lambda *a, **k: state["loc"])
+    return set_city
+
+
+def _register_through_the_real_path(conn, query, **overrides):
+    city, newly = resolve_or_register_city(conn, query=query, **overrides)
+    assert newly  # premise: this call froze the geometry, it did not find a row
+    return city
+
+
+def test_a_geometry_applied_from_the_review_page_is_deferred(tmp_path, monkeypatch, capsys):
+    """R1: the note apply_decisions.py really writes is one the audit reads."""
+    catalog = str(tmp_path / "catalog.db")
+    conn = db.connect(catalog)
+    ids = {
+        name: db.register_city(
+            conn,
+            city_name=name,
+            state_name="Idaho",
+            state_code="ID",
+            country_name="United States",
+            country_code="US",
+            center_lat=43.5,
+            center_lon=-116.4,
+            grid_width_m=width,
+            grid_height_m=height,
+            step_m=20,
+        )
+        # Boise is born with the rectangle Kuna is given by the reviewer.
+        for name, width, height in (("Kuna", 12000, 11000), ("Boise", 4900, 5700))
+    }
+    conn.close()
+
+    decisions = tmp_path / "boundary_decisions.csv"
+    chosen = {
+        "city_id": ids["Kuna"],
+        "display_name": "Kuna",
+        "decision": "custom",
+        "chosen_center_lat": 43.5,
+        "chosen_center_lon": -116.4,
+        "chosen_width_m": 4900,
+        "chosen_height_m": 5700,
+    }
+    with open(decisions, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(chosen))
+        writer.writeheader()
+        writer.writerow(chosen)
+    argv = ["apply_decisions.py", "--decisions", str(decisions), "--db-path", catalog, "--execute"]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert _load_script("apply_decisions").main() == 0
+
+    conn = db.connect(catalog)
+    current = rr.load_current_geometry(conn)
+    conn.close()
+    kuna, boise = current[ids["Kuna"]], current[ids["Boise"]]
+    assert (kuna.width_m, kuna.height_m) == (boise.width_m, boise.height_m) == (4900, 5700)
+    # Premise: the same rectangle on a row without the note IS resized.
+    assert rr.decide(_small_under_row(ids["Boise"]), boise).action == "RESIZE"
+
+    d = rr.decide(_small_under_row(ids["Kuna"]), kuna)
+    assert d.action == "DEFER"
+    assert d.new_width_m is None and d.new_height_m is None
+    assert (d.rec_width_m, d.rec_height_m) == (4900, 5700)
+
+
+@pytest.mark.parametrize(
+    "center", [dict(lat=43.5, lng=-116.4), {}], ids=["with-center", "size-only"]
+)
+def test_a_registration_with_an_explicit_size_is_deferred(tmp_path, geocode_as, center):
+    """R2: --width/--height is a person's rectangle, with or without a center
+    (the CLI accepts a size alone); an auto-sized grid is not."""
+    conn = db.connect(str(tmp_path / "catalog.db"))
+    geocode_as("Kuna")
+    sized = _register_through_the_real_path(conn, "Kuna, Idaho", width=4900, height=5700, **center)
+    geocode_as("Boise")
+    auto = _register_through_the_real_path(conn, "Boise, Idaho")
+    current = rr.load_current_geometry(conn)
+    conn.close()
+
+    assert auto.notes is None
+    # Premise: the auto size is small enough that only a note could defer it.
+    assert max(auto.grid_width_m, auto.grid_height_m) < 11000
+    assert rr.decide(_small_under_row(auto.city_id), current[auto.city_id]).action == "RESIZE"
+
+    d = rr.decide(_small_under_row(sized.city_id), current[sized.city_id])
+    assert d.action == "DEFER"
+    assert (d.rec_width_m, d.rec_height_m) == (4900, 5700)
+
+
+@pytest.mark.parametrize(
+    ("geocoded", "is_placeholder"), [("Kuna", False), (None, True)], ids=["geocoded", "failed"]
+)
+def test_a_center_only_registration_is_not_a_hand_chosen_grid(
+    tmp_path, geocode_as, geocoded, is_placeholder
+):
+    """R3 (regression pin): --lat/--lng chooses a center, never a size. After a
+    failed geocode the size is the 1 km placeholder, which nobody chose and
+    which the audit's RESIZE is there to repair."""
+    conn = db.connect(str(tmp_path / "catalog.db"))
+    geocode_as(geocoded)
+    city = _register_through_the_real_path(conn, "Kuna, Idaho", lat=43.5, lng=-116.4)
+    assert ((city.grid_width_m, city.grid_height_m) == (1000, 1000)) is is_placeholder
+    assert city.notes is None
+    current = rr.load_current_geometry(conn)[city.city_id]
+    conn.close()
+    assert rr.decide(_small_under_row(city.city_id), current).action == "RESIZE"
+
+
+def test_the_persisted_hand_chosen_notes_never_change():
+    """R5: rows on disk hold these texts, so rewording one silently
+    unprotects every city stamped before the change."""
+    assert db.MANUAL_RESIZE_NOTE == "manual resize (scripts/resize_city.py)"
+    assert db.REVIEWED_DECISION_NOTE == "regeom #91: applied reviewed boundary decision"
+    assert db.EXPLICIT_GEOMETRY_NOTE == "explicit grid size at registration (--width/--height)"
+
+
+def _decide_with_notes(tmp_path, notes):
+    """The real loader and policy over a small-UNDER city carrying ``notes``."""
+    conn = db.connect(str(tmp_path / "catalog.db"))
+    city_id = db.register_city(
+        conn,
+        city_name="Kuna",
+        state_name="Idaho",
+        state_code="ID",
+        country_name="United States",
+        country_code="US",
+        center_lat=43.5,
+        center_lon=-116.4,
+        grid_width_m=4900,
+        grid_height_m=5700,
+        step_m=20,
+        notes=notes,
+    )
+    current = rr.load_current_geometry(conn)[city_id]
+    conn.close()
+    return current, rr.decide(_small_under_row(city_id), current)
+
+
+_BATCH_LABEL = "mapillary 360 leaders (geonameid 42); pending boundary vetting"
+
+
+@pytest.mark.parametrize("note", db.HAND_CHOSEN_GEOMETRY_NOTES)
+def test_every_hand_chosen_note_defers_and_is_quoted(tmp_path, note):
+    """R4: a sweep over the tuple, so a member the loader ignores fails here."""
+    current, d = _decide_with_notes(tmp_path, f"{_BATCH_LABEL}\n{note}")
+    assert current.hand_chosen_notes == (note,)
+    assert d.action == "DEFER"
+    assert f'"{note}"' in d.reason and f'"{note}"' in d.rec_basis
+    # The text names the note that matched, never another tool.
+    for other in set(db.HAND_CHOSEN_GEOMETRY_NOTES) - {note}:
+        assert other not in d.reason and other not in d.rec_basis
+    if note != db.MANUAL_RESIZE_NOTE:
+        assert "resize_city.py" not in d.reason + d.rec_basis
+    assert d.rec_basis.startswith("keep current: ")
+    assert "resized it since" not in d.reason + d.rec_basis
+    # The basis opens with the record, so it carries only the reason's last clause.
+    assert d.rec_basis.count(note) == 1
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [rr.REGEOM_NOTE, _BATCH_LABEL, f"{_BATCH_LABEL}\n{rr.REGEOM_NOTE}"],
+    ids=["audit-resize", "batch-label", "label-then-audit-resize"],
+)
+def test_a_note_that_is_not_a_persons_choice_is_still_resized(tmp_path, notes):
+    """R4, negative (regression pin): the audit's own REGEOM_NOTE shares the
+    prefix "regeom #91" with REVIEWED_DECISION_NOTE. Matching the prefix would
+    defer every city the audit ever resized."""
+    assert db.REVIEWED_DECISION_NOTE.split(":")[0] == rr.REGEOM_NOTE.split(":")[0]  # premise
+    current, d = _decide_with_notes(tmp_path, notes)
+    assert current.hand_chosen_notes == ()
+    assert d.action == "RESIZE"
+
+
+@pytest.mark.parametrize("note", db.HAND_CHOSEN_GEOMETRY_NOTES)
+def test_a_grid_the_audit_resized_after_the_choice_is_not_called_the_persons(tmp_path, note):
+    """R4: notes are append-only, so a city resized by the audit before the
+    guard knew its note carries both. The grid on disk is then the audit's."""
+    _, since = _decide_with_notes(tmp_path, f"{note}\n{rr.REGEOM_NOTE}")
+    assert since.action == "DEFER"
+    for text in (since.reason, since.rec_basis):
+        assert f'"{note}"' in text and "the audit has resized it since" in text
+    assert "keep current" not in since.rec_basis
+
+
+@pytest.mark.parametrize("note", db.HAND_CHOSEN_GEOMETRY_NOTES)
+def test_a_choice_made_after_the_audits_resize_is_the_persons(tmp_path, note):
+    """R4: the other order, which is what a reviewer undoing a resize leaves."""
+    _, after = _decide_with_notes(tmp_path, f"{rr.REGEOM_NOTE}\n{note}")
+    assert after.action == "DEFER"
+    assert after.rec_basis.startswith("keep current: ")
+    assert "resized it since" not in after.reason + after.rec_basis
+
+
+def test_the_last_choice_decides_whose_grid_it_is_and_every_note_is_quoted(tmp_path):
+    """R4: registered with a size, resized by the audit, then fitted again."""
+    notes = f"{db.EXPLICIT_GEOMETRY_NOTE}\n{rr.REGEOM_NOTE}\n{db.MANUAL_RESIZE_NOTE}"
+    _, d = _decide_with_notes(tmp_path, notes)
+    assert d.action == "DEFER" and d.rec_basis.startswith("keep current: ")
+    assert "resized it since" not in d.reason + d.rec_basis
+    for note in (db.EXPLICIT_GEOMETRY_NOTE, db.MANUAL_RESIZE_NOTE):
+        assert f'"{note}"' in d.reason and f'"{note}"' in d.rec_basis
+
+
+@pytest.mark.parametrize("ends_with", ["person", "audit"])
+def test_a_repeated_note_is_ordered_by_its_last_occurrence(tmp_path, ends_with):
+    """R4: update_city_geometry appends without deduplicating, so undoing an
+    audit resize with the same tool leaves that tool's note twice."""
+    person, audit = db.MANUAL_RESIZE_NOTE, rr.REGEOM_NOTE
+    written = [person, audit, person] if ends_with == "person" else [audit, person, audit]
+    conn = db.connect(str(tmp_path / "catalog.db"))
+    city_id = db.register_city(
+        conn,
+        city_name="Kuna",
+        state_name="Idaho",
+        state_code="ID",
+        country_name="United States",
+        country_code="US",
+        center_lat=43.5,
+        center_lon=-116.4,
+        grid_width_m=4900,
+        grid_height_m=5700,
+        step_m=20,
+    )
+    for note in written:
+        db.update_city_geometry(
+            conn,
+            city_id=city_id,
+            center_lat=43.5,
+            center_lon=-116.4,
+            grid_width_m=4900,
+            grid_height_m=5700,
+            notes=note,
+        )
+    assert db.resolve_city(conn, city_id).notes.split("\n") == written  # premise: repeats are kept
+    current = rr.load_current_geometry(conn)[city_id]
+    conn.close()
+    assert current.resized_by_audit_since is (ends_with == "audit")
 
 
 def test_unknown_city_skipped():

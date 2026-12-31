@@ -874,7 +874,7 @@ python scripts/apply_decisions.py --data-dir "$DATA" --decisions <the exported b
 The four steps are #91's sequence, and their order is load-bearing:
 
 1. **Dry run, then read the plan.**
-   It writes `reregister_plan.csv` (small `UNDER` cities, OSM bbox ≤ 30 km on both axes) and `manual_review.csv` (every other non-`OK` verdict, plus any small `UNDER` city whose grid was hand-fitted with `resize_city.py` and would otherwise have been resized, #459); `build_boundary_review.py` renders only the cities on those two lists, so without this step the page is empty and the gate passes having checked nothing.
+   It writes `reregister_plan.csv` (small `UNDER` cities, OSM bbox ≤ 30 km on both axes) and `manual_review.csv` (every other non-`OK` verdict, plus any small `UNDER` city whose grid is recorded as chosen by a person and would otherwise have been resized, #459, #476); `build_boundary_review.py` renders only the cities on those two lists, so without this step the page is empty and the gate passes having checked nothing.
 2. **`--execute`.**
    This is safe here because every city in the batch is disabled and has no runs, so a recenter-and-grow resets no diff continuity.
    It is also required: `build_boundary_review.py` shows a plan city only once its geometry has CHANGED from the audit snapshot, so after a dry run alone every auto-resize city is silently dropped, counted only in a `Resize cities skipped (unchanged geometry)` line and a "not shown" banner — and the page is not empty whenever any DEFER city exists, so nothing else would catch it.
@@ -1064,14 +1064,38 @@ Read the plan before `--execute`: a RESIZE of one of the 22 unfitted towns chang
 Their boundary-derived grids are mostly farmland, lake flats and ocean.
 The order matters: `reregister_boundaries.py` grades a grid smaller than its OSM bbox `UNDER` and, below 30 km, grows it back to the bbox unattended, so a fit applied before the audit would be undone by it.
 For the same reason these three must never be grown back by a later `reregister_boundaries.py --execute`.
-Since #459 the script enforces that itself: `resize_city.py` stamps `cities.notes` with `db.MANUAL_RESIZE_NOTE`, and a would-be RESIZE of a city carrying that note is turned into DEFER (`reregister_boundaries.MANUAL_RESIZE_REASON`).
-Every deferral of such a city, by this branch or by any other (an OSM bbox over the 30 km threshold, `NO_POLYGON`, `WRONG_PLACE`), carries a "keep current" recommendation that names the hand fit, so the review page never offers growing it back as the recommended choice.
+Since #459 the script enforces that itself: `resize_city.py` stamps `cities.notes` with `db.MANUAL_RESIZE_NOTE`, and a would-be RESIZE of a city carrying that note is turned into DEFER, with a reason that quotes the note.
+Every deferral of such a city, by this branch or by any other (an OSM bbox over the 30 km threshold, `NO_POLYGON`, `WRONG_PLACE`), carries a "keep current" recommendation that quotes the note, so the review page never offers growing it back as the recommended choice.
 That recommendation's text also carries the audit's own reason and advice, because the page shows the recommendation's basis in place of the reason.
 The guard covers the unattended pass only; an `apply_decisions.py` decision a person made on the review page still applies.
 The note is never removed, since `cities.notes` is append-only: a city fitted with `resize_city.py` once is never resized unattended by a later audit, even after a reviewed geometry is applied to it.
-The guard recognises that one note and nothing else.
-A geometry a person chose another way carries no such note and is still resized unattended when it grades `UNDER` below the threshold:
-an `apply_decisions.py` APPLY (it stamps only its own `APPLY_NOTE`), or a registration with explicit `--width`/`--height` (no note at all).
+Since #476 the guard recognises three notes (`db.HAND_CHOSEN_GEOMETRY_NOTES`), each matched as a whole text:
+
+- `db.EXPLICIT_GEOMETRY_NOTE`, written when a city is registered with `--width`/`--height`;
+- `db.MANUAL_RESIZE_NOTE`, written by `resize_city.py`;
+- `db.REVIEWED_DECISION_NOTE`, written by an `apply_decisions.py` APPLY, with the text it always had, so cities applied before #476 are covered too.
+
+The audit's own `REGEOM_NOTE` starts with the same `regeom #91` as the last one and is not a person's choice.
+When it follows a recognised note, the audit resized the grid after the person chose it, so the deferral says the current grid is the audit's instead of "keep current".
+Only that note counts as a later machine resize: a hand-chosen grid that `cap_oversized_grids.py` cut afterwards still reads "keep current".
+
+These paths still freeze a chosen geometry with no recognised note, so such a city is still resized unattended when it grades `UNDER` below the threshold:
+
+- a center-only registration (`--lat`/`--lng` without a size), left out on purpose: after a failed geocode its size is the 1,000 x 1,000 m placeholder, which the audit's resize repairs;
+- a registration with explicit `--width`/`--height` made before #476, which nothing in the row distinguishes;
+- a reviewer's "keep current" decision, which changes no geometry and stamps nothing;
+- `import_archival_scrapes.py`, for a city registered from its manifest identity (the archival extent is frozen on purpose);
+- `register_frame.py --center-from-geonames` (the center is chosen, the size is not).
+
+To protect one such city, append the note by hand; this is idempotent and touches no geometry:
+
+```bash
+python -c 'import sys; from streetscape_metadata_tracker import db; conn = db.connect(sys.argv[1]); print(db.append_city_note(conn, sys.argv[2], db.EXPLICIT_GEOMETRY_NOTE))' "$DATA/streetscape_tracker.db" <city_id>
+```
+
+The city's deferral then quotes "explicit grid size at registration", whichever of these paths chose the grid.
+On a row that already holds that note the command prints `False` and changes nothing, so it cannot turn "the current grid is the audit's" back into "keep current".
+
 `resize_city.py` refuses a city with real runs unless `--force`; these have none, so no `--force` is needed, and a refusal means something collected them — stop.
 
 ```bash

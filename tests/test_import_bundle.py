@@ -272,6 +272,18 @@ def test_enable_turns_on_a_city_that_is_already_registered_and_off(cfg, bundle_d
     assert _prod(cfg).execute("SELECT enabled FROM cities").fetchone()[0] == 1
 
 
+def test_a_new_citys_notes_travel_with_it(cfg, bundle_dir):
+    # A laptop registration with an explicit --width/--height records that in
+    # cities.notes; dropped here, the boundary audit on this host would grow
+    # the imported grid back to its OSM bbox unattended (#476).
+    laptop = db.connect(str(bundle_dir / bundle_import.CATALOG_NAME))
+    assert db.append_city_note(laptop, CITY_ID, db.EXPLICIT_GEOMETRY_NOTE)
+    laptop.close()
+    assert cmd_import_bundle(cfg, str(bundle_dir), execute=True) == 0
+    notes = _prod(cfg).execute("SELECT notes FROM cities").fetchone()[0]
+    assert db.hand_chosen_geometry_notes(notes) == (db.EXPLICIT_GEOMETRY_NOTE,)
+
+
 # ── what the import must NOT do ───────────────────────────────────────────
 
 
