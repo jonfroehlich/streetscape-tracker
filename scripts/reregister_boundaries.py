@@ -540,7 +540,7 @@ def main() -> int:
         print(f"  of which recorded hand-chosen: {hand_chosen}")
     print(
         f"Grid-point delta from resizes:   {point_delta:+,} "
-        f"(one-time; free GSV metadata, ~{point_delta // 90:+,}/day over the 90-day cycle)"
+        "(one-time; free GSV metadata)"
     )
     print(f"\nPlan written to:          {plan_path}")
     print(f"Manual-review list:       {manual_path}")
