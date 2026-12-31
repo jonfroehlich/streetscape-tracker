@@ -1508,9 +1508,11 @@ Commit both with the round's writeup, build the manifest from them, vet its geom
 **A "not stored on GitHub" notice** (exit 3) is not a scan failure: the round is kept in `STATE/history/`, nothing about the next scan changes, and it is tried again every day with no request to Mapillary.
 The line above `kept here but not stored` in the log is git's own message.
 `not known to be private` means GitHub showed the repository to a stranger, or gave no clear answer: check its visibility before anything else.
+`unpushed commits this job did not make` means someone committed in the job's clone: push or remove that commit by hand.
 
 **A "scan failed" notice** means the day's run exited nonzero, or WSL did not start; it names `STATE/scan.log`.
-"Still running after 180 minutes" is only that: nothing has been stopped, and no later day's run starts until it ends.
+"Still running since ..." comes 3 hours in and then daily: nothing has been stopped, and no later day's run starts until it ends, so end it with `wsl --terminate <distribution>` if it is stuck.
+That costs one of the frame's three attempts.
 
 | What the log or `STATE/STOPPED` says | What to do |
 |---|---|
@@ -1528,7 +1530,7 @@ Whatever fails, a frame makes at most three unfinished fetches before a person h
 One or two interrupted scans need nothing done.
 Under 35 days, a day that could not scan is quiet, and the next day tries again.
 Whatever stops one frame ends the day for both.
-Nothing here notices a desktop that is off or logged out for weeks, or a task that was disabled and forgotten; the dates in `STATE/history/` are the record of the first.
+Nothing here notices a desktop that is off, or at the sign-in screen after a restart, for weeks, or a task that was disabled and forgotten; the dates in `STATE/history/` are the record of the first.
 
 **Judge the cadence after three scans of each frame** (about April 2027): how many new places each found against how many could be used, as a dated paragraph in [`experiments/mapillary-discovery-screen.md`](experiments/mapillary-discovery-screen.md).
 

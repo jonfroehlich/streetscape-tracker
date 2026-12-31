@@ -15,12 +15,13 @@ param(
     [Parameter(Mandatory)] [string] $State,
     # The rest are here for the tests.
     [string] $Wsl = 'wsl.exe',
-    [string] $Share = "\\wsl.localhost\$Distro" + $State.Replace('/', '\'),
+    # Both are names Microsoft's WSL pages use for a distribution's files.
+    [string[]] $Share = ('\\wsl.localhost\', '\\wsl$\' | ForEach-Object { $_ + $Distro + $State.Replace('/', '\') }),
     [double] $StartMinutes = 5,
-    [double] $ScanMinutes = 180
+    [double] $ScanMinutes = 180,
+    [double] $NoticeMinutes = 60
 )
 $ErrorActionPreference = 'Stop'
-$notice = Join-Path $PSScriptRoot 'notice.ps1'
 
 function Start-Linux([string] $Command) {
     # WSL's own errors come from wsl.exe, not from Linux, so they are kept here.
@@ -32,8 +33,20 @@ function Start-Linux([string] $Command) {
 }
 
 function Get-Page {
-    Get-ChildItem (Join-Path $Share 'history') -Recurse -Filter 'report.html' |
-        ForEach-Object { $_.FullName }
+    $history = Join-Path $root 'history'
+    if (Test-Path $history) {
+        Get-ChildItem $history -Recurse -Filter 'report.html' | ForEach-Object { $_.FullName }
+    }
+}
+
+function Show-Notice([string] $Text) {
+    # In its own process, closed after an hour, so that nothing about a notice can
+    # hold up this task: while it runs, no later day's run starts.
+    $env:SCAN_NOTICE = $Text
+    $file = Join-Path $PSScriptRoot 'notice.ps1'
+    $process = Start-Process (Get-Process -Id $PID).Path `
+        "-NoProfile -ExecutionPolicy Bypass -File `"$file`"" -PassThru -NoNewWindow
+    if (-not $process.WaitForExit([int] ($NoticeMinutes * 60000))) { $process.Kill() }
 }
 
 $code = 1
@@ -47,12 +60,17 @@ try {
     }
     if ($probe.ExitCode -ne 0) { throw "WSL did not start: exit $($probe.ExitCode)" }
 
+    $root = $Share | Where-Object { Test-Path $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
+    if (-not $root) { throw "Windows cannot see the state directory at $($Share -join ' or ')" }
+
     $before = @(Get-Page)
+    $began = Get-Date
     $scan = Start-Linux "/bin/sh `"$State/scan.sh`""
-    if (-not $scan.WaitForExit([int] ($ScanMinutes * 60000))) {
-        # Said, not stopped: while this waits, no later day's run starts.
-        & $notice "Still running after $ScanMinutes minutes. $reason"
-        $scan.WaitForExit()
+    $wait = $ScanMinutes
+    while (-not $scan.WaitForExit([int] ($wait * 60000))) {
+        # Said, not stopped, and said every day: no later day's run starts until it ends.
+        Show-Notice "Still running since $began. $reason"
+        $wait = 8 * $ScanMinutes  # a day
     }
     $code = $scan.ExitCode
     Get-Page | Where-Object { $before -notcontains $_ } | ForEach-Object { Invoke-Item -LiteralPath $_ }
@@ -61,6 +79,6 @@ catch {
     $reason = "$_. $reason, and wsl-*.txt in $PSScriptRoot"
     if ($code -eq 0) { $code = 1 }
 }
-if ($code -eq 3) { & $notice "The report was kept here but not stored on GitHub. $reason" }
-elseif ($code -ne 0) { & $notice "Scan failed, exit $code. $reason" }
+if ($code -eq 3) { Show-Notice "The report was kept here but not stored on GitHub. $reason" }
+elseif ($code -ne 0) { Show-Notice "Scan failed, exit $code. $reason" }
 exit $code

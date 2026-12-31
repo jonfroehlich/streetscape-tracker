@@ -176,6 +176,7 @@ def record_attempt(frame: str) -> None:
     if n > 1:
         say(f"{frame}: the scan before this did not finish; attempt {n} of {MAX_ATTEMPTS}")
     if n >= MAX_ATTEMPTS:
+        say("the last attempt: STOPPED is in place until this scan keeps a list")
         write_durably(
             STOP_FILE,
             f"{clock.utc_now_iso()} {frame}: attempt {n} began and has not finished; "
@@ -187,12 +188,13 @@ class MustStop(Exception):
     """The scan failed in a way that must not be repeated until a person has looked."""
 
 
-def judge_stopped_fetch(work: Path) -> None:
+def judge_stopped_fetch(work: Path, code: int) -> None:
     """
     Raise ``MustStop`` unless a stopped fetch may be tried again tomorrow. A 429,
     a 5xx or no answer is inconclusive, never a refusal (#444), whatever its
     body. So is no log at all: nothing was asked, as when another process holds
-    the tile-host lock. A log that cannot be read raises too.
+    the tile-host lock. So is a collector killed by a signal (a negative ``code``),
+    as at a shutdown, unless it had been refused. A log that cannot be read raises.
     """
     log = work / "request_log.jsonl"
     if not log.exists():
@@ -203,7 +205,8 @@ def judge_stopped_fetch(work: Path) -> None:
         return
     if status not in (200, 204) or "html" in ctype or "json" in ctype:
         raise MustStop(f"the tile host refused a request: {json.dumps(last)}")
-    raise MustStop("the collector failed after a tile was answered")
+    if code >= 0:
+        raise MustStop("the collector failed after a tile was answered")
 
 
 def compare(ranked: pd.DataFrame, earlier: pd.DataFrame) -> pd.DataFrame:
@@ -383,8 +386,9 @@ def fetch_and_keep(frame: str, today: date, work: Path, snapshot: Path) -> bool:
     """Fetch, score and keep. Returns False if the fetch stopped but may be tried again."""
     regions = FRAMES[frame]
     cap = len(region_tiles(regions))
-    if run((*COLLECT, "fetch", "--out-dir", work, "--max-requests", cap, "--regions", *regions)):
-        judge_stopped_fetch(work)
+    fetch = (*COLLECT, "fetch", "--out-dir", work, "--max-requests", cap, "--regions", *regions)
+    if code := run(fetch):
+        judge_stopped_fetch(work, code)
         return False
 
     score = (*SCORE, "--raw-dir", work, "--places", PLACES)
@@ -426,14 +430,20 @@ def is_private(url: str) -> bool:
     if not match:
         return False
     r = requests.get(
-        f"https://api.github.com/repos/{match[1]}", headers={"User-Agent": USER_AGENT}, timeout=60
+        f"https://api.github.com/repos/{match[1]}",
+        headers={"User-Agent": USER_AGENT},
+        auth=lambda request: request,  # or a login in ~/.netrc would be sent
+        timeout=60,
     )
     return r.status_code == 404
 
 
+GIT_EMAIL = "scan@localhost"
+
+
 def git(clone: Path, *args) -> str:
     """Run one git command in the clone and return what it printed. Never asks for anything."""
-    who = ("-c", "user.name=Mapillary discovery scan", "-c", "user.email=scan@localhost")
+    who = ("-c", "user.name=Mapillary discovery scan", "-c", f"user.email={GIT_EMAIL}")
     done = subprocess.run(
         ["git", "-C", clone, *who, "-c", "commit.gpgsign=false", *args],
         env=os.environ | {"GIT_TERMINAL_PROMPT": "0"},
@@ -443,7 +453,7 @@ def git(clone: Path, *args) -> str:
         timeout=GIT_TIMEOUT_S,
     )
     if done.returncode:
-        say(done.stderr.strip())
+        say((done.stdout + done.stderr).strip())  # a conflict is named on stdout
         raise OSError(f"git {args[0]} failed")
     return done.stdout
 
@@ -452,7 +462,8 @@ def store_rounds() -> int:
     """
     Copy every kept round into the private clone, commit and push. Works out what
     is missing from the files each time, so a day that failed anywhere is made
-    good by the next, and a day with nothing to send contacts nothing.
+    good by the next, and a day with nothing to send contacts nothing. Only these
+    files are committed, and a commit this job did not make is never pushed.
     Returns 3 if a round could not be stored.
     """
     if not CLONE_FILE.exists():
@@ -467,24 +478,29 @@ def store_rounds() -> int:
             if source.name in STORED_FILES:
                 frame, day = source.parts[1:3]
                 copies[source] = clone / STORED / f"{day}-{frame}" / source.name
-        missing = {
-            source: target
+        if not copies:
+            return 0
+        paths = [target.relative_to(clone) for target in copies.values()]
+        missing = any(
+            not target.exists() or target.read_bytes() != source.read_bytes()
             for source, target in copies.items()
-            if not target.exists() or target.read_bytes() != source.read_bytes()
-        }
-        uncommitted = git(clone, "status", "--porcelain", "--", STORED)
-        if not (missing or uncommitted or git(clone, "rev-list", "@{upstream}..HEAD")):
+        )
+        uncommitted = git(clone, "status", "--porcelain", "--", *paths)
+        unpushed = git(clone, "log", "--format=%ce", "@{upstream}..HEAD").split()
+        if set(unpushed) - {GIT_EMAIL}:
+            raise OSError("the clone holds unpushed commits this job did not make")
+        if not (missing or uncommitted or unpushed):
             return 0
         addresses = git(clone, "remote", "get-url", "--push", "--all", "origin").splitlines()
         if not all(is_private(url) for url in addresses):
             raise OSError("the clone's remote is not known to be private")
-        git(clone, "pull", "--no-rebase", "--no-edit")
-        for source, target in missing.items():
+        git(clone, "pull", "--no-rebase", "--ff", "--no-edit")
+        for source, target in copies.items():
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(source, target)
-        git(clone, "add", "--", STORED)
-        if git(clone, "diff", "--cached", "--name-only"):
-            git(clone, "commit", "-m", "Mapillary discovery scan: kept rounds")
+        git(clone, "add", "--", *paths)
+        if git(clone, "diff", "--cached", "--name-only", "--", *paths):
+            git(clone, "commit", "-m", "Mapillary discovery scan: kept rounds", "--", *paths)
         git(clone, "push", "origin", "HEAD")
     except (OSError, subprocess.SubprocessError) as e:  # requests' errors are OSErrors too
         say(f"kept here but not stored on GitHub, to be tried again tomorrow: {e}")
@@ -511,6 +527,7 @@ def run_day() -> int:
         if ended is not None:
             return ended
         report_newest(frame)
+        overdue = int(max(list_age(f, today) for f in FRAMES) >= OVERDUE_DAYS)
     return 0
 
 

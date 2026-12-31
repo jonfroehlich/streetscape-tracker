@@ -734,21 +734,29 @@ def test_someone_elses_commit_is_merged_never_overwritten(job, steps, store, tmp
 
 
 def test_only_the_jobs_own_files_are_committed(job, steps, store):
-    clone, bare, _ = store
-    keep_list(job, 30)
+    clone, bare, asked = store
     folder = clone / "reports" / "mapillary-discovery"
     folder.mkdir(parents=True)
     for path in (clone / "draft.md", folder / "draft.md"):
         path.write_text("someone's")
         git(clone, "add", path)
     (folder / "untracked.md").write_text("someone's")
+    (job / "STOPPED").write_text("no list kept yet")
+    assert scan(job) == 1
+    assert stored(bare) == set() and asked == []
+    (job / "STOPPED").unlink()
+    keep_list(job, 30)
+    hook = executable(bare / "hooks" / "pre-receive", "exit 1\n")
+    assert scan(job) == 3  # committed, not pushed
+    hook.unlink()
     assert scan(job) == 0
     assert stored(bare) == {f"{ROUND}/{name}" for name in FILES} | {EARLIER}
     assert git(clone, "diff", "--cached", "--name-only").split() == [
         "draft.md",
         "reports/mapillary-discovery/draft.md",
     ]
-    assert scan(job) == 0 and len(git(bare, "rev-list", "main").split()) == 2  # nothing more to do
+    before = len(asked)
+    assert scan(job) == 0 and len(asked) == before  # nothing more to do, and nobody asked
 
 
 def test_a_commit_the_job_did_not_make_is_never_pushed(job, steps, store, capsys):
@@ -774,7 +782,7 @@ def edit_elsewhere(bare, folder, name, text):
     git(folder, "push", "-q")
 
 
-@pytest.mark.parametrize("where", ["clone", "repository"])
+@pytest.mark.parametrize("where", ["clone", "pulled by hand", "repository"])
 def test_an_edited_copy_is_put_back(job, steps, store, tmp_path, where):
     clone, bare, _ = store
     keep_list(job, 30)
@@ -782,9 +790,12 @@ def test_an_edited_copy_is_put_back(job, steps, store, tmp_path, where):
     kept = (job / "history/us/2027-01-20/report.md").read_text()
     if where == "clone":
         (clone / ROUND / "report.md").write_text("edited")
-    else:  # arrives with the next round's pull, and is put back in the same run
+    else:
         edit_elsewhere(bare, tmp_path / "other", f"{ROUND}/report.md", "edited")
-        keep_list(job, 40)
+        if where == "pulled by hand":
+            git(clone, "pull", "-q")
+        else:  # it arrives with the next round's pull, and is put back in the same run
+            keep_list(job, 40)
     assert scan(job) == 0
     assert git(bare, "show", f"main:{ROUND}/report.md") == kept
     assert (clone / ROUND / "report.md").read_text() == kept

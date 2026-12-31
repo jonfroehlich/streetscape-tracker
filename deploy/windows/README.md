@@ -9,7 +9,7 @@ What its report and its failure notice mean is in [`../../docs/operations.md`](.
 **Nothing here has run on Windows.**
 The Python and the shell script are tested on Linux and a Mac.
 `scan.ps1` and `register.ps1` are tested only in PowerShell on CI's Linux machines, with stand-ins for WSL, the notice, the browser and Task Scheduler.
-`notice.ps1` has only been parsed.
+Of `notice.ps1`, only the message box branch has run there; the notification itself never has, nor either path from Windows to WSL's files.
 The first-run check below is what tests the rest, and it sends Mapillary nothing.
 
 | File here | Where it runs | What it is |
@@ -84,6 +84,8 @@ $State = wsl.exe -d $Distro --exec sh -c 'echo $HOME/streetscape-discovery'
 powershell.exe -ExecutionPolicy Bypass -File "\\wsl.localhost\$Distro$($State.Replace('/', '\'))\checkout\deploy\windows\register.ps1" -Distro $Distro -State $State
 ```
 
+If Windows does not find that path, write `\\wsl$` for `\\wsl.localhost` in it; `scan.ps1` tries both.
+
 **4. Storing the reports on GitHub** (optional; until it is done, reports stay on this machine).
 Each finished round goes to `reports/mapillary-discovery/<date>-<frame>/` in a private repository: `report.md`, which GitHub renders, the list, the comparison and the metrics, and never tiles, request logs or the token.
 The kept lists already in `history/` go too, so **the history, which cannot be made again, gets a second copy**.
@@ -118,6 +120,8 @@ echo "$STATE/private" > "$STATE/reports-clone"    # the setting; delete this fil
   It is announced as "not stored on GitHub", touches neither `STOPPED` nor the attempts, and is tried again every day from the kept files, with no request to Mapillary.
 - The job never force-pushes; commits made by others are merged.
   A stored file that someone edits or deletes in the repository is put back from `history/`.
+- It commits only the files it writes, and pushes nothing while the clone holds an unpushed commit it did not make.
+  Best keep that clone for the job alone.
 
 ## First-run check: no request to Mapillary
 
@@ -133,6 +137,7 @@ The published files are not fetched either.
    `powershell.exe -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\streetscape-discovery\scan.ps1" -Distro none -State /none` shows "WSL did not start".
 4. If step 4 of the install was done, the private repository now holds `reports/mapillary-discovery/2026-12-16-us/` and `2026-11-25-europe/`, and `scan.log` says `stored on GitHub`.
    Open the first one's `report.md` there and see that its tables render.
+   That report, and its `comparison.csv`, call every place new for the reason in step 1; they are this check's, not a finding.
 5. Watch for a console window in step 1.
    A flash is expected; one that stays open is covered under "What Windows does", below.
 
@@ -154,10 +159,11 @@ The US frame follows on 2027-01-13.
 |---|---|---|
 | A start missed while the machine was off or asleep | `StartWhenAvailable`: runs late, by default after 10 minutes. Microsoft's page limits the setting to some kinds of trigger and does not name a daily one, so it may do nothing; then the next day's run does the work, since the script decides what is due | [StartWhenAvailable](https://learn.microsoft.com/en-us/windows/win32/taskschd/tasksettings-startwhenavailable) |
 | Waking the machine | Not set, so it does not. After such a wake Windows may sleep again once a 2-minute timer runs out, which is mid-scan | [WakeToRun](https://learn.microsoft.com/en-us/windows/win32/taskschd/tasksettings-waketorun), [System wake-up events](https://learn.microsoft.com/en-us/windows/win32/power/system-wake-up-events) |
-| Two at once | `IgnoreNew`: the second start is dropped. The script's own lock holds too | [New-ScheduledTaskSettingsSet](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtasksettingsset) |
-| A time limit | `PT0S`, none; the default stops a task after 72 hours. A scan still running after 3 hours is announced, not stopped | [ExecutionTimeLimit](https://learn.microsoft.com/en-us/windows/win32/taskschd/tasksettings-executiontimelimit) |
-| Logged on or not | Only while the user is logged on (a locked screen is fine). A visible notice needs it: the alternative that stores no password runs on a desktop nobody sees, with no network access. WSL needs that user's account, because distributions belong to a user, but nothing found says it needs a desktop | [LogonType](https://learn.microsoft.com/en-us/windows/win32/taskschd/principal-logontype) |
+| Two at once | `IgnoreNew`: the second start is dropped. The script's own lock holds too. Anything that holds up a run therefore holds up the days after it, so a notice that nobody answers is closed after an hour | [New-ScheduledTaskSettingsSet](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtasksettingsset) |
+| A time limit | `PT0S`, none; the default stops a task after 72 hours. A scan still running after 3 hours is announced then and every day after, not stopped | [ExecutionTimeLimit](https://learn.microsoft.com/en-us/windows/win32/taskschd/tasksettings-executiontimelimit) |
+| Logged on or not | Only while the user is logged on (a locked screen is fine). **After a restart, Windows Update's included, nothing runs until someone signs in, and nothing says so.** A visible notice needs it: the alternative that stores no password runs on a desktop nobody sees, with no network access. WSL needs that user's account, because distributions belong to a user, but nothing found says it needs a desktop | [LogonType](https://learn.microsoft.com/en-us/windows/win32/taskschd/principal-logontype) |
 | A console window | Task Scheduler starts `powershell.exe`, a console program, so a window can flash before `-WindowStyle Hidden` applies. Where Windows Terminal is the default terminal, it has been reported to stay open for the whole run. **Closing it ends the scan**, which costs one of its three attempts. If it stays, set Windows Terminal > Settings > Startup > Default terminal application to Windows Console Host | [-WindowStyle](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_powershell_exe), [terminal#12464](https://github.com/microsoft/terminal/issues/12464), [Default terminal](https://learn.microsoft.com/en-us/windows/terminal/install#set-your-default-terminal-application) |
+| WSL's files seen from Windows | `\\wsl.localhost\<distribution>`, or `\\wsl$\<distribution>`: Microsoft's pages use both. `scan.ps1` takes the first that shows the state directory, and if neither does it announces that and does not scan | [Advanced settings](https://learn.microsoft.com/en-us/windows/wsl/wsl-config#example-wslconf-file), [Working across file systems](https://learn.microsoft.com/en-us/windows/wsl/filesystems) |
 | Exit codes | `wsl.exe` returns the Linux command's own, and -1 when WSL itself fails. Read in WSL's source; its documentation does not say | [`WslClient.cpp`, 3.0.5](https://github.com/microsoft/WSL/blob/3.0.5/src/windows/common/WslClient.cpp) |
 | WSL staying up for a scan | A distribution is stopped 15 s after it goes idle, and it is not idle while the `wsl.exe` that started the scan is running. `scan.ps1` keeps that process until the scan ends. Idle is defined only in the source | [`instanceIdleTimeout`](https://learn.microsoft.com/en-us/windows/wsl/wsl-config#general-wsl-settings), [`Lifetime.cpp`, 3.0.5](https://github.com/microsoft/WSL/blob/3.0.5/src/windows/service/exe/Lifetime.cpp) |
 | The notice | A desktop program's notification needs an app identity with a Start menu shortcut; `notice.ps1` uses Windows PowerShell's | [CreateToastNotifier](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotificationmanager.createtoastnotifier) |
@@ -193,8 +199,9 @@ STATE="$HOME/streetscape-discovery"
 git -C "$STATE/checkout" status --short --ignored
 ls "$STATE" "$STATE"/history/*/*
 
-# rm does not follow links, and --one-file-system keeps it off /mnt and any other mount
-rm -r --one-file-system "$STATE/checkout"
+# rm does not follow links, and --one-file-system keeps it off /mnt and any other mount;
+# -f only because git's files are read-only and each would be asked about
+rm -rf --one-file-system "$STATE/checkout"
 ```
 
 If reports were stored on GitHub, also delete the deploy key in that repository's settings and `~/.ssh/streetscape-reports*` here.
