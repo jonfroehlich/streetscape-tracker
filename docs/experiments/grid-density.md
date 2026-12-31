@@ -99,7 +99,7 @@ The interval is short but not constant: the mean distance to the pano ahead and 
 Without that month, Seattle's sub-5 m share falls from 11.4% to 2.5% (192 of 7,533), inside the ordinary range of the 20 tiles in [`pano-spacing-cities.md`](pano-spacing-cities.md) (IQR 1.08–2.97%), and its 9–11 m share rises from 57.2% to 64.8%.
 The track is a set of long smooth curves south-west of the waterfront streets, which fits capture from a boat; that is an inference, and no coastline was checked.
 
-**The three dense tiles of `pano-spacing-cities.md` are each dominated by one month's track too, but only two of them look like Seattle.**
+**In the three dense tiles of `pano-spacing-cities.md` the sub-5 m panos also come almost all from one month, but only two of those tiles look like Seattle.**
 This is from that study's committed pano table, with its 60 m border left out:
 
 | Tile | Panos under 5 m | Of those, from their most common month | Of all the tile's panos, from that month | Of the 9–11 m panos, from that month | Under 5 m, on opposite sides | 9–11 m, on opposite sides |
