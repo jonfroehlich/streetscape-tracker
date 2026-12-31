@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import sys
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -154,17 +155,19 @@ def test_one_pass_prices_each_enabled_citys_latest_mapillary_grid_run_only(
     rca, tmp_path, monkeypatch
 ):
     """Through ``analyze``. Killed by summing every provider (gsv's 9,000), every run
-    (the older 100) or a disabled city's (Off, 7,000)."""
+    (the older 100) or a disabled city's (Off, 7,000); the cities the fill can never
+    admit, by pricing the grid alone."""
     at = "2026-10-20T00:00:00+00:00"
     states = [
         [city, channel, 1, at, enabled, 0, None]
-        for city, enabled in (("A", 1), ("Off", 0))
+        for city, enabled in (("A", 1), ("Half", 1), ("Off", 0))
         for channel in rca.CHANNELS
     ]
     runs = [
         ["A", "mapillary", "2026-10-20", 1730],
         ["A", "mapillary", "2026-07-20", 100],
         ["A", "gsv", "2026-10-20", 9000],
+        ["Half", "mapillary", "2026-10-20", 301],
         ["Off", "mapillary", "2026-10-20", 7000],
     ]
     catalog = {
@@ -174,11 +177,17 @@ def test_one_pass_prices_each_enabled_citys_latest_mapillary_grid_run_only(
     conn = rca.load_catalog(catalog, str(tmp_path / "extract.db"))
     monkeypatch.setattr(rca, "simulate", lambda *a, **k: {})  # not under test: a year of nights
     record = rca.analyze({"catalog": catalog, "extracted_at": at, "launches": []}, conn)
-    assert record["snapshot"]["enabled_cities"] == 1
+    assert record["snapshot"]["enabled_cities"] == 2
     assert record["snapshot"]["mapillary_one_pass"] == {
-        "requests": 1730,
-        "per_day_at_83": 21,
-        "per_day_at_173": 10,
+        "requests": 2031,
+        "per_day_at_83": 24,
+        "per_day_at_173": 12,
+    }
+    # Half's grid fits the 600; its grid and walk do not.
+    assert record["snapshot"]["fill_can_never_admit"] == {
+        "cities": 2,
+        "tiles": 2031,
+        "over_the_ceiling_on_the_grid_alone": 1,
     }
 
 
@@ -266,6 +275,82 @@ def test_a_due_panoramax_channel_left_over_holds_the_fill_off_it(rca, tmp_path):
     assert [n[0] for n in nights] == [1, 2]
 
 
+@pytest.mark.parametrize("due, served", [(1, 0), (2, 600)])
+def test_the_model_reads_the_window_at_each_admission_and_stamps_a_childs_end(
+    rca, tmp_path, due, served
+):
+    """Night 1 fills a, b and c, whose 200 tiles each end 15, 30 and 45 minutes in. Night 2
+    starts exactly 24 h later behind ``due`` 10-minute cities: after one, nothing has aged
+    out and the fill is over; after two, a's 200 has, then b's and c's as d, e and f run.
+    Killed by reading the window at the night's start and by stamping a launch's start."""
+    rows = _aged("abc", PAIR, 101) + _aged("def", PAIR, 100)
+    # Due on night 2; until then a fresh walk keeps them out of the fill.
+    late = [f"z{i}" for i in range(due)]
+    rows += _aged(late, ("gsv",), 172) + _aged(late, ("gsv_streets",), 5)
+    price = {(c, "mapillary"): 200 for c in "abcdef"}
+    nights, _ = _nights(rca, tmp_path, rows, price, days=2, CITY_OVERHEAD_MIN=10)
+    assert [n[1] for n in nights] == [600, served]
+
+
+def test_the_models_fill_leaves_tomorrows_due_work_its_room(rca, tmp_path):
+    """t's 200 tiles are due tomorrow, so the fill may spend 400: a's 200, and then not
+    b's 300, though 400 of the ceiling is unspent. Killed by reserving nothing and by
+    leaving what the fill has spent out of that sum."""
+    rows = _aged("a", PAIR, 101) + _aged("b", PAIR, 100)
+    rows += _aged("t", ("mapillary",), 172) + _aged("t", ("gsv",), 5)
+    price = {("a", "mapillary"): 200, ("b", "mapillary"): 300, ("t", "mapillary"): 200}
+    nights, _ = _nights(rca, tmp_path, rows, price, days=1)
+    assert nights[0][1] == 200
+
+
+def test_the_models_fill_runs_and_charges_only_the_channels_a_city_has(rca, tmp_path):
+    """k has only a KartaView sweep too long for the fill, so it is not a city run; g is on
+    neither Mapillary nor Panoramax, whatever it is priced at there; w is on one Panoramax
+    channel, whose 5,000 fit the 8,000 once. Killed by each one's own omission."""
+    rows = _aged("k", ("kartaview",), 103) + _aged("g", ("gsv",), 102)
+    rows += _aged("w", ("panoramax_streets",), 101)
+    price = {("k", "kartaview"): 38, ("g", "mapillary"): 50, ("g", "panoramax"): 8000}
+    price["w", "panoramax"] = 5000
+    nights, _ = _nights(rca, tmp_path, rows, price, days=1)
+    assert nights[0][:2] == (2, 0)
+
+
+def test_the_models_due_crawl_is_not_started_for_a_few_tiles(rca, tmp_path):
+    """Killed by dropping the launch floor."""
+    price = {("a", "mapillary"): 10}
+    nights, _ = _nights(rca, tmp_path, _aged("a", ("mapillary",), 200), price, days=1, POOL=4)
+    assert nights[0][:2] == (0, 0)
+
+
+def test_a_stamp_with_no_offset_is_utc(rca, monkeypatch):
+    """As SQLite's julianday() reads it, whatever this machine's own zone."""
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    time.tzset()
+    try:
+        assert rca.first_due("2026-09-01T20:00:00", 173) == date(2027, 2, 22)
+        assert rca._utc("2026-09-01T20:00:00") == rca._utc("2026-09-01T20:00:00+00:00")
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_visits_sooner_than_the_old_cycle_are_counted_apart_from_those_under_60(rca, monkeypatch):
+    """The column that separates a floor of 60 from one of 90. Killed by counting it
+    under 60."""
+    night = (date(2027, 1, 4), 1, 10, 1.0, 0)
+    monkeypatch.setattr(rca, "play", lambda *a: ([night], [59.0, 61.0, 82.9, 83.0, 174.0]))
+    row = rca.simulate(None, {}, wall=173, floor=60, seed=0)
+    assert (row["intervals_under_60_days"], row["intervals_under_83_days"]) == (1, 3)
+
+
+def test_a_model_figure_is_the_median_over_the_seeds(rca, monkeypatch):
+    """Killed by the mean (4)."""
+    monkeypatch.setattr(rca, "SEEDS", (0, 1, 2))
+    monkeypatch.setattr(rca, "simulate", lambda *a: {"seed": a[-1], "x": (1, 9, 2)[a[-1]]})
+    record = rca.model(None, {}, 173, 60)
+    assert record["over_seeds"] == {"x": {"median": 2, "min": 1, "max": 9}}
+
+
 def test_a_summary_of_no_visits_and_no_spring_is_empty_not_an_error(rca, tmp_path):
     conn = _catalog(rca, tmp_path, _aged("a", ("gsv",), 1))
     row = rca.simulate(conn, {}, wall=173, floor=60, seed=0, days=5)
@@ -285,7 +370,7 @@ def test_a_run_that_read_the_cache_is_priced_at_the_last_one_that_paid(rca):
     assert price == {("A", "mapillary"): 44, ("B", "mapillary"): 0}
 
 
-def test_the_writeup_quotes_its_record():
+def test_the_writeup_quotes_its_record(rca):
     """The figures the decision rests on, read out of the committed JSON. Killed by
     editing either file alone."""
     docs = _ROOT / "docs" / "experiments"
@@ -334,9 +419,32 @@ def test_the_writeup_quotes_its_record():
             )
         )
         assert f"{row} |" in text, row
-        assert len(run["seeds"]) == 10
+        assert [row["seed"] for row in run["seeds"]] == list(rca.SEEDS)
     big = snapshot["fill_can_never_admit"]
     assert f"never take {big['cities']} cities, holding {big['tiles']:,} of the" in text
+    assert f"Only {big['over_the_ceiling_on_the_grid_alone']} of them are over 600" in text
+    # The two cities the runbook finishes first, and the trade the floor is chosen on.
+    two = [p for p in paused["pairs"] if p["city"].split("--")[0] in ("melbourne", "dar-es-salaam")]
+    tiles, cells = (
+        sum(p["units"] - p["units_done"] for p in two if p["channel"] == channel)
+        for channel in ("mapillary", "kartaview")
+    )
+    assert (
+        f"hold {len(two)} of the {paused['resumable_pairs']} pairs, {tiles} of the "
+        f"{left['mapillary'] + left['mapillary_streets']} Mapillary tiles and {cells:,} of the "
+        f"{left['kartaview']:,}" in text
+    )
+    at = {
+        run["floor_days"]: {key: cell["median"] for key, cell in run["over_seeds"].items()}
+        for run in record["model"]["runs"]
+        if run["wall_days"] == 173
+    }
+    more = at[60]["mapillary_requests_weeks_1_8"] - at[90]["mapillary_requests_weeks_1_8"]
+    assert f"about {round(more, -2):,.0f} more Mapillary requests in the first 8 weeks" in text
+    early, visits = at[60]["intervals_under_83_days"], at[60]["mapillary_refreshes"]
+    assert (
+        f"about {round(early, -1):.0f} times a year out of {round(visits, -2):,.0f} visits" in text
+    )
     assert f"needs about {paused['kartaview_most_launches_left']} launches" in text
 
 

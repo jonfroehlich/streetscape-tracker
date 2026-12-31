@@ -974,7 +974,8 @@ and `hosts_unavailable` is anchored to the blocked-host note's own `; `-delimite
 
 **`test_refresh_cycle_analyze.py`** pins the script behind `docs/experiments/refresh-cycle-180.md`.
 CI cannot regenerate the record, since the raw extract is not committed, so the counted figures are pinned on small catalogs instead: the first due date against `db.get_due_cities` on both edges and for a non-UTC stamp; Mapillary-only-due without what `gsv` brings; fill candidates between the floor and the new wall; the one-pass price through `analyze`; and which paused pairs count (between the two walls, resumable, a member, not failing, not held, newest launch).
-The model runs on hand-priced cities: the floor, the Sunday rest and the rolling ceiling; the start delay; a due crawl paused at the pool; the city cap and the window; a due backlog holding the fill.
+The model runs on hand-priced cities: the floor, the Sunday rest and the rolling ceiling; the start delay; a due crawl paused at the pool; the city cap and the window; a due backlog holding the fill; the 24 h read at each admission and stamped at each child's end; tomorrow's due work kept its room; only the channels a city has charged.
+Its summary is pinned as medians over the committed ten seeds, with visits under 83 days counted apart from those under 60.
 In `test_fill_underfull_nights.py` it is held to the scheduler: `test_the_model_serves_the_nights_the_scheduler_serves` plays one catalog through `cmd_run_due` and through the model (468, 0, 468 requests on three nights), and `test_the_model_reserves_what_the_scheduler_reserves` compares tomorrow's reserve.
 The writeup's tables and decision figures are read against the committed JSON.
 

@@ -3067,7 +3067,7 @@ def test_the_runbooks_adoption_block_names_a_city_the_fill_cannot_take(
     """A resumed grid is priced whole and its walk again, so a city over half the fill's
     ceiling is declined every night, its paused KartaView with it. The block says so for
     Big and not for Small, and a night agrees with it. Killed by pricing the grid alone,
-    and by dropping the ceiling test."""
+    by dropping the ceiling test, and by pricing a walk the city (Grid) is excluded from."""
     channels = ("gsv", "gsv_streets", "mapillary", "mapillary_streets", "kartaview")
     toml = tmp_path / "big.toml"
     toml.write_text(
@@ -3084,18 +3084,21 @@ def test_the_runbooks_adoption_block_names_a_city_the_fill_cannot_take(
     ages = dict.fromkeys(channels, 100) | {"gsv": 2, "gsv_streets": 2}
     big = _city(conn, "Big", ages, width=30_000, height=30_000)
     small = _city(conn, "Small", ages, width=5_000, height=5_000)
+    grid = _city(conn, "Grid", ages, width=30_000, height=30_000)  # no walk to price
+    db.set_channel_membership(conn, grid, "mapillary_streets", False, cycle_days=180)
     for city in (big, small):
         db.set_channel_membership(conn, city, "kartaview", True, cycle_days=180)
     tiles = sched.estimate_requests(db.resolve_city(conn, big), "mapillary")
     assert tiles < 600 < 2 * tiles, "the grid alone would fit"
     _live_checkpoints(
-        monkeypatch, {(c, p) for c in (big, small) for p in ("mapillary", "kartaview")}
+        monkeypatch, {(c, p) for c in (big, small, grid) for p in ("mapillary", "kartaview")}
     )
     out = _adopt(toml, capsys, "--execute")
     flagged = [line for line in out.splitlines() if "DOES NOT FIT" in line]
     assert len(flagged) == 1
     assert flagged[0].startswith(f"{big}: DOES NOT FIT the fill, {2 * tiles} Mapillary requests")
 
+    db.set_city_enabled(conn, grid, False)
     ran, _ = _run_night(monkeypatch, conn, load_scheduler_config(str(toml)))
     assert {city for city, _ in ran} == {small}
     assert (small, "kartaview") in ran
@@ -3198,8 +3201,9 @@ class _Keep:
 def test_the_model_reserves_what_the_scheduler_reserves(conn, monkeypatch, rca):
     """``_tomorrows_tiles`` against ``_tomorrow_due_reserve`` on one catalog: a pair due
     tomorrow (its walk free), a walk alone (it pays), and one overdue since yesterday that
-    tonight did not reach. Killed by charging the paired walk, by dropping the leftovers,
-    and by keeping the judged city's own demand."""
+    tonight did not reach. Then with a cap of one city a night, and with a ceiling under
+    the demand. Killed by charging the paired walk, by keeping the judged city's own
+    demand, and by dropping either cut."""
     ages = {
         "Pair": (172, 172),
         "Walk": (100, 172),
@@ -3227,8 +3231,17 @@ def test_the_model_reserves_what_the_scheduler_reserves(conn, monkeypatch, rca):
         for channel, age in zip(rca.MAPILLARY, pair, strict=True)
         if age + 1 >= 173
     }
-    for judged, expected in (("Later", 3), ("Left", 2)):
+    for judged, cap, ceiling, expected in (
+        ("Later", rca.CITY_CAP, rca.FILL_CEILING, 3 * tiles),
+        ("Left", rca.CITY_CAP, rca.FILL_CEILING, 2 * tiles),
+        ("Later", 1, rca.FILL_CEILING, tiles),
+        ("Later", rca.CITY_CAP, tiles + 1, tiles + 1),
+    ):
+        monkeypatch.setattr(rca, "CITY_CAP", cap)
+        monkeypatch.setattr(rca, "FILL_CEILING", ceiling)
+        cfg.max_cities_per_day = cap
+        cfg.fill_host_ceilings = {"mapillary_tiles": ceiling}
         own = {(ids[judged], c) for c in rca.MAPILLARY}
         real = sched._tomorrow_due_reserve(cfg, conn, TODAY, list(rca.MAPILLARY), credit=own)
         assert rca._tomorrows_tiles(tomorrow, price, ids[judged]) == real["mapillary_tiles"][0]
-        assert real["mapillary_tiles"][0] == expected * tiles
+        assert real["mapillary_tiles"][0] == expected

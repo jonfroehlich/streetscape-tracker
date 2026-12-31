@@ -174,14 +174,19 @@ def first_due_again(conn) -> dict:
     return out
 
 
+def _utc(stamp: str) -> datetime:
+    """A stamp in UTC, one with no offset included, as SQLite's julianday() reads it."""
+    at = datetime.fromisoformat(stamp)
+    return at.astimezone(UTC) if at.tzinfo else at.replace(tzinfo=UTC)
+
+
 def first_due(last_success_at: str, wall: int) -> date:
     """The first run date on which the pair is due: a midnight at least ``wall`` days on.
 
     >>> first_due("2026-09-01T09:30:00+00:00", 173)
     datetime.date(2027, 2, 22)
     """
-    # In UTC, as SQLite's julianday() reads the stamp.
-    at = datetime.fromisoformat(last_success_at).astimezone(UTC) + timedelta(days=wall)
+    at = _utc(last_success_at) + timedelta(days=wall)
     return (
         at.date()
         if at == at.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -231,7 +236,7 @@ def paused_pairs(conn, launches: list[dict]) -> dict:
         for key, (hold, success) in band.items()
         if key in newest
         and nla.launch_outcome(newest[key]) == "paused"
-        and datetime.fromisoformat(success) < nla.launch_interval(newest[key])[0]
+        and _utc(success) < nla.launch_interval(newest[key])[0]
     }
     rows = [
         {
@@ -334,15 +339,14 @@ def play(conn, price, wall: int, floor: int, seed: int, days: int) -> tuple[list
 
     NOT in it: new cities; the 22 paused crawls and any fill crawl that pauses (no
     resume, and a KartaView crawl here finishes in one launch); the opt-in and refresh
-    reservations; failures and retries; Overpass; lanes; the walk pull-in; and any
+    reservations; failures and retries; Overpass; lanes; the walk pull-in; the fill
+    finishing a city the due phase partly ran that night; and any
     difference between a city's price and its last run. The time a city takes is
     assumed, not fitted. Pairs never collected, failing or held are left out.
     """
     delay = random.Random(seed)
     last = {
-        (row["city_id"], row["provider"]): _epoch_days(
-            datetime.fromisoformat(row["last_success_at"])
-        )
+        (row["city_id"], row["provider"]): _epoch_days(_utc(row["last_success_at"]))
         for row in conn.execute(
             "SELECT * FROM schedule_state JOIN cities USING (city_id) WHERE enabled = 1"
             " AND last_success_at IS NOT NULL AND consecutive_failures = 0 AND crawl_hold IS NULL"
@@ -417,9 +421,9 @@ def play(conn, price, wall: int, floor: int, seed: int, days: int) -> tuple[list
             if "kartaview" not in providers:
                 sweep_min = 0
             run = [c for c in members if _provider(c) in providers]
-            if backlog & set(run):
+            if not run or backlog & set(run):
                 continue
-            tiles = price.get((city, "mapillary"), 0)
+            tiles = price.get((city, "mapillary"), 0) if "mapillary" in providers else 0
             asked = tiles * sum(c in MAPILLARY for c in run)
             room = _fill_host_room(
                 _HOST_CFG,
@@ -429,8 +433,9 @@ def play(conn, price, wall: int, floor: int, seed: int, days: int) -> tuple[list
             )[TILE_CDN]
             if asked and asked > room:
                 continue
-            pictures = price.get((city, "panoramax"), 0)
-            if pictures and night.pictures + 2 * pictures > PANORAMAX_BUDGET:
+            pictures = price.get((city, "panoramax"), 0) if "panoramax" in providers else 0
+            asked = pictures * sum(_provider(c) == "panoramax" for c in run)
+            if asked and night.pictures + asked > PANORAMAX_BUDGET:
                 continue
             night.launch(city, run, tiles, pictures, sweep_min)
         intervals += night.intervals
