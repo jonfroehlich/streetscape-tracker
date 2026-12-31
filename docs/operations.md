@@ -1552,7 +1552,7 @@ Keep the line, and run it only before the next night.
 **5. Register and enable round 3's 25 places (enabling needs approval).**
 **Not until the adopted Mapillary crawls have finished**: these places are 635 Mapillary tiles of due work, which leaves the fill (at most 600 in 24 h, due work included) no room that night, nor the next while those tiles are still inside the 24 h.
 Admission prices the adopted Mapillary crawls at 964 requests together (without the two cities of step 1b), so they take at least two nights, usually with an empty one between.
-What opens this step is this reading `0 of N still waiting`:
+What opens this step is this reading `0 of N still waiting`, where N is the Mapillary pairs step 3 listed; `0 of 0` means the saved listing is empty or was overwritten, and opens nothing:
 
 ```bash
 $PY - "$CFG" logs/adopt_refresh180.txt <<'EOF'
