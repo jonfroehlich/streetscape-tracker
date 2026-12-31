@@ -7,6 +7,7 @@ and the point scores of ``scripts/mapillary_discovery_tranche3_outcome.py
 
 import collections
 import csv
+import datetime
 import json
 from pathlib import Path
 
@@ -152,6 +153,14 @@ def test_writeup_yield_table_is_the_committed_records(committed):
     assert got == want
 
 
+def _table_total():
+    """(walked, strict) of the table's All row, which the table test holds to the records."""
+    section = WRITEUP.read_text(encoding="utf-8").split("## Yield by tranche")[1]
+    all_row = next(line for line in section.splitlines() if line.startswith("| All |"))
+    _, _, walked, _, strict = [c.strip() for c in all_row.strip("|").split("|")]
+    return int(walked), int(strict)
+
+
 def test_writeup_quotes_the_committed_counts(committed):
     text = WRITEUP.read_text(encoding="utf-8")
     listed = committed["mapillary_360_cities_latest_walk"]
@@ -159,6 +168,8 @@ def test_writeup_quotes_the_committed_counts(committed):
         committed["catalog_outside_discovery"][k] for k in ("walked_earlier", "walked_later")
     )
     assert before["strict"] == after["strict"]
+    assert listed["strict_hits"] == 0
+    _, towns = _table_total()
     c, p = committed["catalog_outside_discovery"], committed["point_scores"]
     again, first = c["rewalked"], c["first_walks"]
     both, two = p["tranches_1_and_2"], p["tranche2"]
@@ -172,7 +183,8 @@ def test_writeup_quotes_the_committed_counts(committed):
         "1 is strict (Waterloo, IA)",
         f"stock of strict cities was {after['strict']} on both dates",
         f"has {listed['coverage_at_least_50pct']} of its {listed['n']} cities at ≥ 50% and none strict",
-        f"64 of the catalog's {64 + after['strict']} strict cities",
+        f"{towns} of the catalog's {towns + after['strict']} strict cities were discovery towns "
+        f"(the {towns} above and the stock of {after['strict']})",
         f"{again['n']} of the {c['walked_earlier']['n']:,} cities already walked were walked again",
         f"{first['n']} cities got a first walk",
         f"{len(first['coverage_at_least_50pct'])} reached 50% and {len(first['strict'])} is strict",
@@ -188,13 +200,35 @@ def test_writeup_quotes_the_committed_counts(committed):
         assert quote in text, quote
 
 
+def test_memo_growth_figures_are_the_committed_records(committed):
+    new = committed["point_scores"]["round3_us_places_not_listed_2026_11_05"]["newly_at_least"]
+    us = json.loads((EXP / "mapillary-discovery-round3_us_metrics.json").read_text())
+    merged = json.loads((EXP / "mapillary-discovery-round3_metrics.json").read_text())
+    listed = merged["record"]["merged_rows"]
+    n_us = us["ranked_by_country"]["US"]
+    days = (
+        datetime.date.fromisoformat(us["_about"]["scan_date"]) - datetime.date(2026, 10, 2)
+    ).days
+    drawn = sum(len(_ids(f"tranche{i}")) for i in (1, 2, 3, 4))
+    (round3,) = [p for p in oc.UNWALKED_MANIFESTS if p.stem.endswith("round3")]
+    text = WRITEUP.read_text(encoding="utf-8")
+    for quote in (
+        f"The US re-scan {days} days after the first",
+        f"about {new / days * 7:.1f} a week, or {new / n_us:.0%} of the re-scan's {n_us} US places",
+        f"Tranches 1 to 4 drew {drawn} places",
+        f"{listed - len(oc.read_manifest(round3))} of the {listed} ranked places still wait",
+    ):
+        assert quote in text, quote
+
+
 def test_writeup_uploader_split_is_the_join_of_the_two_records(committed):
     with (EXP / "mapillary-discovery-screen_tranche2.csv").open(newline="", encoding="utf-8") as f:
-        uploader = {r["geonameid"]: r["top_creator_username"] for r in csv.DictReader(f)}
+        by_id = {r["geonameid"]: r["top_creator_username"] for r in csv.DictReader(f)}
     rows = oc.read_manifest(oc.TRANCHES["tranche2"]["manifest"])
+    uploader = {db.derive_city_id(*frame_identity(r)): by_id[r["geonameid"]] for r in rows}
     groups = collections.defaultdict(list)
-    for row, t in zip(rows, committed["tranches"]["tranche2"]["towns"], strict=True):
-        who = uploader[row["geonameid"]]
+    for t in committed["tranches"]["tranche2"]["towns"]:
+        who = uploader[t["city_id"]]
         groups["GIS_ISG" if who == "UAS_ISG" else who].append(t["meets_coverage"])
     many = [hit for g in groups.values() if len(g) > 1 for hit in g]
     single = [hit for g in groups.values() if len(g) == 1 for hit in g]
@@ -206,18 +240,18 @@ def test_writeup_uploader_split_is_the_join_of_the_two_records(committed):
     )
 
 
-def test_readme_quotes_the_strict_total(committed):
-    """The total itself is held to the records by the table test."""
-    section = WRITEUP.read_text(encoding="utf-8").split("## Yield by tranche")[1]
-    all_row = next(line for line in section.splitlines() if line.startswith("| All |"))
-    _, _, walked, _, strict = [c.strip() for c in all_row.strip("|").split("|")]
+def test_readme_quotes_the_strict_total():
+    walked, strict = _table_total()
     readme = (EXP / "README.md").read_text(encoding="utf-8")
     assert f"{strict} of {walked} discovery towns meet the strict bar" in readme
 
 
-def _ids(name):
-    path = oc.TRANCHES[name]["manifest"]
+def _manifest_ids(path):
     return [db.derive_city_id(*frame_identity(r)) for r in oc.read_manifest(path)]
+
+
+def _ids(name):
+    return _manifest_ids(oc.TRANCHES[name]["manifest"])
 
 
 def _yield_inputs():
@@ -232,8 +266,8 @@ def _yield_inputs():
         for t in ("tranche1", "tranche2", "tranche4")
         for c in _ids(t)
     ]
-    round3 = oc.read_manifest(oc.UNWALKED_MANIFESTS[0])[0]
-    others = [_ids("tranche3")[0], _ids("europe1")[0], db.derive_city_id(*frame_identity(round3))]
+    predicted = [s["manifest"] for s in oc.TRANCHES.values() if "prediction_key" in s]
+    others = [_manifest_ids(path)[0] for path in [*predicted, *oc.UNWALKED_MANIFESTS]]
     rows += [(c, "2026-12-10", 90.0, 0.5) for c in [*others, "ordinary"]]
 
     ranked = oc.read_manifest(EXP / "mapillary-discovery-round3_us_ranked.csv")
@@ -270,15 +304,24 @@ def test_yield_record_keeps_every_discovery_town_out_and_counts_at_the_threshold
     }
 
 
-@pytest.mark.parametrize("problem", ["re-walked", "unwalked"])
-def test_yield_record_refuses_a_snapshot_that_does_not_hold_the_first_walks(problem):
+@pytest.mark.parametrize(
+    ("tranche", "run_date"),
+    [
+        # the day before and the day after each tranche's first walks, and no walk
+        *(("tranche1", d) for d in ("2026-10-02", "2026-10-04", None)),
+        *(("tranche2", d) for d in ("2026-10-07", "2026-10-10", None)),
+        *(("tranche4", d) for d in ("2026-11-26", "2026-12-01", None)),
+    ],
+)
+def test_yield_record_refuses_a_snapshot_that_does_not_hold_the_first_walks(tranche, run_date):
     walks, features, _ = _yield_inputs()
-    town = walks.city_id == _ids("tranche1")[3]
-    if problem == "re-walked":
-        walks.loc[town, "run_date"] = "2026-12-30"
-    else:
+    city_id = _ids(tranche)[3]
+    town = walks.city_id == city_id
+    if run_date is None:
         walks = walks[~town]
-    with pytest.raises(SystemExit, match=f"tranche1.*{_ids('tranche1')[3]}"):
+    else:
+        walks.loc[town, "run_date"] = run_date
+    with pytest.raises(SystemExit, match=f"{tranche}.*{city_id}"):
         oc.yield_record(walks, walks, features)
 
 
