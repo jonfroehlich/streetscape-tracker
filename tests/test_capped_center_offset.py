@@ -94,15 +94,13 @@ def test_a_manifest_geonameid_outranks_the_name():
 def test_margin_on_a_non_square_window(east_km, north_km, margin_km):
     """
     Killed by: swapping width and height, and by ``max`` for ``min`` over the
-    four edges. The scales are the frozen rectangle's own.
+    four edges. The degree scales are the frozen rectangle's own.
     """
-    lat, lon = 40.0, -100.0
-    window = cco.frozen_rect_bounds(lat, lon, 40_000, 20_000)
-    point = (
-        lat + north_km / 110.54,
-        lon + east_km / (111.32 * math.cos(math.radians(lat))),
-    )
-    assert cco.margin_km(point, window) == pytest.approx(margin_km, abs=0.01)
+    city = _city(center_lat=40.0, center_lon=-100.0, width_m=40_000.0, height_m=20_000.0)
+    lat = 40.0 + north_km / 110.54
+    lon = -100.0 + east_km / (111.32 * math.cos(math.radians(40.0)))
+    result = cco.measure(city, _gazetteer(_place("1", "Springfield", "MO", lat, lon)))
+    assert result["margin_km"] == pytest.approx(margin_km, abs=0.01)
 
 
 # --- the denominator ---------------------------------------------------------

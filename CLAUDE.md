@@ -390,6 +390,7 @@ Keep any list a doc enumerates **alphabetical**, so two branches adding an entry
   Existing writeups — keep this list alphabetical, and answer "should we sample finer or differently?" from them before re-running anything:
 
   - `belgium-screen.md`
+  - `capped-grid-centers.md`
   - `capture-date-precision.md`
   - `carto-basemap-key.md`
   - `city-map-viewport-dots.md`

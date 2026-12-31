@@ -27,6 +27,14 @@ Outside Brussels-Capital, dense recent Mapillary 360° capture is concentrated i
 Panoramax's 360° bounds rank places differently (Mechelen, Boom/Rumst, Leuven, Braine-l'Alleud/Waterloo), and its largest all-picture bounds (Menen, Mouscron, Wervik) are 86–92% flat, which is why a screen reads the 360° bound and never the picture count.
 The derivation is an offline replay of the research script that reproduced its output byte for byte; the tiles it replays are not committed, so the per-place CSV is the earliest re-runnable step.
 
+### `capped-grid-centers.md`
+
+Issue #185 — how far the 45 grids cut at the 40 km cap sit from their city's center, read offline out of the published aggregate and the vendored GeoNames rows.
+**The city's GeoNames point is outside the sampled window in 6 of the 37 cities matched by rule (Sydney, Curico, Cairo, Manavgat, Rio de Janeiro, Kangding), and outside or within 5 km of an edge in 8.**
+A cap keeps the middle of an administrative bounding box, and for a large municipality that middle can be countryside.
+Where a cached geocoder answer exists (27 cities whose box is over the cap), centering on the geocoder's own point instead leaves none near an edge, but that cache holds only one of the six bad cities.
+Generalizes: when a distance to a reference point is the thing under test, refuse an ambiguous match instead of taking the nearest candidate, which biases the answer toward zero.
+
 ### `capture-date-precision.md`
 
 Issue #226 — what capture-date formats are actually on disk, and what the loader's strict `'%Y-%m-%d'` cost.
