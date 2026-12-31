@@ -1004,6 +1004,20 @@ def _no_recheck_cooldown_wait(monkeypatch):
     monkeypatch.setattr(sched, "_wait_out_recheck_cooldown", lambda stop, seconds: stop.is_set())
 
 
+@pytest.fixture(autouse=True)
+def _no_pool_release_wait(monkeypatch):
+    """
+    Make the late pool pass's one wait (issue #497) instant.
+
+    Off unless a config sets ``late_pass_max_wait_minutes``, so only a test that
+    asks for the pass reaches it, and it could wait two hours. Such a test
+    overrides this to move its clock by what was asked.
+    """
+    from streetscape_metadata_tracker import scheduler as sched
+
+    monkeypatch.setattr(sched, "_wait_for_pool_release", lambda stop, seconds: stop.is_set())
+
+
 # A Pacific evening, the hour #347 was measured in: 17:30 PDT on 2026-08-31 is
 # 00:30 UTC on 2026-09-01, so the UTC and local calendars disagree by a day.
 # The instant is in the PAST relative to any run of the suite, so an unfrozen

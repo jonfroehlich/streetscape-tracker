@@ -2575,6 +2575,22 @@ def get_host_usage(conn: sqlite3.Connection, host: str, since: datetime) -> int:
     return int(row[0])
 
 
+def get_host_usage_rows(
+    conn: sqlite3.Connection, host: str, since: datetime
+) -> list[tuple[datetime, int]]:
+    """``host``'s ``(recorded_at, requests)`` rows at or after ``since``, ascending.
+
+    The rows :func:`get_host_usage` sums, INCLUSIVE at ``since`` like it, for a
+    caller that needs to know WHEN each leaves the window (issue #497).
+    """
+    rows = conn.execute(
+        "SELECT recorded_at, requests FROM host_usage "
+        "WHERE host = ? AND recorded_at >= ? ORDER BY recorded_at, rowid",
+        (host, _utc_iso(since)),
+    ).fetchall()
+    return [(datetime.fromisoformat(row[0]), int(row[1])) for row in rows]
+
+
 # The two verdicts host_refusals holds (issue #444); its CHECK constraint names
 # the same pair.
 HOST_REFUSED = "refused"

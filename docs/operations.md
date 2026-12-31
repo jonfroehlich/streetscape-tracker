@@ -118,6 +118,8 @@ The snippet prints both paces from the deployed config, so use its numbers, not 
   The paths that get one: a hand `run-due` (`--provider kartaview`, `--limit N`, `--city`), the 08:30 watchdog's `Persistent` catch-up night after a reboot, a re-run after a crashed night, and each pasted STRANDED recovery command (`run-due --provider <walks> --city ...`).
   None of them raises KartaView's pace, but each can add a second window of KartaView launches to the day once the key is set, so count them against the day yourself; `--ignore-host-holds` lifts the allowance for one invocation, logged at WARNING.
   It lifts every hold, so pass it only as `run-due --provider kartaview,kartaview_streets --ignore-host-holds`, never on a full run, which would also launch on the tile CDN on its rest night or inside its refusal cooldown.
+  **With `[hosts.mapillary_tiles].late_pass_max_wait_minutes` set (#497, unset on prod as shipped), any `run-due` whose Mapillary launches the pool defers can idle for up to that many minutes, once, and then crawl**, filtered and `--limit` runs included.
+  Start one only if the bound plus the crawl still ends before the 02:00 fire; its log says `Late pool pass: waiting N min` while it idles, and `kill -TERM` ends the wait at once.
   **Before any Mapillary `--limit` catch-up, read the Mapillary-only-due population** (the last block of `scripts/mapillary_night_report.py`, below): it is the backlog a catch-up would drain, its priced total is what the catch-up asks of the 1,200 rolling pool the night also draws on, and since #444 the standing advice is to let the night's bounded hoist drain it rather than add a second daily presence window.
 - **Never start a catch-up while a deploy or a repair script is running.** A deploy changes the code the next child runs and a repair script rewrites the catalog a run writes into, so the snippet's "deploys, repair scripts" list must be empty; if another session might be deploying, ask the operator first.
 
@@ -192,7 +194,12 @@ It has the night report's posture (read-only catalog refused at any other schema
 ```bash
 python scripts/pool_carryover_replay.py --config config/scheduler.makelab1.toml --since 2026-12-01
 # add --json logs/pool_carryover_<date>.json to keep the record (logs/, never data/)
+python scripts/pool_carryover_replay.py --from-json RAW [RAW ...] --metrics OUT  # anywhere: the compact, committed form
 ```
+
+The read of 2026-12-21 is written up in [`docs/experiments/pool-carryover.md`](experiments/pool-carryover.md).
+**Once the pass is on, a night whose re-asks were deferred again fails the deferral-count check and is left out**: each re-ask logs another deferral line, and the `Done:` line counts only the first ask.
+Read such a night from the pass's own `Done:` clause instead.
 
 - **Run it while the nights are still on record.**
   `host_usage` is pruned at 30 days, so a night can be replayed only until its `ledger_pruned_from` date (the week of 12-01 by about 2026-12-31), and the scheduler log keeps 30 rotated files.

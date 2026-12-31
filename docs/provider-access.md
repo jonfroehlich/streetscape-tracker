@@ -810,6 +810,31 @@ Enrolments will not stand still in that window either: Duluth and the 25-place E
 So read the deferrals beside the enabling dates, and count only a rise across a week in which nothing new was enabled.
 If the three weeks contain no such week, extend the window until they hold two, rather than reading the falsifier on confounded weeks.
 
+## The late pool pass adds presence, not volume (issue #497, 2026-12-22)
+
+The pass ([`docs/scheduler.md`](scheduler.md)) offers a night's pool-deferred Mapillary launches once more, after at most one bounded wait.
+**It is merged off**: `late_pass_max_wait_minutes` is unset on production, so nothing about how Mapillary is called has changed.
+
+What enabling it would change, and what it would not:
+
+- **Unchanged:** the rolling-24h pool and its soft ceiling, 40/min at CV 0.6, one talker, the Sunday rest, the 36 h cooldown, and never asking a host that has refused.
+- **Changed: presence.** An idle gap and a second burst inside the same night.
+  The closest precedent is the daytime catch-up this file rejected as "a second presence window per day", and #444's H1 (presence is what gets us refused) is inferred, not measured.
+  Over the nine replayed nights that gain anything, the pass adds a median of 58 minutes and at most 114 (`docs/experiments/pool-carryover.md`).
+- **So enabling it is a step of its own under #444's schedule**, with its own 15-active-night clock, never inside another step's gate window; a tile-CDN `refused` row reverts it first, as the newest step.
+  This, the slate order inside the pass and the fill's later start were provisional recommendations in #497's plan that the maintainer let stand.
+
+**Read before opening the PR, 2026-12-22, through a fetcher that summarizes the page, never from a collecting host:**
+
+- [Mapillary's API documentation](https://www.mapillary.com/developer/api-documentation), rate limits: unchanged from 2026-12-08.
+  Tiles "are limited to 50,000 per day (not per minute)", and exceeding it returns "status code 4xx".
+  Nothing on IP addresses, 429, `Retry-After` or pacing.
+- [Thread 10644](https://forum.mapillary.com/t/50-000-requests-day-rate-limit-scope/10644): three posts, the last still this project's of 2026-08-28, with no reply.
+- The forum's latest topics, first page only (30 topics, activity 2026-12-07 to 12-22): none concerns tile limits, IP blocks, 429/403 or login redirects.
+  One reports `thumb_*_url` fields missing from the Graph API for new apps, which is not the tile CDN.
+
+Both pages must be read again before the enabling config is deployed.
+
 ## Per-IP hosts and the cross-process host lock (issue #208)
 
 **Per-IP hosts and the cross-process host lock (issue #208).** Three third parties are **locked** because they meter us by **IP rather than by credential**
