@@ -309,12 +309,16 @@ def test_committed_point_tallies_are_recounted_from_its_towns(committed):
     "mode",
     [
         ["--yield-record"],
-        ["--yield-record", "--tranche", "europe1"],
+        # every --yield-record argument present, so only the clash of modes refuses it
+        [
+            *("--yield-record", "--tranche", "europe1", "--earlier-snapshot", "x"),
+            *("--earlier-label", "x", "--place-features", "x"),
+        ],
         ["--tranche", "tranche1", "--walk-counts", "1"],
         ["--tranche", "tranche3"],
     ],
 )
-def test_main_refuses_a_mode_without_its_arguments(mode, tmp_path):
+def test_main_refuses_a_mode_without_its_arguments_and_both_modes_at_once(mode, tmp_path):
     out = tmp_path / "o.json"
     with pytest.raises(SystemExit) as stop:
         oc.main([*mode, "--prod-snapshot", "x", "--snapshot-label", "x", "--out", str(out)])
