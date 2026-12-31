@@ -3,15 +3,21 @@ Boundary re-registration policy (scripts/reregister_boundaries.py, issue #91).
 
 Exercises the pure decision function over the four branches (offset->recenter,
 undersized->grow, huge-bbox->defer, wrong-place->defer) plus idempotency. No
-network, no DB — decide() takes the report row and current geometry directly.
+network. Most need no DB (decide() takes the report row and current geometry
+directly); the hand-chosen-geometry tests (#459, #476) drive the scripts and the
+registration that write the notes, against a scratch catalog.
 """
 
 import csv
 import importlib.util
 import os
 import sys
+import types
 
 import pytest
+
+from streetscape_metadata_tracker import db
+from streetscape_metadata_tracker.city_registration import resolve_or_register_city
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -214,8 +220,6 @@ def test_load_current_geometry_reads_the_resize_note_resize_city_writes(
 ):
     """End to end across the two scripts: the note resize_city.py really writes
     is the note reregister_boundaries.py really reads, among other notes."""
-    from streetscape_metadata_tracker import db
-
     catalog = str(tmp_path / "catalog.db")
     conn = db.connect(catalog)
     ids = {}
@@ -275,6 +279,150 @@ def test_load_current_geometry_reads_the_resize_note_resize_city_writes(
     assert "Deferred to manual review:       1" in out
     assert "of which hand-fitted (kept):   1" in out
     assert "hand-fitted" not in summary(["Boise"])  # no line when the guard did not fire
+
+
+# --- issue #476: the other two ways a person's rectangle gets frozen ----------
+
+# A town of about 8 x 9 km, so an auto-sized grid stays under the 30 km review
+# threshold: over it, an audit row defers whatever the notes say.
+_TOWN_CENTER = (43.50, -116.40)
+
+
+def _small_under_row(city_id):
+    """An UNDER row under the threshold, centered away from ``_TOWN_CENTER``."""
+    return row("UNDER", osm_w=12000, osm_h=11000, sug_lat=43.49, sug_lon=-116.42, city_id=city_id)
+
+
+@pytest.fixture
+def geocode_as(monkeypatch):
+    """Answer every Nominatim lookup registration makes with one chosen city.
+
+    ``geocode_as("Kuna")`` sets it, ``geocode_as(None)`` is a failed geocode.
+    The real ``get_search_dimensions`` runs, so an auto-sized grid is really
+    derived from the stub's bbox and a failed geocode really freezes the
+    1000 x 1000 m placeholder.
+    """
+    from streetscape_metadata_tracker import city_registration, geoutils
+
+    lat, lon = _TOWN_CENTER
+    state = {"loc": None}
+
+    def set_city(name):
+        state["loc"] = name and types.SimpleNamespace(
+            city=name,
+            state="Idaho",
+            state_code="ID",
+            country="United States",
+            country_code="us",
+            latitude=lat,
+            longitude=lon,
+            bbox_center=(lat, lon),
+            raw={"boundingbox": [lat - 0.04, lat + 0.04, lon - 0.05, lon + 0.05]},
+        )
+
+    for module in (city_registration, geoutils):
+        monkeypatch.setattr(module, "get_city_location_data", lambda *a, **k: state["loc"])
+    return set_city
+
+
+def _register_through_the_real_path(conn, query, **overrides):
+    city, newly = resolve_or_register_city(conn, query=query, **overrides)
+    assert newly  # premise: this call froze the geometry, it did not find a row
+    return city
+
+
+def test_a_geometry_applied_from_the_review_page_is_deferred(tmp_path, monkeypatch, capsys):
+    """R1: the note apply_decisions.py really writes is one the audit reads."""
+    catalog = str(tmp_path / "catalog.db")
+    conn = db.connect(catalog)
+    ids = {
+        name: db.register_city(
+            conn,
+            city_name=name,
+            state_name="Idaho",
+            state_code="ID",
+            country_name="United States",
+            country_code="US",
+            center_lat=43.5,
+            center_lon=-116.4,
+            grid_width_m=width,
+            grid_height_m=height,
+            step_m=20,
+        )
+        # Boise is born with the rectangle Kuna is given by the reviewer.
+        for name, width, height in (("Kuna", 12000, 11000), ("Boise", 4900, 5700))
+    }
+    conn.close()
+
+    decisions = tmp_path / "boundary_decisions.csv"
+    chosen = {
+        "city_id": ids["Kuna"],
+        "display_name": "Kuna",
+        "decision": "custom",
+        "chosen_center_lat": 43.5,
+        "chosen_center_lon": -116.4,
+        "chosen_width_m": 4900,
+        "chosen_height_m": 5700,
+    }
+    with open(decisions, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(chosen))
+        writer.writeheader()
+        writer.writerow(chosen)
+    argv = ["apply_decisions.py", "--decisions", str(decisions), "--db-path", catalog, "--execute"]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert _load_script("apply_decisions").main() == 0
+
+    conn = db.connect(catalog)
+    current = rr.load_current_geometry(conn)
+    conn.close()
+    kuna, boise = current[ids["Kuna"]], current[ids["Boise"]]
+    assert (kuna.width_m, kuna.height_m) == (boise.width_m, boise.height_m) == (4900, 5700)
+    # Premise: the same rectangle on a row without the note IS resized.
+    assert rr.decide(_small_under_row(ids["Boise"]), boise).action == "RESIZE"
+
+    d = rr.decide(_small_under_row(ids["Kuna"]), kuna)
+    assert d.action == "DEFER"
+    assert d.new_width_m is None and d.new_height_m is None
+    assert (d.rec_width_m, d.rec_height_m) == (4900, 5700)
+
+
+def test_a_registration_with_an_explicit_size_is_deferred(tmp_path, geocode_as):
+    """R2: --width/--height is a person's rectangle; an auto-sized grid is not."""
+    conn = db.connect(str(tmp_path / "catalog.db"))
+    geocode_as("Kuna")
+    sized = _register_through_the_real_path(
+        conn, "Kuna, Idaho", lat=43.5, lng=-116.4, width=4900, height=5700
+    )
+    geocode_as("Boise")
+    auto = _register_through_the_real_path(conn, "Boise, Idaho")
+    current = rr.load_current_geometry(conn)
+
+    assert auto.notes is None
+    # Premise: the auto size is small enough that only a note could defer it.
+    assert max(auto.grid_width_m, auto.grid_height_m) < 11000
+    assert rr.decide(_small_under_row(auto.city_id), current[auto.city_id]).action == "RESIZE"
+
+    d = rr.decide(_small_under_row(sized.city_id), current[sized.city_id])
+    assert d.action == "DEFER"
+    assert (d.rec_width_m, d.rec_height_m) == (4900, 5700)
+
+
+@pytest.mark.parametrize(
+    ("geocoded", "is_placeholder"), [("Kuna", False), (None, True)], ids=["geocoded", "failed"]
+)
+def test_a_center_only_registration_is_not_a_hand_chosen_grid(
+    tmp_path, geocode_as, geocoded, is_placeholder
+):
+    """R3 (regression pin): --lat/--lng chooses a center, never a size. After a
+    failed geocode the size is the 1 km placeholder, which nobody chose and
+    which the audit's RESIZE is there to repair."""
+    conn = db.connect(str(tmp_path / "catalog.db"))
+    geocode_as(geocoded)
+    city = _register_through_the_real_path(conn, "Kuna, Idaho", lat=43.5, lng=-116.4)
+    assert ((city.grid_width_m, city.grid_height_m) == (1000, 1000)) is is_placeholder
+    assert city.notes is None
+    current = rr.load_current_geometry(conn)[city.city_id]
+    assert rr.decide(_small_under_row(city.city_id), current).action == "RESIZE"
 
 
 def test_unknown_city_skipped():
