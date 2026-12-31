@@ -33,8 +33,7 @@ import sqlite3
 import sys
 import time
 
-# Walks first: "gsv" would otherwise match inside "gsv_streets" and leave
-# "..._gsv" on the city. The test sweeps every channel through the pattern.
+# Every channel, spelled out: a file whose token is missing here is not read at all.
 CHANNELS = (
     "gsv_streets",
     "kartaview_streets",

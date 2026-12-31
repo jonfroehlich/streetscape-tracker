@@ -112,7 +112,7 @@ def test_the_utc_offset_is_each_segments_own_and_a_whole_hour(header, first, las
 
 def test_a_channel_token_is_never_split_out_of_a_longer_one(tmp_path):
     """``..._gsv_streets_DATE`` is the walk, not city ``..._gsv`` on channel ``streets``;
-    killed by listing the grid tokens before the walks in the name pattern."""
+    killed by a greedy city before a channel of any word."""
     body = "\n===== 2026-12-01T10:05:00+00:00 =====\n"
     for channel in nle.CHANNELS:
         _write_child(tmp_path, f"collect_x--y_{channel}_2026-12-01.log", body, 1.0)
@@ -314,6 +314,16 @@ def test_a_paused_segment_carries_its_progress_and_its_whole_spend():
     segment = _one(_RESUME + spent + _GRID_PAUSE)
     assert (segment["units_done"], segment["unit_count"]) == (33, 56)
     assert (segment["prior_requests"], segment["requests"]) == (37, 37)
+
+
+def test_a_resumed_sweeps_spend_is_this_processs_not_the_sweeps():
+    """Killed by reading the total: the ledger already holds the earlier nights."""
+    swept = (
+        "2026-12-01 02:29:19 - streetscape_metadata_tracker.download_kartaview - INFO - Swept 9 "
+        "cells (56 roots at r=500 m) for Elko: 20 photo rows, 12 unique, 4 requests this "
+        "process, 41 in total\n"
+    )
+    assert _one(_RESUME + swept)["requests"] == 4
 
 
 # --- 8: host hours -------------------------------------------------------------
@@ -638,7 +648,7 @@ def test_the_studys_constants_are_production_s():
     from streetscape_metadata_tracker import scheduler
 
     assert nla.DEFAULT_MEMBER == scheduler.CHANNEL_DEFAULT_MEMBERSHIP
-    assert set(nla.HOST_GROUPS) == set(scheduler.CHANNEL_HOSTS)
+    assert set(nla.HOST_GROUPS) == set(nle.CHANNELS) == set(scheduler.CHANNEL_HOSTS)
     cfg = tomllib.loads((_ROOT / "config/scheduler.makelab1.toml").read_text(encoding="utf-8"))
     wall = cfg["schedule"]["cycle_days"] - cfg["schedule"]["grace_days"]
     assert nla.DUE_WALL_DAYS == wall
