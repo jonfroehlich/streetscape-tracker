@@ -895,14 +895,14 @@ def make_distribution_figures(areas: dict, fig_dir: str, prefix: str) -> list[st
     # No text label on this line: the x-axis tick sits on 10 and every direct
     # label already names the 9-11 m band, so a "10 m" tag only adds collisions.
     ax.axvline(10.0, color=INK_2, linewidth=1, linestyle="--", alpha=0.55)
-    # The secondary sub-5 m mode is a finding, not noise: one capture month's track
-    # away from the streets (issue #223), so it is labelled rather than cropped.
+    # The secondary sub-5 m mode is a finding, not noise: mostly one capture month's
+    # track away from the streets (issue #223), so it is labelled rather than cropped.
     worst = max(shares, key=lambda k: shares[k]["sub5_pct"])
     peak_m = shares[worst]["sub5_peak_m"]
     if peak_m is not None:
         ax.annotate(
             f"second mode ≈{peak_m:.1f} m\n{worst.title()}: "
-            f"{shares[worst]['sub5_pct']:.1f}% under 5 m\n(one off-street capture month)",
+            f"{shares[worst]['sub5_pct']:.1f}% under 5 m\n(mostly one off-street capture month)",
             xy=(peak_m, shares[worst]["sub5_peak_pct"]),
             xytext=(0.6, 17),
             textcoords="data",

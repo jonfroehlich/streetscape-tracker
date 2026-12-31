@@ -75,7 +75,7 @@ def test_describe_area_against_hand_counted_figures():
     street |= {100: "2020-01", 103: "2019-07"}  # a pair from two months, at the 2-way node
     street |= {150: "", 153: "", 156: ""}  # undated: must not pass for a track
     street |= {190: "2020-01", 194: "2020-01"}  # a pair near a 3-way node
-    track = [30, 34, 36, 41.5, 60, 63]  # metres north of the street, at uneven gaps
+    track = [30, 34, 36, 41.6, 60, 63.2]  # metres north of the street, at uneven gaps
     x = np.r_[list(street), np.full(6, 100)].astype(float)
     y = np.r_[np.zeros(10), track]
     month = np.array([*street.values(), *["2016-04"] * 6], dtype=object)
@@ -86,7 +86,7 @@ def test_describe_area_against_hand_counted_figures():
 
     s, b = r["sub5"], r["band_9_11"]
     assert (r["n_panos"], r["n_undated"], s["n"], b["n"]) == (16, 3, 12, 3)
-    # Close: seven on the street, and five of the track's six (41.5 is 5.5 m from its neighbour).
+    # Close: seven on the street, and five of the track's six (41.6 is 5.6 m from its neighbour).
     assert s["edge_distance_p50_m"] == 0.0  # the mean would be 18.6
     assert s["off_network_25m"] == n(5, 12)
     assert s["off_network_50m"] == n(2, 12)
@@ -108,11 +108,11 @@ def test_describe_area_against_hand_counted_figures():
         "n_panos": 6,
         "off_network_25m": n(6, 6),
         "edge_distance_min_m": 30.0,
-        "edge_distance_max_m": 63.0,
+        "edge_distance_max_m": 63.2,
         "sub5_opposite_sides": n(3, 5),
         "sub5_opposite_sides_both_under_5m": n(1, 5),
-        # Gaps 3, 3.75 and 10.75 m: the means of the distances ahead and behind.
-        "two_sided_gap_m": {"n": 3, "p10": 3.1, "p25": 3.4, "p50": 3.8, "p75": 7.2, "p90": 9.3},
+        # Gaps 3, 3.8 and 10.8 m: the means of the distances ahead and behind.
+        "two_sided_gap_m": {"n": 3, "p10": 3.2, "p25": 3.4, "p50": 3.8, "p75": 7.3, "p90": 9.4},
     }
 
 
@@ -279,6 +279,11 @@ def test_writeup_quotes_only_what_the_record_holds(record):
     ):
         pinned.append(f"| {label} | " + " | ".join(_cell(p[key]) for _, p in populations) + " |")
 
+    pinned.append(
+        "| Tile | Panos under 5 m | Of those, from their most common month "
+        "| Of all the tile's panos, from that month | Of the 9–11 m panos, from that month "
+        "| Under 5 m, on opposite sides | 9–11 m, on opposite sides |"
+    )
     for name, city_id in zip(("Amsterdam", "Sydney", "Zurich"), att.TILES, strict=True):
         t = record["tiles"][city_id]
         close, band = t["sub5"], t["band_9_11"]
@@ -301,7 +306,7 @@ def test_writeup_quotes_only_what_the_record_holds(record):
         f"from {s['pct']}% to {w['sub5']['pct']}% ({w['sub5']['n']} of {w['n_panos']:,})",
         f"(IQR {ordinary['p25']}–{ordinary['p75']}%)",
         f"from {b['pct']}% to {w['band_9_11']['pct']}%",
-        f"{b['off_network_25m']['pct']}% of Seattle's ordinary panos",
+        f"so {b['off_network_25m']['pct']}% of Seattle's ordinary panos",
     ]
     text = _section()
     for quote in pinned:
@@ -311,3 +316,45 @@ def test_writeup_quotes_only_what_the_record_holds(record):
     # Spacings, bands, thresholds, the 2x2 km tile, 20 tiles, and an example pair.
     definitions = {"2", "3", "5", "9", "10", "11", "20", "25", "60", "150"}
     assert set(re.findall(r"\d[\d,.]*\d|\d", text)) <= definitions
+
+
+def test_other_writeups_quote_the_tiles_as_recorded(record):
+    amsterdam, sydney, zurich = (record["tiles"][c] for c in att.TILES)
+
+    def span(key):
+        pcts = [round(t["sub5"][key]["pct"]) for t in (amsterdam, sydney, zurich)]
+        return f"{min(pcts)}–{max(pcts)}%"
+
+    whole = sydney["all_in_modal_month"]["pct"]
+    for name, quotes in {
+        "pano-spacing-cities.md": (
+            f"In each tile {span('in_modal_month')} of these panos come from one capture month, "
+            f"and {span('opposite_sides')} have",
+            f"as in Seattle: {amsterdam['all_in_modal_month']['pct']}% and "
+            f"{zurich['all_in_modal_month']['pct']}% of the tile's panos",
+            f"In Sydney it is {whole}% of all the tile's panos and "
+            f"{sydney['band_9_11']['in_modal_month']['pct']}% of the 9–11 m ones",
+        ),
+        "README.md": (f"(in Sydney that month is also {whole}% of the whole tile)",),
+    }.items():
+        with open(os.path.join(DOCS, name), encoding="utf-8") as f:
+            text = f.read()
+        for quote in quotes:
+            assert quote in text, quote
+
+
+def test_the_spacing_figure_labels_the_mode_as_mostly_one_month(tmp_path, monkeypatch):
+    from matplotlib.axes import Axes
+
+    drawn = []
+    annotate = Axes.annotate
+    monkeypatch.setattr(
+        Axes,
+        "annotate",
+        lambda ax, text, *a, **k: drawn.append(text) or annotate(ax, text, *a, **k),
+    )
+    with open(os.path.join(DOCS, "grid-density_metrics.json"), encoding="utf-8") as f:
+        ga.make_distribution_figures(json.load(f)["areas"], str(tmp_path), "")
+    labels = [t for t in drawn if "second mode" in t]
+    assert len(labels) == 1
+    assert labels[0].endswith("11.4% under 5 m\n(mostly one off-street capture month)")

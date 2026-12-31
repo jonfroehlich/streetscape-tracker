@@ -1871,6 +1871,7 @@ Each test was checked by mutating the code it names and watching it fail.
 - An undated pano is "unknown", never "another month"; the two populations' edges are the half-open bins `spacing_shares` sums; dropping the modal month measures neighbours again.
 - A missing GraphML is refused with every osmnx and `fetch_graph` entry point patched to raise, and nothing is written.
 - The committed record: its counts equal `grid-density_metrics.json`'s, the three tiles re-derive from #500's committed pano table and match its published shares, and the writeup's tables and figures are the record's: every quoted figure is pinned in its sentence or row, and any other number must be on a short list of definitions.
+  The figures quoted in `pano-spacing-cities.md` and `README.md`, and the spacing figure's label, are pinned too.
 
 ## Frontend node tests
 
