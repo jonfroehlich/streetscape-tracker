@@ -646,19 +646,27 @@ After that the same recompute dry run lists every older walk, because each lacks
 
 `scripts/backfill_streetwalk_best_area.py` computes the figure for every walk whose `best_area_status` is NULL, from the coverage artifact and the snapshot CSV on disk.
 It makes no request of any kind.
-**Run it on the host that collected the walks, never on a Mac against copied data**: samples are matched on coordinates rounded to 9 decimals, and on macOS about 28 of 512 walks were refused because 1–6 regenerated samples had no CSV row.
-The likely cause is a last-digit difference between the two platforms' projection arithmetic, which is reasoned, not measured.
+**Run it on the host that collected the walks, never on a Mac against copied data**: samples are matched on coordinates rounded to 9 decimals, and another platform's projection arithmetic can differ in the last digit, so a regenerated sample may have no CSV row and its walk is refused.
+That cause is reasoned, not measured.
+
+**A pass over the whole catalog takes about 2 to 3 hours**, the dry run as long as the real one: an estimate, scaled to about 5,400 walks from a run over 3,928 ([`experiments/street-best-area.md`](experiments/street-best-area.md)).
+So each full pass runs in the background, and **the next block waits until it has finished**.
 
 ```bash
 cd ~/streetscape-tracker
 # 0. Once after the deploy: connecting migrates the catalog to v24. The dry runs never do.
 .venv-makelab2/bin/python -m streetscape_metadata_tracker.scheduler \
     --config config/scheduler.makelab1.toml status
-# 1. Dry run: what it would fill, and every refusal by reason. Start with a few.
+# 1. Dry run: what it would fill, and every refusal by reason. A few first, then all of them.
 .venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
     --data-dir /projects/makeabilitylab/streetscape-tracker/data --limit 20
-.venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
-    --data-dir /projects/makeabilitylab/streetscape-tracker/data >> logs/backfill_493_dry.log 2>&1
+nohup nice ionice -c3 .venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
+    --data-dir /projects/makeabilitylab/streetscape-tracker/data >> logs/backfill_493_dry.log 2>&1 &
+```
+
+Wait until `pgrep -f backfill_streetwalk_best_area` prints nothing and `tail logs/backfill_493_dry.log` ends in `Dry run complete`, then read the refusals.
+
+```bash
 # 2. How much a publish will have to send: every filled walk's artifact is rewritten.
 find /projects/makeabilitylab/streetscape-tracker/data -maxdepth 1 -name '*_coverage.json.gz' -print0 \
     | du -ch --files0-from=- | tail -1
@@ -666,6 +674,14 @@ find /projects/makeabilitylab/streetscape-tracker/data -maxdepth 1 -name '*_cove
 nohup nice ionice -c3 .venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
     --data-dir /projects/makeabilitylab/streetscape-tracker/data \
     --execute >> logs/backfill_493.log 2>&1 &
+```
+
+**Do not go on to step 4 while it runs**: a publish started now sends only what has been rewritten so far, and leaves the rest and the manifest to the nightly.
+Wait until `pgrep -f backfill_streetwalk_best_area` prints nothing and `tail logs/backfill_493.log` shows `Regenerated streetwalk manifest`.
+Read the tail rather than searching the log, which a re-run appends to.
+If the tail shows `STOPPED` (a night began), run step 3 again once that night has finished; if it shows a traceback, find the cause first.
+
+```bash
 # 4. Push the artifacts by hand, outside the batch window (preview with --dry-run first).
 #    This is the config's own publish_script, and it publishes the data/ beside it.
 bash /projects/makeabilitylab/streetscape-tracker/sync_data_to_server.sh --local >> logs/publish_493.log 2>&1
@@ -684,6 +700,8 @@ bash /projects/makeabilitylab/streetscape-tracker/sync_data_to_server.sh --local
   In the recompute the same walk refuses its whole series, coverage repairs included, so a series named `best area` there needs a look before the next definition change.
   PR A's production run over 3,978 walks met no `missing sample key` at all.
 - `--execute` is refused while a `run-due` is in flight and checks again before each walk's writes; it cannot see a manual `collect` or `assess-city`.
+- **It selects on the catalog row, so it cannot see an artifact that lacks the block beside a row that has the figure.**
+  `recompute_streetwalk_stats.py --execute --catalog-only` leaves exactly that; the same command without `--catalog-only` repairs it.
 
 ## Backfilling the Mapillary quality block (issue #321)
 
