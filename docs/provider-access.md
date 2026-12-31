@@ -867,9 +867,8 @@ Four things were done in PR #495, which takes this step, before it merged, so th
 - **Mapillary's API documentation (the rate-limits section and the changelog) and the forum are re-read on the merge day**, and the dated re-read below is updated to that date.
   The 12-08 re-read will be at least 9 days old at the earliest merge, and the 11-19 read-out places that re-read at deploy time.
   TODO before merge: re-read and update the date.
-- **The clean pre-deploy Fri+Sat pairs are recorded under "Revert triggers" below**, read on the merge day against the 1,200 pool's design point of 900 (the Fri and Sat of 12-11/12-12, and any later pre-deploy pair).
+- **The clean pre-deploy Fri+Sat pairs are recorded under "Revert triggers" below**, from the same 2026-12-30 read, against the 1,200 pool's design point of 900: one, 12-18/12-19.
   They count toward the sunset there, so a pair left unrecorded would make the run-position-5/6 clause outlive the evidence.
-  TODO before merge: read 12-11/12-12 on prod with the config as it stands before the merge (pool 1,200), and record which pre-deploy pairs are clean, or that none is.
 - **The two PROVISIONAL items under "Revert triggers" below are settled by the Maintainer**: whether step 2 waits for this step's sunset, and what pairs from a re-applied step 3 unlock after a double revert (and whether 1,500 may be retried).
   TODO before merge: the Maintainer's answer to each, or each kept PROVISIONAL by the Maintainer's choice.
 
@@ -930,11 +929,11 @@ Record step 1's first night here when it is deployed, and read step 2's gate (at
 The script takes the pool from the config it is given, so a window that spans the deploy would judge nights served under 1,200 against a 1,125 design point.
 
 **What the short nights mean for a refusal after this step, and the rule decided for it (2026-12-17).**
-12-04 and 12-05 were run positions 5 and 6 of Mon 11-30..Sat 12-05, the only six-night run completed before PR #495 (this step) was reviewed, so no six-night run has yet carried the design volume at its run positions 5 and 6.
-Before the earliest gate night, 12-17, at most one more six-night run completes (Mon 12-07..Sat 12-12), and it carries the design volume at run positions 5 and 6 only if the carry-over does not recur on 12-11 and 12-12.
+12-04 and 12-05 were run positions 5 and 6 of Mon 11-30..Sat 12-05, the only six-night run completed before PR #495 (this step) was reviewed, so on 2026-12-17, when the rule was decided, no six-night run was known to have carried the design volume at its run positions 5 and 6.
+One has since: Mon 12-14..Sat 12-19 ("Sunset pairs recorded so far", below), which is one of the two pairs the rule asks for.
 So while this step is deployed, a refusal at run position 5 or 6 (defined under "Revert triggers" below) has two live causes: the run length step 3 introduced, and this step's +25% volume.
 The Maintainer decided on 2026-12-17 that a refusal at run position 5 or 6 reverts both steps, with two amendments to that proposal, the refused combination as the ceiling and a sunset, both raised by a second opinion from Gemini 4 Neon.
-Plain "revert the newest step" assumes the state before it is known clean, and the last state known clean at the design volume is the 1,200 pool with the Wednesday rest (15 of 15 through 11-28); six-night runs at 1,200 are not known clean at run positions 5 and 6.
+Plain "revert the newest step" assumes the state before it is known clean, and the last state known clean at the design volume is the 1,200 pool with the Wednesday rest (15 of 15 through 11-28); six-night runs at 1,200 were not known clean at run positions 5 and 6 (one clean pair since is not the two asked for).
 The cost is one night a week of drain after a late refusal, while the backlog grows, until the combination is re-tested.
 The rule is the first trigger below.
 
@@ -949,13 +948,13 @@ Three terms are defined here once; the staged schedule's first trigger, "Step 3 
   Count the position from the calendar, each night's `Done:` line, and the report's hold/refusal column beside it (`REFUSED`, `THROTTLED`, or `held:` with the host), never from the report's active-night count; a night with `served` 0, no `REFUSED` or `THROTTLED`, and `n/a (0/0)` in the tiles column launched no Mapillary crawl and sent no tile request.
 - **Design point**: 75% of the pool in force that night, as a number: 900 at the 1,200 pool and 1,125 at 1,500.
   `scripts/mapillary_night_report.py` judges every night against the ONE pool in the config it is given, so read each Fri+Sat pair with `--since` and `--until` bounded to nights under a single pool, with a config that holds that pool.
-  The 12-11/12-12 verdict at the 1,200 pool is recorded at the merge-day read, run on prod with the config as it stands before the merge, so no later 1,200-pool read is needed for it.
+  The pre-deploy verdicts at the 1,200 pool, through 12-26, are recorded below from the 2026-12-30 read, run on prod with the config as it stood then, so no later 1,200-pool read is needed for them.
   For any other 1,200-pool night read after the deploy, copy the tracked config and set only `[hosts.mapillary_tiles].rolling_24h_request_budget = 1200` in the copy (the script reads nothing else from the pool), or compare each night's `served` with 900 by hand; the table prints `served` but does not mark design nights.
 - **A sunset pair**: the Friday and the Saturday of one Monday-start six-night run, so run positions 5 and 6, each served at or over the design point of the pool in force that night, each with a `mapillary tile statuses:` line, and with 0 refusals and 0 429/5xx/3xx in its summed tile statuses.
   A Friday and Saturday at run positions 4 and 5 of a Tuesday-start run, or of any shorter run, are not a pair.
   A night the report prints as `n/a` in its tiles column is unknown, never clean, so it cannot complete a pair (as "Missing evidence is unknown, never clean" above).
   A pair counts no Monday–Thursday volume, deliberately: the clause it lifts is about run positions 5 and 6, and the gate's criterion judges the other nights (the Maintainer's definition).
-  Pairs at either pool size count, pre-deploy pairs at 1,200 included (12-11/12-12, if clean).
+  Pairs at either pool size count, pre-deploy pairs at 1,200 included (12-18/12-19).
   Pairs accumulate across weeks and across reverts, a double revert included, and a refusal voids only its own pair, never one recorded before it.
 
 The triggers:
@@ -978,7 +977,16 @@ Step 2 (pool 1,875, fill ceiling 940) needs the same criterion over the nights s
 **PROVISIONAL, the Maintainer's to confirm:** step 2 is not taken before this step's sunset is met, so "the newest step" in the staged schedule's first trigger and "this step" in the triggers above never name different steps (raised by a second opinion from Gemini 4 Neon).
 TODO before merge: the Maintainer confirms or changes this, and the marker is dropped.
 
-Sunset pairs recorded so far: none yet (TODO before merge: record which pre-deploy pairs are clean at the merge-day read, per "The gate" above).
+**Sunset pairs recorded so far: one of the two, 12-18/12-19 at the 1,200 pool** (read on prod 2026-12-30, design point 900).
+Run positions are derived from the calendar and the report's columns: every Monday to Saturday in the first two runs sent at least one tile request, and each Sunday before them was a rest night.
+
+| Fri/Sat | Run | Run positions | Served | Statuses | A pair? |
+|---|---|---|---|---|---|
+| 12-11 / 12-12 | Mon 12-07..Sat 12-12 (1,200 / 1,200 / 1,200 / 1,024 / 1,135 / 857) | 5 and 6 | 1,135 / 857 | all 200, 0 refusals | **No**: 12-12 is under 900 |
+| 12-18 / 12-19 | Mon 12-14..Sat 12-19 (1,200 / 1,198 / 693 / 768 / 1,191 / 975) | 5 and 6 | 1,191 / 975 | all 200, 0 refusals | **Yes** |
+| 12-25 / 12-26 | Mon 12-21..Thu 12-24 (1,200 each), then 12-25 sent no tile request | none, and 1 | 0 / 1,200 | `n/a (0/0)` / all 200, 0 refusals | **No**: 12-25 resets the count, so 12-26 is run position 1, and `n/a` cannot complete a pair |
+
+12-18/12-19 followed two nights under the design point (12-16 and 12-17); the definition counts no Monday–Thursday volume, so it is a pair, and the volume is printed so a reader can weigh it.
 
 ## Per-IP hosts and the cross-process host lock (issue #208)
 
