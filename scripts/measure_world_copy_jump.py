@@ -1,29 +1,32 @@
 #!/usr/bin/env python3
 """
-Measure what Leaflet's ``worldCopyJump`` does to the city map, off and on (#478).
+Measure three ways to handle a city-map view on another copy of the world (#478).
 
 Leaflet repeats the basemap across world copies but draws an overlay on one copy
-only. This opens ``city.html`` in headless Chromium (Playwright) twice over, once
-with the option removed from ``city.js`` as it is served and once as committed,
-and drives every route onto another copy: a mouse drag, the arrow keys, a
-wheel-zoom over another copy, fast flings, and a programmatic view. After each it
-records the centre, the ink on each overlay's canvas, an open popup's position
-and the legend's notice.
+only. This opens ``city.html`` in headless Chromium (Playwright) three times over:
 
-The option keeps the view's CENTRE within ±180°, so it has a seam of its own: a
-view that shows a city from across the antimeridian is wrapped away from it. Two
-scenarios drive that, a marker beside the antimeridian and the fixture city at
-low zoom, and ``--catalog`` (optional, opened read-only) adds the closest zoom at
-which each catalog city can meet it.
+  * ``main``: nothing is done about it (city.js with its handler's call cut);
+  * ``worldCopyJump``: the same, plus Leaflet's own option;
+  * ``shipped``: city.js as committed, whose ``returnToCityCopy`` moves the view
+    back by whole worlds when it ends more than half a world from the city.
+
+It drives the routes onto another copy (a drag, the arrow keys, a wheel-zoom,
+fast flings) and records where the view ends, whether the city's dots are in it
+and the ink on each overlay's canvas.
+
+``--dense-run`` (optional) times the return on a real run CSV, and ``--catalog``
+(optional, opened read-only) counts the cities ``worldCopyJump`` can wrap a view
+away from while that view still shows them.
 
 **Offline except for the page's own libraries.** Pages and data come from the
-committed e2e fixture and ``build_fixture.write_dense_city``; the libraries load
-from cdnjs as in the e2e suite; basemap tiles and analytics are aborted. No
-imagery provider, Overpass or Nominatim is contacted.
+committed e2e fixture, ``build_fixture.write_dense_city`` and the named run; the
+libraries load from cdnjs as in the e2e suite; basemap tiles and analytics are
+aborted. No imagery provider, Overpass or Nominatim is contacted.
 
 Usage:
     python scripts/measure_world_copy_jump.py --work-dir /tmp/dense \\
-        --catalog data/streetscape_tracker.db \\
+        --dense-run data/portland--or_width_28484_height_24489_step_20.csv.gz \\
+        --catalog data/streetscape_tracker.db --catalog-label "local dev copy" \\
         --out docs/experiments/city-map-world-copy-jump_metrics.json
 """
 
@@ -34,6 +37,7 @@ import os
 import platform
 import sqlite3
 import sys
+from pathlib import Path
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _PROJECT_ROOT)
@@ -42,7 +46,8 @@ sys.path.insert(0, os.path.join(_PROJECT_ROOT, "scripts"))
 from experiment_stats import describe  # noqa: E402
 from measure_city_map_render import VIEWPORT, _git, _portable, _serve  # noqa: E402
 
-OPTION_LINE = "  worldCopyJump: true,\n"
+RETURN_LINE = "  if (returnToCityCopy()) return;\n"
+MAP_OPTIONS = "preferCanvas: true }"
 FIXTURE_DIR = os.path.join(_PROJECT_ROOT, "tests", "e2e", "fixture")
 ALPHA_RUN = "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-04-15.csv.gz"
 LOW_ZOOM = 3
@@ -50,9 +55,8 @@ WORLD_PX = 256 * 2**LOW_ZOOM
 ARROW_PRESSES = 26  # 80 px each: just over one world at LOW_ZOOM
 FLINGS = 7
 DENSE_PANOS = 45_000
-SEAM_LNG = 179.995
-SEAM_ZOOM = 14
 WEST_PX = 400  # puts the centre at about -191 with the city still well in view
+TIMED_MOVES = 10
 KM_PER_DEGREE = 111.32
 
 _STATE_JS = """() => {
@@ -71,6 +75,8 @@ _STATE_JS = """() => {
   return {
     lng: +map.getCenter().lng.toFixed(3),
     zoom: map.getZoom(),
+    // How many worlds the view's centre is from the copy with the overlays.
+    copy: Math.round((map.getCenter().lng - cityLng) / 360),
     dots_drawn_in_view: inView,
     ink: { dots: ink("overlay"), streets: ink("streetCoverage"), changes: ink("diffOverlay") },
     popup_x: popup ? Math.round(popup.getBoundingClientRect().x) : null,
@@ -121,6 +127,59 @@ def _fling_east(page):
     page.wait_for_timeout(1500)
 
 
+def _wheel_in(page, x, y, steps=4):
+    page.mouse.move(x, y)
+    for _ in range(steps):
+        page.mouse.wheel(0, -300)
+        page.wait_for_timeout(500)
+
+
+# Timed in the page: the synchronous part, which holds the return and the re-plan,
+# then two animation frames, by which time the renderer has painted.
+_TIMED_JS = """async (worlds) => {
+  let plans = 0;
+  const plan = planMapView;
+  planMapView = (s) => { plans++; return plan(s); };
+  const c = map.getCenter();
+  const px = 256 * 2 ** map.getZoom() * worlds;
+  const t0 = performance.now();
+  // The 40 px keep a zero-world move a real pan, for comparison.
+  map.panBy([px + 40, 0], { animate: false });
+  const t1 = performance.now();
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const out = { sync_ms: t1 - t0, paint_ms: performance.now() - t0, plans };
+  planMapView = plan;
+  map.setView([c.lat, c.lng], map.getZoom(), { animate: false });
+  return out;
+}"""
+
+
+def _measure_dense_run(page, base, csv):
+    """What coming back one world costs on a real city, beside a plain pan."""
+    _open(page, base, csv)
+    out = {"csv": csv, "panos": page.evaluate("panoMarkersById.length")}
+    for name, zoom in (("sampled", LOW_ZOOM), ("complete", 16)):
+        page.evaluate(f"void map.setZoom({zoom}, {{animate: false}})")
+        page.wait_for_timeout(500)
+        view = {"tier": page.evaluate("mapTier"), "dots": page.evaluate("onMap.size")}
+        for label, worlds in (("pan", 0), ("one_world", 1)):
+            moves = [page.evaluate(_TIMED_JS, worlds) for _ in range(TIMED_MOVES)]
+            view[label] = {
+                "plans": sorted({m["plans"] for m in moves}),
+                "sync_ms": describe([m["sync_ms"] for m in moves], 1),
+                "paint_ms": describe([m["paint_ms"] for m in moves], 1),
+            }
+        out[name] = view
+    return out
+
+
+def _arrow(page, key, presses):
+    page.locator("#map").focus()
+    for _ in range(presses):
+        page.keyboard.press(key)
+        page.wait_for_timeout(350)  # a press during the last one's pan is ignored
+
+
 def _open(page, base, csv, *, zoom=None):
     page.goto(f"{base}/city.html?file={csv}")
     page.wait_for_function("typeof mapReady !== 'undefined' && mapReady", timeout=120_000)
@@ -134,131 +193,89 @@ def _measure(page, base, dense_csv, repeats):
     def state():
         return page.evaluate(_STATE_JS)
 
-    out = {"option_on": page.evaluate("map.options.worldCopyJump === true")}
+    out = {}
 
     # 1. One world by mouse, with every overlay and a popup up.
     _open(page, base, ALPHA_RUN)
-    url = page.url
     page.locator("#diff-overlay-btn").click()
     page.wait_for_timeout(800)
     page.evaluate(f"void map.setZoom({LOW_ZOOM}, {{animate: false}})")
     page.evaluate("void [...onMap][0].openPopup()")
     page.wait_for_timeout(800)
-    drag = {"before": state()}
+    before = state()
     _drag_east(page, WORLD_PX)
-    drag["after"] = state()
-    page.evaluate("void map.setZoom(15, {animate: false})")
-    page.wait_for_timeout(500)
-    drag["after_zooming_in"] = state()
-    drag["url_unchanged"] = page.url == url
-    out["drag_one_world"] = drag
+    out["drag_one_world"] = {"before": before, "after": state()}
 
     # 2. One world by keyboard.
     _open(page, base, ALPHA_RUN, zoom=LOW_ZOOM)
-    page.locator("#map").focus()
-    lngs = [round(page.evaluate("map.getCenter().lng"), 1)]
-    for _ in range(ARROW_PRESSES):
-        page.keyboard.press("ArrowRight")
-        page.wait_for_timeout(350)
-        lngs.append(round(page.evaluate("map.getCenter().lng"), 1))
-    out["arrow_keys"] = {
-        "lngs": lngs,
+    _arrow(page, "ArrowRight", ARROW_PRESSES)
+    out["arrow_keys_one_world"] = {
         "after": state(),
         "focus_stays_on_map": page.evaluate("document.activeElement.id === 'map'"),
     }
 
-    # 3. The dense city's count.
-    _open(page, base, dense_csv, zoom=LOW_ZOOM)
-    dense = {"before": state()}
-    _drag_east(page, WORLD_PX)
-    dense["after"] = state()
-    page.evaluate("void map.setZoom(16, {animate: false})")
-    page.wait_for_timeout(500)
-    dense["after_zooming_in"] = state()
-    out["dense_drag_one_world"] = dense
+    # 3. Past the antimeridian by keyboard, then back by mouse.
+    _open(page, base, ALPHA_RUN, zoom=LOW_ZOOM)
+    _arrow(page, "ArrowLeft", 5)
+    keys = {"after_keys": state(), "after_each_300_px_drag": []}
+    for _ in range(6):
+        _drag_east(page, 300)
+        keys["after_each_300_px_drag"].append(state())
+    out["arrow_keys_west_then_drag_back"] = keys
 
-    # 4. Wheel-zoom with the pointer over the next copy, one world (512 px at
-    # zoom 1) east of the city.
-    _open(page, base, ALPHA_RUN)
-    page.evaluate("""() => {
+    # 4. Past the antimeridian by mouse, then zoom in on the city as shown.
+    _open(page, base, ALPHA_RUN, zoom=LOW_ZOOM)
+    _drag_east(page, -WEST_PX)
+    west = {"after_drag": state()}
+    x, y = page.evaluate("""() => {
       const c = [...onMap][0].getLatLng();
-      map.setView([c.lat, c.lng + 180], 1, {animate: false});
+      for (const k of [0, 1, -1]) {
+        const p = map.latLngToContainerPoint([c.lat, c.lng + 360 * k]);
+        if (p.x > 0 && p.x < map.getSize().x) return [p.x, p.y];
+      }
     }""")
-    page.wait_for_timeout(300)
-    x = page.evaluate("map.latLngToContainerPoint([...onMap][0].getLatLng()).x") + 512
-    page.mouse.move(x, 450)
-    for _ in range(4):
-        page.mouse.wheel(0, -300)
-        page.wait_for_timeout(500)
-    wheel = {"after": state()}
-    _drag_east(page, 20)
-    wheel["after_a_20_px_drag"] = state()
-    out["wheel_zoom_over_next_copy"] = wheel
+    _wheel_in(page, x, y, steps=5)
+    west["after_zooming_in_on_the_city"] = state()
+    out["drag_west_then_wheel_zoom"] = west
 
-    # 5. Flings: the only scenario whose outcome depends on timing, so repeated.
+    # 5. Wheel-zoom with the pointer over the next copy, one world (512 px at
+    # zoom 1) east of the city.
+    _open(page, base, ALPHA_RUN, zoom=1)
+    _drag_east(page, 200)
+    x, y = page.evaluate("""() => {
+      const p = map.latLngToContainerPoint([...onMap][0].getLatLng());
+      return [p.x + 512, p.y];
+    }""")
+    _wheel_in(page, x, y)
+    out["wheel_zoom_over_next_copy"] = {"after": state()}
+
+    # 6. The dense city's count.
+    _open(page, base, dense_csv, zoom=LOW_ZOOM)
+    before = state()
+    _drag_east(page, WORLD_PX)
+    out["dense_drag_one_world"] = {"before": before, "after": state()}
+
+    # 7. Flings: the only scenario whose outcome depends on timing, so repeated.
     runs = []
     for _ in range(repeats):
         _open(page, base, ALPHA_RUN, zoom=LOW_ZOOM)
         after = []
         for _ in range(FLINGS):
             _fling_east(page)
-            after.append(page.evaluate("+map.getCenter().lng.toFixed(1)"))
-        _drag_east(page, 20)
-        runs.append({"lng_after_each": after, "lng_after_a_20_px_drag": state()["lng"]})
-    every = [lng for r in runs for lng in r["lng_after_each"]]
+            s = state()
+            after.append([s["lng"], s["copy"]])
+        runs.append(after)
+    copies = [copy for run in runs for _, copy in run]
     out["flings"] = {
-        "runs": runs,
-        "lng_after_a_fling": describe(every, 1),
-        "outside_180": sum(1 for lng in every if abs(lng) > 180),
-        "runs_with_one_outside_180": sum(
-            1 for r in runs if any(abs(lng) > 180 for lng in r["lng_after_each"])
-        ),
-        "outside_180_after_the_drag": sum(
-            1 for r in runs if abs(r["lng_after_a_20_px_drag"]) > 180
-        ),
+        "lng_and_copy_after_each": runs,
+        "n": len(copies),
+        "on_another_copy": sum(1 for copy in copies if copy),
+        "runs_with_one": sum(1 for run in runs if any(copy for _, copy in run)),
     }
-
-    # 6. A view set from code, with no zoom change: nothing on this page does it.
-    _open(page, base, ALPHA_RUN, zoom=LOW_ZOOM)
-    page.evaluate("""() => {
-      const c = map.getCenter();
-      map.setView([c.lat, c.lng + 360], map.getZoom(), {animate: false});
-    }""")
-    page.wait_for_timeout(300)
-    out["set_view_plus_360"] = {"after": state()}
-    page.locator("#map").focus()
-    page.keyboard.press("ArrowRight")
-    page.wait_for_timeout(500)
-    out["set_view_plus_360"]["after_an_arrow_key"] = state()
-
-    # 7. The seam: a marker just west of the antimeridian, the view dragged east.
-    _open(page, base, ALPHA_RUN)
-    page.evaluate(
-        """([lng, zoom]) => {
-          L.circleMarker([0, lng], {radius: 12}).addTo(map);
-          map.setView([0, lng], zoom, {animate: false});
-        }""",
-        [SEAM_LNG, SEAM_ZOOM],
-    )
-    page.wait_for_timeout(500)
-    seam = {"before": state()}
-    _drag_east(page, 200)
-    seam["after_200_px"] = state()
-    out["antimeridian_marker"] = seam
-
-    # 8. The same seam from a city nowhere near it: at low zoom the view is wide
-    # enough to show the city with its centre already past -180.
-    _open(page, base, ALPHA_RUN, zoom=LOW_ZOOM)
-    west = {"before": state()}
-    _drag_east(page, -WEST_PX)
-    west["after"] = state()
-    _drag_east(page, WEST_PX)
-    west["after_dragging_back"] = state()
-    out["low_zoom_drag_west"] = west
     return out
 
 
-def _run_variant(browser, base, city_js, data, dense_csv, repeats):
+def _run_variant(browser, base, city_js, data, dense_csv, dense_run, repeats):
     """Every scenario against the page with ``city_js`` served as its city.js."""
     context = browser.new_context(viewport=VIEWPORT)
     page = context.new_page()
@@ -269,56 +286,51 @@ def _run_variant(browser, base, city_js, data, dense_csv, repeats):
     page.route("**/*googletagmanager.com/**", lambda r: r.abort())
     page.route("**/*google-analytics.com/**", lambda r: r.abort())
     page.route("**/js/city.js", lambda r: r.fulfill(body=city_js, content_type="text/javascript"))
-    _open(page, base, ALPHA_RUN)
     result = _measure(page, base, dense_csv, repeats)
+    if dense_run:
+        result["dense_real_run"] = _measure_dense_run(page, base, dense_run)
     result["page_errors"] = errors
     context.close()
     return result
 
 
-def seam_zooms(path, n=2):
-    """The closest zoom at which each catalog city can meet the option's seam.
+def wrapped_away_zooms(path, n=2):
+    """The closest zoom at which ``worldCopyJump`` can wrap a view off each city.
 
-    The seam shows only while the view's centre is past the antimeridian and the
-    city is still in view, so at most at the zoom where the gap from the city's
-    grid to ±180° is half the map's width.
+    With the option the centre stays within ±180°. A view centred on the
+    antimeridian shows the city if the gap from ±180° to its near edge is under
+    half the map's width, and is wrapped away from it if, from the other side,
+    its far edge is beyond half the map's width. Zoomed further out than that the
+    city stays on screen either way, so a city may have no such zoom at all.
     """
-    con = sqlite3.connect(f"file:{os.path.abspath(path)}?mode=ro", uri=True)
+    con = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     rows = con.execute(
         "SELECT city_id, center_lat, center_lon, grid_width_m FROM cities"
     ).fetchall()
     con.close()
-    cities = []
+    cities, straddling = [], 0
     for city_id, lat, lng, width_m in rows:
         width = width_m / 1000 / (KM_PER_DEGREE * math.cos(math.radians(lat)))
         gap = 180 - abs(lng) - width / 2
-        px_per_degree = 256 / 360
-        zoom = (
-            math.floor(math.log2(VIEWPORT["width"] / 2 / (gap * px_per_degree)))
-            if gap > 0
-            else None
-        )
-        cities.append(
-            {
-                "city_id": city_id,
-                "gap_degrees": round(gap, 2),
-                "max_zoom_the_seam_can_show": zoom,
-                "city_width_px_there": None
-                if zoom is None
-                else round(width * px_per_degree * 2**zoom, 1),
-            }
-        )
-    cities.sort(key=lambda c: c["gap_degrees"])
-    zooms = [c["max_zoom_the_seam_can_show"] for c in cities if c["gap_degrees"] > 0]
-    widths = [c["city_width_px_there"] for c in cities if c["gap_degrees"] > 0]
+        if gap <= 0:
+            straddling += 1
+            continue
+        half_map_at_zoom_0 = VIEWPORT["width"] / 2 / (256 / 360)
+        zoom = math.floor(math.log2(half_map_at_zoom_0 / gap))
+        if 360 - gap - width <= half_map_at_zoom_0 / 2**zoom:
+            zoom = None
+        cities.append((gap, zoom, city_id))
+    cities.sort()
+    zooms = [zoom for _, zoom, _ in cities if zoom is not None]
     return {
-        "catalog": "local dev copy, not production",
-        "cities": len(cities),
-        "straddling": sum(1 for c in cities if c["gap_degrees"] <= 0),
-        "max_zoom_the_seam_can_show": describe(zooms, 1),
-        "cities_by_that_zoom": {str(z): zooms.count(z) for z in sorted(set(zooms))},
-        "city_width_px_there": describe(widths, 1),
-        "nearest": cities[:n],
+        "cities": len(rows),
+        "straddling": straddling,
+        "never": len(cities) - len(zooms),
+        "cities_by_closest_zoom": {str(z): zooms.count(z) for z in sorted(set(zooms))},
+        "nearest": [
+            {"city_id": city_id, "gap_degrees": round(gap, 2), "closest_zoom": zoom}
+            for gap, zoom, city_id in cities[:n]
+        ],
     }
 
 
@@ -328,6 +340,8 @@ def main():
     )
     ap.add_argument("--work-dir", required=True, help="where the dense city is written")
     ap.add_argument("--catalog", help="a catalog DB, opened read-only (optional)")
+    ap.add_argument("--catalog-label", help="what that catalog is, for the record")
+    ap.add_argument("--dense-run", help="a real run CSV to time the return on (optional)")
     ap.add_argument("--repeats", type=int, default=5, help="fling runs per variant")
     ap.add_argument("--out", help="JSON output (default: stdout)")
     args = ap.parse_args()
@@ -339,16 +353,27 @@ def main():
     www = os.path.join(_PROJECT_ROOT, "www")
     with open(os.path.join(www, "js", "city.js"), encoding="utf-8") as f:
         city_js = f.read()
-    if city_js.count(OPTION_LINE) != 1:
-        sys.exit(f"www/js/city.js does not hold {OPTION_LINE.strip()!r} on a line of its own")
+    for text in (RETURN_LINE, MAP_OPTIONS):
+        if city_js.count(text) != 1:
+            sys.exit(f"www/js/city.js does not hold {text.strip()!r} exactly once")
+    main_js = city_js.replace(RETURN_LINE, "")
+    variants = {
+        "main": main_js,
+        "worldCopyJump": main_js.replace(
+            MAP_OPTIONS, MAP_OPTIONS.replace(" }", ", worldCopyJump: true }")
+        ),
+        "shipped": city_js,
+    }
 
     os.makedirs(args.work_dir, exist_ok=True)
     dense = write_dense_city(args.work_dir, DENSE_PANOS, provider="mapillary", n_flat_only=2_000)
 
     def data(route):
         name = route.request.url.split("/data/")[-1].split("?")[0]
-        for directory in (FIXTURE_DIR, args.work_dir):
-            path = os.path.join(directory, name)
+        paths = [os.path.join(d, name) for d in (FIXTURE_DIR, args.work_dir)]
+        if args.dense_run and name == os.path.basename(args.dense_run):
+            paths.append(args.dense_run)
+        for path in paths:
             if os.path.isfile(path):
                 with open(path, "rb") as f:
                     body = f.read()
@@ -365,6 +390,10 @@ def main():
     command = f"python scripts/measure_world_copy_jump.py --work-dir {_portable(os.path.abspath(args.work_dir))}"
     if args.catalog:
         command += f" --catalog {_portable(os.path.abspath(args.catalog))}"
+    if args.catalog_label:
+        command += f" --catalog-label {args.catalog_label!r}"
+    if args.dense_run:
+        command += f" --dense-run {_portable(os.path.abspath(args.dense_run))}"
     command += f" --repeats {args.repeats}"
     if args.out:
         command += f" --out {_portable(os.path.abspath(args.out))}"
@@ -387,16 +416,16 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         doc["chromium"] = browser.version
-        for variant, body in (("off", city_js.replace(OPTION_LINE, "")), ("on", city_js)):
-            result = _run_variant(browser, base, body, data, dense["csv"], args.repeats)
-            if result["option_on"] != (variant == "on"):
-                sys.exit(f"variant {variant!r} was served with option_on={result['option_on']}")
-            doc["variants"][variant] = result
+        for variant, body in variants.items():
+            run = os.path.basename(args.dense_run) if args.dense_run else None
+            doc["variants"][variant] = _run_variant(
+                browser, base, body, data, dense["csv"], run, args.repeats
+            )
             print(f"{variant}: done", file=sys.stderr, flush=True)
         browser.close()
     httpd.shutdown()
     if args.catalog:
-        doc["catalog_cities"] = seam_zooms(args.catalog)
+        doc["catalog"] = {"label": args.catalog_label, **wrapped_away_zooms(args.catalog)}
 
     text = json.dumps(doc, indent=1) + "\n"
     if args.out:
