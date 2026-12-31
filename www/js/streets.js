@@ -28,7 +28,8 @@
  * Depends on globals from streetscape-utils.js (loaded first): PROVIDERS,
  * STREETSCAPE_DATA_BASE_URL, fetchGzippedJson, fetchStreetwalkManifest,
  * adaptCitiesPayload, escapeHtml, DEFAULT_STREET_NETWORK_TYPE,
- * streetNetworkLabel, BEST_AREA, bestAreaText, bestAreaSentence — from table-utils.js: cityDisplayLabel, sortRowsBy,
+ * streetNetworkLabel, BEST_AREA, isBestAreaSquare, bestAreaText,
+ * bestAreaSentence — from table-utils.js: cityDisplayLabel, sortRowsBy,
  * formatCellNumber, coverageCellHtml, providerShortLabel, deltaCellHtml,
  * providerColumnGroup, scopedProvider, rowHtmlFromColumns,
  * createSortableTable — and from
@@ -669,20 +670,19 @@ function buildStreetPresets(columns = STREET_COLUMNS) {
           cov: "how much of a city's streets is covered",
           walked: "when each provider last walked it",
           age: "how fresh that imagery is",
-          bestArea: "how large its best-covered area is",
         },
         columns: [
           ...metricKeys("cov"),
           ...metricKeys("walked"),
           ...metricKeys("age"),
-          ...metricKeys("bestArea"),
           "lengthKm",
         ],
       },
       columns
     ),
-    // Offered only when some walk carries the block, or it would be a preset of
-    // nothing but the city names (#493).
+    // The best area's one home: four more leaves would push the Overview past a
+    // 1920px window (#493). Offered only when some walk carries the block, or
+    // it would be a preset of nothing but the city names.
     ...(groupKeys("bestArea").length === 0
       ? []
       : [
@@ -840,6 +840,10 @@ function buildStreetFilters(providers = walkProviders(), bestAreaProviders = pro
  * "at least 50% recent" are a question about one place, and answering them
  * from two providers' squares would list a city that has no such place.
  *
+ * They are offered only while a best-area column is shown, and only for a
+ * provider that has a block to read: five sliders over the default view would
+ * ask about columns it does not have.
+ *
  * @param {string[]} providers - From bestAreaProvidersIn; [] offers none.
  * @returns {Object[]}
  */
@@ -854,6 +858,13 @@ function bestAreaFilters(providers) {
     joint: "bestArea",
     // A bar counts squares: a city can have one per provider.
     countNoun: "square",
+    offeredFor: (values, visibleKeys) => {
+      const provider = scopedProvider(values);
+      return (
+        visibleKeys.some((k) => k.startsWith("bestArea")) &&
+        (provider == null || providers.includes(provider))
+      );
+    },
     fieldsFor: (values) => {
       const provider = scopedProvider(values);
       return (provider ? [provider] : providers).map((p) => `${base}_${p}`);
@@ -1006,15 +1017,16 @@ function pivotStreetWalks(walks, index) {
     row[`changeDelta_${provider}`] = walk.change?.coverage_pct_by_length_delta ?? null;
     row[`fullyCovered_${provider}`] = walk.edges_fully_covered ?? null;
     // The best area (issue #493). The block is absent when not computed, and
-    // carries figures only when a square was found, so every one of these
-    // stays null otherwise; the block itself is kept for the cell's wording.
+    // figures are read only from a square the page can show, so every one of
+    // them stays null otherwise; the block is kept for the cell's wording.
     const best = walk.best_area ?? null;
+    const square = isBestAreaSquare(best) ? best : null;
     row[`bestArea_${provider}`] = best;
-    row[`bestAreaSide_${provider}`] = best?.side_km ?? null;
-    row[`bestAreaCov_${provider}`] = best?.coverage_pct ?? null;
-    row[`bestAreaKm_${provider}`] = best?.length_km ?? null;
-    row[`bestAreaAge_${provider}`] = best?.median_age_years ?? null;
-    row[`bestAreaFresh_${provider}`] = best?.fresh_pct ?? null;
+    row[`bestAreaSide_${provider}`] = square?.side_km ?? null;
+    row[`bestAreaCov_${provider}`] = square?.coverage_pct ?? null;
+    row[`bestAreaKm_${provider}`] = square?.length_km ?? null;
+    row[`bestAreaAge_${provider}`] = square?.median_age_years ?? null;
+    row[`bestAreaFresh_${provider}`] = square?.fresh_pct ?? null;
     // ONLY the provider-keyed entry, never the bare-city_id name fallback:
     // city.html derives its provider from the run filename, so a
     // cross-provider link opens the wrong series entirely.

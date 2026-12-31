@@ -58,6 +58,7 @@ const sharedGlobals = {
   STREET_NETWORK_LABELS: "readonly",
   streetNetworkLabel: "readonly",
   BEST_AREA: "readonly",
+  isBestAreaSquare: "readonly",
   bestAreaText: "readonly",
   bestAreaSentence: "readonly",
   isKnownStreetNetworkType: "readonly",

@@ -235,7 +235,8 @@ function rangeFields(filter) {
 }
 
 /**
- * Apply one filter descriptor to a row.
+ * Apply one filter descriptor to a row. Not for a joint filter, which needs its
+ * siblings to answer: applyFilters does those.
  *
  * Range filters EXCLUDE rows whose value is null. A numeric window is a
  * question about a measured quantity, and an unmeasured row is not a small
@@ -278,17 +279,18 @@ function applyFilters(rows, { filters, values, query, searchFields }) {
   const plain = filters.filter((filter) => !filter.joint);
   // One entry per joint name with anything set: any member stands for the
   // group, since admittedReadings asks all of its set siblings.
-  const joints = new Map();
+  const byJoint = new Map();
   for (const filter of filters) {
     if (filter.joint && !isFilterUnset(filter, values[filter.key])) {
-      joints.set(filter.joint, [filter, activeSiblings(filter, { filters, values })]);
+      byJoint.set(filter.joint, [filter, activeSiblings(filter, { filters, values })]);
     }
   }
+  const joints = [...byJoint.values()];
   return rows.filter(
     (row) =>
       matchesSearchTerms(row, searchFields, terms) &&
       plain.every((filter) => rowPassesFilter(filter, row, values[filter.key])) &&
-      [...joints.values()].every(
+      joints.every(
         ([filter, siblings]) => admittedReadings(row, filter, siblings, values).length > 0
       )
   );
@@ -1233,11 +1235,42 @@ function createTableControls({
     history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
   }
 
+  /**
+   * Hide the range filters that are not on offer, and CLEAR them.
+   *
+   * A descriptor opts in with `offeredFor(values, visibleKeys)` (#493). Hiding
+   * and clearing are one step, so rows are never narrowed by a control the
+   * reader cannot see, however the window got there: a link, a preset change,
+   * the column picker or the provider scope. The URL loses it with the rest.
+   *
+   * @returns {boolean} Was a set filter cleared, so the rows must be redone?
+   */
+  function withdrawFilters() {
+    let cleared = false;
+    let visibleKeys = null;
+    for (const { key, offeredFor } of filters) {
+      if (!offeredFor) continue;
+      visibleKeys ??= resolveVisibleColumns(columns, presets, state.preset, state.cols).map(
+        (c) => c.key
+      );
+      const offered = offeredFor(state.values, visibleKeys);
+      const entry = histograms.get(key);
+      rootEl.querySelector(`[data-histogram="${key}"]`).hidden = !offered;
+      if (offered || !(key in state.values)) continue;
+      delete state.values[key];
+      writeRangeInputs(key, null);
+      entry?.slider.setValue(null);
+      cleared = true;
+    }
+    return cleared;
+  }
+
   /** Re-filter, repaint the table, the histograms, and the URL. */
   function apply() {
     // A scope change lands here through the same path as any other control, so
     // this is where the resolved filters catch up before anything reads them.
     refreshResolved();
+    withdrawFilters();
     filtered = applyFilters(allRows, {
       filters: resolved,
       values: state.values,
@@ -1255,6 +1288,13 @@ function createTableControls({
     table.setColumns(resolveVisibleColumns(columns, presets, state.preset, state.cols));
   }
 
+  /** After the reader changed the columns: the rows move only if a filter went. */
+  function columnsChanged() {
+    applyColumns();
+    if (withdrawFilters()) apply();
+    else updateUrl();
+  }
+
   // ── DOM → state ──
   let searchTimer = null;
   searchEl.addEventListener("input", () => {
@@ -1269,9 +1309,8 @@ function createTableControls({
   presetEl.addEventListener("change", () => {
     state.preset = presetEl.value;
     state.cols = null; // an explicit preset choice discards a picker deviation
-    applyColumns();
+    columnsChanged();
     syncControlsToState();
-    updateUrl();
   });
 
   /** Fold one control's current DOM value into `state` and repaint. */
@@ -1292,8 +1331,7 @@ function createTableControls({
       state.cols = [...rootEl.querySelectorAll("[data-column]")]
         .filter((b) => b.checked)
         .map((b) => b.dataset.column);
-      applyColumns();
-      updateUrl();
+      columnsChanged();
       return;
     }
     const key = target.dataset?.filter;
@@ -1363,9 +1401,8 @@ function createTableControls({
 
   rootEl.querySelector(".col-reset").addEventListener("click", () => {
     state.cols = null;
-    applyColumns();
+    columnsChanged();
     syncControlsToState();
-    updateUrl();
   });
 
   rootEl.querySelector(".controls-clear").addEventListener("click", () => {

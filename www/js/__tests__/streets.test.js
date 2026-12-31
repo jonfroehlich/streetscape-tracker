@@ -47,13 +47,15 @@ Object.assign(global, require("../table-utils.js"));
 // whose real PROVIDERS registry would otherwise replace the stub above and
 // silently retire this file's third-provider coverage.
 {
-  const { cityDisplayLabel, cityFullLabel, bestAreaText, bestAreaSentence, BEST_AREA } =
-    require("../streetscape-utils.js");
+  const {
+    cityDisplayLabel, cityFullLabel, bestAreaText, bestAreaSentence, isBestAreaSquare, BEST_AREA,
+  } = require("../streetscape-utils.js");
   Object.assign(global, {
     cityDisplayLabel,
     cityFullLabel,
     bestAreaText,
     bestAreaSentence,
+    isBestAreaSquare,
     BEST_AREA,
   });
 }
@@ -434,7 +436,7 @@ test("the default preset keeps every metric group, at every provider count", () 
     // this reads as what a reader sees rather than as an internal list.
     assert.deepEqual(
       groupsOf(preset, providers),
-      ["cov", "walked", "age", "bestArea", null],
+      ["cov", "walked", "age", null],
       `${providers.length} providers: a metric group is missing from the default`
     );
     // Exact, not `<=`: one leaf per provider per group, plus the ungrouped
@@ -442,7 +444,7 @@ test("the default preset keeps every metric group, at every provider count", () 
     // which is how the budget hid for two releases.
     assert.equal(
       preset.columns.length,
-      providers.length * 4 + 1,
+      providers.length * 3 + 1,
       `${providers.length} providers: unexpected leaf count`
     );
     assert.ok(
@@ -998,14 +1000,13 @@ test("the default preset's title says what it shows, at every provider count", (
   const titleFor = (providers) => buildStreetPresets(buildStreetColumns(providers))[0].title;
 
   // Clause order is `titleParts` key order, and since #350 that matches the
-  // order the header actually renders: coverage, walk date, imagery age, best
-  // area (#493).
-  const ALL_FOUR =
+  // order the header actually renders: coverage, walk date, imagery age.
+  const ALL_THREE =
     "The headline read: how much of a city's streets is covered, when each provider last " +
-    "walked it, how fresh that imagery is, and how large its best-covered area is";
-  assert.equal(titleFor(["gsv", "mapillary"]), ALL_FOUR);
-  assert.equal(titleFor(["gsv", "mapillary", "panoramax"]), ALL_FOUR);
-  assert.equal(titleFor(["gsv", "mapillary", "kartaview", "panoramax"]), ALL_FOUR);
+    "walked it, and how fresh that imagery is";
+  assert.equal(titleFor(["gsv", "mapillary"]), ALL_THREE);
+  assert.equal(titleFor(["gsv", "mapillary", "panoramax"]), ALL_THREE);
+  assert.equal(titleFor(["gsv", "mapillary", "kartaview", "panoramax"]), ALL_THREE);
 });
 
 test("the default preset's title never names a group that is not shown", () => {
@@ -1014,7 +1015,6 @@ test("the default preset's title never names a group that is not shown", () => {
     cov: "is covered",
     walked: "last walked it",
     age: "how fresh that imagery is",
-    bestArea: "best-covered area",
   };
   for (let n = 1; n <= ALL.length; n++) {
     const providers = ALL.slice(0, n);
@@ -1116,7 +1116,7 @@ test("best area: the figure cells show the square's figures, and an em dash with
   const { rows, columns } = buildFor(
     bestWalk("a", "gsv", found()),
     bestWalk("b", "gsv", BELOW),
-    bestWalk("c", "gsv", found({ median_age_years: null, fresh_pct: null, dated_pct: null }))
+    bestWalk("c", "gsv", found({ median_age_years: null, fresh_pct: 0, dated_pct: 0 }))
   );
   const text = (key, i) => cellText(columns.find((c) => c.key === `${key}_gsv`).cell(rows[i]));
   assert.equal(text("bestAreaCov", 0), "99.6%");
@@ -1126,10 +1126,11 @@ test("best area: the figure cells show the square's figures, and an em dash with
   for (const key of ["bestAreaCov", "bestAreaKm", "bestAreaAge", "bestAreaFresh"]) {
     assert.equal(text(key, 1), "—", key);
   }
-  // A square with nothing dated keeps its size and loses only its ages.
+  // A square with nothing dated, as the writer publishes it: no age, and 0%
+  // fresh, since undated imagery is not known to be recent.
   assert.equal(text("bestAreaSide", 2), "3 km");
   assert.equal(text("bestAreaAge", 2), "—");
-  assert.equal(text("bestAreaFresh", 2), "—");
+  assert.equal(text("bestAreaFresh", 2), "0.0%");
 });
 
 test("best area: a manifest with no block builds exactly what the page built before", () => {
@@ -1156,6 +1157,68 @@ test("best area: a manifest with no block builds exactly what the page built bef
   );
   assert.equal(presets[0].columns.length, 2 * 3 + 1);
   assert.doesNotMatch(walkRowHtml(rows[0], columns), /undefined|NaN|best/i);
+});
+
+test("best area: the Overview preset is the same with blocks present as without", () => {
+  // The converse of the test above: the group lives in its own preset only.
+  const overview = (...walks) => buildStreetPresets(buildFor(...walks).columns)[0];
+  const plain = overview(SEATTLE_GSV_WALK, SEATTLE_MAPILLARY_WALK);
+  const withBlocks = overview(
+    { ...SEATTLE_GSV_WALK, best_area: found() },
+    { ...SEATTLE_MAPILLARY_WALK, best_area: BELOW }
+  );
+  assert.deepEqual(withBlocks, plain);
+  assert.ok(!withBlocks.columns.some((key) => key.startsWith("bestArea")));
+});
+
+test("best area: a block that is not a whole square contributes no figure anywhere", () => {
+  // One bad row must not blank the table, sort above a real square or pass a
+  // filter. No writer publishes any of these today.
+  for (const bad of [
+    found({ side_km: null }),
+    found({ coverage_pct: null }),
+    found({ length_km: null }),
+    { ...found({ side_km: 5 }), status: "someday" },
+  ]) {
+    const build = buildFor(bestWalk("x", "gsv", bad), bestWalk("y", "gsv", found()));
+    const x = build.rows.find((r) => r.cityId === "x");
+    for (const id of BEST_AREA_GROUPS) {
+      const column = build.columns.find((c) => c.group?.id === id);
+      assert.equal(cellText(column.cell(x)), "—", `${id} ${JSON.stringify(bad)}`);
+    }
+    assert.deepEqual(filteredCities(build, { bside: { min: 1, max: null } }), ["y"]);
+    // Alone, it is no reason to build the columns.
+    assert.deepEqual(buildFor(bestWalk("x", "gsv", bad)).bestAreaProviders, []);
+  }
+});
+
+test("best area: the filters are on offer only beside a best-area column that can answer", () => {
+  const { filters } = buildFor(
+    bestWalk("x", "gsv", found()),
+    bestWalk("x", "mapillary", undefined) // walked, not yet backfilled
+  );
+  const best = filters.filter((f) => BEST_AREA_FILTERS.includes(f.key));
+  assert.equal(best.length, 5);
+  for (const f of best) {
+    const shown = ["label", "pct_gsv", "bestAreaKm_gsv"];
+    assert.equal(f.offeredFor({}, ["label", "pct_gsv"]), false, `${f.key}: no column shown`);
+    assert.equal(f.offeredFor({}, shown), true, f.key);
+    assert.equal(f.offeredFor({ provider: "multi" }, shown), true, f.key);
+    assert.equal(f.offeredFor({ provider: "gsv" }, shown), true, f.key);
+    assert.equal(f.offeredFor({ provider: "mapillary" }, shown), false, `${f.key}: no block`);
+  }
+  // Every other filter is always there.
+  assert.ok(filters.every((f) => best.includes(f) || f.offeredFor === undefined));
+});
+
+test("best area: the side filter counts whole km, shares stop at 100, ages sort young first", () => {
+  const { filters, columns } = buildFor(bestWalk("x", "gsv", found()));
+  const filter = (key) => filters.find((f) => f.key === key);
+  assert.equal(filter("bside").digits, 0);
+  assert.equal(filter("bside").step, 1);
+  assert.equal(filter("bcov").max, 100);
+  assert.equal(filter("bfresh").max, 100);
+  assert.equal(columns.find((c) => c.key === "bestAreaAge_gsv").initial, "asc");
 });
 
 test("best area: only a provider whose walks carry the block gets leaves or a reading", () => {

@@ -1546,11 +1546,11 @@ def test_streets_provider_cells_open_that_providers_own_walk(page: Page, base_ur
 
     alpha = page.locator("#streets-tbody tr", has_text="Alpha City")
     links = alpha.locator("td a.provider-cell-link")
-    # 4 groups x 4 providers: coverage, Walked, Median age and Best area (#493)
-    # all survive at four providers now that the default names no Δ, so nothing is trimmed
+    # 3 groups x 4 providers: coverage, Median age and Walked all survive at
+    # four providers now that the default names no Δ, so nothing is trimmed
     # here. The href SET below is still the assertion that matters — a count
     # cannot say WHICH provider's series a cell opens.
-    expect(links).to_have_count(16)
+    expect(links).to_have_count(12)
     hrefs = links.evaluate_all("els => els.map(e => e.getAttribute('href'))")
     assert set(hrefs) == {
         f"city.html?file={ALPHA_LATEST}&network=drive",
@@ -1577,6 +1577,32 @@ def test_streets_provider_cells_open_that_providers_own_walk(page: Page, base_ur
     assert errors == []
 
 
+def _shown_histograms(page: Page) -> list:
+    """The numeric filters a reader can see, by key."""
+    return page.locator("[data-histogram]").evaluate_all(
+        "e => e.filter(x => x.offsetParent !== null).map(x => x.dataset.histogram)"
+    )
+
+
+_BEST_AREA_FILTERS = ["bside", "bcov", "bkm", "bage", "bfresh"]
+
+
+def _serve_manifest(page: Page, edit) -> None:
+    """Serve the fixture's street-walk manifest after ``edit(walks)``."""
+
+    def handler(route):
+        with gzip.open(os.path.join(FIXTURE_DIR, "streetwalks.json.gz"), "rt") as f:
+            payload = json.load(f)
+        edit(payload["walks"])
+        route.fulfill(
+            status=200,
+            body=gzip.compress(json.dumps(payload).encode()),
+            headers={"Access-Control-Allow-Origin": "*"},
+        )
+
+    page.route("**/streetscape-tracker/data/streetwalks.json.gz", handler)
+
+
 def test_streets_page_shows_each_walks_best_area(page: Page, base_url):
     """#493: the four readings are words, never a 0 and never told apart by
     colour, and the preset's width stays inside the table's own scroller."""
@@ -1584,10 +1610,13 @@ def test_streets_page_shows_each_walks_best_area(page: Page, base_url):
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(f"{base_url}/streets.html")
 
-    # In the default view, as one group with a leaf per walking provider.
-    expect(page.locator("thead th.th-group", has_text="Best area (km)")).to_have_count(1)
+    # Not in the default view, which is the page as it was: its groups, and no
+    # best-area filter in the sidebar.
     rows = page.locator("#streets-tbody tr")
     expect(rows).to_have_count(3)
+    groups = [t.strip() for t in page.locator("thead th.th-group").all_inner_texts()]
+    assert groups == ["360° street-km (%)", "Walked", "Median age (yrs)"]
+    assert _shown_histograms(page) == ["cov", "km"]
 
     page.locator("#table-preset").select_option("bestarea")
     groups = page.locator("thead th.th-group")
@@ -1624,7 +1653,7 @@ def test_streets_best_area_filters_ask_about_one_square(page: Page, base_url):
     """#493: a set filter drops the rows with no square, follows the "Collected
     by" scope, round-trips the URL, and moves in whole kilometres."""
     errors = _capture_errors(page)
-    page.goto(f"{base_url}/streets.html?bfresh=50~")
+    page.goto(f"{base_url}/streets.html?preset=bestarea&bfresh=50~")
     rows = page.locator("#streets-tbody tr")
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("Core City")
@@ -1642,8 +1671,97 @@ def test_streets_best_area_filters_ask_about_one_square(page: Page, base_url):
     page.locator('select[data-filter="provider"]').select_option("mapillary")
     expect(legend).to_have_text("Best area ≤ 2 yrs old % — Mapillary")
     assert "bfresh" not in page.url
-    page.goto(f"{base_url}/streets.html?provider=mapillary&bside=1~")
+    page.goto(f"{base_url}/streets.html?preset=bestarea&provider=mapillary&bside=1~")
     expect(rows).to_have_count(0)
+    assert errors == []
+
+
+def test_a_best_area_filter_never_narrows_rows_while_it_is_out_of_sight(page: Page, base_url):
+    """The five filters are offered only beside a best-area column, and one that
+    is not on offer is CLEARED: a link, a preset change or the column picker can
+    never leave rows filtered by a control the reader cannot see."""
+    errors = _capture_errors(page)
+    rows = page.locator("#streets-tbody tr")
+    preset = page.locator("#table-preset")
+
+    # A link that carries one without the columns opens every row, and says so.
+    page.goto(f"{base_url}/streets.html?bfresh=50~&cov=10~")
+    expect(rows).to_have_count(2)  # the coverage filter still holds
+    assert _shown_histograms(page) == ["cov", "km"]
+    assert "bfresh" not in page.url and "cov=10" in page.url
+
+    # With the columns it filters, and leaving them gives the rows back.
+    page.goto(f"{base_url}/streets.html?preset=bestarea&bfresh=50~")
+    expect(rows).to_have_count(1)
+    assert _shown_histograms(page) == ["cov", "km", *_BEST_AREA_FILTERS]
+    preset.select_option("overview")
+    expect(rows).to_have_count(3)
+    assert "bfresh" not in page.url
+    preset.select_option("bestarea")
+    expect(rows).to_have_count(3)
+    expect(page.locator('[data-filter="bfresh"]').first).to_have_value("")
+
+    # The picker too: one best-area column is enough to keep them, none is not.
+    page.goto(f"{base_url}/streets.html?cols=pct_gsv,bestAreaKm_gsv&bfresh=50~")
+    expect(rows).to_have_count(1)
+    page.locator(".col-picker summary").click()
+    page.locator('[data-column="bestAreaKm_gsv"]').uncheck()
+    expect(rows).to_have_count(3)
+    assert _shown_histograms(page) == ["cov", "km"]
+    page.locator(".col-reset").click()
+    expect(rows).to_have_count(3)
+    assert errors == []
+
+
+def test_best_area_filters_withdraw_for_a_provider_with_no_block(page: Page, base_url):
+    """Mid-backfill: a provider that has walked but carries no block has nothing
+    for the sliders to read, so scoping to it takes them away, value and all."""
+
+    def not_yet_backfilled(walks):
+        for walk in walks:
+            if walk["provider"] == "mapillary":
+                assert walk.pop("best_area")
+
+    _serve_manifest(page, not_yet_backfilled)
+    errors = _capture_errors(page)
+    page.goto(f"{base_url}/streets.html?preset=bestarea&bside=2~3&bfresh=50~")
+    rows = page.locator("#streets-tbody tr")
+    scope = page.locator('select[data-filter="provider"]')
+    expect(rows).to_have_count(1)
+    scope.select_option("mapillary")
+    expect(rows).to_have_count(3)
+    assert _shown_histograms(page) == ["cov", "km"]
+    assert "bfresh" not in page.url
+    scope.select_option("gsv")
+    assert _shown_histograms(page) == ["cov", "km", *_BEST_AREA_FILTERS]
+    page.goto(f"{base_url}/streets.html?preset=bestarea&provider=mapillary&bside=2~")
+    expect(rows).to_have_count(3)
+    assert errors == []
+
+
+def test_the_best_area_axis_spans_every_providers_square(page: Page, base_url):
+    """The slider's axis reads every provider in scope, not the first one, and
+    narrowing the scope TO the first one re-seeds it and clears the window."""
+
+    def second_square(walks):
+        (gsv,) = [w for w in walks if (w.get("best_area") or {}).get("status") == "found"]
+        for walk in walks:
+            if (walk["city_id"], walk["provider"]) == (gsv["city_id"], "mapillary"):
+                walk["best_area"] = {**gsv["best_area"], "side_km": 5}
+
+    _serve_manifest(page, second_square)
+    errors = _capture_errors(page)
+    page.goto(f"{base_url}/streets.html?preset=bestarea&bside=4~")
+    rows = page.locator("#streets-tbody tr")
+    expect(rows).to_have_count(1)
+    lo = page.locator('[data-histogram="bside"] .hist-lo')
+    expect(lo).to_have_attribute("min", "2")
+    expect(lo).to_have_attribute("max", "5")
+
+    page.locator('select[data-filter="provider"]').select_option("gsv")
+    expect(rows).to_have_count(2)  # GSV walked two of the cities; none is refused
+    assert "bside" not in page.url
+    expect(lo).to_have_attribute("max", "3")
     assert errors == []
 
 
@@ -2854,11 +2972,11 @@ def test_the_collapsed_rail_counts_the_filters_it_hides(page: Page, base_url):
     assert errors == []
 
 
-# The streets presets that carry best-area columns (#493). At four providers
-# they are wider than a 1920px window, so they scroll inside the wrap; every
-# other preset still has to fit (#438). Named exactly, so a third preset
-# outgrowing the window fails, and so does one of these two losing its columns.
-_STREETS_PRESETS_THAT_SCROLL = {"overview", "bestarea"}
+# The streets preset that carries the best-area columns (#493). At four providers
+# it is wider than a 1920px window, so it scrolls inside the wrap; every other
+# preset still has to fit (#438). Named exactly, so a second preset outgrowing
+# the window fails, and so does this one losing its columns.
+_STREETS_PRESETS_THAT_SCROLL = {"bestarea"}
 
 
 def _presets_that_overflow(overflow: dict) -> set:
@@ -2867,13 +2985,12 @@ def _presets_that_overflow(overflow: dict) -> set:
 
 def test_collapsing_the_sidebar_fits_every_streets_preset_at_1600px(page: Page, base_url):
     """#438's laptop/scaled-monitor band: at a 1600px window every streets
-    preset without best-area columns must fit unscrolled once the sidebar is
-    collapsed.
+    preset but Best area must fit unscrolled once the sidebar is collapsed.
 
     A preset that ALSO fits with the sidebar open proves nothing about the
-    collapse, so each preset is measured both ways and Kilometres is required
-    to be one that only the collapse makes fit. (It was the default until the
-    default gained the best-area group.) The others are still asserted to fit."""
+    collapse, so each preset is measured both ways and the default — the
+    preset a reader lands on — is required to be one that only the collapse
+    makes fit. The others are still asserted to fit."""
     errors = _capture_errors(page)
     page.set_viewport_size({"width": 1600, "height": 900})
     page.goto(f"{base_url}/streets.html")
@@ -2896,8 +3013,8 @@ def test_collapsing_the_sidebar_fits_every_streets_preset_at_1600px(page: Page, 
     assert _presets_that_overflow(collapsed_overflow) == _STREETS_PRESETS_THAT_SCROLL, (
         collapsed_overflow
     )
-    assert open_overflow["kilometres"] > 0, (
-        f"Kilometres fits at 1600px with the sidebar open, so the collapse is untested: {open_overflow}"
+    assert open_overflow[values[0]] > 0, (
+        f"the default fits at 1600px with the sidebar open, so the collapse is untested: {open_overflow}"
     )
 
     assert errors == []
@@ -3251,8 +3368,8 @@ def test_driving_table_still_fits_its_container(page: Page, base_url):
 
 
 def test_every_streets_preset_fits_unscrolled_on_a_large_monitor(page: Page, base_url):
-    """At a 1920px window, no streets.html preset scrolls sideways (#438),
-    except the two that carry best-area columns (#493).
+    """At a 1920px window, no streets.html preset but Best area (#493) scrolls
+    sideways (#438).
 
     Until #438 the page was capped at 1500px, so the wrap was 1160px however
     wide the window was and the four-provider default scrolled on a 27"
@@ -3261,7 +3378,7 @@ def test_every_streets_preset_fits_unscrolled_on_a_large_monitor(page: Page, bas
     would pass a default-only check.
 
     A preset that also fits at 1440px is no evidence about the wide layout, so
-    each is measured at both widths, and Kilometres is required to be one
+    each is measured at both widths, and the default is required to be one
     that overflows at 1440px — otherwise the fixture is too narrow to tell the
     old capped layout from this one.
     """
@@ -3276,8 +3393,8 @@ def test_every_streets_preset_fits_unscrolled_on_a_large_monitor(page: Page, bas
     for value in values:
         page.select_option("#table-preset", value)
         narrow_overflow[value] = _wrap_overflow(page)
-    assert narrow_overflow["kilometres"] > 0, (
-        f"Kilometres fits at 1440px, so this fixture cannot tell the layouts apart: {narrow_overflow}"
+    assert narrow_overflow[values[0]] > 0, (
+        f"the default fits at 1440px, so this fixture cannot tell the layouts apart: {narrow_overflow}"
     )
 
     page.set_viewport_size({"width": 1920, "height": 1080})

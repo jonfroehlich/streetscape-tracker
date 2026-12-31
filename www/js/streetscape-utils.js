@@ -1122,6 +1122,22 @@ const BEST_AREA = {
 };
 
 /**
+ * Is this block a square the pages can show? Its status must be `found` and
+ * the three figures every reader prints must be numbers; a block that fails is
+ * read as not computed. The writer publishes all three with every square, so
+ * this only keeps one malformed row from blanking the page for every city.
+ *
+ * @param {?Object} block - A walk's `best_area`.
+ * @returns {boolean}
+ */
+function isBestAreaSquare(block) {
+  return (
+    block?.status === "found" &&
+    [block.side_km, block.coverage_pct, block.length_km].every(Number.isFinite)
+  );
+}
+
+/**
  * A walk's best area in a few words: the side of its largest square with at
  * least 90% street coverage, or which of the two reasons there is none.
  *
@@ -1133,12 +1149,12 @@ const BEST_AREA = {
  *   coverage artifact's metadata.
  * @returns {?string} Plain text; escape it like any other data.
  * @example
- *   bestAreaText({ status: "found", side_km: 6, capped: true }); // "6+ km"
- *   bestAreaText({ status: "below_threshold" });                 // "none ≥ 90%"
+ *   bestAreaText({ status: "below_threshold" }); // "none ≥ 90%"
  */
 function bestAreaText(block) {
   switch (block?.status) {
     case "found":
+      if (!isBestAreaSquare(block)) return null;
       return `${block.side_km}${block.capped ? "+" : ""} km`;
     case "below_threshold":
       return `none ≥ ${BEST_AREA.thresholdPct}%`;
@@ -1160,6 +1176,7 @@ function bestAreaSentence(block) {
   const { thresholdPct, minSideKm, freshYears } = BEST_AREA;
   switch (block?.status) {
     case "found": {
+      if (!isBestAreaSquare(block)) return null;
       const parts = [
         `${block.coverage_pct.toFixed(1)}% of ${block.length_km.toFixed(1)} km of street covered`,
       ];
@@ -2041,6 +2058,7 @@ if (typeof module !== "undefined" && module.exports) {
     STREET_NETWORK_LABELS,
     streetNetworkLabel,
     BEST_AREA,
+    isBestAreaSquare,
     bestAreaText,
     bestAreaSentence,
     isKnownStreetNetworkType,

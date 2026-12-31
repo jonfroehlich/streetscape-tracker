@@ -20,8 +20,8 @@ global.streetNetworkLabel = (n) => ({ drive: "Roads", all_public: "Roads + paths
 
 // The real wording, not a stub: the legend and the table share it (#493).
 {
-  const { bestAreaText, bestAreaSentence } = require("../streetscape-utils.js");
-  Object.assign(global, { bestAreaText, bestAreaSentence });
+  const { bestAreaText, bestAreaSentence, isBestAreaSquare } = require("../streetscape-utils.js");
+  Object.assign(global, { bestAreaText, bestAreaSentence, isBestAreaSquare });
 }
 
 const {
@@ -1039,6 +1039,10 @@ test("best area: a found square is outlined, on by default, and listed once in t
   assert.match(html, /Best area: <strong>3 km<\/strong>/);
   assert.match(html, /99\.6% of 126\.0 km/);
   assert.match(html, /<i class="best-area"[^>]*aria-hidden="true"/);
+  // Directly under the headline: at the end of the section it sat below the
+  // fold of the legend's own scroller.
+  assert.ok(html.indexOf("street-headline") < html.indexOf("street-best-area"));
+  assert.ok(html.indexOf("street-best-area") < html.indexOf('class="street-mode"'));
 });
 
 test("best area: the two refusals get a legend line, no outline and no layer entry", async () => {
@@ -1063,6 +1067,10 @@ test("best area: an absent or unknown block adds nothing to the map, control or 
   const unknown = await renderWithBestArea({ ...BEST_FOUND, definition: 9, status: "someday" });
   assert.equal(unknown.env.rectangles, undefined);
   assert.equal(unknown.html, plain.html);
+  // So does a square missing a figure: no outline the legend cannot describe.
+  const partial = await renderWithBestArea({ ...BEST_FOUND, coverage_pct: null });
+  assert.equal(partial.env.rectangles, undefined);
+  assert.equal(partial.html, plain.html);
 });
 
 test("best area: a found block without usable bounds keeps its words and draws nothing", async () => {

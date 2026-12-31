@@ -954,8 +954,8 @@ def test_the_pages_state_the_definition_the_module_computes():
     """The pages spell the threshold, the smallest side and the freshness window
     in their wording ("none ≥ 90%"), and no published block carries them. A
     changed definition must not leave the site describing the old one."""
-    js = Path(__file__).resolve().parent.parent / "www" / "js" / "streetscape-utils.js"
-    source = js.read_text(encoding="utf-8")
+    www = Path(__file__).resolve().parent.parent / "www"
+    source = (www / "js" / "streetscape-utils.js").read_text(encoding="utf-8")
     declared = re.search(r"const BEST_AREA = \{(.*?)\};", source, re.S)
     assert declared, "streetscape-utils.js no longer declares BEST_AREA"
     fields = {k: int(v) for k, v in re.findall(r"(\w+): (\d+)", declared.group(1))}
@@ -965,3 +965,16 @@ def test_the_pages_state_the_definition_the_module_computes():
         "maxSideKm": max(ba.SIDES_KM),
         "freshYears": ba.FRESH_YEARS,
     }
+
+    # The help paragraph spells them out in HTML, where no constant reaches.
+    page = (www / "streets.html").read_text(encoding="utf-8")
+    help_text = re.search(r'<p id="streets-best-area-help" hidden>(.*?)</p>', page, re.S)
+    assert help_text, "streets.html no longer has its best-area help"
+    words = " ".join(help_text.group(1).split())
+    lo, hi = min(ba.SIDES_KM), max(ba.SIDES_KM)
+    assert f"{lo} to {hi} km a side" in words
+    assert f"at least {ba.THRESHOLD_PCT}% of the street length" in words
+    assert f"{hi}+ km&quot;" in words
+    assert f"None &ge; {ba.THRESHOLD_PCT}%" in words
+    # And say where the columns are, since the default view does not have them.
+    assert "&quot;Best area&quot; under Columns" in words

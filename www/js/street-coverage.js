@@ -43,8 +43,8 @@
  * them; on the light legend the chips carry a dark hairline border instead.
  *
  * Relies on globals from streetscape-utils.js: STREETSCAPE_DATA_BASE_URL,
- * PROVIDERS, getColor, fetchGzippedJson, bestAreaText, bestAreaSentence.
- * Loaded before city.js, which calls
+ * PROVIDERS, getColor, fetchGzippedJson, bestAreaText, bestAreaSentence,
+ * isBestAreaSquare. Loaded before city.js, which calls
  * renderStreetCoverage().
  *
  * @module street-coverage
@@ -542,7 +542,7 @@ function bestAreaLegendHtml(state) {
  */
 function bestAreaLayer(block) {
   const bounds = block?.bounds;
-  if (block?.status !== "found") return null;
+  if (!isBestAreaSquare(block)) return null;
   if (!Array.isArray(bounds) || bounds.length !== 4 || !bounds.every(Number.isFinite)) return null;
   const [west, south, east, north] = bounds;
   return L.rectangle([[south, west], [north, east]], {
@@ -609,7 +609,7 @@ function streetLegendSectionHtml(state) {
         of street-km has ${escapeHtml(state.providerLabel)} imagery
         <span class="street-headline-sub">(${Number(state.covered).toLocaleString()} of
         ${Number(state.segments).toLocaleString()} segments covered)</span>
-      </p>
+      </p>${bestAreaLegendHtml(state)}
       <div class="street-mode" role="radiogroup" aria-label="Color streets by"
            onkeydown="streetModeKeydown(event)">${buttons}
       </div>
@@ -618,7 +618,7 @@ function streetLegendSectionHtml(state) {
         <input type="checkbox" id="street-gaps-toggle"${state.gapsOnly ? " checked" : ""}
                onchange="toggleStreetGaps(this.checked)"> Highlight gaps
       </label>
-      <div class="street-legend" id="street-legend">${streetLegendChipsHtml(state)}</div>${bestAreaLegendHtml(state)}
+      <div class="street-legend" id="street-legend">${streetLegendChipsHtml(state)}</div>
     </div>`;
 }
 

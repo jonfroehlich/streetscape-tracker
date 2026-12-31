@@ -32,9 +32,9 @@
    window's left edge (below), the content sits left-aligned beside them, and
    each block is capped at 1760px. Measured live, the widest preset on any of
    the three pages is driving.html's Plan (~1640px; streets' Kilometres is
-   1489px at four providers), so that fits with headroom. The two streets
-   presets with best-area columns (#493) do not: at four providers Overview is
-   ~1780px and Best area ~2010px, so they scroll inside the wrap. The
+   1489px at four providers), so that fits with headroom. The streets preset
+   with best-area columns (#493) does not: at four providers it is ~2010px, so
+   it scrolls inside the wrap. The
    cap exists because the table is `width: 100%`, so on an ultrawide extra
    width would only stretch every leaf.
    The padding is tighter than the prose pages' because the point of the
@@ -378,6 +378,12 @@
   flex-direction: column;
   gap: 3px;
   font-size: 13px;
+}
+
+/* A filter withdrawn by table-controls.js; `display: flex` above would
+   otherwise outrank the browser's own `[hidden]` rule. */
+.control[hidden] {
+  display: none;
 }
 
 .control label,

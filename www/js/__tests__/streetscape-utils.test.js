@@ -2365,11 +2365,12 @@ test("adaptCityRecord: passes observed_from through, null when absent", () => {
 
 test("bestAreaText: the four readings, and an unknown status is not computed", () => {
   const { bestAreaText } = require("../streetscape-utils.js");
-  assert.equal(bestAreaText({ status: "found", side_km: 2, capped: false }), "2 km");
-  assert.equal(bestAreaText({ status: "found", side_km: 6, capped: true }), "6+ km");
+  const found = (o) => ({ status: "found", coverage_pct: 95, length_km: 50, ...o });
+  assert.equal(bestAreaText(found({ side_km: 2, capped: false })), "2 km");
+  assert.equal(bestAreaText(found({ side_km: 6, capped: true })), "6+ km");
   // `capped` decides, not the number: a ladder that grew past 6 would still
   // publish an uncapped 6.
-  assert.equal(bestAreaText({ status: "found", side_km: 6, capped: false }), "6 km");
+  assert.equal(bestAreaText(found({ side_km: 6, capped: false })), "6 km");
   assert.equal(bestAreaText({ status: "below_threshold" }), "none ≥ 90%");
   assert.equal(bestAreaText({ status: "no_urban_area" }), "no urban area");
   for (const absent of [undefined, null, {}, { status: "someday" }]) {
@@ -2387,12 +2388,29 @@ test("bestAreaSentence: the square's figures, or why there is none", () => {
     bestAreaSentence(found),
     "99.6% of 126.0 km of street covered; median age 2.3 yrs; 11.2% captured within 2 years of the walk"
   );
-  // Undated coverage: no invented age, and no "null yrs".
+  // Undated coverage, as the writer publishes it (no median, 0.0% fresh): no
+  // "null yrs", and no "0.0% captured within 2 years" of dates nobody knows.
   assert.equal(
-    bestAreaSentence({ ...found, median_age_years: null, fresh_pct: null }),
+    bestAreaSentence({ ...found, median_age_years: null, fresh_pct: 0, dated_pct: 0 }),
     "99.6% of 126.0 km of street covered; no dated imagery"
   );
   assert.match(bestAreaSentence({ status: "below_threshold" }), /2 km .* 90%/);
   assert.match(bestAreaSentence({ status: "no_urban_area" }), /enough streets/);
   assert.equal(bestAreaSentence(undefined), null);
+});
+
+test("a found block missing a figure is not computed, and never throws", () => {
+  const { bestAreaText, bestAreaSentence, isBestAreaSquare } = require("../streetscape-utils.js");
+  const whole = { status: "found", side_km: 3, coverage_pct: 99.6, length_km: 126 };
+  assert.equal(isBestAreaSquare(whole), true);
+  for (const key of ["side_km", "coverage_pct", "length_km"]) {
+    for (const value of [null, undefined, NaN, "3"]) {
+      const block = { ...whole, [key]: value };
+      assert.equal(isBestAreaSquare(block), false, key);
+      assert.equal(bestAreaText(block), null, key);
+      assert.equal(bestAreaSentence(block), null, key);
+    }
+  }
+  assert.equal(isBestAreaSquare({ ...whole, status: "someday" }), false);
+  assert.equal(isBestAreaSquare(null), false);
 });

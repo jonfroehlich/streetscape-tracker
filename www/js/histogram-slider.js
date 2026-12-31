@@ -350,9 +350,10 @@ function createHistogramSlider({ rootEl, filter, onInput }) {
           // it away — a bar for one row is the interesting one.
           const height =
             bucket.count > 0 ? Math.max(Math.round((bucket.count / tallest) * 100), 4) : 0;
+          const from = `${formatCellNumber(bucket.from, digits)}${unit}`;
+          const to = `${formatCellNumber(bucket.to, digits)}${unit}`;
           const label =
-            `${formatCellNumber(bucket.from, digits)}${unit}–` +
-            `${formatCellNumber(bucket.to, digits)}${unit}: ` +
+            `${from === to ? from : `${from}–${to}`}: ` +
             `${formatCellNumber(bucket.count)} ${filter.countNoun ?? "row"}${bucket.count === 1 ? "" : "s"}`;
           return `<span class="hist-bar" title="${label}" style="height:${height}%"></span>`;
         })
