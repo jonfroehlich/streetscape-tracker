@@ -583,7 +583,7 @@ function idsInBounds(index, cols, bounds, accept) {
  * The every-pano tier, once entered, is left only when the drawn area holds
  * more than this multiple of the budget. Without the band a few pixels of pan
  * across the threshold would swap every dot for the sample and back, and
- * announce each swap.
+ * announce each swap. It holds only while the zoom is unchanged (planMapView).
  */
 const TIER_LEAVE_FACTOR = 1.25;
 
@@ -656,20 +656,23 @@ function completeFromView(prevPlan) {
  * as it was, so turning it back on announces nothing).
  *
  * The tier rule, counted over the same padded bounds that are drawn: enter
- * "complete" at a count <= budget, and once in it stay until the count passes
- * TIER_LEAVE_FACTOR × budget. A plan with `freezeTier` (the move was a
- * popup's own auto-pan) keeps the previous tier whatever the count. Both hold
+ * "complete" at a count <= budget, and once in it stay, while the zoom is
+ * unchanged, until the count passes TIER_LEAVE_FACTOR × budget. A plan with
+ * `freezeTier` (the move was a popup's own auto-pan) keeps the previous tier
+ * whatever the count; it is not zoom-gated, since an auto-pan never zooms. Both hold
  * only a "complete" tier a VIEW earned (completeFromView): mode "all" is
  * "complete" too, but its population count says nothing about this view, so
  * after it the next view-dependent plan enters at the budget like a first one.
  * A view-dependent plan therefore draws at most TIER_LEAVE_FACTOR × budget
  * panos (plus the date's and the pin), and more than the budget only while
  * staying in a "complete" tier that a view holding at most the budget entered.
- * A zoom does not reset the band, by design: zoom in until a view earns
- * "complete", zoom back out, and the tier holds while the count stays within
- * the band, so a city of at most TIER_LEAVE_FACTOR × budget panos then draws
- * every pano at every zoom for the rest of the session. Only the routes where
- * no view earned the tier (mode "all": a year filter, Render all) are closed.
+ * A zoom ends the band (issue #478): it exists so a small pan does not flicker,
+ * and held across zooms it let a city of at most TIER_LEAVE_FACTOR × budget
+ * panos draw every one at every zoom once a zoom-in had earned "complete". So a
+ * plan at another zoom than the previous plan's enters at the budget. At ONE
+ * zoom the band still holds by design: pan away until the drawn area holds at
+ * most the budget, pan back, and the tier stays complete up to the band's limit
+ * until the next zoom.
  *
  * A tier change is announced unless the freeze held the tier (then nothing
  * changed); a freeze the band rule refused is a real change and is announced.
@@ -709,6 +712,8 @@ function completeFromView(prevPlan) {
  * @param {boolean} s.renderAll - The legend's "Render all" override.
  * @param {boolean} s.panosHidden - The Panoramas layer is off.
  * @param {?string} s.prevTier - The previous plan's tier, or null at first.
+ * @param {number} [s.zoom] - The map's zoom now; the leave band holds only
+ *   while it equals the previous plan's.
  * @param {boolean} s.freezeTier - Keep prevTier (a popup auto-pan moved the map).
  * @param {boolean} s.flatOn - The flat-only toggle.
  * @param {function(): Iterable} s.populationItems - The whole population.
@@ -728,9 +733,11 @@ function completeFromView(prevPlan) {
  *   announcement's wording (TIER_ANNOUNCEMENTS_YEAR), never the tier.
  * @returns {{mode: string, tier: ?string, desired: Set, inViewCount: ?number,
  *   announce: ?string, flatShown: boolean, reused: boolean, sampleKey: ?string,
- *   dateKey: ?string, pinnedItem: *, completeFromView?: boolean}} A "hidden"
- *   plan also carries `completeFromView`, the plan it hid's, so turning the
- *   layer back on keeps or withholds the band exactly as before.
+ *   dateKey: ?string, pinnedItem: *, zoom: (number|undefined),
+ *   completeFromView?: boolean}} A "hidden" plan carries `completeFromView` and
+ *   `zoom` from the plan it hid, not from the view it was made on (a date
+ *   click re-plans while the layer is off, a move does not), so turning the
+ *   layer back on keeps the band only at the zoom that earned it.
  */
 function planMapView(s) {
   const flatShown = Boolean(s.flatOn);
@@ -740,7 +747,7 @@ function planMapView(s) {
     return {
       mode: "hidden", tier: s.prevTier, desired: new Set(), inViewCount: null, announce: null,
       flatShown, reused: false, sampleKey: null, dateKey, pinnedItem: null,
-      completeFromView: fromView,
+      completeFromView: fromView, zoom: s.prevPlan ? s.prevPlan.zoom : s.zoom,
     };
   }
   const pinnedItem = s.pinnedItem != null && (!s.inPopulation || s.inPopulation(s.pinnedItem))
@@ -756,7 +763,8 @@ function planMapView(s) {
     desired = new Set(s.populationItems());
   } else {
     inViewCount = s.countInView();
-    const viewComplete = s.prevTier === "complete" && fromView;
+    const sameZoom = s.prevPlan == null || s.prevPlan.zoom === s.zoom;
+    const viewComplete = s.prevTier === "complete" && fromView && sameZoom;
     if (s.freezeTier && s.prevTier && (s.prevTier !== "complete" || fromView)) {
       tier = s.prevTier;
     } else {
@@ -795,6 +803,7 @@ function planMapView(s) {
     sampleKey,
     dateKey,
     pinnedItem,
+    zoom: s.zoom,
   };
 }
 

@@ -437,6 +437,7 @@ function applyDesired({ fromMove = false, freeze = false } = {}) {
     renderAll: renderAllOverride,
     panosHidden: panoDotsHidden,
     prevTier: mapTier,
+    zoom: map.getZoom(),
     freezeTier: freeze,
     flatOn: showFlatOnly,
     populationItems: () => (year == null ? inModeAll : (inModeByYear.get(year) ?? [])),

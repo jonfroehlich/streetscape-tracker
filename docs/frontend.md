@@ -283,12 +283,15 @@ The dot tier is now **view-dependent** for such a city.
 
 Rules that must survive without a read:
 
-- **Hysteresis.** Leaving complete needs `TIER_LEAVE_FACTOR` (1.25) × the budget; entering needs the budget. Without the band a view near 40,000 flips tier on every small pan.
+- **Hysteresis.** Leaving complete needs `TIER_LEAVE_FACTOR` (1.25) × the budget while the zoom is unchanged; entering needs the budget. Without the band a view near 40,000 flips tier on every small pan.
   **The band holds only a "complete" a view earned** (`completeFromView`): mode "all" is also "complete", but it drew the whole population because the population fit (a year filter, "Render all"), so after it the next view-dependent plan enters at the budget like a first one.
   Banding it drew all 45,000 panos of the dense Mapillary city at every zoom once a year filter had been toggled on and off, and more than the cap with no "Render all" (review 3 of the PR).
-  **Only the year-filter and "Render all" routes were closed.**
-  A zoom round trip reaches the same end state by design: zoom in until a view earns "complete", zoom back out, and the band holds it, so a city of at most 1.25 × the cap (40,001–50,000 panos) then draws every pano at every zoom for the session, with a truthful "Showing all N panoramas in view." (review 4 of the PR).
-  The band is anti-flicker, and a view did earn the tier; holding it only while the zoom is unchanged is a possible follow-up, not a fix this PR makes.
+  **A zoom ends the band** (issue #478): each plan records its zoom, and a plan at another zoom than the previous plan's re-enters at the budget.
+  Held across zooms, a city of 40,001–50,000 panos drew every one of them at every zoom for the rest of the session once a zoom-in had earned "complete".
+  A hidden plan carries the zoom of the plan it hid, not the current one: moves are not planned while the Panoramas layer is off but a date click is, so recording the current zoom would let hide, zoom out, click a date, show keep the band.
+  The freeze below is not zoom-gated, since an auto-pan never zooms.
+  **One route to more than the cap remains, by design**: at one zoom, pan away until the drawn area holds at most the cap and pan back, and the band holds (45,000 drawn on the dense Mapillary city), with a truthful notice, until the next zoom.
+  That is the anti-flicker band doing its job; dropping it there too would bring the flicker back.
   So without "Render all" the map draws more than `RENDER_CAP` pano dots only inside that band, at most 1.25 × the cap, plus a selected date's panoramas and an open popup's.
 - **An open popup's auto-pan never re-tiers** (`autopanstart` freezes the tier for that move), and the open popup's pano is kept in the drawn set on **every** re-plan while it is open — a move, a date, the flat toggle, Render all — because removing a Leaflet marker closes its popup.
   The planner drops it only when it leaves the population (a year or imagery mode that excludes it) or the Panoramas layer goes off.

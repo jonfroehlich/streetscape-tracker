@@ -3582,10 +3582,8 @@ def test_a_year_filter_round_trip_leaves_no_band_behind(page: Page, base_url, de
     The 45,000-pano census city loads sampled. A year filter fits the cap, so it
     is drawn whole (mode "all", tier "complete"); clearing the filter on the same
     view used to keep "complete" through the 1.25x band and draw all 45,000 dots,
-    more than RENDER_CAP, at every zoom from then on. Only this route and Render
-    all are closed: zooming in until a view earns "complete" and back out keeps
-    it by design (the band is anti-flicker, and a view earned it), so that
-    session does draw all 45,000 (review 4, N1).
+    more than RENDER_CAP, at every zoom from then on. Render all is the same
+    route; the zoom one is test_a_zoom_round_trip_leaves_no_band_behind (#478).
 
     The year filter's own announcement says "of this year", as the legend does,
     which pins city.js passing `yearFiltered` to the planner (review 4, N2).
@@ -3605,6 +3603,58 @@ def test_a_year_filter_round_trip_leaves_no_band_behind(page: Page, base_url, de
     assert (s["tier"], s["mode"]) == ("sampled", "sample"), s
     assert s["onMap"] <= page.evaluate("RENDER_CAP"), s
     assert s["status"] == _SAMPLED
+    assert errors == []
+
+
+def _open_census_city(page: Page, base_url, dense_cities):
+    """Open the 45,000-pano city, whose whole population fits the leave band, sampled."""
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{base_url}/city.html?file={dense_cities['census']['csv']}")
+    expect(page.locator("#map-drawn-notice")).to_be_visible()
+    s = _dense_state(page)
+    assert (s["tier"], s["onMap"]) == ("sampled", 40_000), s
+
+
+def test_a_zoom_round_trip_leaves_no_band_behind(page: Page, base_url, dense_cities):
+    """Zooming in until a view earns "complete" and back out restores the sample (#478).
+
+    The 1.25x leave band is anti-flicker for a pan. Held across a zoom it drew
+    all 45,000 panos of this city at every zoom for the rest of the session.
+    The node tests pin the rule; this pins city.js handing the planner its zoom.
+    """
+    errors = _capture_errors(page)
+    _open_census_city(page, base_url, dense_cities)
+
+    _zoom_by(page, 2, "complete")
+    assert _dense_state(page)["mode"] == "view"
+
+    _zoom_by(page, -2, "sampled")
+    s = _dense_state(page)
+    assert (s["mode"], s["onMap"]) == ("sample", 40_000), s
+    assert s["status"] == _SAMPLED
+    assert errors == []
+
+
+def test_a_pan_at_one_zoom_still_holds_the_band(page: Page, base_url, dense_cities):
+    """A pan away and back at one zoom keeps the every-pano tier (#478).
+
+    That is the band's purpose, so holding it only while the zoom is unchanged
+    must not turn into never holding it: city.js handing the planner a zoom that
+    never repeats passes the round-trip test above and fails here.
+    """
+    errors = _capture_errors(page)
+    _open_census_city(page, base_url, dense_cities)
+
+    # Off to one side, few enough are left in the drawn area to earn the tier.
+    page.evaluate("void map.panBy([600, 0], {animate: false})")
+    s = _dense_state(page)
+    assert s["tier"] == "complete", s
+    assert s["paddedTotal"] <= 40_000, s
+
+    page.evaluate("void map.panBy([-600, 0], {animate: false})")
+    s = _dense_state(page)
+    assert (s["tier"], s["mode"]) == ("complete", "view"), s
+    assert s["onMap"] == s["paddedTotal"] == 45_000, s
     assert errors == []
 
 
