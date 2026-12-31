@@ -76,7 +76,7 @@ _STATE_JS = """() => {
     lng: +map.getCenter().lng.toFixed(3),
     zoom: map.getZoom(),
     // How many worlds the view's centre is from the copy with the overlays.
-    copy: Math.round((map.getCenter().lng - cityLng) / 360),
+    copy: Math.round((map.getCenter().lng - cityLng) / 360) + 0,
     dots_drawn_in_view: inView,
     ink: { dots: ink("overlay"), streets: ink("streetCoverage"), changes: ink("diffOverlay") },
     popup_x: popup ? Math.round(popup.getBoundingClientRect().x) : null,
@@ -115,8 +115,14 @@ def _drag_east(page, px):
         page.wait_for_timeout(150)
 
 
+def _rest(page):
+    """Wait until a fling has stopped coasting (up to about 4 s for a fast one)."""
+    page.wait_for_timeout(100)  # the coast starts on the next animation frame
+    page.wait_for_function("!(map._panAnim && map._panAnim._inProgress)")
+
+
 def _fling_east(page):
-    """A fast 500 px drag released while moving, then time for it to coast."""
+    """A fast 500 px drag, released while moving."""
     x, y = _start_point(page)
     page.mouse.move(x, y)
     page.mouse.down()
@@ -124,7 +130,6 @@ def _fling_east(page):
         page.mouse.move(x - 100 * i, y)
         page.wait_for_timeout(8)
     page.mouse.up()
-    page.wait_for_timeout(1500)
 
 
 def _wheel_in(page, x, y, steps=4):
@@ -157,9 +162,12 @@ _TIMED_JS = """async (worlds) => {
 def _measure_dense_run(page, base, csv):
     """What coming back one world costs on a real city, beside a plain pan."""
     _open(page, base, csv)
+    fitted = page.evaluate("[map.getCenter().lat, map.getCenter().lng]")
     out = {"csv": csv, "panos": page.evaluate("panoMarkersById.length")}
     for name, zoom in (("sampled", LOW_ZOOM), ("complete", 16)):
-        page.evaluate(f"void map.setZoom({zoom}, {{animate: false}})")
+        page.evaluate(
+            "([c, zoom]) => { map.setView(c, zoom, { animate: false }); }", [fitted, zoom]
+        )
         page.wait_for_timeout(500)
         view = {"tier": page.evaluate("mapTier"), "dots": page.evaluate("onMap.size")}
         for label, worlds in (("pan", 0), ("one_world", 1)):
@@ -255,22 +263,30 @@ def _measure(page, base, dense_csv, repeats):
     _drag_east(page, WORLD_PX)
     out["dense_drag_one_world"] = {"before": before, "after": state()}
 
-    # 7. Flings: the only scenario whose outcome depends on timing, so repeated.
-    runs = []
+    # 7. Flings, read at rest. Where one lands depends on timing, so repeated;
+    # then as many again without waiting, each grabbing a map still coasting.
+    runs, chains = [], []
     for _ in range(repeats):
         _open(page, base, ALPHA_RUN, zoom=LOW_ZOOM)
         after = []
         for _ in range(FLINGS):
             _fling_east(page)
+            _rest(page)
             s = state()
             after.append([s["lng"], s["copy"]])
         runs.append(after)
+        for _ in range(FLINGS):
+            _fling_east(page)
+            page.wait_for_timeout(300)
+        _rest(page)
+        s = state()
+        chains.append([s["lng"], s["copy"]])
     copies = [copy for run in runs for _, copy in run]
     out["flings"] = {
         "lng_and_copy_after_each": runs,
         "n": len(copies),
         "on_another_copy": sum(1 for copy in copies if copy),
-        "runs_with_one": sum(1 for run in runs if any(copy for _, copy in run)),
+        "lng_and_copy_after_a_chain": chains,
     }
     return out
 
