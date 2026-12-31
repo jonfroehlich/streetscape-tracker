@@ -1032,22 +1032,25 @@ The provider forums were not re-read for this change: it raises no rate, no budg
 
 ## Revisiting about twice a year (added 2026-12-31)
 
-**Production's `cycle_days` goes from 90 to 180 and `fill_min_days` from 30 to 60; `grace_days` stays 7.**
-A (city, channel) pair is due again 173 days after its last success, and the fill may take a city from 60 days on.
-The reason is where the capacity goes: from January 2027 new cities matter more than a third or fourth snapshot of the ones already collected, and one pass of the catalog costs 926 Mapillary requests a day over 83 days against 444 over 173, out of a pool of 1,200.
+**Production's `cycle_days` goes from 90 to 180, with a higher `fill_min_days`; `grace_days` stays 7.**
+A (city, channel) pair is due again 173 days after its last success, and the fill may take a city once it is `fill_min_days` old.
+The reason is where the capacity goes: from January 2027 new cities matter more than a third or fourth snapshot of the ones already collected, and one pass of the catalog costs 932 Mapillary requests a day over 83 days against 447 over 173, out of a pool of 1,200.
 The figures, the model and its limits are in [`experiments/refresh-cycle-180.md`](experiments/refresh-cycle-180.md); the deploy steps are in [`operations.md`](operations.md), "Deploying the twice-a-year refresh".
 `config/scheduler.toml` and the code default keep 90 and 7.
 
 - **The two values move together.**
   The due slate is almost empty for the first weeks, so the fill does nearly all the refreshing.
-  Left at 30 the floor lets it go back to some cities sooner than every 60 days; at 90 it has nothing to take on the first nights.
+  The floor decides how soon it may go back to a city and how much it finds to do in those weeks; the writeup has 30 to 150 side by side.
+- **Fill-only nights alternate.**
+  `fill_host_ceilings` is a rolling 24 h figure, so a night that spends it leaves the next one almost no room on the tile CDN, and that night's fill ends `budget (mapillary_tiles)` with few cities or none.
+- **67 cities are too big for the fill at any time** (over 300 tiles: the grid and its walk are both priced at admission, against 600), so they are refreshed only when due.
 - **A new city is unaffected**: a pair never collected is due at once, ahead of every refresh.
 - **What moves with the wall**, all of it derived from `cycle_days − grace_days`: the first-launch bar for a fresh KartaView crawl (3,071 → 6,401 requests, so a crawl of up to ~173 nights now starts), how long the fill looks for its own paused crawls, how long a stranded walk waits for its city to fall due, and the refresh reserve's staleness.
 - **What does not**: any provider's pace, daily budget, rolling pool or rest day.
 - **A stranded walk now waits about twice as long**, so the recovery command the alert prints matters more.
 - **The change orphans crawls that were paused as due work** and whose last success is between the old wall and the new one, because the due phase stops asking for them and the fill resumes only cities it attempted itself.
-  The runbook lists them and adopts them into `fill_attempts`.
-- **What gets less precise**: consecutive snapshots are about five months apart instead of three, so imagery added and removed in between is never seen, and intervals run from about 61 to 174 days, so a change count is divided by its interval before it is compared.
+  The runbook lists them and adopts them into `fill_attempts`, which cannot help a city the fill is too small for.
+- **What gets less precise**: consecutive snapshots are about five months apart instead of three, so imagery added and removed in between is never seen, and intervals run from the fill's floor to about six months, so a change count is divided by its interval before it is compared.
 
 ## Walk pull-in: re-pairing a census walk with its grid run (issue #496, added 2026-12-08)
 

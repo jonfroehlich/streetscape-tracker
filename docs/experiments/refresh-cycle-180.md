@@ -14,10 +14,11 @@ What does that leave a night to do, what should `fill_min_days` (how old a city 
 
 - **The due slate is almost empty for about five weeks.**
   On the extract's date the change takes the Mapillary-only-due backlog from 437 cities to 0, and all but one city's two never-collected KartaView channels leave the queue.
-- **The fill is then what refreshes existing cities, and 60 days is the floor to give it.**
-  At 30 it goes back to some cities sooner than every 60 days; at 90 it has nothing to do on the first nights.
+- **The fill is then what refreshes existing cities, and its floor is a choice between 60 and 90 days.**
+  In the model the two leave as many nights idle; 60 collects more in the first weeks, and 90 never revisits a city sooner than the old cycle did.
+- **The fill is slower than its ceiling suggests**: 600 requests are for a rolling 24 h, so nights with nothing due alternate, and 67 cities are too big for it at any time.
 - **22 pairs in 20 cities would be left with a paused crawl that nothing resumes** until their whole city passes the floor.
-  A row per city in the fill's own table fixes it ([`operations.md`](../operations.md), "Deploying the twice-a-year refresh").
+  A row per city in the fill's own table fixes it for 18 of the 20; the other two need their Mapillary finished before the deploy ([`operations.md`](../operations.md), "Deploying the twice-a-year refresh").
 - **Finishing those is not free of clock**: their 11 KartaView crawls took 4.7 h between them on their last launches.
 
 ## Method
@@ -26,7 +27,7 @@ What does that leave a night to do, what should `fill_min_days` (how old a city 
 The raw extract is not committed.
 What is due and what the fill may take is not re-implemented here: the script loads the extract into a throwaway catalog and asks the scheduler's own queries (`db.get_due_cities_with_last_success`, `db.get_fill_candidates`).
 A **paused pair** is one whose newest child log ended in a pause; `checkpoints/` itself was not read.
-Mapillary is priced at each city's latest grid run, and a paired walk is free.
+Mapillary is priced at each city's latest grid run that paid for its census (one that read the cache is recorded at 0), and a paired walk is free.
 
 ## Measured: what is due
 
@@ -57,7 +58,7 @@ When the pairs come back, at the new wall:
 They come back in waves: 398 `gsv` pairs in the first half of April and 392 in the second half of May, against 23 in the second half of March.
 Every fill before then takes a pair out of its wave.
 
-**One paired pass of the whole catalog is 76,831 Mapillary requests**: 926 a day over 83 days, 444 over 173.
+**One paired pass of the whole catalog is 77,371 Mapillary requests**: 932 a day over 83 days, 447 over 173.
 The difference is what the change frees for new cities, once the first weeks are over; during them nearly the whole 1,200 pool is free.
 
 ## Measured: what the fill could take
@@ -72,27 +73,41 @@ Cities the fill may refresh, every member channel at least the floor old and not
 | 120 | 0 | 0 | 0 | 0 | 110 | 144 |
 | 150 | 0 | 0 | 0 | 0 | 0 | 0 |
 
+**The fill can never take 67 cities, holding 28,549 of the 77,371 tiles (37%).**
+It prices a city's grid and its walk at admission, although the walk is then free, so a city over 300 tiles asks for more than the ceiling of 600 even on an empty window.
+Only 5 of them are over 600 on the grid alone.
+They are refreshed when they fall due, never early, whatever the floor.
+
 ## Modelled, not measured: the nights that follow
 
-`simulate()` plays 365 nights from 2027-01-04 at production's values (pool 1,200, fill ceiling 600, 80 cities, Sunday rest).
+`play()` runs 365 nights from 2027-01-04 at production's values (pool 1,200, fill ceiling 600, 80 cities, Sunday rest), ten times, each with its own draw of the timer's 0 to 15 minute delay.
 **It is a model.**
-It leaves out new cities, the two reservations, failures, Overpass, lanes, the room the fill keeps for tomorrow's due work, and crawls that pause; and it prices a grid and its walk once, where the fill's admission counts both and so declines a city over about 300 tiles.
+What the fill may spend is asked of the scheduler's own `_fill_host_room` over a 24 h ledger, and a test plays the same catalog through `run-due` and through the model and compares the nights.
+That rolling window matters most: a night that fills leaves the next one, 24 h later, almost no room, so **fill-only nights alternate**.
+
+It leaves out new cities, resumed fill crawls, the two reservations, failures, Overpass, lanes and the walk pull-in.
+It was not checked against real nights.
 Compare rows; do not read a figure as a forecast.
 
-| Wall / floor (days) | Idle nights, first 60 | Mapillary requests, first 8 weeks | Days between Mapillary visits, p5 / p50 / p90 | Visits under 60 days apart | Most cities due on one night, March to June |
-|---|---|---|---|---|---|
-| 83 / 30 | 0 | 57,596 | 84 / 85 / 99 | 3 | 176 |
-| 173 / 30 | 8 | 28,800 | 63 / 154 / 160 | 160 | 15 |
-| 173 / 60 | 8 | 29,708 | 77 / 154 / 165 | 0 | 26 |
-| 173 / 90 | 17 | 20,885 | 92 / 141 / 175 | 0 | 70 |
-| 173 / 120 | 39 | 8,141 | 121 / 170 / 175 | 0 | 83 |
-| 173 / 150 | 49 | 2,728 | 152 / 174 / 177 | 0 | 134 |
+Medians over the ten draws, with the range where they differ:
 
-- **At 30 and 60 the fill's 600-request ceiling sets the pace, not the floor**: about 154 days between visits at the median, 2.4 a year.
-  The 8 idle nights are the Sundays, when the tile CDN rests.
-- **60 removes the visits under 60 days apart that 30 allows** and costs nothing in the first weeks.
-- **90 is the floor that never revisits sooner than the old cycle did**, at the price of 9 more idle nights in the first 60 and a third less Mapillary.
-- A higher floor flattens the spring waves less, because fewer cities leave them early.
+| Wall / floor (days) | Idle nights, first 60 | Mapillary, first 8 weeks | Mapillary, first 180 nights | Median days between Mapillary visits | Visits under 60 days apart, a year | Visits under 83 days apart, a year | Most cities due on one night, March to June |
+|---|---|---|---|---|---|---|---|
+| 83 / 30 | 0 | 46,385 (45,481–47,260) | 145,262.5 (140,942–148,916) | 100 (96–104) | 0 | 0 | 400 (348–432) |
+| 173 / 30 | 26 (23–28) | 17,209.5 (15,850–18,244) | 85,255.5 (83,808–86,237) | 174 | 88 (61–121) | 160.5 (118–195) | 114.5 (93–140) |
+| 173 / 60 | 24 (20–27) | 17,909 (17,137–20,140) | 88,393 (85,577–89,809) | 174 | 0 | 120.5 (85–206) | 121 (74–154) |
+| 173 / 90 | 22.5 (22–23) | 13,191 (13,152–13,427) | 90,859.5 (89,137–91,933) | 175 (174–176) | 0 | 0 | 138.5 (121–162) |
+| 173 / 120 | 43 (42–45) | 6,204 | 88,612 (86,496–90,709) | 178 (177–179) | 0 | 0 | 206 (183–215) |
+| 173 / 150 | 50 (49–50) | 2,728 | 86,094.5 (83,178–87,606) | 178.5 (177–180) | 0 | 0 | 289 (262–318) |
+
+- **Most cities wait for the wall at every floor**: the median is 174 to 179 days between visits, about 2.1 a year.
+- **30, 60 and 90 leave about as many idle nights**, 8 of them Sundays, when the tile CDN rests.
+- **60 against 90 is a trade.**
+  60 collects about 4,700 more Mapillary requests in the first 8 weeks and may lower the spring peak, though those ranges overlap.
+  90 never revisits a city sooner than the old 83 days did, where 60 does so about 120 times a year out of 2,800 visits.
+  After 180 nights the two have collected about the same.
+- **30 is worse than 60 on what separates them**: more visits close together, and no more collected.
+- **120 and 150 leave most of the first 60 nights idle.**
 
 ## The deploy hazard: crawls paused between the two walls
 
@@ -105,21 +120,29 @@ A pair whose crawl paused as due work, and whose last success is 83 to 172 days 
 - They are not lost: a city becomes an ordinary fill candidate once every channel passes the floor.
   Until then the crawl sits, and the run it publishes covers a longer window.
 
-Adopting them (one `fill_attempts` row per city) makes the next fill resume them first, ahead of any other city.
+Adopting them (one `fill_attempts` row per city) makes the next fill resume them first, ahead of any other city, as its room allows.
+
+**Melbourne and Dar es Salaam cannot be brought back that way.**
+Their Mapillary grids (441 and 324 tiles) are paused, and the fill prices a resumed grid whole and its walk again on top: 882 and 648 against 600.
+It declines the city every night, so their KartaView crawls wait too.
+They hold 4 of the 22 pairs, 368 of the 614 Mapillary tiles and 1,621 of the 2,824 KartaView cells, and would next fall due on 2027-03-30.
+The runbook has them finish their Mapillary while they are still due, before the deploy.
+
 **The clock that costs is KartaView's.**
-Its 11 crawls took 282.6 min on their last launches, about 25 min each for 37 requests, so the first nights after adoption are hours long rather than the hour the model gives.
-At one request a cell, Melbourne (815 cells left) and Dar es Salaam (806) each need about 22 launches, and the fill gives a crawl one or two a night.
+Its 11 crawls took 282.6 min on their last launches, about 25 min each for 37 requests, so the first nights after adoption are hours long rather than the hour or so the model gives.
+At one request a cell and 37 a launch, the longest of them needs about 23 launches, and the fill gives a crawl one or two a night.
 New cities are not delayed by it, since they are due and the fill runs after them.
 
 ## What gets less precise
 
 - **Run-to-run diffs span about five months instead of three.**
-  Imagery added and removed inside one interval is never seen, and a provider's update is dated to within about 150 days.
-- **Intervals become irregular**, from 61 to about 174 days, so a count per run has to be divided by its interval before two cities or two dates are compared.
+  Imagery added and removed inside one interval is never seen, and a provider's update is dated only to within that interval.
+- **Intervals become irregular**, from just over the floor to about 182 days (the model's 90th percentile), so a count per run has to be divided by its interval before two cities or two dates are compared.
 
 ## Decision
 
-`cycle_days = 180`, `grace_days = 7`, `fill_min_days = 60` in `config/scheduler.makelab1.toml`.
+`cycle_days = 180` and `grace_days = 7` in `config/scheduler.makelab1.toml`.
+**The floor is the maintainer's to choose, 60 or 90**; `fill_min_days` in that file carries 60 until then.
 The repo default (`config/scheduler.toml`) is unchanged.
 How the change is meant to run is in [`scheduler.md`](../scheduler.md), "Revisiting about twice a year".
 

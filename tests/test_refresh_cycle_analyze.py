@@ -44,6 +44,7 @@ def _catalog(rca, tmp_path, rows):
             for c, p, at, hold, *rest in rows
         ],
     }
+    tmp_path.mkdir(exist_ok=True)
     return rca.load_catalog({"schedule_state": table}, str(tmp_path / "extract.db"))
 
 
@@ -63,7 +64,8 @@ def test_only_resumable_paused_pairs_between_the_two_walls_are_counted(rca, tmp_
     """Killed by dropping either wall (Fresh, Old), the hold test (Held, still counted
     apart) or the outcome test (Done); by reading a pair's first launch instead of its
     newest (Done paused, then completed); by dropping the membership test (Left), the
-    failure test (Failing) or the resumable test (Grid, a gsv launch)."""
+    failure test (Failing) or the resumable test (Grid, a gsv launch);
+    by counting a pause older than the last success (Since)."""
     in_band = "2026-09-20T09:00:00+00:00"
     rows = [
         ("Paused", "mapillary", in_band, None),
@@ -74,6 +76,7 @@ def test_only_resumable_paused_pairs_between_the_two_walls_are_counted(rca, tmp_
         ("Left", "mapillary", in_band, None, 0),
         ("Failing", "mapillary", in_band, None, 1, 2),
         ("Grid", "gsv", in_band, None),
+        ("Since", "mapillary", in_band, None),
     ]
     conn = _catalog(rca, tmp_path, rows)
 
@@ -94,6 +97,9 @@ def test_only_resumable_paused_pairs_between_the_two_walls_are_counted(rca, tmp_
 
     launches = [launch(city, 29, "paused", channel) for city, channel, *_ in rows]
     launches.append(launch("Done", 30, "completed"))
+    # Since's last logged launch paused before its last success: finished by hand.
+    since = next(x for x in launches if x["city"] == "Since")
+    since |= {"date": "2026-09-01", "header": "2026-09-01T10:00:00+00:00"}
     got = rca.paused_pairs(conn, launches)
     assert [r["city"] for r in got["pairs"]] == ["Paused"]
     assert (got["resumable_pairs"], got["held_pairs"]) == (1, 1)
@@ -176,25 +182,107 @@ def test_one_pass_prices_each_enabled_citys_latest_mapillary_grid_run_only(
     }
 
 
-def test_the_model_keeps_the_floor_the_sunday_rest_and_the_fill_ceiling(rca, tmp_path):
-    """Three aligned cities, 100 days old, at 400 tiles each: the fill's 600 takes one a
-    night, never on a Sunday, and none again before the floor. Killed by filling on the
-    rest day, by filling to the pool, and by ignoring the floor."""
-    at = "2026-09-26T00:00:00+00:00"
-    conn = _catalog(rca, tmp_path, [(c, p, at, None) for c in "abc" for p in ("gsv", "mapillary")])
-    price = {(c, "mapillary"): 400 for c in "abc"}
-    assert rca.FIRST_NIGHT == date(2027, 1, 4), "a Monday"
-    run = rca.simulate(conn, price, wall=173, floor=60, days=70)
-    # Jan 4, 5, 6; then nothing until each city is 60 whole days old again.
-    assert run["mapillary_requests_weeks_1_2"] == 1200
-    assert run["mapillary_requests_weeks_1_8"] == 1200
-    assert run["mapillary_refreshes"] == 6
-    assert run["idle_nights_first_60"] == 57
-    # Started on a Sunday: that night is idle too, like the eight after it.
+def _nights(rca, tmp_path, rows, price, *, days, first=date(2027, 1, 4), floor=60, **constants):
+    """``play`` with no start delay unless given: [(cities, tiles, due), ...] and the intervals."""
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(rca, "FIRST_NIGHT", date(2027, 1, 3))
-        sunday = rca.simulate(conn, price, wall=173, floor=60, days=60)
-    assert (sunday["mapillary_refreshes"], sunday["of_which_sundays"]) == (3, 9)
+        for name, value in ({"FIRST_NIGHT": first, "START_DELAY_MIN": 0} | constants).items():
+            mp.setattr(rca, name, value)
+        conn = _catalog(rca, tmp_path, rows)
+        nights, intervals = rca.play(conn, price, wall=173, floor=floor, seed=0, days=days)
+    return [(n[1], n[2], n[4]) for n in nights], intervals
+
+
+def _aged(cities, channels, days, before=date(2027, 1, 4)):
+    at = f"{before - timedelta(days=days)}T00:00:00+00:00"
+    return [(c, p, at, None) for c in cities for p in channels]
+
+
+PAIR = ("gsv", "mapillary")
+
+
+def test_the_model_keeps_the_floor_the_sunday_rest_and_the_rolling_ceiling(rca, tmp_path):
+    """Three cities of 400 tiles, 100 days old: one fits 600, the night after starts with
+    that 400 still inside 24 h, so they run on days 1, 3 and 5 and again 60 days after.
+    Killed by a ceiling refilled nightly, by ignoring the floor, and by filling a Sunday."""
+    price = {(c, "mapillary"): 400 for c in "abc"}
+    nights, intervals = _nights(rca, tmp_path, _aged("abc", PAIR, 100), price, days=66)
+    ran = [i for i, night in enumerate(nights) if night[0]]
+    assert ran == [0, 2, 4, 61, 63, 65]
+    assert all(tiles in (0, 400) for _, tiles, _ in nights)
+    assert min(intervals) > 60
+    sunday, _ = _nights(
+        rca, tmp_path / "b", _aged("a", PAIR, 100), price, days=2, first=date(2027, 1, 3)
+    )
+    assert [n[0] for n in sunday] == [0, 1]
+
+
+def test_the_models_timer_delay_gives_back_some_of_last_nights_room(rca, tmp_path):
+    """The one thing a seed moves. Ten 50-tile cities a night fit 600 at 2 x 50; a start
+    later than last night's lets its first ones age out. Killed by dropping the delay."""
+    cities = [f"c{i:02}" for i in range(40)]
+    price = {(c, "mapillary"): 50 for c in cities}
+    rows = _aged(cities, (*PAIR, "mapillary_streets"), 100)
+    conn = _catalog(rca, tmp_path, rows)
+    served = {
+        tuple(n[2] for n in rca.play(conn, price, wall=173, floor=60, seed=seed, days=4)[0])
+        for seed in range(5)
+    }
+    assert len(served) > 1
+
+
+def test_the_models_due_crawl_pauses_at_the_pool_and_goes_on(rca, tmp_path):
+    """A due city of 1,500 tiles: 1,200, then the 300 left, once the first night's have
+    aged out; the fill is held behind it. Killed by bounding the due phase at the fill's
+    ceiling, by starting it over, and by filling behind a due backlog (b, on night 1)."""
+    rows = _aged("a", PAIR, 200) + _aged("b", PAIR, 100)
+    price = {("a", "mapillary"): 1500, ("b", "mapillary"): 10}
+    nights, _ = _nights(rca, tmp_path, rows, price, days=3)
+    assert [n[1] for n in nights] == [1200, 0, 310]
+    assert [n[2] for n in nights] == [1, 1, 1]
+
+
+@pytest.mark.parametrize("bound", ["CITY_CAP", "WINDOW_MIN"])
+def test_the_models_night_ends_at_the_city_cap_and_at_the_window(rca, tmp_path, bound):
+    """Five due cities, two a night: by the cap, or by a 5-minute window at 3 minutes a
+    city. Killed by dropping either."""
+    limits = {"CITY_CAP": {"CITY_CAP": 2}, "WINDOW_MIN": {"WINDOW_MIN": 5}}[bound]
+    nights, _ = _nights(rca, tmp_path, _aged("abcde", ("gsv",), 200), {}, days=4, **limits)
+    assert [n[0] for n in nights] == [2, 2, 1, 0]
+
+
+def test_a_city_that_costs_the_tile_cdn_nothing_still_rests_on_sunday(rca, tmp_path):
+    """Killed by resting only what has a price."""
+    rows = _aged("a", ("mapillary",), 200)
+    nights, _ = _nights(rca, tmp_path, rows, {}, days=2, first=date(2027, 1, 3))
+    assert [n[0] for n in nights] == [0, 1]
+
+
+def test_a_due_panoramax_channel_left_over_holds_the_fill_off_it(rca, tmp_path):
+    """Two due cities of 5,000 against a budget of 8,000: b waits a night, and the fill
+    leaves c, a Panoramax member, alone that night. Killed by not counting the backlog."""
+    rows = _aged("ab", ("panoramax",), 200) + _aged("c", ("gsv", "panoramax"), 100)
+    price = {("a", "panoramax"): 5000, ("b", "panoramax"): 5000, ("c", "panoramax"): 10}
+    nights, _ = _nights(rca, tmp_path, rows, price, days=2)
+    assert [n[0] for n in nights] == [1, 2]
+
+
+def test_a_summary_of_no_visits_and_no_spring_is_empty_not_an_error(rca, tmp_path):
+    conn = _catalog(rca, tmp_path, _aged("a", ("gsv",), 1))
+    row = rca.simulate(conn, {}, wall=173, floor=60, seed=0, days=5)
+    assert row["interval_days_p50"] is None and row["peak_due_cities_march_june"] is None
+    assert row["mapillary_refreshes"] == 0
+
+
+def test_a_run_that_read_the_cache_is_priced_at_the_last_one_that_paid(rca):
+    """Killed by taking the latest run's 0."""
+    columns = ["city_id", "provider", "run_date", "api_requests"]
+    rows = [
+        ["A", "mapillary", "2026-10-20", 0],
+        ["A", "mapillary", "2026-07-20", 44],
+        ["B", "mapillary", "2026-10-20", 0],
+    ]
+    price = rca.latest_price({"runs": {"columns": columns, "rows": rows}})
+    assert price == {("A", "mapillary"): 44, ("B", "mapillary"): 0}
 
 
 def test_the_writeup_quotes_its_record():
@@ -232,10 +320,30 @@ def test_the_writeup_quotes_its_record():
     for floor, counts in snapshot["fill_candidates_with_no_fill_in_between"].items():
         assert "| " + " | ".join(f"{counts[day]:,}" for day in shown) + " |" in text, floor
     for run in record["model"]["runs"]:
-        p5, p50, p90 = run["interval_days_p5_p50_p90"]
-        row = (
-            f"| {run['wall_days']} / {run['floor_days']} | {run['idle_nights_first_60']} "
-            f"| {run['mapillary_requests_weeks_1_8']:,} | {p5} / {p50} / {p90} "
-            f"| {run['intervals_under_60_days']} | {run['peak_due_cities_march_june']} |"
+        spread = run["over_seeds"]
+        row = f"| {run['wall_days']} / {run['floor_days']} | " + " | ".join(
+            _spread(spread[key])
+            for key in (
+                "idle_nights_first_60",
+                "mapillary_requests_weeks_1_8",
+                "mapillary_requests_180_nights",
+                "interval_days_p50",
+                "intervals_under_60_days",
+                "intervals_under_83_days",
+                "peak_due_cities_march_june",
+            )
         )
-        assert row in text, row
+        assert f"{row} |" in text, row
+        assert len(run["seeds"]) == 10
+    big = snapshot["fill_can_never_admit"]
+    assert f"never take {big['cities']} cities, holding {big['tiles']:,} of the" in text
+    assert f"needs about {paused['kartaview_most_launches_left']} launches" in text
+
+
+def _spread(cell):
+    """A model figure as the writeup prints it: ``median (min–max)``, or one number."""
+    median, low, high = (
+        f"{v:,.0f}" if float(v).is_integer() else f"{v:,.1f}"
+        for v in (cell["median"], cell["min"], cell["max"])
+    )
+    return median if low == high else f"{median} ({low}–{high})"

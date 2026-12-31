@@ -840,7 +840,7 @@ Both pages must be read again before the enabling config is deployed.
 Production's `cycle_days` goes from 90 to 180 ([`scheduler.md`](scheduler.md), "Revisiting about twice a year").
 It raises no rate, budget, pool or fill ceiling and drops no rest day, so nothing in it asks more of any provider, and the forums were not re-read for it.
 
-- **Existing cities need less than half as much**: one Mapillary pass of the catalog is 76,831 requests, 926 a day over 83 days and 444 over 173.
+- **Existing cities need less than half as much**: one Mapillary pass of the catalog is 77,371 requests, 932 a day over 83 days and 447 over 173.
 - **The backlog the volume steps were sized against leaves the queue on the deploy**: 437 Mapillary-only-due cities on the 2026-12-31 extract become 0.
   A reading of that population taken after the deploy says nothing about whether the pool is large enough, and it must not be read against the ones before it.
 - **So #444's remaining volume steps have to be argued again from what new cities need**, not from this backlog.

@@ -19,7 +19,7 @@ they are kept apart in the JSON:
               ``db.get_fill_candidates``) over a throwaway catalog holding the
               extract's rows, so these cannot drift from the scheduler's rule.
 ``model``     a simulation of the nights that follow. It is NOT the scheduler: see
-              ``simulate`` for what it leaves out. Read it for shape.
+              ``play`` for what it leaves out. Read it for shape.
 """
 
 from __future__ import annotations
@@ -27,11 +27,14 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import math
 import os
+import random
 import statistics
 import sys
 import tempfile
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(_HERE), _HERE]
@@ -42,6 +45,9 @@ from streetscape_metadata_tracker import db  # noqa: E402
 from streetscape_metadata_tracker.scheduler import (  # noqa: E402
     CHANNEL_DEFAULT_MEMBERSHIP,
     CHANNEL_HOSTS,
+    HOST_MAPILLARY_TILES,
+    SchedulerConfig,
+    _fill_host_room,
     is_resumable_channel,
 )
 
@@ -61,10 +67,21 @@ FILL_CEILING = 600  # [schedule].fill_host_ceilings.mapillary_tiles
 CITY_CAP = 80  # [schedule].max_cities_per_day
 PANORAMAX_BUDGET = 8000  # [providers.panoramax].daily_request_budget
 KARTAVIEW_PER_MIN = 1.5  # [providers.kartaview].max_requests_per_minute
-WINDOW_MIN = 700  # a little under max_batch_hours = 12
+MAPILLARY_PER_MIN = 40  # [providers.mapillary].max_requests_per_minute
+MAPILLARY_LAUNCH_FLOOR = 5  # assumed: a due crawl is not started for less
+WINDOW_MIN = 720  # [schedule].max_batch_hours = 12
+START_DELAY_MIN = 15  # the timer's RandomizedDelaySec, after 02:00 Pacific
 CITY_OVERHEAD_MIN = 3  # assumed, not fitted: everything a city does off KartaView
-KARTAVIEW_LAUNCH_MIN = 25  # 37 requests at 1.5/min, one launch's cap
+KARTAVIEW_LAUNCH_REQUESTS = 37  # one launch's cap at max_city_minutes = 60
+KARTAVIEW_LAUNCH_MIN = KARTAVIEW_LAUNCH_REQUESTS / KARTAVIEW_PER_MIN
 SUNDAY = 6  # [hosts.mapillary_tiles].rest_weekdays
+SEEDS = range(10)
+PACIFIC = ZoneInfo("America/Los_Angeles")
+DAY_MIN = 24 * 60
+TILE_CDN = HOST_MAPILLARY_TILES
+_HOST_CFG = SchedulerConfig(
+    host_budgets={TILE_CDN: POOL}, fill_host_ceilings={TILE_CDN: FILL_CEILING}
+)
 
 
 def load_catalog(catalog: dict, path: str):
@@ -198,7 +215,7 @@ def paused_pairs(conn, launches: list[dict]) -> dict:
             newest[key] = launch
     # One night's own band: due by the old wall, not failing, held pairs included.
     band = {
-        (row["city_id"], row["provider"]): row["crawl_hold"]
+        (row["city_id"], row["provider"]): (row["crawl_hold"], row["last_success_at"])
         for row in conn.execute(
             "SELECT s.*, julianday(?) - julianday(last_success_at) AS age FROM schedule_state s"
             " JOIN cities USING (city_id) WHERE enabled = 1 AND consecutive_failures = 0",
@@ -206,6 +223,15 @@ def paused_pairs(conn, launches: list[dict]) -> dict:
         )
         if row["age"] is not None and OLD_WALL <= row["age"] < NEW_WALL
         if _is_member(row)
+    }
+    # A pair collected since its last launch started has nothing paused: only a hand run
+    # outside the logs does that.
+    paused = {
+        key: hold
+        for key, (hold, success) in band.items()
+        if key in newest
+        and nla.launch_outcome(newest[key]) == "paused"
+        and datetime.fromisoformat(success) < nla.launch_interval(newest[key])[0]
     }
     rows = [
         {
@@ -216,37 +242,45 @@ def paused_pairs(conn, launches: list[dict]) -> dict:
             "units": newest[city, channel]["unit_count"],
             "launch_minutes": round(nla.launch_minutes(newest[city, channel]), 1),
         }
-        for (city, channel), hold in sorted(band.items())
-        if hold is None
-        and is_resumable_channel(channel)
-        and (city, channel) in newest
-        and nla.launch_outcome(newest[city, channel]) == "paused"
+        for (city, channel), hold in sorted(paused.items())
+        if hold is None and is_resumable_channel(channel)
     ]
-    held = sum(
-        hold is not None and key in newest and nla.launch_outcome(newest[key]) == "paused"
-        for key, hold in band.items()
-    )
+    held = sum(hold is not None for hold in paused.values())
     left: collections.Counter = collections.Counter()
     for r in rows:
         left[r["channel"]] += r["units"] - r["units_done"]
-    kartaview = [r["launch_minutes"] for r in rows if r["channel"] == "kartaview"]
+    kartaview = [r for r in rows if _provider(r["channel"]) == "kartaview"]
     return {
         "resumable_pairs": len(rows),
         "cities": len({r["city"] for r in rows}),
         "held_pairs": held,
         "by_channel": dict(sorted(collections.Counter(r["channel"] for r in rows).items())),
         "units_left_by_channel": dict(sorted(left.items())),
-        "kartaview_last_launch_minutes_total": round(sum(kartaview), 1),
+        "kartaview_last_launch_minutes_total": round(
+            sum(r["launch_minutes"] for r in kartaview), 1
+        ),
+        "kartaview_most_launches_left": max(
+            (
+                math.ceil((r["units"] - r["units_done"]) / KARTAVIEW_LAUNCH_REQUESTS)
+                for r in kartaview
+            ),
+            default=0,
+        ),
         "pairs": rows,
     }
 
 
 def latest_price(catalog: dict) -> dict[tuple[str, str], int]:
-    """(city, provider) -> what its latest grid run asked the provider for."""
+    """(city, provider) -> what its latest grid run that paid asked the provider for.
+
+    A run that read the census cache is recorded at 0 requests; the next one, months on,
+    will not be free, so it is priced at the last one that was not. 0 only when none was.
+    """
     out = {}
     for run in sorted(nla._rows(catalog["runs"]), key=lambda r: r["run_date"]):
+        key = (run["city_id"], run["provider"])
         if run["api_requests"] is not None:
-            out[run["city_id"], run["provider"]] = run["api_requests"]
+            out[key] = run["api_requests"] or out.get(key, 0)
     return out
 
 
@@ -254,16 +288,57 @@ def _epoch_days(at: datetime) -> float:
     return at.timestamp() / 86400
 
 
-def simulate(conn, price, wall: int, floor: int, days: int = 365) -> dict:
-    """Play ``days`` nights from ``FIRST_NIGHT``: the due slate, then the fill. A MODEL.
+class _Night:
+    """One modelled night: its clock, what it has spent, and what each launch moves."""
 
-    Cities run stalest first, a whole city at once, priced at their latest run. It
-    leaves out everything that makes a real night uneven: new cities, the opt-in and
-    refresh reservations, failures and retries, Overpass, lanes, a crawl that pauses
-    (so no KartaView resume: a crawl here finishes at once), the walks' own prices,
-    and the room the fill keeps for tomorrow's due work. Pairs never collected or
-    failing are left out. Served counts and night lengths are therefore too smooth.
+    def __init__(self, start, ledger, last, tomorrow):
+        self.start = self.now = start
+        self.ledger, self.last, self.tomorrow = ledger, last, tomorrow
+        self.cities = self.pictures = self.tiles = 0
+        self.intervals: list[float] = []
+
+    def used(self) -> int:
+        """The tile CDN's requests in the 24 h before now, last night's included."""
+        return sum(tiles for at, tiles in self.ledger if at >= self.now - 1)
+
+    def full(self) -> bool:
+        return self.cities >= CITY_CAP or self.now >= self.start + WINDOW_MIN / DAY_MIN
+
+    def launch(self, city, run, tiles, pictures, sweep_min) -> None:
+        self.now += (CITY_OVERHEAD_MIN + tiles / MAPILLARY_PER_MIN + sweep_min) / DAY_MIN
+        if tiles:
+            self.ledger.append((self.now, tiles))
+        self.cities += 1
+        self.pictures += pictures
+        self.tiles += tiles
+        for channel in run:
+            if channel == "mapillary":
+                self.intervals.append(self.now - self.last[city, channel])
+            self.last[city, channel] = self.now
+            self.tomorrow.pop((city, channel), None)
+
+
+def play(conn, price, wall: int, floor: int, seed: int, days: int) -> tuple[list, list]:
+    """``days`` nights from ``FIRST_NIGHT``: the due slate, then the fill. A MODEL.
+
+    Returns the nights, each ``(date, cities run, Mapillary requests, hours, cities
+    due)``, and the days between each city's successive Mapillary grid runs.
+
+    Cities run stalest first. What the fill may spend on the tile CDN is asked of the
+    scheduler's own ``_fill_host_room``, over a timestamped ledger of the last 24 h, so a
+    night whose predecessor filled starts with little room and regains it as that spend
+    ages out. ``seed`` draws the timer's random delay, which decides how much has.
+    Followed as well: the grid and its walk are both priced at admission though the walk
+    is then free; a due crawl that outruns the pool pauses and goes on the next night; a
+    channel with due work left over is not filled; tomorrow's due work keeps its room.
+
+    NOT in it: new cities; the 22 paused crawls and any fill crawl that pauses (no
+    resume, and a KartaView crawl here finishes in one launch); the opt-in and refresh
+    reservations; failures and retries; Overpass; lanes; the walk pull-in; and any
+    difference between a city's price and its last run. The time a city takes is
+    assumed, not fitted. Pairs never collected, failing or held are left out.
     """
+    delay = random.Random(seed)
     last = {
         (row["city_id"], row["provider"]): _epoch_days(
             datetime.fromisoformat(row["last_success_at"])
@@ -277,75 +352,158 @@ def simulate(conn, price, wall: int, floor: int, days: int = 365) -> dict:
     channels: dict[str, list[str]] = collections.defaultdict(list)
     for city, channel in sorted(last):
         channels[city].append(channel)
+    ledger: list[tuple[float, int]] = []  # (child's end, tiles), as host_usage stamps it
+    paused: dict[str, int] = {}  # city -> tiles its paused due crawl still needs
     nights, intervals = [], []
     for i in range(days):
         day = FIRST_NIGHT + timedelta(days=i)
-        now = _epoch_days(datetime(day.year, day.month, day.day, tzinfo=UTC))
+        midnight = _epoch_days(datetime(day.year, day.month, day.day, tzinfo=UTC))
+        start = _epoch_days(datetime(day.year, day.month, day.day, 2, tzinfo=PACIFIC))
+        start += delay.uniform(0, START_DELAY_MIN) / DAY_MIN
         rest = day.weekday() == SUNDAY
-        due, fill = [], []
+        ledger = [entry for entry in ledger if entry[0] >= start - 1]
+        due, fill, tomorrow = [], [], {}
         for city, members in channels.items():
-            age = {c: now - last[city, c] for c in members}
+            age = {c: midnight - last[city, c] for c in members}
             overdue = [c for c in members if age[c] >= wall]
             if overdue:
                 due.append((-max(age[c] for c in overdue), city, overdue))
             elif min(age.values()) >= floor:
                 fill.append((-max(age.values()), city, members))
-        served = panoramax = cities = 0
-        minutes = 0.0
-        backlog = False
-        for slate, room, filling in (
-            (sorted(due), POOL, False),
-            (sorted(fill), FILL_CEILING, True),
-        ):
-            if filling and (backlog or rest):
+            for c in members:
+                if c in MAPILLARY and age[c] + 1 >= wall:
+                    tomorrow[city, c] = age[c]
+        night = _Night(start, ledger, last, tomorrow)
+        backlog: set[str] = set()
+
+        for _, city, run in sorted(due):
+            if night.full():
+                backlog |= set(run)
+                continue
+            providers = {_provider(c) for c in run}
+            tiles = 0
+            if "mapillary" in providers:
+                left = paused.get(city, price.get((city, "mapillary"), 0))
+                tiles = 0 if rest else min(left, max(0, POOL - night.used()))
+                if rest or tiles < left:
+                    backlog |= {c for c in run if c in MAPILLARY}
+                    providers.discard("mapillary")
+                    if tiles < MAPILLARY_LAUNCH_FLOOR:
+                        tiles = 0
+                    else:
+                        paused[city] = left - tiles
+                else:
+                    paused.pop(city, None)
+            pictures = price.get((city, "panoramax"), 0) if "panoramax" in providers else 0
+            if night.pictures + pictures > PANORAMAX_BUDGET:
+                backlog |= {c for c in run if _provider(c) == "panoramax"}
+                providers.discard("panoramax")
+                pictures = 0
+            sweep = price.get((city, "kartaview"), 0) if "kartaview" in providers else 0
+            run = [c for c in run if _provider(c) in providers]
+            if run or tiles:
+                night.launch(city, run, tiles, pictures, sweep / KARTAVIEW_PER_MIN)
+
+        due_tiles = night.tiles
+        for _, city, members in [] if rest else sorted(fill):
+            if night.full():
                 break
-            for _, city, run in slate:
-                if cities >= CITY_CAP or minutes >= WINDOW_MIN:
-                    backlog |= not filling
-                    break
-                hosts = {c.removesuffix("_streets") for c in run}
-                cost = {h: price.get((city, h), 0) for h in hosts}
-                sweep = cost.get("kartaview", 0) / KARTAVIEW_PER_MIN
-                if filling and sweep > KARTAVIEW_LAUNCH_MIN:  # left to its due schedule
-                    hosts, sweep = hosts - {"kartaview"}, 0
-                tiles = cost.get("mapillary", 0)
-                if tiles and (rest or served + tiles > room):
-                    if filling:
-                        continue
-                    hosts, tiles, backlog = hosts - {"mapillary"}, 0, True
-                pictures = cost.get("panoramax", 0)
-                if pictures and panoramax + pictures > PANORAMAX_BUDGET:
-                    if filling:
-                        continue
-                    hosts, pictures = hosts - {"panoramax"}, 0
-                run = [c for c in run if c.removesuffix("_streets") in hosts]
-                if not run:
-                    continue
-                served += tiles
-                panoramax += pictures
-                minutes += sweep + CITY_OVERHEAD_MIN
-                cities += 1
-                for channel in run:
-                    if channel == "mapillary":
-                        intervals.append(now + 0.4 - last[city, channel])
-                    last[city, channel] = now + 0.4
-        nights.append((day, cities, served, minutes / 60, len(due)))
-    cuts = statistics.quantiles(intervals, n=20)
+            providers = {_provider(c) for c in members}
+            sweep_min = price.get((city, "kartaview"), 0) / KARTAVIEW_PER_MIN
+            if sweep_min > KARTAVIEW_LAUNCH_MIN or any(
+                _provider(c) == "kartaview" for c in backlog
+            ):
+                providers.discard("kartaview")  # left to its due schedule
+            if "kartaview" not in providers:
+                sweep_min = 0
+            run = [c for c in members if _provider(c) in providers]
+            if backlog & set(run):
+                continue
+            tiles = price.get((city, "mapillary"), 0)
+            asked = tiles * sum(c in MAPILLARY for c in run)
+            room = _fill_host_room(
+                _HOST_CFG,
+                {TILE_CDN: night.used()},
+                reserve={TILE_CDN: _tomorrows_tiles(tomorrow, price, city)},
+                fill_spent={TILE_CDN: night.tiles - due_tiles},
+            )[TILE_CDN]
+            if asked and asked > room:
+                continue
+            pictures = price.get((city, "panoramax"), 0)
+            if pictures and night.pictures + 2 * pictures > PANORAMAX_BUDGET:
+                continue
+            night.launch(city, run, tiles, pictures, sweep_min)
+        intervals += night.intervals
+        nights.append((day, night.cities, night.tiles, (night.now - start) * 24, len(due)))
+    return nights, intervals
+
+
+def simulate(conn, price, wall: int, floor: int, seed: int, days: int = 365) -> dict:
+    """One seed of the model (:func:`play`), summarized."""
+    nights, intervals = play(conn, price, wall, floor, seed, days)
+    cuts = statistics.quantiles(intervals, n=20) if len(intervals) > 1 else None
     spring = [n[4] for n in nights if date(2027, 3, 1) <= n[0] <= date(2027, 6, 30)]
     return {
-        "wall_days": wall,
-        "floor_days": floor,
+        "seed": seed,
         "idle_nights_first_60": sum(n[1] == 0 for n in nights[:60]),
         "of_which_sundays": sum(n[1] == 0 and n[0].weekday() == SUNDAY for n in nights[:60]),
         "mapillary_requests_weeks_1_2": sum(n[2] for n in nights[:14]),
         "mapillary_requests_weeks_1_8": sum(n[2] for n in nights[:56]),
         "mapillary_requests_180_nights": sum(n[2] for n in nights[:180]),
         "night_hours_p50_weeks_1_8": round(statistics.median(n[3] for n in nights[:56]), 1),
-        "peak_due_cities_march_june": max(spring),
+        "peak_due_cities_march_june": max(spring, default=None),
         "mapillary_refreshes": len(intervals),
-        "interval_days_p5_p50_p90": [round(cuts[k]) for k in (0, 9, 17)],
+        "interval_days_min": round(min(intervals), 1) if intervals else None,
+        "interval_days_p5": round(cuts[0]) if cuts else None,
+        "interval_days_p50": round(cuts[9]) if cuts else None,
+        "interval_days_p90": round(cuts[17]) if cuts else None,
         "intervals_under_60_days": sum(i < 60 for i in intervals),
+        "intervals_under_83_days": sum(i < OLD_WALL for i in intervals),
     }
+
+
+def _provider(channel: str) -> str:
+    return channel.removesuffix("_streets")
+
+
+def _tomorrows_tiles(tomorrow: dict[tuple[str, str], float], price, judged: str) -> int:
+    """What tomorrow's due slate would ask of the tile CDN, as ``_tomorrow_due_reserve`` sums it.
+
+    ``tomorrow`` holds every Mapillary pair due by tomorrow and not collected tonight,
+    today's leftovers included. Each channel's list is cut at the city cap, stalest first,
+    after the city being judged is taken out; a walk whose grid is on the list is free; the
+    sum is cut at the fill's ceiling. The two daily budgets are left out: they are above
+    that ceiling, so neither can bind first.
+    """
+    lists = {
+        channel: [
+            city
+            for _, city in sorted(
+                (-age, city)
+                for (city, c), age in tomorrow.items()
+                if c == channel and city != judged
+            )[:CITY_CAP]
+        ]
+        for channel in MAPILLARY
+    }
+    grid, walk = (lists[c] for c in MAPILLARY)
+    cities = [*grid, *(c for c in walk if c not in set(grid))]
+    return min(FILL_CEILING, sum(price.get((c, "mapillary"), 0) for c in cities))
+
+
+def model(conn, price, wall: int, floor: int) -> dict:
+    """``simulate`` over every seed: each seed's row, and per figure its median and range."""
+    rows = [simulate(conn, price, wall, floor, seed) for seed in SEEDS]
+    summary = {
+        key: {
+            "median": statistics.median(values),
+            "min": min(values),
+            "max": max(values),
+        }
+        for key in rows[0]
+        if key != "seed" and None not in (values := [row[key] for row in rows])
+    }
+    return {"wall_days": wall, "floor_days": floor, "over_seeds": summary, "seeds": rows}
 
 
 def analyze(document: dict, conn) -> dict:
@@ -353,6 +511,7 @@ def analyze(document: dict, conn) -> dict:
     price = latest_price(catalog)
     enabled = {s["city_id"] for s in nla._rows(catalog["schedule_state"]) if s["enabled"]}
     one_pass = sum(price.get((city, "mapillary"), 0) for city in enabled)
+    too_big = [c for c in enabled if 2 * price.get((c, "mapillary"), 0) > FILL_CEILING]
     weeks = [FIRST_NIGHT + timedelta(days=7 * i) for i in range(9)]
     return {
         "generated_by": "scripts/refresh_cycle_analyze.py",
@@ -372,6 +531,15 @@ def analyze(document: dict, conn) -> dict:
                 for floor in FLOORS
             },
             "paused_in_the_band": paused_pairs(conn, document["launches"]),
+            "fill_can_never_admit": {
+                # Both members of the pair are priced at admission, so a city over half
+                # the ceiling is declined whatever the night left.
+                "cities": len(too_big),
+                "tiles": sum(price[city, "mapillary"] for city in too_big),
+                "over_the_ceiling_on_the_grid_alone": sum(
+                    price[city, "mapillary"] > FILL_CEILING for city in too_big
+                ),
+            },
             "mapillary_one_pass": {
                 "requests": one_pass,
                 f"per_day_at_{OLD_WALL}": round(one_pass / OLD_WALL),
@@ -379,13 +547,13 @@ def analyze(document: dict, conn) -> dict:
             },
         },
         "model": {
-            "is": "a simulation, not a measurement; simulate()'s docstring says what it omits",
+            "is": "a simulation, not a measurement; play()'s docstring says what it omits",
             "first_night": FIRST_NIGHT.isoformat(),
             "nights": 365,
             "pool": POOL,
             "fill_ceiling": FILL_CEILING,
-            "runs": [simulate(conn, price, OLD_WALL, 30)]
-            + [simulate(conn, price, NEW_WALL, floor) for floor in FLOORS],
+            "runs": [model(conn, price, OLD_WALL, 30)]
+            + [model(conn, price, NEW_WALL, floor) for floor in FLOORS],
         },
     }
 

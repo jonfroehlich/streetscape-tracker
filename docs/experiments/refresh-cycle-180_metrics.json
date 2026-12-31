@@ -306,6 +306,7 @@
     "panoramax_streets": 321
    },
    "kartaview_last_launch_minutes_total": 282.6,
+   "kartaview_most_launches_left": 23,
    "pairs": [
     {
      "city": "barcelona--catalonia--spain",
@@ -485,14 +486,19 @@
     }
    ]
   },
+  "fill_can_never_admit": {
+   "cities": 67,
+   "tiles": 28549,
+   "over_the_ceiling_on_the_grid_alone": 5
+  },
   "mapillary_one_pass": {
-   "requests": 76831,
-   "per_day_at_83": 926,
-   "per_day_at_173": 444
+   "requests": 77371,
+   "per_day_at_83": 932,
+   "per_day_at_173": 447
   }
  },
  "model": {
-  "is": "a simulation, not a measurement; simulate()'s docstring says what it omits",
+  "is": "a simulation, not a measurement; play()'s docstring says what it omits",
   "first_night": "2027-01-04",
   "nights": 365,
   "pool": 1200,
@@ -501,110 +507,1490 @@
    {
     "wall_days": 83,
     "floor_days": 30,
-    "idle_nights_first_60": 0,
-    "of_which_sundays": 0,
-    "mapillary_requests_weeks_1_2": 14400,
-    "mapillary_requests_weeks_1_8": 57596,
-    "mapillary_requests_180_nights": 181230,
-    "night_hours_p50_weeks_1_8": 4.0,
-    "peak_due_cities_march_june": 176,
-    "mapillary_refreshes": 5736,
-    "interval_days_p5_p50_p90": [
-     84,
-     85,
-     99
-    ],
-    "intervals_under_60_days": 3
+    "over_seeds": {
+     "idle_nights_first_60": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0
+     },
+     "of_which_sundays": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0
+     },
+     "mapillary_requests_weeks_1_2": {
+      "median": 12298.0,
+      "min": 12040,
+      "max": 12490
+     },
+     "mapillary_requests_weeks_1_8": {
+      "median": 46385.0,
+      "min": 45481,
+      "max": 47260
+     },
+     "mapillary_requests_180_nights": {
+      "median": 145262.5,
+      "min": 140942,
+      "max": 148916
+     },
+     "night_hours_p50_weeks_1_8": {
+      "median": 4.5,
+      "min": 4.4,
+      "max": 4.9
+     },
+     "peak_due_cities_march_june": {
+      "median": 400.0,
+      "min": 348,
+      "max": 432
+     },
+     "mapillary_refreshes": {
+      "median": 5019.0,
+      "min": 4932,
+      "max": 5107
+     },
+     "interval_days_min": {
+      "median": 83.8,
+      "min": 83.8,
+      "max": 83.8
+     },
+     "interval_days_p5": {
+      "median": 84.0,
+      "min": 84,
+      "max": 84
+     },
+     "interval_days_p50": {
+      "median": 100.0,
+      "min": 96,
+      "max": 104
+     },
+     "interval_days_p90": {
+      "median": 119.0,
+      "min": 118,
+      "max": 121
+     },
+     "intervals_under_60_days": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0
+     },
+     "intervals_under_83_days": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0
+     }
+    },
+    "seeds": [
+     {
+      "seed": 0,
+      "idle_nights_first_60": 0,
+      "of_which_sundays": 0,
+      "mapillary_requests_weeks_1_2": 12324,
+      "mapillary_requests_weeks_1_8": 45567,
+      "mapillary_requests_180_nights": 145353,
+      "night_hours_p50_weeks_1_8": 4.9,
+      "peak_due_cities_march_june": 391,
+      "mapillary_refreshes": 4960,
+      "interval_days_min": 83.8,
+      "interval_days_p5": 84,
+      "interval_days_p50": 101,
+      "interval_days_p90": 121,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 1,
+      "idle_nights_first_60": 0,
+      "of_which_sundays": 0,
+      "mapillary_requests_weeks_1_2": 12272,
+      "mapillary_requests_weeks_1_8": 45843,
+      "mapillary_requests_180_nights": 144123,
+      "night_hours_p50_weeks_1_8": 4.5,
+      "peak_due_cities_march_june": 350,
+      "mapillary_refreshes": 4970,
+      "interval_days_min": 83.8,
+      "interval_days_p5": 84,
+      "interval_days_p50": 101,
+      "interval_days_p90": 119,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 2,
+      "idle_nights_first_60": 0,
+      "of_which_sundays": 0,
+      "mapillary_requests_weeks_1_2": 12459,
+      "mapillary_requests_weeks_1_8": 46772,
+      "mapillary_requests_180_nights": 147296,
+      "night_hours_p50_weeks_1_8": 4.4,
+      "peak_due_cities_march_june": 348,
+      "mapillary_refreshes": 4960,
+      "interval_days_min": 83.8,
+      "interval_days_p5": 84,
+      "interval_days_p50": 102,
+      "interval_days_p90": 119,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 3,
+      "idle_nights_first_60": 0,
+      "of_which_sundays": 0,
+      "mapillary_requests_weeks_1_2": 12424,
+      "mapillary_requests_weeks_1_8": 46667,
+      "mapillary_requests_180_nights": 145744,
+      "night_hours_p50_weeks_1_8": 4.5,
+      "peak_due_cities_march_june": 411,
+      "mapillary_refreshes": 4997,
+      "interval_days_min": 83.8,
+      "interval_days_p5": 84,
+      "interval_days_p50": 99,
+      "interval_days_p90": 119,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 4,
+      "idle_nights_first_60": 0,
+      "of_which_sundays": 0,
+      "mapillary_requests_weeks_1_2": 12110,
+      "mapillary_requests_weeks_1_8": 46519,
+      "mapillary_requests_180_nights": 148916,
+      "night_hours_p50_weeks_1_8": 4.7,
+      "peak_due_cities_march_june": 366,
+      "mapillary_refreshes": 5047,
+      "interval_days_min": 83.8,
+      "interval_days_p5": 84,
+      "interval_days_p50": 98,
+      "interval_days_p90": 119,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 5,
+      "idle_nights_first_60": 0,
+      "of_which_sundays": 0,
+      "mapillary_requests_weeks_1_2": 12153,
+      "mapillary_requests_weeks_1_8": 46795,
+      "mapillary_requests_180_nights": 146169,
+      "night_hours_p50_weeks_1_8": 4.5,
+      "peak_due_cities_march_june": 431,
+      "mapillary_refreshes": 5041,
+      "interval_days_min": 83.8,
+      "interval_days_p5": 84,
+      "interval_days_p50": 101,
+      "interval_days_p90": 118,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 6,
+      "idle_nights_first_60": 0,
+      "of_which_sundays": 0,
+      "mapillary_requests_weeks_1_2": 12490,
+      "mapillary_requests_weeks_1_8": 45481,
+      "mapillary_requests_180_nights": 140942,
+      "night_hours_p50_weeks_1_8": 4.6,
+      "peak_due_cities_march_june": 375,
+      "mapillary_refreshes": 5086,
+      "interval_days_min": 83.8,
+      "interval_days_p5": 84,
+      "interval_days_p50": 96,
+      "interval_days_p90": 119,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 7,
+      "idle_nights_first_60": 0,
+      "of_which_sundays": 0,
+      "mapillary_requests_weeks_1_2": 12040,
+      "mapillary_requests_weeks_1_8": 46251,
+      "mapillary_requests_180_nights": 142307,
+      "night_hours_p50_weeks_1_8": 4.5,
+      "peak_due_cities_march_june": 409,
+      "mapillary_refreshes": 5077,
+      "interval_days_min": 83.8,
+      "interval_days_p5": 84,
+      "interval_days_p50": 97,
+      "interval_days_p90": 121,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 8,
+      "idle_nights_first_60": 0,
+      "of_which_sundays": 0,
+      "mapillary_requests_weeks_1_2": 12378,
+      "mapillary_requests_weeks_1_8": 47260,
+      "mapillary_requests_180_nights": 145172,
+      "night_hours_p50_weeks_1_8": 4.5,
+      "peak_due_cities_march_june": 411,
+      "mapillary_refreshes": 4932,
+      "interval_days_min": 83.8,
+      "interval_days_p5": 84,
+      "interval_days_p50": 104,
+      "interval_days_p90": 119,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 9,
+      "idle_nights_first_60": 0,
+      "of_which_sundays": 0,
+      "mapillary_requests_weeks_1_2": 12125,
+      "mapillary_requests_weeks_1_8": 46086,
+      "mapillary_requests_180_nights": 142510,
+      "night_hours_p50_weeks_1_8": 4.5,
+      "peak_due_cities_march_june": 432,
+      "mapillary_refreshes": 5107,
+      "interval_days_min": 83.8,
+      "interval_days_p5": 84,
+      "interval_days_p50": 97,
+      "interval_days_p90": 119,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     }
+    ]
    },
    {
     "wall_days": 173,
     "floor_days": 30,
-    "idle_nights_first_60": 8,
-    "of_which_sundays": 8,
-    "mapillary_requests_weeks_1_2": 7200,
-    "mapillary_requests_weeks_1_8": 28800,
-    "mapillary_requests_180_nights": 92158,
-    "night_hours_p50_weeks_1_8": 0.9,
-    "peak_due_cities_march_june": 15,
-    "mapillary_refreshes": 3356,
-    "interval_days_p5_p50_p90": [
-     63,
-     154,
-     160
-    ],
-    "intervals_under_60_days": 160
+    "over_seeds": {
+     "idle_nights_first_60": {
+      "median": 26.0,
+      "min": 23,
+      "max": 28
+     },
+     "of_which_sundays": {
+      "median": 8.0,
+      "min": 8,
+      "max": 8
+     },
+     "mapillary_requests_weeks_1_2": {
+      "median": 4193.0,
+      "min": 3594,
+      "max": 4792
+     },
+     "mapillary_requests_weeks_1_8": {
+      "median": 17209.5,
+      "min": 15850,
+      "max": 18244
+     },
+     "mapillary_requests_180_nights": {
+      "median": 85255.5,
+      "min": 83808,
+      "max": 86237
+     },
+     "night_hours_p50_weeks_1_8": {
+      "median": 1.3,
+      "min": 0.0,
+      "max": 1.6
+     },
+     "peak_due_cities_march_june": {
+      "median": 114.5,
+      "min": 93,
+      "max": 140
+     },
+     "mapillary_refreshes": {
+      "median": 2857.0,
+      "min": 2773,
+      "max": 2989
+     },
+     "interval_days_min": {
+      "median": 30.7,
+      "min": 30.7,
+      "max": 30.8
+     },
+     "interval_days_p5": {
+      "median": 76.5,
+      "min": 68,
+      "max": 89
+     },
+     "interval_days_p50": {
+      "median": 174.0,
+      "min": 174,
+      "max": 174
+     },
+     "interval_days_p90": {
+      "median": 182.0,
+      "min": 181,
+      "max": 183
+     },
+     "intervals_under_60_days": {
+      "median": 88.0,
+      "min": 61,
+      "max": 121
+     },
+     "intervals_under_83_days": {
+      "median": 160.5,
+      "min": 118,
+      "max": 195
+     }
+    },
+    "seeds": [
+     {
+      "seed": 0,
+      "idle_nights_first_60": 28,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 3594,
+      "mapillary_requests_weeks_1_8": 15850,
+      "mapillary_requests_180_nights": 84564,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 137,
+      "mapillary_refreshes": 2813,
+      "interval_days_min": 30.7,
+      "interval_days_p5": 89,
+      "interval_days_p50": 174,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 64,
+      "intervals_under_83_days": 123
+     },
+     {
+      "seed": 1,
+      "idle_nights_first_60": 23,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 4792,
+      "mapillary_requests_weeks_1_8": 18244,
+      "mapillary_requests_180_nights": 86014,
+      "night_hours_p50_weeks_1_8": 1.6,
+      "peak_due_cities_march_june": 93,
+      "mapillary_refreshes": 2989,
+      "interval_days_min": 30.7,
+      "interval_days_p5": 68,
+      "interval_days_p50": 174,
+      "interval_days_p90": 181,
+      "intervals_under_60_days": 107,
+      "intervals_under_83_days": 195
+     },
+     {
+      "seed": 2,
+      "idle_nights_first_60": 28,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 3594,
+      "mapillary_requests_weeks_1_8": 15850,
+      "mapillary_requests_180_nights": 85242,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 125,
+      "mapillary_refreshes": 2773,
+      "interval_days_min": 30.7,
+      "interval_days_p5": 89,
+      "interval_days_p50": 174,
+      "interval_days_p90": 183,
+      "intervals_under_60_days": 61,
+      "intervals_under_83_days": 118
+     },
+     {
+      "seed": 3,
+      "idle_nights_first_60": 23,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 4786,
+      "mapillary_requests_weeks_1_8": 17964,
+      "mapillary_requests_180_nights": 85926,
+      "night_hours_p50_weeks_1_8": 1.5,
+      "peak_due_cities_march_june": 110,
+      "mapillary_refreshes": 2953,
+      "interval_days_min": 30.7,
+      "interval_days_p5": 68,
+      "interval_days_p50": 174,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 121,
+      "intervals_under_83_days": 189
+     },
+     {
+      "seed": 4,
+      "idle_nights_first_60": 26,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 3594,
+      "mapillary_requests_weeks_1_8": 17048,
+      "mapillary_requests_180_nights": 85269,
+      "night_hours_p50_weeks_1_8": 1.3,
+      "peak_due_cities_march_june": 119,
+      "mapillary_refreshes": 2853,
+      "interval_days_min": 30.7,
+      "interval_days_p5": 70,
+      "interval_days_p50": 174,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 113,
+      "intervals_under_83_days": 182
+     },
+     {
+      "seed": 5,
+      "idle_nights_first_60": 26,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 4193,
+      "mapillary_requests_weeks_1_8": 17371,
+      "mapillary_requests_180_nights": 85233,
+      "night_hours_p50_weeks_1_8": 1.3,
+      "peak_due_cities_march_june": 110,
+      "mapillary_refreshes": 2857,
+      "interval_days_min": 30.7,
+      "interval_days_p5": 80,
+      "interval_days_p50": 174,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 90,
+      "intervals_under_83_days": 154
+     },
+     {
+      "seed": 6,
+      "idle_nights_first_60": 28,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 4193,
+      "mapillary_requests_weeks_1_8": 16173,
+      "mapillary_requests_180_nights": 85910,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 99,
+      "mapillary_refreshes": 2853,
+      "interval_days_min": 30.7,
+      "interval_days_p5": 86,
+      "interval_days_p50": 174,
+      "interval_days_p90": 181,
+      "intervals_under_60_days": 70,
+      "intervals_under_83_days": 135
+     },
+     {
+      "seed": 7,
+      "idle_nights_first_60": 28,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 3594,
+      "mapillary_requests_weeks_1_8": 16173,
+      "mapillary_requests_180_nights": 83808,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 140,
+      "mapillary_refreshes": 2857,
+      "interval_days_min": 30.7,
+      "interval_days_p5": 89,
+      "interval_days_p50": 174,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 61,
+      "intervals_under_83_days": 124
+     },
+     {
+      "seed": 8,
+      "idle_nights_first_60": 24,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 4792,
+      "mapillary_requests_weeks_1_8": 17970,
+      "mapillary_requests_180_nights": 84384,
+      "night_hours_p50_weeks_1_8": 1.5,
+      "peak_due_cities_march_june": 126,
+      "mapillary_refreshes": 2898,
+      "interval_days_min": 30.8,
+      "interval_days_p5": 71,
+      "interval_days_p50": 174,
+      "interval_days_p90": 181,
+      "intervals_under_60_days": 115,
+      "intervals_under_83_days": 167
+     },
+     {
+      "seed": 9,
+      "idle_nights_first_60": 26,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 4792,
+      "mapillary_requests_weeks_1_8": 17371,
+      "mapillary_requests_180_nights": 86237,
+      "night_hours_p50_weeks_1_8": 1.3,
+      "peak_due_cities_march_june": 97,
+      "mapillary_refreshes": 2898,
+      "interval_days_min": 30.7,
+      "interval_days_p5": 73,
+      "interval_days_p50": 174,
+      "interval_days_p90": 181,
+      "intervals_under_60_days": 86,
+      "intervals_under_83_days": 167
+     }
+    ]
    },
    {
     "wall_days": 173,
     "floor_days": 60,
-    "idle_nights_first_60": 8,
-    "of_which_sundays": 8,
-    "mapillary_requests_weeks_1_2": 7200,
-    "mapillary_requests_weeks_1_8": 29708,
-    "mapillary_requests_180_nights": 94226,
-    "night_hours_p50_weeks_1_8": 1.0,
-    "peak_due_cities_march_june": 26,
-    "mapillary_refreshes": 3309,
-    "interval_days_p5_p50_p90": [
-     77,
-     154,
-     165
-    ],
-    "intervals_under_60_days": 0
+    "over_seeds": {
+     "idle_nights_first_60": {
+      "median": 24.0,
+      "min": 20,
+      "max": 27
+     },
+     "of_which_sundays": {
+      "median": 8.0,
+      "min": 8,
+      "max": 8
+     },
+     "mapillary_requests_weeks_1_2": {
+      "median": 4178.0,
+      "min": 3591,
+      "max": 5245
+     },
+     "mapillary_requests_weeks_1_8": {
+      "median": 17909.0,
+      "min": 17137,
+      "max": 20140
+     },
+     "mapillary_requests_180_nights": {
+      "median": 88393.0,
+      "min": 85577,
+      "max": 89809
+     },
+     "night_hours_p50_weeks_1_8": {
+      "median": 1.0,
+      "min": 0.3,
+      "max": 1.3
+     },
+     "peak_due_cities_march_june": {
+      "median": 121.0,
+      "min": 74,
+      "max": 154
+     },
+     "mapillary_refreshes": {
+      "median": 2805.0,
+      "min": 2743,
+      "max": 2991
+     },
+     "interval_days_min": {
+      "median": 60.75,
+      "min": 60.6,
+      "max": 60.8
+     },
+     "interval_days_p5": {
+      "median": 86.5,
+      "min": 68,
+      "max": 88
+     },
+     "interval_days_p50": {
+      "median": 174.0,
+      "min": 174,
+      "max": 174
+     },
+     "interval_days_p90": {
+      "median": 181.0,
+      "min": 179,
+      "max": 183
+     },
+     "intervals_under_60_days": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0
+     },
+     "intervals_under_83_days": {
+      "median": 120.5,
+      "min": 85,
+      "max": 206
+     }
+    },
+    "seeds": [
+     {
+      "seed": 0,
+      "idle_nights_first_60": 27,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 3591,
+      "mapillary_requests_weeks_1_8": 17735,
+      "mapillary_requests_180_nights": 85577,
+      "night_hours_p50_weeks_1_8": 0.9,
+      "peak_due_cities_march_june": 153,
+      "mapillary_refreshes": 2778,
+      "interval_days_min": 60.8,
+      "interval_days_p5": 87,
+      "interval_days_p50": 174,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 118
+     },
+     {
+      "seed": 1,
+      "idle_nights_first_60": 21,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 5245,
+      "mapillary_requests_weeks_1_8": 19549,
+      "mapillary_requests_180_nights": 89809,
+      "night_hours_p50_weeks_1_8": 1.3,
+      "peak_due_cities_march_june": 74,
+      "mapillary_refreshes": 2991,
+      "interval_days_min": 60.7,
+      "interval_days_p5": 68,
+      "interval_days_p50": 174,
+      "interval_days_p90": 179,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 206
+     },
+     {
+      "seed": 2,
+      "idle_nights_first_60": 27,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 3591,
+      "mapillary_requests_weeks_1_8": 17139,
+      "mapillary_requests_180_nights": 86980,
+      "night_hours_p50_weeks_1_8": 0.3,
+      "peak_due_cities_march_june": 140,
+      "mapillary_refreshes": 2743,
+      "interval_days_min": 60.8,
+      "interval_days_p5": 88,
+      "interval_days_p50": 174,
+      "interval_days_p90": 183,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 85
+     },
+     {
+      "seed": 3,
+      "idle_nights_first_60": 20,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 5245,
+      "mapillary_requests_weeks_1_8": 20140,
+      "mapillary_requests_180_nights": 88631,
+      "night_hours_p50_weeks_1_8": 1.3,
+      "peak_due_cities_march_june": 114,
+      "mapillary_refreshes": 2872,
+      "interval_days_min": 60.7,
+      "interval_days_p5": 69,
+      "interval_days_p50": 174,
+      "interval_days_p90": 180,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 195
+     },
+     {
+      "seed": 4,
+      "idle_nights_first_60": 24,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 3591,
+      "mapillary_requests_weeks_1_8": 17747,
+      "mapillary_requests_180_nights": 89092,
+      "night_hours_p50_weeks_1_8": 0.9,
+      "peak_due_cities_march_june": 90,
+      "mapillary_refreshes": 2807,
+      "interval_days_min": 60.8,
+      "interval_days_p5": 87,
+      "interval_days_p50": 174,
+      "interval_days_p90": 180,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 116
+     },
+     {
+      "seed": 5,
+      "idle_nights_first_60": 27,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 4181,
+      "mapillary_requests_weeks_1_8": 18071,
+      "mapillary_requests_180_nights": 87824,
+      "night_hours_p50_weeks_1_8": 1.1,
+      "peak_due_cities_march_june": 128,
+      "mapillary_refreshes": 2818,
+      "interval_days_min": 60.6,
+      "interval_days_p5": 87,
+      "interval_days_p50": 174,
+      "interval_days_p90": 181,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 112
+     },
+     {
+      "seed": 6,
+      "idle_nights_first_60": 24,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 4175,
+      "mapillary_requests_weeks_1_8": 17492,
+      "mapillary_requests_180_nights": 88626,
+      "night_hours_p50_weeks_1_8": 0.8,
+      "peak_due_cities_march_june": 119,
+      "mapillary_refreshes": 2751,
+      "interval_days_min": 60.8,
+      "interval_days_p5": 86,
+      "interval_days_p50": 174,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 127
+     },
+     {
+      "seed": 7,
+      "idle_nights_first_60": 25,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 3591,
+      "mapillary_requests_weeks_1_8": 17137,
+      "mapillary_requests_180_nights": 86096,
+      "night_hours_p50_weeks_1_8": 0.4,
+      "peak_due_cities_march_june": 154,
+      "mapillary_refreshes": 2803,
+      "interval_days_min": 60.8,
+      "interval_days_p5": 88,
+      "interval_days_p50": 174,
+      "interval_days_p90": 181,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 93
+     },
+     {
+      "seed": 8,
+      "idle_nights_first_60": 22,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 4745,
+      "mapillary_requests_weeks_1_8": 18311,
+      "mapillary_requests_180_nights": 89055,
+      "night_hours_p50_weeks_1_8": 1.3,
+      "peak_due_cities_march_june": 111,
+      "mapillary_refreshes": 2795,
+      "interval_days_min": 60.6,
+      "interval_days_p5": 86,
+      "interval_days_p50": 174,
+      "interval_days_p90": 181,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 123
+     },
+     {
+      "seed": 9,
+      "idle_nights_first_60": 24,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 4746,
+      "mapillary_requests_weeks_1_8": 18875,
+      "mapillary_requests_180_nights": 88160,
+      "night_hours_p50_weeks_1_8": 1.3,
+      "peak_due_cities_march_june": 123,
+      "mapillary_refreshes": 2813,
+      "interval_days_min": 60.6,
+      "interval_days_p5": 86,
+      "interval_days_p50": 174,
+      "interval_days_p90": 181,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 129
+     }
+    ]
    },
    {
     "wall_days": 173,
     "floor_days": 90,
-    "idle_nights_first_60": 17,
-    "of_which_sundays": 8,
-    "mapillary_requests_weeks_1_2": 3875,
-    "mapillary_requests_weeks_1_8": 20885,
-    "mapillary_requests_180_nights": 98498,
-    "night_hours_p50_weeks_1_8": 0.1,
-    "peak_due_cities_march_june": 70,
-    "mapillary_refreshes": 3252,
-    "interval_days_p5_p50_p90": [
-     92,
-     141,
-     175
-    ],
-    "intervals_under_60_days": 0
+    "over_seeds": {
+     "idle_nights_first_60": {
+      "median": 22.5,
+      "min": 22,
+      "max": 23
+     },
+     "of_which_sundays": {
+      "median": 8.0,
+      "min": 8,
+      "max": 8
+     },
+     "mapillary_requests_weeks_1_2": {
+      "median": 2430.0,
+      "min": 2430,
+      "max": 2430
+     },
+     "mapillary_requests_weeks_1_8": {
+      "median": 13191.0,
+      "min": 13152,
+      "max": 13427
+     },
+     "mapillary_requests_180_nights": {
+      "median": 90859.5,
+      "min": 89137,
+      "max": 91933
+     },
+     "night_hours_p50_weeks_1_8": {
+      "median": 0.2,
+      "min": 0.1,
+      "max": 0.2
+     },
+     "peak_due_cities_march_june": {
+      "median": 138.5,
+      "min": 121,
+      "max": 162
+     },
+     "mapillary_refreshes": {
+      "median": 2814.0,
+      "min": 2702,
+      "max": 2840
+     },
+     "interval_days_min": {
+      "median": 90.7,
+      "min": 90.6,
+      "max": 90.7
+     },
+     "interval_days_p5": {
+      "median": 92.0,
+      "min": 91,
+      "max": 93
+     },
+     "interval_days_p50": {
+      "median": 175.0,
+      "min": 174,
+      "max": 176
+     },
+     "interval_days_p90": {
+      "median": 182.0,
+      "min": 179,
+      "max": 182
+     },
+     "intervals_under_60_days": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0
+     },
+     "intervals_under_83_days": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0
+     }
+    },
+    "seeds": [
+     {
+      "seed": 0,
+      "idle_nights_first_60": 22,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 2430,
+      "mapillary_requests_weeks_1_8": 13415,
+      "mapillary_requests_180_nights": 89211,
+      "night_hours_p50_weeks_1_8": 0.2,
+      "peak_due_cities_march_june": 155,
+      "mapillary_refreshes": 2702,
+      "interval_days_min": 90.7,
+      "interval_days_p5": 92,
+      "interval_days_p50": 176,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 1,
+      "idle_nights_first_60": 22,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 2430,
+      "mapillary_requests_weeks_1_8": 13186,
+      "mapillary_requests_180_nights": 91933,
+      "night_hours_p50_weeks_1_8": 0.2,
+      "peak_due_cities_march_june": 121,
+      "mapillary_refreshes": 2827,
+      "interval_days_min": 90.7,
+      "interval_days_p5": 91,
+      "interval_days_p50": 174,
+      "interval_days_p90": 181,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 2,
+      "idle_nights_first_60": 22,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 2430,
+      "mapillary_requests_weeks_1_8": 13414,
+      "mapillary_requests_180_nights": 91002,
+      "night_hours_p50_weeks_1_8": 0.2,
+      "peak_due_cities_march_june": 123,
+      "mapillary_refreshes": 2840,
+      "interval_days_min": 90.7,
+      "interval_days_p5": 92,
+      "interval_days_p50": 175,
+      "interval_days_p90": 179,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 3,
+      "idle_nights_first_60": 22,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 2430,
+      "mapillary_requests_weeks_1_8": 13420,
+      "mapillary_requests_180_nights": 89176,
+      "night_hours_p50_weeks_1_8": 0.2,
+      "peak_due_cities_march_june": 161,
+      "mapillary_refreshes": 2810,
+      "interval_days_min": 90.7,
+      "interval_days_p5": 92,
+      "interval_days_p50": 176,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 4,
+      "idle_nights_first_60": 23,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 2430,
+      "mapillary_requests_weeks_1_8": 13152,
+      "mapillary_requests_180_nights": 91457,
+      "night_hours_p50_weeks_1_8": 0.1,
+      "peak_due_cities_march_june": 140,
+      "mapillary_refreshes": 2787,
+      "interval_days_min": 90.7,
+      "interval_days_p5": 92,
+      "interval_days_p50": 175,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 5,
+      "idle_nights_first_60": 23,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 2430,
+      "mapillary_requests_weeks_1_8": 13189,
+      "mapillary_requests_180_nights": 90280,
+      "night_hours_p50_weeks_1_8": 0.2,
+      "peak_due_cities_march_june": 144,
+      "mapillary_refreshes": 2823,
+      "interval_days_min": 90.6,
+      "interval_days_p5": 93,
+      "interval_days_p50": 176,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 6,
+      "idle_nights_first_60": 23,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 2430,
+      "mapillary_requests_weeks_1_8": 13193,
+      "mapillary_requests_180_nights": 91212,
+      "night_hours_p50_weeks_1_8": 0.2,
+      "peak_due_cities_march_june": 127,
+      "mapillary_refreshes": 2722,
+      "interval_days_min": 90.7,
+      "interval_days_p5": 93,
+      "interval_days_p50": 175,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 7,
+      "idle_nights_first_60": 23,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 2430,
+      "mapillary_requests_weeks_1_8": 13427,
+      "mapillary_requests_180_nights": 89137,
+      "night_hours_p50_weeks_1_8": 0.2,
+      "peak_due_cities_march_june": 162,
+      "mapillary_refreshes": 2826,
+      "interval_days_min": 90.7,
+      "interval_days_p5": 92,
+      "interval_days_p50": 175,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 8,
+      "idle_nights_first_60": 22,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 2430,
+      "mapillary_requests_weeks_1_8": 13186,
+      "mapillary_requests_180_nights": 91779,
+      "night_hours_p50_weeks_1_8": 0.2,
+      "peak_due_cities_march_june": 137,
+      "mapillary_refreshes": 2818,
+      "interval_days_min": 90.7,
+      "interval_days_p5": 92,
+      "interval_days_p50": 176,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 9,
+      "idle_nights_first_60": 23,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 2430,
+      "mapillary_requests_weeks_1_8": 13181,
+      "mapillary_requests_180_nights": 90717,
+      "night_hours_p50_weeks_1_8": 0.1,
+      "peak_due_cities_march_june": 132,
+      "mapillary_refreshes": 2800,
+      "interval_days_min": 90.7,
+      "interval_days_p5": 91,
+      "interval_days_p50": 175,
+      "interval_days_p90": 182,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     }
+    ]
    },
    {
     "wall_days": 173,
     "floor_days": 120,
-    "idle_nights_first_60": 39,
-    "of_which_sundays": 8,
-    "mapillary_requests_weeks_1_2": 0,
-    "mapillary_requests_weeks_1_8": 8141,
-    "mapillary_requests_180_nights": 94676,
-    "night_hours_p50_weeks_1_8": 0.0,
-    "peak_due_cities_march_june": 83,
-    "mapillary_refreshes": 2957,
-    "interval_days_p5_p50_p90": [
-     121,
-     170,
-     175
-    ],
-    "intervals_under_60_days": 0
+    "over_seeds": {
+     "idle_nights_first_60": {
+      "median": 43.0,
+      "min": 42,
+      "max": 45
+     },
+     "of_which_sundays": {
+      "median": 8.0,
+      "min": 8,
+      "max": 8
+     },
+     "mapillary_requests_weeks_1_2": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0
+     },
+     "mapillary_requests_weeks_1_8": {
+      "median": 6204.0,
+      "min": 6204,
+      "max": 6204
+     },
+     "mapillary_requests_180_nights": {
+      "median": 88612.0,
+      "min": 86496,
+      "max": 90709
+     },
+     "night_hours_p50_weeks_1_8": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "peak_due_cities_march_june": {
+      "median": 206.0,
+      "min": 183,
+      "max": 215
+     },
+     "mapillary_refreshes": {
+      "median": 2712.0,
+      "min": 2593,
+      "max": 2760
+     },
+     "interval_days_min": {
+      "median": 120.6,
+      "min": 120.5,
+      "max": 120.8
+     },
+     "interval_days_p5": {
+      "median": 127.5,
+      "min": 127,
+      "max": 132
+     },
+     "interval_days_p50": {
+      "median": 178.0,
+      "min": 177,
+      "max": 179
+     },
+     "interval_days_p90": {
+      "median": 187.0,
+      "min": 185,
+      "max": 189
+     },
+     "intervals_under_60_days": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0
+     },
+     "intervals_under_83_days": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0
+     }
+    },
+    "seeds": [
+     {
+      "seed": 0,
+      "idle_nights_first_60": 43,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 6204,
+      "mapillary_requests_180_nights": 86496,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 201,
+      "mapillary_refreshes": 2649,
+      "interval_days_min": 120.6,
+      "interval_days_p5": 129,
+      "interval_days_p50": 178,
+      "interval_days_p90": 189,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 1,
+      "idle_nights_first_60": 43,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 6204,
+      "mapillary_requests_180_nights": 90541,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 183,
+      "mapillary_refreshes": 2760,
+      "interval_days_min": 120.5,
+      "interval_days_p5": 130,
+      "interval_days_p50": 177,
+      "interval_days_p90": 185,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 2,
+      "idle_nights_first_60": 42,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 6204,
+      "mapillary_requests_180_nights": 88820,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 195,
+      "mapillary_refreshes": 2708,
+      "interval_days_min": 120.6,
+      "interval_days_p5": 127,
+      "interval_days_p50": 178,
+      "interval_days_p90": 187,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 3,
+      "idle_nights_first_60": 43,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 6204,
+      "mapillary_requests_180_nights": 88658,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 209,
+      "mapillary_refreshes": 2740,
+      "interval_days_min": 120.8,
+      "interval_days_p5": 128,
+      "interval_days_p50": 178,
+      "interval_days_p90": 187,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 4,
+      "idle_nights_first_60": 43,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 6204,
+      "mapillary_requests_180_nights": 88566,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 205,
+      "mapillary_refreshes": 2718,
+      "interval_days_min": 120.6,
+      "interval_days_p5": 127,
+      "interval_days_p50": 177,
+      "interval_days_p90": 186,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 5,
+      "idle_nights_first_60": 45,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 6204,
+      "mapillary_requests_180_nights": 86686,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 208,
+      "mapillary_refreshes": 2630,
+      "interval_days_min": 120.7,
+      "interval_days_p5": 132,
+      "interval_days_p50": 178,
+      "interval_days_p90": 189,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 6,
+      "idle_nights_first_60": 44,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 6204,
+      "mapillary_requests_180_nights": 90709,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 198,
+      "mapillary_refreshes": 2748,
+      "interval_days_min": 120.8,
+      "interval_days_p5": 127,
+      "interval_days_p50": 177,
+      "interval_days_p90": 186,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 7,
+      "idle_nights_first_60": 43,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 6204,
+      "mapillary_requests_180_nights": 87374,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 207,
+      "mapillary_refreshes": 2663,
+      "interval_days_min": 120.8,
+      "interval_days_p5": 127,
+      "interval_days_p50": 177,
+      "interval_days_p90": 188,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 8,
+      "idle_nights_first_60": 42,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 6204,
+      "mapillary_requests_180_nights": 90200,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 215,
+      "mapillary_refreshes": 2716,
+      "interval_days_min": 120.5,
+      "interval_days_p5": 127,
+      "interval_days_p50": 179,
+      "interval_days_p90": 187,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 9,
+      "idle_nights_first_60": 43,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 6204,
+      "mapillary_requests_180_nights": 86962,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 213,
+      "mapillary_refreshes": 2593,
+      "interval_days_min": 120.6,
+      "interval_days_p5": 128,
+      "interval_days_p50": 178,
+      "interval_days_p90": 189,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     }
+    ]
    },
    {
     "wall_days": 173,
     "floor_days": 150,
-    "idle_nights_first_60": 49,
-    "of_which_sundays": 8,
-    "mapillary_requests_weeks_1_2": 0,
-    "mapillary_requests_weeks_1_8": 2728,
-    "mapillary_requests_180_nights": 92449,
-    "night_hours_p50_weeks_1_8": 0.0,
-    "peak_due_cities_march_june": 134,
-    "mapillary_refreshes": 2670,
-    "interval_days_p5_p50_p90": [
-     152,
-     174,
-     177
-    ],
-    "intervals_under_60_days": 0
+    "over_seeds": {
+     "idle_nights_first_60": {
+      "median": 50.0,
+      "min": 49,
+      "max": 50
+     },
+     "of_which_sundays": {
+      "median": 8.0,
+      "min": 8,
+      "max": 8
+     },
+     "mapillary_requests_weeks_1_2": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0
+     },
+     "mapillary_requests_weeks_1_8": {
+      "median": 2728.0,
+      "min": 2728,
+      "max": 2728
+     },
+     "mapillary_requests_180_nights": {
+      "median": 86094.5,
+      "min": 83178,
+      "max": 87606
+     },
+     "night_hours_p50_weeks_1_8": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "peak_due_cities_march_june": {
+      "median": 289.0,
+      "min": 262,
+      "max": 318
+     },
+     "mapillary_refreshes": {
+      "median": 2588.5,
+      "min": 2535,
+      "max": 2623
+     },
+     "interval_days_min": {
+      "median": 150.9,
+      "min": 150.9,
+      "max": 151.0
+     },
+     "interval_days_p5": {
+      "median": 174.0,
+      "min": 155,
+      "max": 174
+     },
+     "interval_days_p50": {
+      "median": 178.5,
+      "min": 177,
+      "max": 180
+     },
+     "interval_days_p90": {
+      "median": 191.5,
+      "min": 190,
+      "max": 197
+     },
+     "intervals_under_60_days": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0
+     },
+     "intervals_under_83_days": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0
+     }
+    },
+    "seeds": [
+     {
+      "seed": 0,
+      "idle_nights_first_60": 50,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 2728,
+      "mapillary_requests_180_nights": 86667,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 318,
+      "mapillary_refreshes": 2614,
+      "interval_days_min": 150.9,
+      "interval_days_p5": 174,
+      "interval_days_p50": 179,
+      "interval_days_p90": 191,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 1,
+      "idle_nights_first_60": 50,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 2728,
+      "mapillary_requests_180_nights": 86060,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 278,
+      "mapillary_refreshes": 2597,
+      "interval_days_min": 150.9,
+      "interval_days_p5": 174,
+      "interval_days_p50": 177,
+      "interval_days_p90": 192,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 2,
+      "idle_nights_first_60": 49,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 2728,
+      "mapillary_requests_180_nights": 86129,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 266,
+      "mapillary_refreshes": 2580,
+      "interval_days_min": 150.9,
+      "interval_days_p5": 155,
+      "interval_days_p50": 180,
+      "interval_days_p90": 190,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 3,
+      "idle_nights_first_60": 50,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 2728,
+      "mapillary_requests_180_nights": 85333,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 296,
+      "mapillary_refreshes": 2570,
+      "interval_days_min": 150.9,
+      "interval_days_p5": 174,
+      "interval_days_p50": 178,
+      "interval_days_p90": 193,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 4,
+      "idle_nights_first_60": 50,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 2728,
+      "mapillary_requests_180_nights": 87606,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 279,
+      "mapillary_refreshes": 2621,
+      "interval_days_min": 151.0,
+      "interval_days_p5": 174,
+      "interval_days_p50": 177,
+      "interval_days_p90": 191,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 5,
+      "idle_nights_first_60": 50,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 2728,
+      "mapillary_requests_180_nights": 84822,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 282,
+      "mapillary_refreshes": 2621,
+      "interval_days_min": 150.9,
+      "interval_days_p5": 174,
+      "interval_days_p50": 179,
+      "interval_days_p90": 195,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 6,
+      "idle_nights_first_60": 49,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 2728,
+      "mapillary_requests_180_nights": 86415,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 308,
+      "mapillary_refreshes": 2623,
+      "interval_days_min": 150.9,
+      "interval_days_p5": 174,
+      "interval_days_p50": 179,
+      "interval_days_p90": 190,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 7,
+      "idle_nights_first_60": 50,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 2728,
+      "mapillary_requests_180_nights": 83178,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 307,
+      "mapillary_refreshes": 2572,
+      "interval_days_min": 150.9,
+      "interval_days_p5": 174,
+      "interval_days_p50": 177,
+      "interval_days_p90": 197,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 8,
+      "idle_nights_first_60": 49,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 2728,
+      "mapillary_requests_180_nights": 87556,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 262,
+      "mapillary_refreshes": 2535,
+      "interval_days_min": 150.9,
+      "interval_days_p5": 174,
+      "interval_days_p50": 179,
+      "interval_days_p90": 191,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     },
+     {
+      "seed": 9,
+      "idle_nights_first_60": 50,
+      "of_which_sundays": 8,
+      "mapillary_requests_weeks_1_2": 0,
+      "mapillary_requests_weeks_1_8": 2728,
+      "mapillary_requests_180_nights": 85399,
+      "night_hours_p50_weeks_1_8": 0.0,
+      "peak_due_cities_march_june": 318,
+      "mapillary_refreshes": 2575,
+      "interval_days_min": 150.9,
+      "interval_days_p5": 174,
+      "interval_days_p50": 178,
+      "interval_days_p90": 192,
+      "intervals_under_60_days": 0,
+      "intervals_under_83_days": 0
+     }
+    ]
    }
   ]
  }

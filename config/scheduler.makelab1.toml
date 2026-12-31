@@ -9,7 +9,7 @@
 # Re-collect each city about twice a year: a pair is due again cycle_days -
 # grace_days = 173 days after its last success. 90 -> 180, decided 2026-12-31, so that
 # new cities come before re-tracking the ones we have, with fill_min_days below
-# 30 -> 60 beside it (docs/experiments/refresh-cycle-180.md; docs/scheduler.md,
+# raised beside it (docs/experiments/refresh-cycle-180.md; docs/scheduler.md,
 # "Revisiting about twice a year"). Until those pairs start falling due again
 # (from February 2027) the FILL is what refreshes an existing city.
 cycle_days = 180
@@ -147,10 +147,9 @@ refresh_slots = 10
 # all. cycle_days stays the guarantee. Counted against max_cities_per_day.
 # Delete these two lines to switch it off; nothing else depends on them.
 #
-# 30 -> 60 with the 180-day cycle above (decided 2026-12-31). In the model of
-# docs/experiments/refresh-cycle-180.md the ceiling below, not this floor, sets
-# the fill's pace at 30 and at 60 alike; 60 drops the monthly revisits of cheap
-# cities that 30 allows, and 90 leaves the first nights nothing to refresh.
+# Raised from 30 with the 180-day cycle above. How soon the fill may go back to a
+# city, against how much it finds to do in the first weeks: the floors from 30 to
+# 150 are side by side in docs/experiments/refresh-cycle-180.md.
 fill_min_days = 60
 # The fill's own rolling-24h ceiling on the tile CDN, BELOW the host budget the
 # due slate keeps. It started at 2,260 (the highest combined grid + walk night
