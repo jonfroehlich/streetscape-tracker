@@ -28,8 +28,11 @@ from streetscape_metadata_tracker import download_gsv as dg
 from streetscape_street_analyzer import best_area, collect
 from tests.test_recompute_streetwalk_stats import (
     CITY_ID,
+    CITY_QUERY,
     D1,
     D2,
+    OTHER_ID,
+    OTHER_QUERY,
     _artifact,
     _collect,
     _conn,
@@ -94,9 +97,9 @@ STATUS_CASES = {
 }
 
 
-def setup_walk(tmp_path, monkeypatch, status="found"):
+def setup_walk(tmp_path, monkeypatch, status="found", **kw):
     """A data dir whose next `_collect` yields a walk of ``status``."""
-    data_dir = _setup(tmp_path, monkeypatch)
+    data_dir = _setup(tmp_path, monkeypatch, **kw)
     graph, covered = STATUS_CASES[status]
     _freeze(data_dir, graph=graph())
     serve_gsv(monkeypatch, covered)
@@ -134,6 +137,20 @@ def test_a_collected_walk_carries_its_best_area_in_the_artifact_and_the_row(
         assert block["median_age_years"] > 0
     else:
         assert block == {"definition": best_area.DEFINITION, "status": status}
+
+
+def test_the_collector_does_not_rescore_a_walk_with_no_square(tmp_path, monkeypatch):
+    """The collector built the artifact from this very frame, so scoring the
+    walk a second time only to verify it is wasted time and memory; the other
+    two callers do verify. Mutation: passing verify_frame="all"."""
+    data_dir = setup_walk(tmp_path, monkeypatch, "below_threshold")
+
+    def never(*args, **kwargs):
+        raise AssertionError("scored a walk that has no square")
+
+    monkeypatch.setattr(best_area, "score_walk", never)
+    _collect(data_dir, D1, monkeypatch, old_definition=False)
+    assert row_values(data_dir)["best_area_status"] == "below_threshold"
 
 
 def test_a_best_area_defect_does_not_sink_the_walk(tmp_path, monkeypatch, caplog):
@@ -312,6 +329,31 @@ def test_a_wrong_row_beside_a_right_artifact_is_a_moved_stat(
     out = capsys.readouterr().out
     assert "lack only" not in out
     assert "1 walks and 0 diffs would change" in out
+
+
+def test_catalog_only_never_claims_to_fill_an_artifact_it_leaves(tmp_path, monkeypatch, capsys):
+    """The row is right and only the artifact lacks the block, so --catalog-only
+    writes nothing: the walk is listed as left stale, not as filled. The backfill
+    selects on the row and so cannot see it, which the runbook says; a full
+    recompute heals it. Mutation: dropping the catalog_only branch of _walk_line."""
+    data_dir = setup_walk(tmp_path, monkeypatch)
+    _collect(data_dir, D1, monkeypatch, old_definition=False)
+    block = artifact_block(data_dir)
+    strip_block(data_dir)
+    assert _recompute(data_dir, "--execute", "--catalog-only") == 0
+    assert "lacked only the best-area figure (1)" in capsys.readouterr().out
+    assert row_values(data_dir)["best_area_status"] == "found"
+    assert artifact_block(data_dir) is None
+
+    assert _recompute(data_dir, "--execute", "--catalog-only") == 0
+    out = capsys.readouterr().out
+    assert "only the best-area figure (" not in out
+    assert "left stale (--catalog-only)" in out
+    assert _backfill(data_dir, "--execute") == 0
+    assert "; 0 walks with no best-area figure" in capsys.readouterr().out
+    assert artifact_block(data_dir) is None
+    assert _recompute(data_dir, "--execute") == 0
+    assert artifact_block(data_dir) == block
 
 
 @pytest.mark.parametrize("error", ["frame", "defect"])
@@ -642,6 +684,23 @@ def test_the_backfill_filters(tmp_path, monkeypatch):
     assert err.value.code == 2
 
 
+def test_the_backfill_city_filter_leaves_other_cities_alone(tmp_path, monkeypatch, capsys):
+    """The import advice is `--city … --execute`; a filter that narrowed nothing
+    would rewrite the whole catalog. Mutation: dropping city_id from
+    select_candidates."""
+    data_dir = setup_walk(tmp_path, monkeypatch, second_city=True)
+    for city in (CITY_QUERY, OTHER_QUERY):
+        _collect(data_dir, D1, monkeypatch, old_definition=False, city=city)
+    conn = _conn(data_dir)
+    conn.execute("UPDATE street_walks SET best_area_status = NULL")
+    conn.commit()
+    conn.close()
+    assert _backfill(data_dir, "--execute", "--city", CITY_ID) == 0
+    assert "; 1 walks with no best-area figure" in capsys.readouterr().out
+    assert _walk(data_dir, D1)["best_area_status"] == "found"
+    assert _walk(data_dir, D1, city_id=OTHER_ID)["best_area_status"] is None
+
+
 def test_a_row_replaced_during_the_pass_is_left_alone(tmp_path, monkeypatch, capsys):
     """A same-day re-collection the in-flight check cannot see (a manual
     `collect`) must not be overwritten with the old walk's document."""
@@ -701,6 +760,21 @@ def test_a_catalog_from_newer_code_is_never_told_to_migrate(tmp_path, monkeypatc
     assert "scheduler status" not in caplog.text
 
 
+def test_a_database_that_is_not_a_catalog_is_never_told_to_migrate(tmp_path, monkeypatch, caplog):
+    """user_version 0 is any other SQLite file: "run scheduler status" there
+    would build a catalog inside it. Mutation: dropping the version-0 branch."""
+    import sqlite3
+
+    path = str(tmp_path / "other.db")
+    other = sqlite3.connect(path)
+    other.execute("CREATE TABLE notes (body TEXT)")
+    other.commit()
+    other.close()
+    assert _backfill(str(tmp_path), "--db-path", path) == 64
+    assert "not a catalog" in caplog.text
+    assert "scheduler status" not in caplog.text
+
+
 # ── The night's count of walks without a figure ─────────────────────────────
 
 
@@ -727,7 +801,9 @@ def test_only_tonights_uncomputed_walks_with_an_artifact_are_counted(tmp_path, m
     try:
         _bare_walk(conn, D1, name="tonight1")
         _bare_walk(conn, D1, name="tonight2", provider="mapillary")
-        _bare_walk(conn, D1, name="computed", provider="kartaview", best={"status": "found"})
+        _bare_walk(
+            conn, D1, name="computed", provider="kartaview", best={"status": "no_urban_area"}
+        )
         _bare_walk(conn, D1, name="no_artifact", provider="panoramax", coverage=None)
         _bare_walk(conn, "2026-07-07", name="yesterday")
         names = {
@@ -826,7 +902,27 @@ def test_a_failed_count_at_the_start_is_reported_not_counted(conn, monkeypatch, 
         return real(*args)
 
     monkeypatch.setattr(sched.db, "walks_without_best_area", first_read_fails)
-    _rc, _alerts, done = _night_with_walks(conn, monkeypatch, caplog, [{"status": "found"}])
+    _rc, _alerts, done = _night_with_walks(conn, monkeypatch, caplog, [{"status": "no_urban_area"}])
+    assert len(calls) == 2
+    assert "; best-area count FAILED (RuntimeError: locked)" in done
+    assert "without a best-area figure" not in done
+
+
+def test_a_failed_count_at_the_end_is_reported_not_zero(conn, monkeypatch, caplog):
+    """The night left a walk with no figure and the final read fails: silence
+    would read as "none missing". Mutation: dropping the end's error."""
+    from streetscape_metadata_tracker import scheduler as sched
+
+    real, calls = sched.db.walks_without_best_area, []
+
+    def second_read_fails(*args):
+        calls.append(args)
+        if len(calls) == 2:
+            raise RuntimeError("locked")
+        return real(*args)
+
+    monkeypatch.setattr(sched.db, "walks_without_best_area", second_read_fails)
+    _rc, _alerts, done = _night_with_walks(conn, monkeypatch, caplog, [None])
     assert len(calls) == 2
     assert "; best-area count FAILED (RuntimeError: locked)" in done
     assert "without a best-area figure" not in done

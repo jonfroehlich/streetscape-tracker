@@ -1115,6 +1115,7 @@ def test_a_walks_best_area_is_carried(cfg, bundle_dir, capsys, block):
         (BEST_AREA | {"definition": 99}, BEST_AREA, "definition"),
         ({"definition": 99, "status": "no_urban_area"}, {"status": "no_urban_area"}, "definition"),
         ({"definition": db.BEST_AREA_DEFINITION, "status": "huge"}, None, "best_area"),
+        (BEST_AREA | {"capped": [1]}, BEST_AREA, "unreadable best_area block"),
     ],
 )
 def test_a_best_area_that_disagrees_refuses_the_bundle(

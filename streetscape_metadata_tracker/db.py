@@ -18,6 +18,7 @@ strings; all dates are 'YYYY-MM-DD' strings.
 
 import hashlib
 import logging
+import math
 import os
 import sqlite3
 from collections.abc import Collection, Iterable, Sequence
@@ -2197,14 +2198,31 @@ BEST_AREA_DEFINITION = 1
 BEST_AREA_STATUSES = ("found", "below_threshold", "no_urban_area")
 
 _BEST_AREA_PREFIX = "best_area_"
+# The figures a found square may lack: it has no dated, or no covered, street.
+_BEST_AREA_NULLABLE = {
+    "best_area_median_age_years",
+    "best_area_fresh_pct",
+    "best_area_dated_pct",
+}
+
+
+def _is_best_area_figure(column: str, value: Any) -> bool:
+    """Whether ``value`` may stand in ``column`` of a ``found`` block."""
+    if value is None:
+        return column in _BEST_AREA_NULLABLE
+    if column == "best_area_capped":
+        return isinstance(value, bool)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def best_area_columns(block: dict | None) -> dict[str, Any]:
     """
     The ``best_area_*`` column values for a coverage artifact's
     ``metadata.best_area`` block (issue #493). ``None`` (not computed) is NULL
-    in every column. Raises ValueError on a block with no known status, which
-    must not become a row that reads as computed.
+    in every column. Raises ValueError, and nothing else, on a malformed block,
+    which must not become a row that reads as computed: an unknown status, a
+    ``found`` block with a figure missing or not a number, or another status
+    that carries a figure.
 
     ``definition`` and ``bounds`` have no column: they stay in the artifact.
 
@@ -2217,7 +2235,15 @@ def best_area_columns(block: dict | None) -> dict[str, Any]:
     if not isinstance(block, dict) or block.get("status") not in BEST_AREA_STATUSES:
         raise ValueError(f"not a best_area block: {block!r}")
     columns = {c: block.get(c.removeprefix(_BEST_AREA_PREFIX)) for c in _V24_STREET_WALK_COLUMNS}
-    if columns["best_area_capped"] is not None:
+    found = block["status"] == "found"
+    bad = [
+        c
+        for c, v in columns.items()
+        if c != "best_area_status" and not (_is_best_area_figure(c, v) if found else v is None)
+    ]
+    if bad:
+        raise ValueError(f"not a best_area block (bad {', '.join(bad)}): {block!r}")
+    if found:
         columns["best_area_capped"] = int(columns["best_area_capped"])
     return columns
 

@@ -1430,16 +1430,31 @@ def test_migrate_v23_to_v24_adds_the_best_area_columns(tmp_path, stamp, dropped)
 
 
 def test_a_migrated_catalog_declares_the_same_best_area_columns_as_a_fresh_one(tmp_path):
-    """The CREATE TABLE and the migration spell the types separately. Mutation:
-    either side losing a column or changing a type."""
-    conn = db.connect(str(tmp_path / "c.db"))
-    fresh = {
-        r[1]: r[2]
-        for r in conn.execute("PRAGMA table_info(street_walks)").fetchall()
-        if r[1].startswith("best_area_")
-    }
+    """The CREATE TABLE and the migration spell the types separately. Mutations:
+    either side losing a column or changing a type, or the migration adding a
+    DEFAULT or NOT NULL."""
+    path = str(tmp_path / "c.db")
+
+    def declared(conn):
+        return {
+            r["name"]: (r["type"], r["notnull"], r["dflt_value"])
+            for r in conn.execute("PRAGMA table_info(street_walks)")
+            if r["name"].startswith("best_area_")
+        }
+
+    conn = db.connect(path)
+    fresh = declared(conn)
+    assert {c: d[0] for c, d in fresh.items()} == db._V24_STREET_WALK_COLUMNS
+    for column in fresh:
+        conn.execute(f"ALTER TABLE street_walks DROP COLUMN {column}")
+    conn.execute("PRAGMA user_version = 23")
+    conn.commit()
+    assert declared(conn) == {}
     conn.close()
-    assert fresh == db._V24_STREET_WALK_COLUMNS
+
+    conn = db.connect(path)
+    assert declared(conn) == fresh
+    conn.close()
 
 
 @pytest.mark.parametrize(
@@ -1496,6 +1511,32 @@ def test_a_best_area_block_with_an_unknown_status_is_refused():
     for block in ({"status": "huge"}, {"side_km": 3}, "found"):
         with pytest.raises(ValueError, match="best_area"):
             db.best_area_columns(block)
+
+
+@pytest.mark.parametrize(
+    ("block", "column"),
+    [
+        *(
+            ({k: v for k, v in _FOUND_BLOCK.items() if k != figure}, figure)
+            for figure in ("side_km", "capped", "coverage_pct", "length_km")
+        ),
+        (_FOUND_BLOCK | {"center_lat": None}, "center_lat"),
+        (_FOUND_BLOCK | {"center_lon": float("nan")}, "center_lon"),
+        (_FOUND_BLOCK | {"capped": [1]}, "capped"),
+        (_FOUND_BLOCK | {"side_km": True}, "side_km"),
+        (_FOUND_BLOCK | {"fresh_pct": {"pct": 11.0}}, "fresh_pct"),
+        (_FOUND_BLOCK | {"median_age_years": "4.25"}, "median_age_years"),
+        ({"status": "no_urban_area", "side_km": 3}, "side_km"),
+        ({"status": "below_threshold", "dated_pct": 0.0}, "dated_pct"),
+    ],
+)
+def test_a_malformed_best_area_figure_is_a_value_error_naming_it(block, column):
+    """The salvage and the import catch ValueError alone, and a ``found`` row
+    with NULL figures is a state the schema says cannot exist. Mutations:
+    checking the status only; int() on ``capped`` before checking it; not
+    refusing a figure beside a status that has no square."""
+    with pytest.raises(ValueError, match=rf"bad best_area_{column}\)"):
+        db.best_area_columns(block)
 
 
 def test_the_tracker_and_analyzer_agree_on_the_best_area_vocabulary():
