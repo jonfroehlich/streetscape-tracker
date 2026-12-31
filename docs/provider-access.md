@@ -864,9 +864,8 @@ The read holds only until another night finishes: if the merge slips past the ne
 Four things were done in PR #495, which takes this step, before it merged, so the merged record shows what the step was taken on:
 
 - **The passing read is recorded here**, above (as "Step 3 first" records its 11-28 read).
-- **Mapillary's API documentation (the rate-limits section and the changelog) and the forum are re-read on the merge day**, and the dated re-read below is updated to that date.
-  The 12-08 re-read will be at least 9 days old at the earliest merge, and the 11-19 read-out places that re-read at deploy time.
-  TODO before merge: re-read and update the date.
+- **Mapillary's API documentation (the rate-limits section and the changelog) and the forum were re-read on 2026-12-30**, the day of the passing read, and the dated re-read below is updated to that date.
+  The 11-19 read-out places that re-read at deploy time, so if the merge and deploy slip to a later day, it is done again.
 - **The clean pre-deploy Fri+Sat pairs are recorded under "Revert triggers" below**, from the same 2026-12-30 read, against the 1,200 pool's design point of 900: one, 12-18/12-19.
   They count toward the sunset there, so a pair left unrecorded would make the run-position-5/6 clause outlive the evidence.
 - **The two PROVISIONAL items under "Revert triggers" below are settled by the Maintainer**: whether step 2 waits for this step's sunset, and what pairs from a re-applied step 3 unlock after a double revert (and whether 1,500 may be retried).
@@ -912,7 +911,22 @@ At this step the design point becomes 1,125 (75% of 1,500), and a short night af
 Fixing the carry-over is a scheduler change, out of scope for this step.
 Until it is fixed, the criterion still counts such a night as off the design point, so expect step 2's gate to slip by the short nights a late night causes.
 
-**Documentation and forum, re-read 2026-12-08** through a web fetcher, never from a collecting host (to be re-read on the merge day, per "The gate" above):
+**Documentation and forum, re-read 2026-12-30** through a web fetcher, never from a collecting host, public pages only.
+Nothing found argues against the step.
+
+- **The rate-limits section** still reads: "Requests to tiles.mapillary.com are limited to 50,000 per day (not per minute)." and "Exceeding the Tile API rate limit your app will get status code 4xx."
+  It still says nothing about 429, `Retry-After`, `User-Agent` or per-IP limits.
+- **The changelog** has one entry newer than the 12-08 re-read: 2026-12-16, `computed_altitude` is omitted where there is no processed elevation data.
+  It does not concern the tile API; nor do the entries of 12-04 (search limits, already noted below) and 12-01 (a `min_megapixels` filter on `/images`).
+  The separate release-notes page lists app releases, newest 2026-11-23; its 2020–2022 part was read only as the fetcher's summary.
+- **Thread 10644** still ends at this project's 2026-08-28 question (3 posts, open).
+  Its one staff reply, of 2026-08-24, stands: "The different systems can block you at different levels, by IP and by app ID."
+- **The forum's topic list**, every topic with activity since 2026-12-08 (33 of them, read as titles and dates): none is titled about tile limits, 302s, login redirects, 429s or IP blocks.
+  Three were opened: 10866 (image URL fields missing from the Graph API, by country), and the newest posts of 9969 (web app bugs) and 10603 (map layers); none mentions the tile API's limits or a block.
+- **Not read:** the bodies of the other 30 topics, and three forum searches ("rate limit", "302" and "API", since 12-07), which the forum answered with HTTP 429.
+  Its "tiles" search returned nothing and its "blocked" search only unrelated posts.
+
+**The previous re-read, 2026-12-08**, through the same fetcher:
 
 - The API documentation's rate-limits section came back only as the fetcher's summary, not verbatim: tiles are limited to 50,000 a day per app, and excess gets "status code 4xx".
   It says nothing about 429, `Retry-After`, `User-Agent` or per-IP limits.
