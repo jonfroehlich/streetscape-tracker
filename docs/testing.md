@@ -160,7 +160,13 @@ at `--overlap-km 5` the pair prints a `WARNING`, and a 0.6 km drift of the first
 rows farther apart than `--overlap-km` + `--max-center-km` print nothing;
 a row the dry run would alias still warns later rows, with the three-row chain run under `--execute` to show the alias it warns about;
 a catalog reuse prints a NOTE when an earlier row of the batch could become the nearer target, and a 1.1 km drift of that row under `--execute` really takes the alias from the catalog city.
-The report is distance-only: rows that `--execute` merges by name (a shared query, or a shared city/admin/country) are not previewed (#467).
+Rows that resolve by name (#467) are pinned by running the dry run and then `--execute` on one manifest and comparing outcomes and counts, never distances, since the two modes measure from different points:
+two rows sharing a query, or a city/admin/country under different queries, are one city and `already-registered` in both modes, near or far;
+a row whose identity is already cataloged is never geocoded (a failing geocode and one outside `--max-center-km` are parametrized) and its query is not aliased;
+distance outranks identity, and an identity slug that is only an alias is not a city;
+an alias written by a registration, a catalog reuse or an in-batch reuse resolves a later row in the dry run too, and the line names the row that wrote it only when that write is what resolved it (not when a real city shadows the alias, nor when an earlier run had already written it);
+the `Merged by name` notice stays silent on a clean manifest and on its re-run, even for a city geocoded farther than `--overlap-km` from its manifest point.
+Every dry run in that set also asserts the real catalog's cities and aliases are unchanged.
 
 `tests/test_reregister.py` pins the manual-resize guard (#459) with its premise: the same Kuna-shaped city is RESIZEd without the note and DEFERred with it.
 Its advisory recommendation is the CURRENT grid with a basis that says why (the review page shows the basis in place of the reason, and offers any other rectangle as a one-click choice),

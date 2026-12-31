@@ -617,6 +617,22 @@ def test_an_aliased_identity_is_not_a_registered_city(tmp_path, catalog, fake_ge
     assert _catalog_state(catalog)[0] == [existing_id, "testville--testland"]
 
 
+def test_a_query_aliased_by_a_registration_resolves_later_rows(
+    tmp_path, catalog, fake_geocode, capsys
+):
+    """Row 1's query is not its city_id, so only the alias its registration
+    writes can resolve row 2, which shares the query and nothing else."""
+    query = "Testville City, Testland"
+    rows = [
+        frame_row(query_string=query),
+        frame_row(query_string=query, city="Otherville", lat="11.0"),
+    ]
+    for out in _both_modes(tmp_path, catalog, capsys, fake_geocode, rows):
+        assert "already registered as testville--testland" in _row_line(out, 2)
+        assert f"via row [1] {query}" in _row_line(out, 2)
+        assert _counts(out) == "1 reused-existing=0 newly-registered=1 failed=0"
+
+
 def test_a_query_aliased_by_a_catalog_reuse_resolves_later_rows(
     tmp_path, catalog, fake_geocode, capsys
 ):
