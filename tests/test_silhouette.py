@@ -468,6 +468,8 @@ def test_a_run_whose_csv_is_gone_is_skipped_not_failed(backfill_catalog, data_di
 def test_the_narrow_read_is_the_loaders_own_columns(data_dir, provider):
     """Same values and dtypes, on a longitude pandas' default parser reads one ULP
     low (tests/test_fileutils.py) before 3.1."""
+    # From pandas 3.1 the default parser reads it right, so dropping the narrow
+    # read's EXACT_FLOAT_READ_KWARGS no longer fails here; the dtype half still does.
     if provider == "gsv":
         df = _far_pano_df()
     else:

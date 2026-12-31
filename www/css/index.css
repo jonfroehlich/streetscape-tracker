@@ -199,8 +199,6 @@ button.legend-item:focus-visible {
    the age legend's 18 rows overflow the panel on a 900 px screen and would hide
    a section at their end below the fold. */
 #silhouette-legend {
-  position: sticky;
-  bottom: -10px; /* the panel's own padding */
   /* As wide as the panel, without its text ever widening the panel. */
   box-sizing: border-box;
   width: 0;
@@ -209,6 +207,12 @@ button.legend-item:focus-visible {
   padding: 4px 10px 8px;
   border-top: 1px solid rgba(0, 0, 0, 0.15);
   background: #dcdcdc;
+}
+
+/* Set by index.js, only while the panel is at least twice the section's height. */
+#silhouette-legend.pinned {
+  position: sticky;
+  bottom: -10px; /* the panel's own padding */
 }
 
 .silhouette-chip {

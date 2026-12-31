@@ -3873,6 +3873,8 @@ def test_a_city_without_a_shape_keeps_its_rectangle(page: Page, base_url, missin
         page.wait_for_function("() => silhouetteCache.size === 1")
     _alpha_view(page, 13)
     _alpha_view(page)
+    # Opening the popup asks for the file too, under the same two rules.
+    page.evaluate("() => mapRectangles.find((m) => m.city.city_id.startsWith('alpha')).openPopup()")
     page.wait_for_timeout(300)
     _expect_shapes(page, 0)
     assert page.evaluate(_ALPHA_STYLE_JS) == [0.6, None, 0.6, 44.0]
@@ -3939,9 +3941,11 @@ def test_at_most_six_run_files_are_fetched_at_once(page: Page, base_url):
     page.wait_for_timeout(100)
     assert len(held) == 6
     # Every freed slot is taken up until all nine are drawn.
-    while page.evaluate("() => silhouetteCache.size") < 9:
+    for _ in range(40):
         while held:
             held.pop().fulfill(body=run, headers=cors)
+        if page.evaluate("() => silhouetteCache.size") == 9:
+            break
         page.wait_for_timeout(50)
     _expect_shapes(page, 9)
 
@@ -3957,28 +3961,68 @@ def test_a_city_just_outside_the_view_is_fetched_before_it_is_panned_to(page: Pa
     assert len(requests) == 1
 
 
-def test_a_focused_legend_row_is_never_under_the_shape_section(page: Page, base_url):
-    """The section is sticky at the panel's end, where the browser scrolls a focused row to."""
-    page.set_viewport_size({"width": 1440, "height": 700})
+# Is the row holding focus the thing you see in the middle of its visible part?
+_FOCUSED_ROW_SEEN_JS = """() => {
+  const row = document.activeElement;
+  const r = row.getBoundingClientRect();
+  const panel = row.closest("#legend").getBoundingClientRect();
+  const top = Math.max(r.top, panel.top);
+  const bottom = Math.min(r.bottom, panel.bottom);
+  const hit = document.elementFromPoint(r.x + r.width / 2, (top + bottom) / 2);
+  return bottom - top > 5 && row.contains(hit);
+}"""
+
+
+@pytest.mark.parametrize(
+    ("width", "height"), [(1440, 700), (1440, 620), (1280, 400), (1024, 500), (844, 390)]
+)
+def test_a_focused_legend_row_is_never_under_the_shape_section(page: Page, base_url, width, height):
+    """The section sticks to the panel's end only where that leaves the rows room.
+
+    The page is resized, and its chart drawer toggled, with the shape already
+    drawn: neither moves the map, so neither re-renders the section.
+    """
     _open_overview(page, base_url)
     _alpha_view(page)
     _expect_shapes(page, 1)
+    page.set_viewport_size({"width": width, "height": height})
     legend = page.locator("#legend")
-    assert legend.evaluate("(l) => l.scrollHeight > l.clientHeight"), "precondition: it scrolls"
     rows = page.locator("#legend button.legend-item")
-    rows.first.focus()
-    for i in range(rows.count()):
-        covered = page.evaluate("""() => {
-          const r = document.activeElement.getBoundingClientRect();
-          const hit = document.elementFromPoint(r.x + r.width / 2, r.bottom - 2);
-          return hit?.closest("#silhouette-legend") != null;
-        }""")
-        assert not covered, f"row {i}"
-        page.keyboard.press("Tab")
+    for drawer in ("open", "closed"):
+        if drawer == "closed":
+            page.locator("#chart-drawer-toggle").click()
+        page.wait_for_timeout(100)
+        _expect_shapes(page, 1)
+        if width != 1440 or drawer == "open":
+            assert legend.evaluate("(l) => l.scrollHeight > l.clientHeight"), "it scrolls"
+        # Stuck wherever it can be, so the section is still seen without scrolling.
+        sticky = page.locator("#silhouette-legend").evaluate(
+            "(s) => getComputedStyle(s).position === 'sticky'"
+        )
+        assert sticky == (drawer == "closed" or height == 700)
+        rows.first.focus()
+        for key in ("Tab", "Shift+Tab"):
+            for i in range(rows.count()):
+                assert page.evaluate(_FOCUSED_ROW_SEEN_JS), (drawer, key, i)
+                if i < rows.count() - 1:
+                    page.keyboard.press(key)
+    if height == 700:
+        # Larger text, with no map move: the reserved room follows.
+        page.evaluate("document.getElementById('silhouette-legend').style.fontSize = '18px'")
+        page.wait_for_function(
+            """() => {
+          const s = document.getElementById("silhouette-legend");
+          const room = document.getElementById("legend").style.scrollPaddingBottom;
+          return s.offsetHeight > 120 && room === `${s.offsetHeight}px`;
+        }""",
+            timeout=5000,
+        )
     # The room it reserves goes with it.
     _alpha_view(page, 13)
     _expect_shapes(page, 0)
-    assert legend.evaluate("(l) => l.style.scrollPaddingBottom") == ""
+    page.wait_for_function(
+        "() => document.getElementById('legend').style.scrollPaddingBottom === ''", timeout=5000
+    )
 
 
 @pytest.mark.parametrize("failed", [0, 1])
@@ -4018,6 +4062,7 @@ def test_the_popup_names_the_unanswered_share_at_any_zoom_and_metric(
 def test_an_old_page_without_the_silhouette_script_still_works(page: Page, base_url):
     """A browser can hold a cached index.html beside a new index.js."""
     errors = _capture_errors(page)
+    requests = _record_run_requests(page)
     page.route("**/js/silhouette.js", lambda r: r.fulfill(body="", content_type="text/javascript"))
     _open_overview(page, base_url)
     _alpha_view(page)
@@ -4025,6 +4070,8 @@ def test_an_old_page_without_the_silhouette_script_still_works(page: Page, base_
     expect(page.locator(".leaflet-popup-content")).to_be_visible()
     page.wait_for_timeout(300)
     assert page.evaluate(_ALPHA_STYLE_JS)[:2] == [0.6, None]
+    # Alpha's popup asks for no file the page could not decode.
+    assert requests == []
     assert errors == []
 
 
@@ -4044,6 +4091,7 @@ def test_an_unanswered_share_is_hatched_and_named_in_the_popup(page: Page, base_
     run["search_grid"]["total_search_points"] = 40
     held = []
     page.route(re.compile(re.escape(name) + "$"), lambda route: held.append(route))
+    requests = _record_run_requests(page)
 
     _open_overview(page, base_url)
     _alpha_view(page)
@@ -4060,4 +4108,6 @@ def test_an_unanswered_share_is_hatched_and_named_in_the_popup(page: Page, base_
     line = popup.locator("[data-no-answer-for]")
     expect(line).to_be_visible()
     expect(line).to_contain_text("No answer: 2.5% of search points")
+    # The popup waited for the request already in flight.
+    assert len(requests) == 1
     expect(page.locator("#silhouette-legend")).to_contain_text("Hatched")

@@ -250,7 +250,6 @@ function updateSilhouetteLegend() {
   let section = document.getElementById("silhouette-legend");
   if (drawn.length === 0) {
     section?.remove();
-    legend.style.scrollPaddingBottom = "";
     return;
   }
   const rasterOf = (rect) => silhouetteCache.get(rect.city.json_file).raster;
@@ -265,12 +264,29 @@ function updateSilhouetteLegend() {
     section = document.createElement("div");
     section.id = "silhouette-legend";
     legend.appendChild(section);
+    silhouetteLegendFit.disconnect();
+    silhouetteLegendFit.observe(legend);
+    silhouetteLegendFit.observe(section);
   }
   section.innerHTML = html;
-  // The section is sticky at the panel's end, so without this the browser
-  // scrolls a row that takes keyboard focus to a spot underneath it.
-  legend.style.scrollPaddingBottom = `${section.offsetHeight}px`;
 }
+
+/**
+ * Stick the shape section to the legend panel's end only where that leaves the
+ * rows at least as much room as it takes; in a shorter panel it would cover
+ * them, so there it simply ends the list. Runs whenever the panel or the
+ * section changes size (window, chart drawer, text size) or the section goes.
+ */
+const silhouetteLegendFit = new ResizeObserver(() => {
+  const legend = document.getElementById("legend");
+  const section = document.getElementById("silhouette-legend");
+  const height = section?.offsetHeight ?? 0;
+  const pinned = height > 0 && legend.clientHeight >= 2 * height;
+  section?.classList.toggle("pinned", pinned);
+  // Without this the browser scrolls a row that takes keyboard focus to a spot
+  // underneath the stuck section.
+  legend.style.scrollPaddingBottom = pinned ? `${height}px` : "";
+});
 
 /** Create the pane the shapes live in (over the tiles, under the rectangles). */
 function initSilhouettes() {
@@ -1363,6 +1379,8 @@ function renderProvider(fitMap = false) {
     mapRectangles.push(rect);
 
     rect.on("popupopen", () => {
+      // The same old-page check as updateSilhouettes.
+      if (typeof decodeSilhouette === "undefined") return;
       const file = city.has_silhouette && city.json_file;
       if (file && !silhouetteCache.has(file) && !silhouettesInFlight.has(file)) {
         fetchSilhouette(file);

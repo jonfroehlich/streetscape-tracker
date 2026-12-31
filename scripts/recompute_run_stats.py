@@ -141,7 +141,7 @@ THE SILHOUETTE BACKFILL (issue #139)
 `silhouette` block into the per-run JSON of the LATEST run of each (city,
 provider) that lacks one, reading only the columns the raster needs and leaving
 every other key as it was. Selected from the JSONs alone, so a second pass
-selects nothing. It opens the catalog query-only and never migrates it (another
+selects only runs with no rows, which never gain one. It opens the catalog query-only and never migrates it (another
 schema version exits 64), refuses --execute while a run-due is in flight, and
 then rebuilds cities.json.gz. A run whose JSON is missing is reported and left
 to --regenerate-json. One run that cannot be read is reported and skipped, and

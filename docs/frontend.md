@@ -44,7 +44,8 @@ On the overview map a city's flat rectangle becomes the shape of its latest run'
   A swapped rectangle keeps its outline, hover, popup and click with its own fill at zero, and hands its fill opacity to the canvas under it; a direct `setStyle({ fillOpacity })` paints the flat rectangle back over the shape on the first hover.
 - **The legend says what lit means for this provider**, from the raster's own `query_radius_m`: GSV answers a sampled point with a panorama up to 50 m away, a census assigns each image to its nearest point, so two providers' shapes are not comparable.
   The section exists only while a shape is drawn, and sticks to the bottom of the legend, whose age rows alone overflow it on a laptop screen.
-  The legend's `scroll-padding-bottom` is set to its height, or a row reached with Tab lands underneath it.
+  The section sticks only while the panel is at least twice its height, because in a shorter panel (a low window with the charts open) it would cover every row; there it ends the list instead.
+  While it sticks, the legend's `scroll-padding-bottom` is its height, or a row reached with Tab lands underneath it; a `ResizeObserver` keeps both current.
 - **The popup gains a "No answer" line** only when the run had failed requests.
   The figure is in the run's own JSON, so opening the popup of a flagged city asks for that file whatever the zoom or metric, and the line appears when it lands.
 
