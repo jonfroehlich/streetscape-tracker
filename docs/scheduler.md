@@ -279,6 +279,10 @@ So the `Done:` count, the subject and the named cities are what is STILL strande
 **A recovered busy strand still makes the night unhealthy**, exactly as a refusal that recovered does (both cost launches, and the lock's other holder — most often a hand prefreeze pass, or the chained one beside a night started by hand mid-pass — is still worth finding): the subject says `N host(s) BUSY then recovered`, mirroring `REFUSED then recovered`, the body names the host and the recovered count, and the night exits nonzero.
 A refusal whose stranded walks the pass all landed likewise still alerts `REFUSED then recovered` and exits nonzero, because the breaker's host set is monotone.
 
+**A walk collected without its best-area figure is counted too (#493)**: `N walk(s) without a best-area figure` on the `Done:` line, for walks dated today that have a coverage artifact and a NULL `best_area_status` and did not when this batch started (a hand run shares the night's UTC date until 16:00 Pacific, and must not re-report its walks).
+The collector swallows that error on purpose, to keep the walk, so this alert (`N walk(s) WITHOUT BEST AREA`, with a nonzero exit) is the only place a systematic defect shows; its body names the backfill.
+If the count itself fails, the line says `best-area count FAILED (…)` and the tail goes on.
+
 **Night-length measurements include the pass**: on a night that strands a walk, the `Done:` line's elapsed hours (and so `scripts/night_length_analyze.py`'s `hours`) now include the retry pass and its at most one re-check wait, so such nights are longer by design, not from slower collection.
 Retries count in `attempted`/`succeeded`, never in `processed`, and each carries tonight's UTC `--run-date` — an ON-TIME night (the 02:00 fire) ends before the UTC rollover in both PDT and PST at 12 h, a property `tests/test_night_window.py` pins rather than a coincidence of the number (a catch-up start already crosses it; see "The night's length"); never backdate it.
 **Pairing by date is best-effort; cost reuse holds for 7 days.**

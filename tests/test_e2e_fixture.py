@@ -270,6 +270,30 @@ def test_the_fixture_carries_every_known_provider_on_a_single_streets_row():
     )
 
 
+def test_the_fixture_carries_every_best_area_status_with_a_mixed_row():
+    """streets.html renders each best-area status differently (issue #493), and
+    a found square beside a below-threshold one on ONE row is what shows the
+    cells are read per provider. ``no_urban_area`` cannot join that row: density
+    is a property of the network, which the row's providers share.
+
+    The artifacts are read too: city.html draws the square from the coverage
+    file's own block, whose ``bounds`` the manifest leaves out.
+    """
+    walks = _read_fixture_json("streetwalks.json.gz")["walks"]
+    by_row = {}
+    for walk in walks:
+        status = walk["best_area"]["status"]
+        by_row.setdefault((walk["city_id"], walk["network_type"]), set()).add(status)
+        with gzip.open(FIXTURE_DIR / walk["coverage_filename"], "rt", encoding="utf-8") as fh:
+            block = json.load(fh)["properties"]["metadata"]["best_area"]
+        assert {k: v for k, v in block.items() if k not in ("definition", "bounds")} == walk[
+            "best_area"
+        ]
+        assert ("bounds" in block) is (status == "found")
+    assert {"found", "below_threshold"} in by_row.values()
+    assert {"no_urban_area"} in by_row.values()
+
+
 def test_the_fixture_names_no_provider_this_build_does_not_know():
     """The other direction, swept over both the payloads and the FILENAMES.
 

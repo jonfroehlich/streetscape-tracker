@@ -1382,7 +1382,9 @@ def generate_streetwalk_manifest(conn, data_dir: str) -> dict[str, Any]:
     "this walk has no length cataloged", NOT as "this manifest predates
     lengths": a v1 manifest can legitimately contain both, since a walk
     cataloged before schema v12 reads NULL until
-    ``scripts/backfill_streetwalk_length.py`` runs.
+    ``scripts/backfill_streetwalk_length.py`` runs. The optional ``best_area``
+    block (schema v24) is additive too: absent until
+    ``scripts/backfill_streetwalk_best_area.py`` has filled the walk.
 
     Empty catalog → ``walks: []`` (the file is still written so the frontend
     fetch succeeds and simply renders no streetwalk overlays).
@@ -1452,6 +1454,13 @@ def generate_streetwalk_manifest(conn, data_dir: str) -> dict[str, Any]:
         breakdown = _trim_coverage_by_highway(row["coverage_by_highway"])
         if breakdown:
             entry["coverage_by_highway"] = breakdown
+        # The largest >= 90%-covered square (issue #493). Key ABSENT when it was
+        # never computed; {"status": ...} alone when there is no such square, so
+        # "no urban area" and "not computed" stay distinct. The square's bounds
+        # are in the coverage artifact only.
+        best_area = db.best_area_block_from_row(row)
+        if best_area is not None:
+            entry["best_area"] = best_area
         # Issue #508: when the walk's census was first observed, if on an
         # earlier UTC date than the walk's run date. Absent otherwise, so the
         # manifest keeps schema_version 1.

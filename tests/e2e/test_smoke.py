@@ -243,10 +243,10 @@ def test_overview_renders_without_infinity_or_nan(page: Page, base_url):
     errors = _capture_errors(page)
     page.goto(f"{base_url}/index.html")
 
-    # Both GSV cities (Alpha + the 0-pano Zero City) draw a rectangle. A B1–B4
+    # The GSV cities (Alpha, Core and the 0-pano Zero City) each draw a rectangle. A B1–B4
     # crash on the 0-pano city would abort rendering before this succeeds.
     rects = page.locator("path.leaflet-interactive")
-    expect(rects).to_have_count(2)
+    expect(rects).to_have_count(3)
 
     # Every popup must be free of the Infinity%/NaN/epoch-date bugs. Open one
     # at a time (close between) so the popup locator stays unambiguous.
@@ -265,32 +265,33 @@ def test_overview_renders_without_infinity_or_nan(page: Page, base_url):
 
 def test_provider_toggle_persists_via_query_param(page: Page, base_url):
     page.goto(f"{base_url}/index.html")
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)  # gsv default
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)  # gsv default
 
     page.locator('input[name="provider"][value="mapillary"]').check()
     page.wait_for_url("**provider=mapillary**")
-    # The two Mapillary cities remain; Zero City (gsv only) drops out. The
+    # Three cities again, but not the same three: Zero City (gsv only) drops
+    # out and Map Ville (no gsv) comes in. The
     # provider sets OVERLAP but are not equal, which is what makes the toggle
-    # observable at all — Alpha City is collected by both.
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    # observable at all — Alpha City and Core City are collected by both.
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
     # The choice survives a reload (persisted in the URL, re-read on load).
     page.reload()
     expect(page.locator('input[name="provider"][value="mapillary"]')).to_be_checked()
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
 
 def test_metric_toggle_recolors_and_persists_via_query_param(page: Page, base_url):
     errors = _capture_errors(page)
     page.goto(f"{base_url}/index.html")
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
     expect(page.locator("#legend h4")).to_have_text("Median Age (years)")  # default
 
     page.locator('input[name="metric"][value="coverage"]').check()
     page.wait_for_url("**metric=coverage**")
     # Same cities, recolored: legend switches to coverage deciles, and the
     # popup's always-on coverage line renders a percentage (no NaN/Infinity).
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
     expect(page.locator("#legend h4")).to_have_text("Grid Coverage (%)")
     page.locator("path.leaflet-interactive").first.click(force=True)
     popup = page.locator(".leaflet-popup-content")
@@ -312,7 +313,7 @@ def test_legend_range_filter_slider(page: Page, base_url):
     errors = _capture_errors(page)
     # Coverage metric: the slider span is always the full 10 deciles.
     page.goto(f"{base_url}/index.html?metric=coverage")
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
     # Keyboard on the max thumb: 9 -> 8 activates a 0-8 decile filter.
     hi = page.locator("#legend-slider-hi")
@@ -1346,7 +1347,7 @@ def test_streets_page_lists_published_road_walks(page: Page, base_url):
     link to its map if that join worked.
 
     Since issue #250 a row is a (city, NETWORK) pair with each provider as a
-    sub-column — so the fixture's five 'drive' walks collapse to two rows, and
+    sub-column — so the fixture's seven 'drive' walks collapse to three rows, and
     the 'all_public' walk is behind the network selector rather than beside
     them (a different street-km denominator must never share a column).
     """
@@ -1354,10 +1355,10 @@ def test_streets_page_lists_published_road_walks(page: Page, base_url):
     page.goto(f"{base_url}/streets.html")
 
     rows = page.locator("#streets-tbody tr")
-    expect(rows).to_have_count(2)  # Alpha City and Map Ville, on Roads
+    expect(rows).to_have_count(3)  # Alpha City, Core City and Map Ville, on Roads
 
     # Default sort is best GSV 360° coverage first, so Alpha City (85.1%)
-    # leads Map Ville, which has no GSV walk at all.
+    # leads Core City (80.6%) and Map Ville, which has no GSV walk at all.
     alpha_row = rows.first
     expect(alpha_row).to_contain_text("Alpha City")
     expect(alpha_row).to_contain_text("85.1%")
@@ -1382,7 +1383,8 @@ def test_streets_page_lists_published_road_walks(page: Page, base_url):
     expect(alpha_row.locator("td.coverage-cell").nth(2)).to_have_text("16.0%")  # KartaView
     expect(alpha_row.locator("td.coverage-cell").nth(3)).to_have_text("42.7%")  # Panoramax
     expect(alpha_row.locator("td.delta-cell")).to_have_count(0)
-    expect(rows.nth(1).locator("td.coverage-cell").nth(0)).to_have_text("—")
+    expect(rows.nth(1)).to_contain_text("Core City")
+    expect(rows.nth(2).locator("td.coverage-cell").nth(0)).to_have_text("—")
 
     # The link target comes from the aggregate, not the manifest — plus this
     # row's own network type, so the city page draws the walk the row advertises
@@ -1395,7 +1397,7 @@ def test_streets_page_lists_published_road_walks(page: Page, base_url):
     # for. There is no longer a dedicated actions/link header.
     expect(link).to_have_text("Alpha City, Alphastate, Testland")
     expect(page.locator("thead").get_by_text("Link to city map")).to_have_count(0)
-    expect(page.locator("#streets-caption")).to_contain_text("2 cities walked on Roads")
+    expect(page.locator("#streets-caption")).to_contain_text("3 cities walked on Roads")
 
     # And it actually lands on the city page with the overlay.
     link.click()
@@ -1516,7 +1518,7 @@ def test_streets_table_sorts_on_header_click(page: Page, base_url):
     errors = _capture_errors(page)
     page.goto(f"{base_url}/streets.html")
     rows = page.locator("#streets-tbody tr")
-    expect(rows).to_have_count(2)
+    expect(rows).to_have_count(3)
 
     # Opens on best-GSV-360°-coverage-first. pctBest has no column of its own,
     # so sorting by it would order the table by something invisible.
@@ -1544,9 +1546,11 @@ def test_streets_table_sorts_on_header_click(page: Page, base_url):
     expect(page.locator('th[data-key="deltaPct"]')).to_have_attribute("aria-sort", "descending")
     # Map Ville has no GSV walk, so its Δ is absent and sinks in both
     # directions: a missing comparison is not a small one.
-    expect(rows.first).to_contain_text("Alpha City")
+    expect(rows.first).to_contain_text("Core City")
+    expect(rows.last).to_contain_text("Map Ville")
     page.locator('th[data-key="deltaPct"] button').click()
     expect(rows.first).to_contain_text("Alpha City")
+    expect(rows.last).to_contain_text("Map Ville")
 
     assert errors == []
 
@@ -1563,12 +1567,12 @@ def test_streets_metric_colors_only_the_walked_cities(page: Page, base_url):
     expect(page.locator('input[name="metric"][value="streets"]')).to_be_checked()
     expect(page.locator("#legend h4")).to_have_text("Street Coverage (% of street-km)")
 
-    # Both GSV cities still draw; only one of them has a value.
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    # All three GSV cities still draw; Zero City has no value.
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
     expect(page.locator("#legend")).to_contain_text("No data (1)")
 
     # The banner states the sparse denominator outright.
-    expect(page.locator("#stats")).to_contain_text("1 of 2 Google Street View cities walked")
+    expect(page.locator("#stats")).to_contain_text("2 of 3 Google Street View cities walked")
 
     assert errors == []
 
@@ -1582,7 +1586,7 @@ def test_overview_popup_shows_street_coverage_in_the_default_metric(page: Page, 
     page.goto(f"{base_url}/index.html")  # default age mode
 
     rects = page.locator("path.leaflet-interactive")
-    expect(rects).to_have_count(2)
+    expect(rects).to_have_count(3)
 
     popup = page.locator(".leaflet-popup-content")
     with_line = []
@@ -1595,9 +1599,10 @@ def test_overview_popup_shows_street_coverage_in_the_default_metric(page: Page, 
         page.keyboard.press("Escape")
         expect(popup).to_have_count(0)
 
-    assert len(with_line) == 1, "exactly one fixture city has a road-walk"
-    assert "85.1% of street-km" in with_line[0]
-    assert "road-walk" in with_line[0]
+    assert len(with_line) == 2, "exactly two fixture GSV cities have a road-walk"
+    assert any("85.1% of street-km" in text for text in with_line)
+    assert any("80.6% of street-km" in text for text in with_line)
+    assert all("road-walk" in text for text in with_line)
 
     assert errors == []
 
@@ -1633,13 +1638,14 @@ def test_grid_page_lists_one_row_per_city(page: Page, base_url):
     page.goto(f"{base_url}/grid.html")
 
     rows = page.locator("#grid-tbody tr")
-    expect(rows).to_have_count(3)  # three CITIES, not six (city, provider) series
+    expect(rows).to_have_count(4)  # four CITIES, not eight (city, provider) series
 
     # Default sort is alphabetical (a browsable index).
     expect(page.locator('th[data-key="label"]')).to_have_attribute("aria-sort", "ascending")
     expect(rows.first).to_contain_text("Alpha City")
-    expect(rows.nth(1)).to_contain_text("Map Ville")
-    expect(rows.nth(2)).to_contain_text("Zero City")
+    expect(rows.nth(1)).to_contain_text("Core City")
+    expect(rows.nth(2)).to_contain_text("Map Ville")
+    expect(rows.nth(3)).to_contain_text("Zero City")
 
     # The header is two rows now: a colgroup cell per metric over its
     # per-provider leaves. Only the leaves are sortable.
@@ -1665,7 +1671,7 @@ def test_grid_page_lists_one_row_per_city(page: Page, base_url):
 
     # Map Ville has no GSV run at all: the union pivot keeps the row and the
     # missing provider reads as absent.
-    map_ville = rows.nth(1)
+    map_ville = rows.nth(2)
     expect(map_ville.locator("td.coverage-cell").nth(0)).to_have_text("—")
     expect(map_ville.locator("td.coverage-cell").nth(1)).to_have_text("66.7%")
 
@@ -1677,9 +1683,9 @@ def test_grid_page_lists_one_row_per_city(page: Page, base_url):
     )
     expect(page.locator("thead").get_by_text("Link to city map")).to_have_count(0)
     # Rows are cities and the underlying data is per-provider series, so both
-    # counts are reported: Alpha City's four plus one each for Map Ville and
-    # Zero City.
-    expect(page.locator("#grid-caption")).to_contain_text("3 cities (6 provider series)")
+    # counts are reported: Alpha City's four, Core City's two, and one each
+    # for Map Ville and Zero City.
+    expect(page.locator("#grid-caption")).to_contain_text("4 cities (8 provider series)")
 
     # A grouped LEAF header sorts (GSV grid coverage, best first: the 0-pano
     # city sinks, and Map Ville sinks below it because it has no GSV value at
@@ -1698,7 +1704,9 @@ def test_grid_page_lists_one_row_per_city(page: Page, base_url):
     page.locator("#table-preset").select_option("compare")
     page.locator('th[data-key="deltaPct"] button').click()
     expect(page.locator('th[data-key="deltaPct"]')).to_have_attribute("aria-sort", "descending")
-    expect(page.locator("#grid-tbody tr").first).to_contain_text("Alpha City")
+    # Core City's Δ is 0.0 and Alpha City's is negative; the other two have none.
+    expect(page.locator("#grid-tbody tr").first).to_contain_text("Core City")
+    expect(page.locator("#grid-tbody tr").nth(1)).to_contain_text("Alpha City")
     assert "sort=deltaPct" in page.url
     page.locator("#table-preset").select_option("overview")
 
@@ -1764,15 +1772,16 @@ def test_grid_collected_by_filter_replaces_the_multi_provider_checkbox(page: Pag
     page.goto(f"{base_url}/grid.html?provider=mapillary")
 
     rows = page.locator("#grid-tbody tr")
-    expect(rows).to_have_count(2)  # Alpha City and Map Ville
+    expect(rows).to_have_count(3)  # Alpha City, Core City and Map Ville
     expect(page.locator('select[data-filter="provider"]')).to_have_value("mapillary")
 
     page.locator('select[data-filter="provider"]').select_option("multi")
-    expect(rows).to_have_count(1)
+    expect(rows).to_have_count(2)
     expect(rows.first).to_contain_text("Alpha City")
-    # Alpha City alone, and its four series — the series count is summed over
-    # the SHOWN rows, so it narrows with them.
-    expect(page.locator("#grid-caption")).to_contain_text("1 of 3 cities (4 provider series)")
+    expect(rows.last).to_contain_text("Core City")
+    # Alpha City's four series and Core City's two — the series count is summed
+    # over the SHOWN rows, so it narrows with them.
+    expect(page.locator("#grid-caption")).to_contain_text("2 of 4 cities (6 provider series)")
 
     assert errors == []
 
@@ -1781,7 +1790,8 @@ def test_grid_reads_the_provider_screen_as_a_hint_not_a_measure(page: Page, base
     """
     grid.html is the reader of ``provider_screen.json.gz`` (#349). The fixture
     screens Panoramax twice: Alpha City positive (a bound, "≤ 1,234"), Zero
-    City a conclusive zero ("0 · none"), Map Ville never screened ("—").
+    City a conclusive zero ("0 · none"), Core City and Map Ville never screened
+    ("—").
     The column is a hint, so it is NOT in the default view; it lives in its
     own preset, and the zero/positive asymmetry has to survive into the cells.
     """
@@ -1789,7 +1799,7 @@ def test_grid_reads_the_provider_screen_as_a_hint_not_a_measure(page: Page, base
     page.goto(f"{base_url}/grid.html")
 
     rows = page.locator("#grid-tbody tr")
-    expect(rows).to_have_count(3)
+    expect(rows).to_have_count(4)
     # Never in the default (a hint is not a measure, and the default is the
     # headline read), but the caption names the latest screen's own counts.
     expect(page.locator('th[data-key="screen_panoramax"]')).to_have_count(0)
@@ -1829,8 +1839,9 @@ def test_grid_reads_the_provider_screen_as_a_hint_not_a_measure(page: Page, base
     expect(rows.first).to_contain_text("Zero City")
     assert "screen_panoramax=none" in page.url
     select.select_option("unscreened")
-    expect(rows).to_have_count(1)
-    expect(rows.first).to_contain_text("Map Ville")
+    expect(rows).to_have_count(2)
+    expect(rows.first).to_contain_text("Core City")
+    expect(rows.last).to_contain_text("Map Ville")
 
     assert errors == []
 
@@ -1846,7 +1857,7 @@ def test_grid_renders_as_before_when_the_provider_screen_is_absent(page: Page, b
     errors = _capture_errors(page)
     page.goto(f"{base_url}/grid.html")
 
-    expect(page.locator("#grid-tbody tr")).to_have_count(3)
+    expect(page.locator("#grid-tbody tr")).to_have_count(4)
     expect(page.locator('#table-preset option[value="screen"]')).to_have_count(0)
     expect(page.locator('select[data-filter="screen_panoramax"]')).to_have_count(0)
     expect(page.locator('th[data-key="screen_panoramax"]')).to_have_count(0)
@@ -1869,7 +1880,7 @@ def test_freshness_metric_recolors_by_collection_recency(page: Page, base_url):
 
     expect(page.locator('input[name="metric"][value="freshness"]')).to_be_checked()
     expect(page.locator("#legend h4")).to_have_text("Data Freshness (last collected)")
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
     # All five recency buckets always render (fixed set, freshest first).
     legend_rows = page.locator("button.legend-item")
@@ -1898,7 +1909,7 @@ def test_overview_chart_drawer_collapses_and_persists(page: Page, base_url):
     collapsed choice persists in localStorage."""
     errors = _capture_errors(page)
     page.goto(f"{base_url}/index.html")
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
     body = page.locator("#chart-drawer-body")
     expect(body).to_be_visible()
@@ -1911,7 +1922,7 @@ def test_overview_chart_drawer_collapses_and_persists(page: Page, base_url):
     assert legend_box["y"] >= header_box["y"] + header_box["height"]
 
     page.reload()
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
     expect(page.locator("#chart-drawer-body")).to_be_hidden()
 
     page.locator("#chart-drawer-toggle").click()
@@ -1972,42 +1983,44 @@ def test_table_search_and_filters_narrow_the_rendered_rows(page: Page, base_url)
     errors = _capture_errors(page)
     page.goto(f"{base_url}/streets.html")
     rows = page.locator("#streets-tbody tr")
-    expect(rows).to_have_count(2)
+    expect(rows).to_have_count(3)
 
     # Free-text search is debounced, so assert on the settled state.
     page.locator("#table-search").fill("map ville")
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("Map Ville")
-    expect(page.locator("#streets-caption")).to_contain_text("1 of 2")
+    expect(page.locator("#streets-caption")).to_contain_text("1 of 3")
 
     # Clearing restores every row and the unqualified caption — and puts the
     # network selector back on its DEFAULT rather than blanking it, since a
     # blank network would stack two street-km denominators in one column.
     page.locator(".controls-clear").click()
-    expect(rows).to_have_count(2)
-    expect(page.locator("#streets-caption")).to_contain_text("2 cities walked on Roads")
+    expect(rows).to_have_count(3)
+    expect(page.locator("#streets-caption")).to_contain_text("3 cities walked on Roads")
     expect(page.locator('select[data-filter="network"]')).to_have_value("drive")
 
-    # A structured filter narrows the same way. Only Alpha City was walked by
+    # A structured filter narrows the same way. Map Ville was never walked by
     # Google Street View.
     page.locator('select[data-filter="provider"]').select_option("gsv")
-    expect(rows).to_have_count(1)
+    expect(rows).to_have_count(2)
     expect(rows.first).to_contain_text("Alpha City")
+    expect(rows.last).to_contain_text("Core City")
 
     assert errors == []
 
 
 def test_range_filter_excludes_rows_with_no_measured_value(page: Page, base_url):
-    """A numeric window is a question about a measured quantity: the Mapillary
-    fixture walk is 0.0% by 360° pano, so a 50–100 window must drop it rather
+    """A numeric window is a question about a measured quantity: Map Ville's
+    only walk is 0.0% by 360° pano, so a 50–100 window must drop it rather
     than treating "no imagery" as somewhere in range."""
     errors = _capture_errors(page)
     page.goto(f"{base_url}/streets.html")
     rows = page.locator("#streets-tbody tr")
 
     page.locator('input[data-filter="cov"][data-bound="min"]').fill("50")
-    expect(rows).to_have_count(1)
+    expect(rows).to_have_count(2)
     expect(rows.first).to_contain_text("Alpha City")
+    expect(rows.last).to_contain_text("Core City")
 
     assert errors == []
 
@@ -2023,7 +2036,7 @@ def test_the_view_round_trips_through_the_url(page: Page, base_url):
     page.locator('select[data-filter="provider"]').select_option("gsv")
     page.locator("#table-preset").select_option("kilometres")
     page.locator('th[data-key="label"] button').click()
-    expect(rows).to_have_count(1)
+    expect(rows).to_have_count(2)
 
     shared_url = page.url
     assert "provider=gsv" in shared_url
@@ -2033,7 +2046,7 @@ def test_the_view_round_trips_through_the_url(page: Page, base_url):
     # Reload the link cold: the controls, the column set and the sort all come
     # back, not just the row filter.
     page.goto(shared_url)
-    expect(page.locator("#streets-tbody tr")).to_have_count(1)
+    expect(page.locator("#streets-tbody tr")).to_have_count(2)
     expect(page.locator('select[data-filter="provider"]')).to_have_value("gsv")
     expect(page.locator("#table-preset")).to_have_value("kilometres")
     expect(page.locator('th[data-key="label"]')).to_have_attribute("aria-sort", "ascending")
@@ -2191,7 +2204,7 @@ def test_histogram_slider_narrows_the_table_by_keyboard(page: Page, base_url):
     errors = _capture_errors(page)
     page.goto(f"{base_url}/streets.html")
     rows = page.locator("#streets-tbody tr")
-    expect(rows).to_have_count(2)
+    expect(rows).to_have_count(3)
 
     lo = page.locator('.control-histogram[data-histogram="cov"] .hist-lo')
     # The step is derived from the data's own extent (sliderStepFor), so read
@@ -2200,9 +2213,10 @@ def test_histogram_slider_narrows_the_table_by_keyboard(page: Page, base_url):
     lo.press("ArrowRight")
 
     # Map Ville's walk is flat-imagery-only (0.0% by 360° pano), so any
-    # non-zero floor drops it and leaves Alpha City.
-    expect(rows).to_have_count(1)
+    # non-zero floor drops it and leaves Alpha City and Core City.
+    expect(rows).to_have_count(2)
     expect(rows.first).to_contain_text("Alpha City")
+    expect(rows.last).to_contain_text("Core City")
     expect(page.locator('input[data-filter="cov"][data-bound="min"]')).to_have_value(step)
     # URLSearchParams percent-encodes the "~" separator; the wire format itself
     # is unchanged from the plain `range` filter's.
@@ -2211,7 +2225,7 @@ def test_histogram_slider_narrows_the_table_by_keyboard(page: Page, base_url):
     # Full-span is not a filter: arrowing back to the floor clears it from the
     # URL rather than writing an inert "cov=0~".
     lo.press("ArrowLeft")
-    expect(rows).to_have_count(2)
+    expect(rows).to_have_count(3)
     assert "cov=" not in page.url
 
     assert errors == []
@@ -2233,8 +2247,8 @@ def test_histogram_bars_track_other_controls_but_not_their_own_selection(page: P
                  .filter((b) => parseFloat(b.style.height) > 0).length"""
         )
 
-    both = lit_bars()
-    assert both == 2, f"two walks at opposite ends of the range: {both} lit bars"
+    before = lit_bars()
+    assert before == 3, f"three cities, three distinct coverages: {before} lit bars"
 
     # Its OWN brush leaves the bars alone — the excluded buckets are dimmed,
     # not removed, and the axis does not rescale. (Typed through the precision
@@ -2242,11 +2256,11 @@ def test_histogram_bars_track_other_controls_but_not_their_own_selection(page: P
     # control stay in step: a bound typed on the right must move the handles
     # and the dimming on the left.)
     page.locator('input[data-filter="cov"][data-bound="min"]').fill("50")
-    expect(page.locator("#streets-tbody tr")).to_have_count(1)
-    assert lit_bars() == both, "a slider's own selection must not redraw its bars"
+    expect(page.locator("#streets-tbody tr")).to_have_count(2)
+    assert lit_bars() == before, "a slider's own selection must not redraw its bars"
     dimmed = page.locator('.control-histogram[data-histogram="cov"] .hist-bar.dimmed')
     expect(dimmed.first).to_be_attached()
-    # The bucket holding the surviving row is NOT dimmed, so dimming reads as
+    # The buckets holding the surviving rows are NOT dimmed, so dimming reads as
     # "outside the window" rather than "everything but the last bar".
     assert dimmed.count() < 24, "the whole histogram was dimmed"
 
@@ -2287,10 +2301,11 @@ def test_collected_by_scopes_the_numeric_filters(page: Page, base_url):
     expect(legend).to_have_text("Grid coverage % — any provider reaches")
     assert float(lo.get_attribute("max")) >= 75, lo.get_attribute("max")
 
-    # Alpha City qualifies on GSV's 75.0%, Map Ville on Mapillary's 66.7%:
+    # Alpha City qualifies on GSV's 75.0%, Map Ville on Mapillary's 66.7%
+    # (and Core City on either):
     # different providers, and either one counts.
     cov_min.fill("10")
-    expect(rows).to_have_count(2)
+    expect(rows).to_have_count(3)
 
     page.locator('select[data-filter="provider"]').select_option("mapillary")
 
@@ -2301,7 +2316,7 @@ def test_collected_by_scopes_the_numeric_filters(page: Page, base_url):
     # already re-filtered without it.
     expect(cov_min).to_have_value("")
     assert "cov=" not in page.url, page.url
-    expect(rows).to_have_count(2)  # both Mapillary cities, unfiltered
+    expect(rows).to_have_count(3)  # every Mapillary city, unfiltered
 
     # The axis re-seeds to the scoped provider's own range (a deliberate
     # loosening of the fixed-axis rule: a scope change is a different gesture
@@ -2311,8 +2326,8 @@ def test_collected_by_scopes_the_numeric_filters(page: Page, base_url):
     expect(cov_min).to_have_attribute("aria-label", "Minimum Grid coverage % — Mapillary")
     expect(lo).to_have_attribute("aria-label", "Minimum Grid coverage % — Mapillary")
 
-    # And the slider now reads Mapillary's column: neither city reaches 67% on
-    # Mapillary (both sit at 66.7), so the honest answer is no rows. Reading
+    # And the slider now reads Mapillary's column: no city reaches 67% on
+    # Mapillary (all sit at 66.7), so the honest answer is no rows. Reading
     # best-across here would keep Alpha City on GSV's 75 — a row whose own
     # Mapillary number contradicts the filter that returned it.
     cov_min.fill("67")
@@ -2330,7 +2345,7 @@ def test_a_scoped_window_survives_a_url_restore(page: Page, base_url):
 
     rows = page.locator("#grid-tbody tr")
     expect(rows).to_have_count(1)
-    expect(rows.first).to_contain_text("Map Ville")  # 4.0 yrs; Alpha City 2.0
+    expect(rows.first).to_contain_text("Map Ville")  # 4.0 yrs; the others under 3
     expect(page.locator('input[data-filter="age"][data-bound="min"]')).to_have_value("3")
     expect(page.locator("#f-age-legend")).to_have_text("Median age (yrs) — Mapillary")
 
