@@ -21,6 +21,7 @@ import os
 import time
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -2952,7 +2953,7 @@ def test_the_runbooks_adoption_block_brings_paused_crawls_back(
     toml.write_text(
         "[schedule]\n"
         + "".join(f"{k} = {v}\n" for k, v in cycle.items())
-        + f'[paths]\ndata_dir = "{data_dir}"\n'
+        + f'[paths]\ndata_dir = "{Path(data_dir).as_posix()}"\n'
         + "[providers.gsv]\nenabled = true\ndaily_request_budget = 10000000\n"
         + "[providers.mapillary]\nenabled = true\ndaily_request_budget = 3500\n",
         encoding="utf-8",
@@ -2970,19 +2971,36 @@ def test_the_runbooks_adoption_block_brings_paused_crawls_back(
     conn.commit()
     known = _city(conn, "Known", ages)
     db.record_fill_attempt(conn, known, TODAY - timedelta(days=100))
-    checkpointed = (paused, due, held, failing, off, known)
-    _live_checkpoints(monkeypatch, {(c, "mapillary") for c in checkpointed})
+    # Due from the very midnight its last success turns 173 days old.
+    edge = _city(conn, "Edge", ages)
+    wall = TODAY - timedelta(days=prod.cycle_days - prod.grace_days)
+    conn.execute(
+        "UPDATE schedule_state SET last_success_at = ? WHERE city_id = ? AND provider = 'mapillary'",
+        (f"{wall}T00:00:00+00:00", edge),
+    )
+    # A channel this config does not run: nothing would resume it.
+    unrun = _city(conn, "Unrun", {"gsv": 2, "mapillary": 2, "panoramax": 100})
+    db.set_channel_membership(conn, unrun, "panoramax", True, cycle_days=prod.cycle_days)
+    checkpointed = (paused, due, held, failing, off, known, edge)
+    _live_checkpoints(
+        monkeypatch, {(c, "mapillary") for c in checkpointed} | {(unrun, "panoramax")}
+    )
 
     def attempts():
         return sorted(tuple(r) for r in conn.execute("SELECT * FROM fill_attempts"))
 
     before = attempts()
-    ran, _ = _run_night(monkeypatch, conn, _grid_cfg(max_cities_per_day=2, **cycle))
+    ran, _ = _run_night(monkeypatch, conn, _grid_cfg(max_cities_per_day=3, **cycle))
     assert (due, "mapillary") in ran and (known, "mapillary") in ran
     assert (paused, "mapillary") not in ran, "the hazard: nothing resumes it"
     monkeypatch.setattr(sched.db, "connect", _REAL_CONNECT)
     conn.execute("DELETE FROM fill_attempts WHERE run_date = ?", (TODAY.isoformat(),))
     _seed(conn, due, "mapillary", 180)
+    conn.execute(
+        "UPDATE schedule_state SET last_success_at = ? WHERE city_id = ? AND provider = 'mapillary'",
+        (f"{wall}T00:00:00+00:00", edge),
+    )
+    conn.commit()
     assert attempts() == before
 
     listed = _adopt(toml, capsys)
@@ -2992,7 +3010,23 @@ def test_the_runbooks_adoption_block_brings_paused_crawls_back(
     )
     assert attempts() == before, "listing writes nothing"
 
-    assert f"adopted 1 cities, dated {TODAY}" in _adopt(toml, capsys, "--execute")
+    monkeypatch.setattr(sched, "_run_due_in_flight", lambda: "pid 7")
+    with pytest.raises(SystemExit, match="run-due is in flight"):
+        _adopt(toml, capsys, "--execute")
+    assert attempts() == before, "refused beside a night"
+    monkeypatch.setattr(sched, "_run_due_in_flight", lambda: None)
+
+    # A row the night itself wrote on the same UTC date: the undo must spare it.
+    db.record_fill_attempt(conn, due, TODAY)
+    before = attempts()
+    out = _adopt(toml, capsys, "--execute")
+    assert f"adopted 1 cities, dated {TODAY}" in out
+    undo = out.split("to undo before the next night: ", 1)[1].strip()
+    conn.execute("SAVEPOINT undo")
+    conn.execute(undo)
+    assert attempts() == before
+    conn.execute("ROLLBACK TO undo")
+    conn.execute("RELEASE undo")
     assert attempts() == sorted([*before, (paused, TODAY.isoformat())])
     assert _adopt(toml, capsys) == "0 paused pairs in 0 cities\n"
 

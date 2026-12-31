@@ -779,8 +779,8 @@ Added in the #456 third round (the same loss through the fill's backlog hold):
 - `test_a_kartaview_host_refused_or_held_tonight_leaves_the_channel_not_the_city` (fourth round) — a latched or held KartaView host leaves `kartaview` (`host_left`) and the city fills on gsv and mapillary; alone it is declined as the host refusal; a latched MAPILLARY host still declines the city whole (#443); killed by never filling `host_left`.
 
 **The deploy of the 180-day cycle:** `test_the_runbooks_adoption_block_brings_paused_crawls_back` extracts the Python block out of `docs/operations.md` and runs it on a fixture catalog under production's own `cycle_days`, `grace_days` and `fill_min_days`.
-A night first shows the hazard (a Mapillary crawl 100 days old and paused is not resumed), the listing writes nothing, `--execute` adopts exactly one of seven cities, and the next night resumes it with the free `gsv` re-run beside it.
-The six others each fail one condition of the block: due, held, failing, disabled, no checkpoint, already attempted.
+A night first shows the hazard (a Mapillary crawl 100 days old and paused is not resumed), the listing writes nothing, `--execute` adopts exactly one of nine cities, prints an undo that spares a row the night wrote on the same date, and refuses while a `run-due` is in flight, and the next night resumes it with the free `gsv` re-run beside it.
+The eight others each fail one condition of the block: due, due from this very midnight, held, failing, disabled, no checkpoint, already attempted, on a channel this config does not run.
 
 **The equivalent mutant**: dropping `CHANNEL_METERED_HOST.get(channel) is None` from the resume's free extras (the reviewers' M21) changes nothing, because the coverage gate admits extras only when every usable metered member channel is already in the resume — so no metered channel is left for the extras loop to add. The check stays as the statement of intent.
 

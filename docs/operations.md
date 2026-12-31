@@ -1430,6 +1430,8 @@ $PY -m streetscape_metadata_tracker.scheduler --config $CFG run-due --dry-run   
 A pair whose crawl paused and whose last success is 83 to 172 days old was due yesterday and is not due today.
 The fill resumes a paused crawl only for a city in its own `fill_attempts` table, so until every channel of the city passes the floor nothing resumes these, and the run they finally publish covers a longer window.
 On the 2026-12-31 extract there were 22 such pairs in 20 cities, read from each pair's last launch rather than from `checkpoints/`; this block reads the checkpoints themselves.
+It lists any pair that is not due and holds a live checkpoint, so one younger than 83 days that nothing owns is adopted too.
+**Expect about 20 cities on the first listing and stop on 0**: an unreadable `checkpoints/` also prints 0.
 
 ```bash
 adopt() { "$PY" - "$CFG" "$@" <<'EOF'
@@ -1469,11 +1471,17 @@ for row in conn.execute(
 conn.close()
 print(f"{sum(map(len, adopt.values()))} paused pairs in {len(adopt)} cities")
 if execute:
+    if busy := sched._run_due_in_flight():
+        sys.exit(f"STOP: a run-due is in flight ({busy}); nothing written")
     conn = db.connect(cfg.db_path)
     for city_id in adopt:
         db.record_fill_attempt(conn, city_id, today)
     conn.close()
     print(f"adopted {len(adopt)} cities, dated {today}")
+    ids = ", ".join(f"'{city_id}'" for city_id in adopt)
+    if ids:
+        print("to undo before the next night: DELETE FROM fill_attempts "
+              f"WHERE run_date = '{today}' AND city_id IN ({ids});")
 EOF
 }
 adopt
@@ -1488,10 +1496,13 @@ adopt              # now lists nothing: "0 paused pairs in 0 cities"
 
 The next fill resumes them before any other city.
 **Side effect:** where the resume covers every per-IP channel the city has, the fill also re-runs its `gsv` and `gsv_streets` (free metadata) to put them on the resume's date, days after their last run and again on each night that stays true.
-To undo it before the night, delete the rows dated that day: `DELETE FROM fill_attempts WHERE run_date = '<that UTC date>'`, only if no fill has run on that date.
+On the extract only Piedmont and Dar es Salaam are in that state.
+`--execute` prints the `DELETE` that undoes it, by city: the date alone would also delete what that morning's own fill wrote, since both carry one UTC date until 16:00 Pacific. Keep the line, and run it only before the next night.
 
 **5. Register and enable round 3's 25 places (enabling needs approval).**
-Same day or the next, because after step 2 the pool has room and nothing else new to spend it on.
+**After the first night that resumed the adopted crawls, not on the same day as step 4**: these places are 635 Mapillary tiles of due work, which leaves the fill (at most 600 in 24 h, due work included) no room that night, so nothing adopted on Mapillary would resume.
+**Never enable for a night whose UTC date is a Sunday**, the tile CDN's rest day: GSV would collect and Mapillary would not.
+A Friday-morning deploy and a next-day enable is exactly that case.
 The steps are the first European tranche's, above, with these values:
 
 ```bash
@@ -1506,8 +1517,9 @@ echo $IDS | wc -w   # 25
 ```
 
 - `--center-from-geonames` is passed here, unlike the earlier tranches, for one row: Tupancireta geocodes 19 km off the town, and the flag registers it at its GeoNames point with a grid the block below replaces.
-  Every other row geocoded within 9.1 km at vetting, inside `--max-center-km 10`, so the flag must fire for that row alone; stop if a second `using GeoNames coordinates` line appears.
-- The one near pair is Closter, 12.4 km from Mount Vernon.
+  Every other row geocoded within 9.1 km at vetting, inside `--max-center-km 10`, so the flag must fire for that row alone.
+  The dry run does not geocode and cannot show it: read the `--execute` output, and before enabling anything stop if it has a second `using GeoNames coordinates` line.
+- The one near pair is Closter, 12.4 km from Mount Vernon; the dry run prints a WARNING for it, which is expected.
   How near each row is to a catalog city was not recorded for this manifest, so a nonzero `reused-existing` means one is within 3 km: stop and find it.
 - Run the boundary audit next (the second tranche's step 3, with `$IDS` and the directory `audit/mdr3`), then put the eight fixed squares in place, whether or not the audit changed them:
 
@@ -1540,11 +1552,12 @@ One collection of all 25 is 635 Mapillary tiles, 3,789,683 GSV grid points (1.3 
 **6. Read the first three nights.**
 
 ```bash
-grep 'Done: ' logs/streetscape_scheduler.log* | tail -3                       # length, and the fill clause: cities, resumed, "ended by"
+grep -h 'Done: ' $(ls -tr logs/streetscape_scheduler.log*) | tail -3   # oldest file first: the active log sorts before its rotated ones by name
+#                                                                                                  # length, and the fill clause: cities, resumed, "ended by"
 $PY scripts/mapillary_night_report.py --config $CFG --since 2027-01-01        # served, refusals, 429/5xx
 ```
 
-Expect short nights whose Mapillary is the new cities plus at most 600 from the fill.
+Expect the fill to serve at most 600 Mapillary requests less whatever the last 24 h already spent, due work and the previous night's fill included: on the night the new places are collected, that is nothing.
 A fill clause that reads `0 cities` on a night that was not a Sunday, with `ended by candidates exhausted`, means the floor left nothing to do: compare it with the candidate counts in the writeup.
 
 **Rollback.**
