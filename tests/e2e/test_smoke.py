@@ -4095,15 +4095,26 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     assert s["popSize"] > 3_000 and s["mode"] == "view", s
     page.evaluate("void map.setZoom(13, {animate: false})")  # the whole year in view
     assert _assert_drawn_as_expected(page, "year at z13")["tier"] == "overview"
+
     # A whole index cell in the middle of a view that draws dots: the legend's count is the
     # year's (the per-cell counts of the wrong filter would show here).
-    page.evaluate(f"""() => {{
-      const corner = map.project({centre}, 16).divideBy(256).floor().add([0.5, 0.5]);
-      map.setView(map.unproject(corner.multiplyBy(256), 16), 17, {{animate: false}});
-    }}""")
+    def view_whole_cell(at):
+        page.evaluate(f"""() => {{
+          const corner = map.project({at}, 16).divideBy(256).floor().add([0.5, 0.5]);
+          map.setView(map.unproject(corner.multiplyBy(256), 16), 17, {{animate: false}});
+        }}""")
+
+    view_whole_cell(centre)
     assert page.evaluate("panoIndex.level") == 16, "precondition: a cell is 512 px at zoom 17"
     s = _assert_drawn_as_expected(page, "year at z17")
     assert s["tier"] == "complete" and s["visible"] < s["padded"] / 2, s
+    # Another year on the same view: its own counts, not the first year's.
+    other = page.evaluate(f"""inModeAll.find((m) => map.getBounds().contains(m.getLatLng())
+        && m.options.captureDate.getFullYear() !== {year}).options.captureDate.getFullYear()""")
+    page.evaluate(f"toggleYear({other})")
+    after = _assert_drawn_as_expected(page, "another year at z17")
+    assert after["mode"] == "view" and after["visible"] != s["visible"], (s, after)
+    page.evaluate(f"toggleYear({year})")
     # Where the year alone fits the cap and the whole run does not, the year does
     # not decide: thick dots for a small year would look like more imagery.
     page.evaluate(f"void map.setView({centre}, 16, {{animate: false}})")
@@ -4139,6 +4150,13 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     _assert_drawn_as_expected(page, "all GSV, z18")
     page.evaluate("setGsvMode(false)")
     _assert_drawn_as_expected(page, "Google only again")
+    # The mode, on a view with a whole cell of the contributor district in it.
+    view_whole_cell(_district(*bf.DENSE_CONTRIBUTOR_DISTRICT)[0])
+    google = _assert_drawn_as_expected(page, "Google only at z17")
+    page.evaluate("setGsvMode(true)")
+    s = _assert_drawn_as_expected(page, "all GSV at z17")
+    assert google["mode"] == s["mode"] == "view" and s["visible"] > google["visible"], (google, s)
+    page.evaluate("setGsvMode(false)")
 
     # Render all and back.
     page.evaluate("void map.setZoom(15, {animate: false})")
