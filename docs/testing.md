@@ -160,15 +160,32 @@ at `--overlap-km 5` the pair prints a `WARNING`, and a 0.6 km drift of the first
 rows farther apart than `--overlap-km` + `--max-center-km` print nothing;
 a row the dry run would alias still warns later rows, with the three-row chain run under `--execute` to show the alias it warns about;
 a catalog reuse prints a NOTE when an earlier row of the batch could become the nearer target, and a 1.1 km drift of that row under `--execute` really takes the alias from the catalog city.
-The report is distance-only: rows that `--execute` merges by name (a shared query, or a shared city/admin/country) are not previewed (#467).
+Rows that resolve by name (#467) are pinned by running the dry run and then `--execute` on one manifest and comparing outcomes and counts, never distances, since the two modes measure from different points:
+two rows sharing a query, or a city/admin/country under different queries, are one city and `already-registered` in both modes, near or far;
+a row whose identity is already cataloged is never geocoded (a failing geocode and one outside `--max-center-km` are parametrized) and its query is not aliased;
+distance outranks identity, and an identity slug that is only an alias is not a city;
+an alias written by a registration, a catalog reuse or an in-batch reuse resolves a later row in the dry run too, and the line names the row that wrote it only when that write is what resolved it (not when a real city shadows the alias, nor when an earlier run had already written it);
+the `Merged by name` notice stays silent on a clean manifest and on its re-run, even for a city geocoded farther than `--overlap-km` from its manifest point.
+Every dry run in that set also asserts the real catalog's cities and aliases are unchanged.
+A row merged by identity warns no later row, unless the row that would register that city can itself be aliased; the two-drift chain is run under `--execute` to show the later row really captured.
+A dry run opens the catalog read-only: its content (the database and any non-empty `-wal`) is byte-identical afterwards and a city still only in the `-wal` is seen, whether the catalog is closed, open elsewhere, or crashed with or without its `-shm`;
+a schema v22 file is previewed and stays v22, a newer schema is refused as `--execute` refuses it, a missing file (or directory) is previewed as empty with a warning and not created, a legacy-named one is read in place, and a locked one raises instead of hanging.
 
 `tests/test_reregister.py` pins the manual-resize guard (#459) with its premise: the same Kuna-shaped city is RESIZEd without the note and DEFERred with it.
 Its advisory recommendation is the CURRENT grid with a basis that says why (the review page shows the basis in place of the reason, and offers any other rectangle as a one-click choice),
 on every deferring branch and not only the would-be RESIZE (over-threshold, `NO_POLYGON` and `WRONG_PLACE` are parametrized, each against the same city without the note);
-there the basis carries the audit's own reason and its generic advice, the advice labelled as written for a grid that was not fitted by hand.
+there the basis carries the audit's own reason and its generic advice, the advice labelled as written for a grid that was not chosen by hand.
 The guard diverts only a would-be RESIZE (NOCHANGE, SKIP and the over-threshold DEFER are unchanged), including one that would only have recentered a hand fit larger than its bbox.
 `load_current_geometry` reads the note that `resize_city.py --execute` really writes, appended after another note or onto NULL notes.
-The same catalog then drives the script's dry run: its summary counts the kept hand fits among the deferrals, and prints no such line when there are none.
+The same catalog then drives the script's dry run: its summary counts the recorded hand-chosen grids among the deferrals, and prints no such line when there are none.
+The other two notes the guard reads (#476) are pinned through their real writers, each beside the same city without the note, which is resized:
+`apply_decisions.py --execute`, and `resolve_or_register_city` with an explicit size, with and without a center.
+A center-only registration is pinned as NOT stamped, including the failed geocode that freezes the 1 km placeholder.
+A sweep over `db.HAND_CHOSEN_GEOMETRY_NOTES` checks that each note defers and is quoted, and that the wording changes when the audit resized the grid after the last choice, by the order of the notes rather than their presence.
+A repeated note is ordered by its LAST occurrence, in both directions, over rows written by `db.update_city_geometry`, which never deduplicates.
+`tests/test_import_bundle.py` pins that a new city's notes survive the import, or a laptop's explicit-size note would never reach this guard.
+The negative case matters most: a row carrying only `REGEOM_NOTE` is still resized, because that note shares the prefix `regeom #91` with the reviewed-decision note and a prefix match would defer every city the audit ever resized.
+The three texts are pinned as literals, since rewording one unprotects the rows that already hold it.
 
 `tests/test_mapillary_360_cities_manifest.py` IS the provenance of `mapillary_360_cities.csv`.
 The city list is curated, but its values are a GeoNames join keyed by `geonameid` and there is no generator script to name in a `generated_by`, so the test re-runs that join in reverse: city, admin, country, continent, population and coordinates must match the vendored records, and `query_string` must equal what `build_worldwide_frame.query_string` writes, so a query here behaves exactly like a frame query at the geocoder.
@@ -937,6 +954,18 @@ The rule that replaces the old comment: stub the clock only with a work-advanced
 Three of the nine guard the negative controls specifically, and both hazards they cover are false readings of a **stop-the-line** signal rather than parse errors: two `run-due` invocations on one date are two observations of elapsed hours but only ONE day of `api_usage` (that table is keyed by (date, provider) and already holds the whole day), so counting the row twice inflates the lane side of the exact comparison the script exists to make;
 and `hosts_unavailable` is anchored to the blocked-host note's own `; `-delimited segment rather than searched for anywhere in the summary tail, because that tail also carries the stop reason and the driving-plan error — a plan fetch failing `503 Service Unavailable` would otherwise report a per-IP refusal that never happened.
 
+**`test_night_launches.py`** pins the launch reader behind `docs/experiments/night-length.md` (#464, #277, #375): `scripts/night_launches_extract.py`, which runs on the catalog host from stdin, and the `--launches` mode of `scripts/night_length_analyze.py`.
+Its log lines are written in the collectors' own formats, and every "Killed by" in a docstring was run.
+What each group holds:
+
+- **Clocks**: one interval per `=====` header, the file's mtime ending only the last; a child line's UTC offset is its own segment's, in whole hours, on both sides of the DST change; 02:00 Pacific is the night's floor on both.
+- **Ends**: the first unfiltered `Done:` line, with one or two filter brackets both read as filtered; a night that started and never logged one is `died`, never scored by the gap rule; an idle hour ends the rest.
+- **KartaView**: fresh, resume, cached and finalize told apart by the collector's own line, a Mapillary cache line not counting; a paused segment's spend kept beside its predecessors'.
+- **Figures**: exclusive against total hours on a hand-computed overlap; the allowance asked once per city, resumes charged and never held; tile room at a clock-ended night over the inclusive 24 h window, and unknown rather than full when the ledger starts inside it; the steady-state need over each member's latest sweep.
+- **Extractor**: `mode=ro` refuses a write, an older catalog without the newer columns still reads, and the file runs from stdin with no package beside it.
+- **The record**: one eight-night fixture through `main`, asserted on the written files, for the KartaView windows, the regimes, the drain, the forward calendar and the Mapillary columns.
+- **Copies**: the constants (the wall, the failure cap, KartaView's pace, the tile pool) against `config/scheduler.makelab1.toml` and `scheduler.CHANNEL_DEFAULT_MEMBERSHIP`, and the regime dates against the committed deploy table.
+
 ## Street coverage and road walks
 
 - OSM street coverage (edge matching with hand-built geometries, frozen-network catalog registration — osmnx load mocked)
@@ -1125,6 +1154,19 @@ The diagnostics have unit tests: `_meets` is inclusive; the densest window is fo
 Review round 2 added Echo (found, 34% city-wide, its densest window not qualifying), Foxtrot (found, 79% city-wide) and Golf (motorway-only) to the fixture, and a pano 30 m off in Delta, so the under-50% and densest-qualifies counts are asserted as `analyze_walk` sets them, a no-lattice walk must reach the pilot table, and a 25 m match hard-coded in either `analyze_walk` or `pilot_walk` fails the frame check.
 Input handling: `is_wal` reads either version byte (1/2 and 2/1); a deflate stream with a flipped byte (asserted to raise `zlib.error`) is `unreadable artifact`; a `#` in the catalog's directory opens that file read-only, not a new one; `limit=0` is no walks; a cut, non-object or non-JSON artifact is `unreadable artifact` and a NULL CSV name `missing CSV`; a label with a space round-trips through `generated_by`; the module path survives `relpath` raising.
 The same file pins the committed production record, `docs/experiments/street-best-area_metrics.json` and `_walks.csv`: its `generated_by` parses under the script's own parser (placeholders substituted for the paths it never records); the CSV has one row per (city, provider) and recomputes every per-provider status, side, refusal and under-50% count in the JSON; an empty `status` occurs exactly on the rows with a named `refusal`; and the writeup's refusal diagnosis holds (50 of the 1,007 Mapillary and Panoramax walks through 2026-10-14, 0 of the 770 after, none for GSV or KartaView).
+
+**The best area through the pipeline (schema v24).**
+
+- `tests/test_db.py`: the v23 → v24 migration adds the ten columns, including on a catalog already stamped v24 without them; a migrated table declares them as a fresh one does; each status round-trips through the row; a re-collection replaces the figures; an unknown status, a `found` block with a figure missing or of the wrong type, and a figure beside a status that has no square are each a `ValueError`; and the tracker's copy of the definition and status names equals `best_area.py`'s.
+- `tests/test_best_area_pipeline.py`, on walks collected by the real `collect.run_collect` from a dense synthetic network:
+  - the collector writes one block to the artifact and the row, an error in it is logged and leaves a complete walk with a NULL status, and a walk with no square is not scored a second time;
+  - the recompute fills a missing block, reports it apart from moved stats, treats a wrong one (in the artifact or in the row alone) as moved, refuses the series on a frame error, and under `--catalog-only` lists an artifact it leaves without the block as left stale, never as filled;
+  - the backfill's dry run writes nothing, a second pass finds nothing for each status (`no_urban_area` included, whose figures are all NULL), a crash between the artifact and the row is healed, a batch starting mid-pass stops the next write, `--limit` counts computed walks, `--city` leaves other cities NULL, a database that is not a catalog is refused without being told to migrate, a replaced row is left alone, and each refusal reason is counted and leaves the row NULL;
+  - collector, backfill and recompute give identical artifact blocks and rows for a found and a not-found walk;
+  - the night counts only walks dated today with an artifact and no status, alerts and exits nonzero on them, and a failing count (at the start, at the end, or both) is said on the `Done:` line and never costs the tail.
+- `tests/test_scheduler.py` and `tests/test_import_bundle.py`: salvage and import carry the block; salvage drops an unusable one, and an import that disagrees with its artifact, or was made under another definition, is refused whole.
+- `tests/test_streetwalk_manifest.py`: `best_area` is absent, not null, on a walk with no status.
+- `tests/test_e2e_fixture.py`: the committed fixture carries all three statuses, with `found` beside `below_threshold` on one streets row, and each manifest block matches its artifact's.
 
 ## The census seam
 

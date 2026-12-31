@@ -945,6 +945,9 @@ refusal_cooldown_h = 36
 #     Enrolled from `scheduler enroll-city --channel kartaview --list`; the
 #     mean is 12,180 grid requests / 313 cities = 38.9 (the RESUMED 2026-11-09
 #     note above). At ~853 enrolled: ~400 requests/day = ~267 min at 1.5/min.
+#     MEASURED 2026-12-30: 268 requests/day = 179 min (882 cities, mean 25.2;
+#     docs/experiments/night-length.md, which recommends leaving this unset).
+#     The arithmetic below still uses 400.
 #   R, live checkpoints tonight, from `run-due --dry-run`'s ALLOWANCE line;
 #     the night runs past the allowance by up to (R plus the fill's
 #     paused-crawl resumes) x ~25 min, and R can grow night over night as

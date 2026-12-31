@@ -195,6 +195,14 @@ Three things generalize.
 **(2) The UTC date filed both older batches a day late**, because an American evening is the next UTC day; grouping by mean solar day (UTC + lon/15 h) is free and puts them back — though whether those captures really were evening or a local clock stored as UTC, `captured_at` cannot say.
 **(3) "Captured before our run" is not "seen by our run"**: the August batch predates the September run by 18 days and was still absent, so `scripts/mapillary_user_activity.py` flags `after_last_run` and `newer_than_seen` separately.
 
+### `night-length.md`
+
+Issues #464/#277/#375 — where the night's hours go, over 119 production nights rebuilt from 12,374 child-log launches: KartaView alone for 41.2 of its 46.3 h on the 8 complete nights of 2026-12-22..30, two lanes overlapping 0.06–1.22 h a night, and four Mapillary channels lost to the deadline in 30 nights.
+Three things generalize.
+**(1) A refresh cycle echoes**: what one night collected comes due together 84 dates later, and if the provider has slowed since, the echo is longer than the original — 77% of KartaView's grid minutes on those nights.
+**(2) A bound that exempts resumes bounds little once crawls span nights**: 61% of the charged minutes were resumes.
+**(3) A mean over "the cities not done yet" is not the steady-state mean**: the expensive ones are left till last, so it read 38.9 requests a city against 25.2 for the whole.
+
 ### `overview-silhouette-artifact.md`
 
 What a 64 px coverage raster per run costs and shows, over the latest run of 1,144 GSV cities and four census runs (#139): a mean 761 B on top of the run's own summary JSON, against 927,233 B for all of them if they sat in the aggregate.

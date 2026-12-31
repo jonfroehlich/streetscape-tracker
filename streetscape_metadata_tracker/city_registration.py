@@ -279,6 +279,11 @@ def resolve_or_register_city(
     nobody has verified is downtown (#185). Callers that can refuse that
     combination should (see scheduler's assess-city).
 
+    An explicit ``width``/``height`` is also recorded in ``cities.notes``
+    (``db.EXPLICIT_GEOMETRY_NOTE``), which stops
+    ``scripts/reregister_boundaries.py`` resizing the city unattended (issue
+    #476). An explicit center alone is not.
+
     Args:
         conn: open catalog connection (db.connect)
         query: the user's city query, e.g. "Newport, Kentucky"
@@ -350,6 +355,11 @@ def resolve_or_register_city(
         # its own value -- register_city is INSERT OR IGNORE, and this branch is
         # only reached when registered_city_for_identity found no row.
         enabled=False,
+        # Records that a person chose this size, so the boundary audit never
+        # grows it back unattended (issue #476). Keyed on the SIZE alone:
+        # --lat/--lng after a failed geocode freezes the 1000 x 1000 m
+        # placeholder above, which nobody chose and the audit should repair.
+        notes=db.EXPLICIT_GEOMETRY_NOTE if width is not None else None,
     )
     _alias_query(conn, query, city_id)
 

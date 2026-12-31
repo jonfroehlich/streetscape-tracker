@@ -603,11 +603,13 @@ cd ~/streetscape-tracker && git pull          # deploy; no run-due in flight (pg
 #    (the publish never passes rsync --delete).
 ```
 
-A refused series (missing GraphML, sample-frame or edge-id mismatch) is skipped whole and makes the pass exit 1; the report names it, and `--city`/`--provider` re-run the rest.
+A refused series (missing GraphML, sample-frame or edge-id mismatch, or a best-area figure that cannot be computed) is skipped whole and makes the pass exit 1; the report names it, and `--city`/`--provider` re-run the rest.
 **No grid recompute and no `recompute_run_diffs` pass are needed for #425**: measured under both parsers, no stored grid stat, grid key or query-radius status moves, and diff detail files carry pano coordinates, which the change does not touch.
 A per-run JSON generated after the deploy can differ from one generated before in the last digit of `query_bounds`; that is not a definition change and nothing re-generates the old ones for it.
 A later `recompute_run_stats.py --regenerate-json` pass rewrites the per-run JSONs it rebuilds for its own reasons, so those carry the new last digit too: rsync churn, not a moved number.
 **Re-run the walk recompute after any `import-bundle` of walks collected on a pre-#425 checkout**: a bundle's walk stats are carried, not recomputed, so they land on the old definition after this pass.
+Likewise a bundle whose walks were collected before schema v24 imports without best-area figures, and no night counts them.
+Run the backfill in the laptop checkout that collected them and re-copy the bundle BEFORE importing: a series is append-only, and this host may refuse a walk another platform sampled. The backfill here is the fallback.
 
 ### Schema v21 and the quarantine alert stamp (issue #424)
 
@@ -635,6 +637,80 @@ v23 adds `schedule_state.stalled_pauses` and `schedule_state.crawl_hold`, which 
   - **`held: checkpoint predates the last completed run`** (superseded): a newer complete run exists, so resuming would overlap it. Delete the checkpoint directory the preview names, then `reset-failures ... --execute`; the next launch crawls fresh. The reset never deletes a checkpoint itself.
 - **A walk waits on its held grid** and takes no reserved slot; releasing the grid brings both back.
 - **A resize or re-registration now names the checkpoints it orphans** (`resize_city.py`, `cap_oversized_grids.py`, `reregister_boundaries.py`); delete them by hand, since nothing ages them away.
+
+### Schema v24 and the best-area columns (issue #493)
+
+v24 adds ten `street_walks.best_area_*` columns.
+**The migration is one-way, like v21's**, and deploys only with no `run-due` in flight; a v23 laptop bundle is refused until its checkout connects once with the new code.
+New walks carry the figure from the first night; older ones need the backfill below.
+
+**Before deploying, run the walk recompute's dry run on the code production already has** (the command is in "The walk recompute" above, without `--execute`).
+It names the series that are stale under the current coverage definition, and those are recomputed first: the backfill refuses their walks as `covered count mismatch`.
+**After deploying, run `scheduler status` once with production's `--config`**: connecting is what migrates the catalog, and until something does, the dry runs of the backfill and the recompute exit 64 on the old schema version (neither ever migrates).
+After that the same recompute dry run lists every older walk, because each lacks the best-area block; the report puts those under "Walks that lack only the best-area figure", but the run on the old code is the clean read.
+
+## Backfilling the best area (issue #493)
+
+`scripts/backfill_streetwalk_best_area.py` computes the figure for every walk whose `best_area_status` is NULL, from the coverage artifact and the snapshot CSV on disk.
+It makes no request of any kind.
+**Run it on the host that collected the walks, never on a Mac against copied data**: samples are matched on coordinates rounded to 9 decimals, and another platform's projection arithmetic can differ in the last digit, so a regenerated sample may have no CSV row and its walk is refused.
+That cause is reasoned, not measured.
+
+**A pass over the whole catalog takes about 2 to 3 hours**, the dry run as long as the real one: an estimate, scaled to about 5,400 walks from a run over 3,928 ([`experiments/street-best-area.md`](experiments/street-best-area.md)).
+So each full pass runs in the background, and **the next block waits until it has finished**.
+
+```bash
+cd ~/streetscape-tracker
+# 0. Once after the deploy: connecting migrates the catalog to v24. The dry runs never do.
+.venv-makelab2/bin/python -m streetscape_metadata_tracker.scheduler \
+    --config config/scheduler.makelab1.toml status
+# 1. Dry run: what it would fill, and every refusal by reason. A few first, then all of them.
+.venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
+    --data-dir /projects/makeabilitylab/streetscape-tracker/data --limit 20
+nohup nice ionice -c3 .venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
+    --data-dir /projects/makeabilitylab/streetscape-tracker/data >> logs/backfill_493_dry.log 2>&1 </dev/null &
+```
+
+Wait until `pgrep -af '[b]ackfill_streetwalk_best_area'` prints nothing and `tail ~/streetscape-tracker/logs/backfill_493_dry.log` ends in `Dry run complete`, then read the refusals.
+
+```bash
+cd ~/streetscape-tracker
+# 2. How much a publish will have to send: every filled walk's artifact is rewritten.
+find /projects/makeabilitylab/streetscape-tracker/data -maxdepth 1 -name '*_coverage.json.gz' -print0 \
+    | du -ch --files0-from=- | tail -1
+# 3. Apply, in the daytime. Safe to stop and re-run: it resumes with the walks still NULL.
+nohup nice ionice -c3 .venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
+    --data-dir /projects/makeabilitylab/streetscape-tracker/data \
+    --execute >> logs/backfill_493.log 2>&1 </dev/null &
+```
+
+**Do not go on to step 4 while it runs**: a publish started now sends only what has been rewritten so far, and leaves the rest and the manifest to the nightly.
+Wait until `pgrep -af '[b]ackfill_streetwalk_best_area'` prints nothing and `tail ~/streetscape-tracker/logs/backfill_493.log` shows `Regenerated streetwalk manifest`.
+Read the tail rather than searching the log, which a re-run appends to.
+If the tail shows `STOPPED` (a night began), run step 3 again once that night has finished; if it shows a traceback, find the cause first.
+
+```bash
+cd ~/streetscape-tracker
+# 4. Push the artifacts by hand, outside the batch window (preview with --dry-run first).
+#    This is the config's own publish_script, and it publishes the data/ beside it.
+bash /projects/makeabilitylab/streetscape-tracker/sync_data_to_server.sh --local >> logs/publish_493.log 2>&1
+# 5. Then the ordinary publish, which now has little left to send.
+.venv-makelab2/bin/python -m streetscape_metadata_tracker.scheduler \
+    --config config/scheduler.makelab1.toml regenerate-aggregate --publish
+```
+
+- **Do not leave step 4 to the nightly publish.**
+  A full pass rewrites about 5,400 artifacts, and every publish the scheduler starts is stopped at 600 s (`PUBLISH_TIMEOUT_S`).
+  If the pass may not be published before 02:00, disable the timer for the night (`systemctl --user disable --now streetscape-tracker.timer`, and `enable --now` afterwards).
+- **A refused walk stays NULL**, is listed by name and counted by reason, and makes the pass exit 1.
+  `covered count mismatch` means an artifact under an older coverage definition: `recompute_streetwalk_stats.py --city … --execute` rewrites it and fills the figure in the same pass.
+  A handful of `missing sample key` refusals is the platform effect above; many on the collecting host is something else, so stop and look.
+  The frame check is never loosened to make them pass.
+  In the recompute the same walk refuses its whole series, coverage repairs included, so a series named `best area` there needs a look before the next definition change.
+  PR A's production run over 3,978 walks met no `missing sample key` at all.
+- `--execute` is refused while a `run-due` is in flight and checks again before each walk's writes; it cannot see a manual `collect` or `assess-city`.
+- **It selects on the catalog row, so it cannot see an artifact that lacks the block beside a row that has the figure.**
+  `recompute_streetwalk_stats.py --execute --catalog-only` leaves exactly that; the same command without `--catalog-only` repairs it.
 
 ## Backfilling the Mapillary quality block (issue #321)
 
@@ -673,6 +749,12 @@ It is not combinable with `--only` or `--regenerate-json` (exit 2): it returns b
 
 #139 adds a `silhouette` block to every run's summary JSON ([`architecture.md`](architecture.md)), which the overview map draws once a city is big enough on screen.
 Runs collected after the deploy get it on their own; until this backfill runs, every other city keeps its flat rectangle, so **it is optional and not urgent**.
+
+**It and the best-area backfill above need no order between them**: that one writes coverage artifacts and the walk manifest, this one run summaries and `cities.json.gz`.
+Two things around them do:
+
+- The catalog must be at v24 first, or even the dry run here exits 64: that is step 0 above, `scheduler status`, once after the deploy.
+- Do not publish from here (step 3) while the best-area pass is running, or before its step 4 has pushed what it rewrote: this publish would carry those thousands of artifacts too and be stopped at 600 s.
 
 ```bash
 cd ~/streetscape-tracker
@@ -866,6 +948,7 @@ python scripts/register_frame.py --manifest panoramax_360_cities.csv \
 
 - `--overlap-km 5`, not the default 25, because the default silently ALIASES a genuine neighbour onto an existing city instead of registering it (PR #298's lesson: Johns Creek and Sandusky were 16–17 km from cities already registered).
   The manifest's own test already holds every row more than 25 km from every other row and every city registered since the screen, so a nonzero `reused-existing` in the dry run means the catalog holds a city this record does not know about; stop and find it.
+  A nonzero `already-registered` on a first dry run means a row already resolves by name: read its line, because `same city/admin/country` or `via row` (counted in the `Merged by name` line, #467) may be a different place that needs its own city column.
 - `--max-center-km 10` because the vetting split cleanly there: every row's geocode landed within 7.5 km of its GeoNames point.
   `--center-from-geonames` is deliberately NOT passed — a row that geocodes differently on the day should be skipped and listed for review, not quietly recentered.
 - `--notes-label` is what makes the batch selectable later: without it all 40 claim to be worldwide-frame cities in `cities.notes`.
@@ -904,7 +987,7 @@ python scripts/apply_decisions.py --data-dir "$DATA" --decisions <the exported b
 The four steps are #91's sequence, and their order is load-bearing:
 
 1. **Dry run, then read the plan.**
-   It writes `reregister_plan.csv` (small `UNDER` cities, OSM bbox ≤ 30 km on both axes) and `manual_review.csv` (every other non-`OK` verdict, plus any small `UNDER` city whose grid was hand-fitted with `resize_city.py` and would otherwise have been resized, #459); `build_boundary_review.py` renders only the cities on those two lists, so without this step the page is empty and the gate passes having checked nothing.
+   It writes `reregister_plan.csv` (small `UNDER` cities, OSM bbox ≤ 30 km on both axes) and `manual_review.csv` (every other non-`OK` verdict, plus any small `UNDER` city whose grid is recorded as chosen by a person and would otherwise have been resized, #459, #476); `build_boundary_review.py` renders only the cities on those two lists, so without this step the page is empty and the gate passes having checked nothing.
 2. **`--execute`.**
    This is safe here because every city in the batch is disabled and has no runs, so a recenter-and-grow resets no diff continuity.
    It is also required: `build_boundary_review.py` shows a plan city only once its geometry has CHANGED from the audit snapshot, so after a dry run alone every auto-resize city is silently dropped, counted only in a `Resize cities skipped (unchanged geometry)` line and a "not shown" banner — and the page is not empty whenever any DEFER city exists, so nothing else would catch it.
@@ -1094,14 +1177,38 @@ Read the plan before `--execute`: a RESIZE of one of the 22 unfitted towns chang
 Their boundary-derived grids are mostly farmland, lake flats and ocean.
 The order matters: `reregister_boundaries.py` grades a grid smaller than its OSM bbox `UNDER` and, below 30 km, grows it back to the bbox unattended, so a fit applied before the audit would be undone by it.
 For the same reason these three must never be grown back by a later `reregister_boundaries.py --execute`.
-Since #459 the script enforces that itself: `resize_city.py` stamps `cities.notes` with `db.MANUAL_RESIZE_NOTE`, and a would-be RESIZE of a city carrying that note is turned into DEFER (`reregister_boundaries.MANUAL_RESIZE_REASON`).
-Every deferral of such a city, by this branch or by any other (an OSM bbox over the 30 km threshold, `NO_POLYGON`, `WRONG_PLACE`), carries a "keep current" recommendation that names the hand fit, so the review page never offers growing it back as the recommended choice.
+Since #459 the script enforces that itself: `resize_city.py` stamps `cities.notes` with `db.MANUAL_RESIZE_NOTE`, and a would-be RESIZE of a city carrying that note is turned into DEFER, with a reason that quotes the note.
+Every deferral of such a city, by this branch or by any other (an OSM bbox over the 30 km threshold, `NO_POLYGON`, `WRONG_PLACE`), carries a "keep current" recommendation that quotes the note, so the review page never offers growing it back as the recommended choice.
 That recommendation's text also carries the audit's own reason and advice, because the page shows the recommendation's basis in place of the reason.
 The guard covers the unattended pass only; an `apply_decisions.py` decision a person made on the review page still applies.
 The note is never removed, since `cities.notes` is append-only: a city fitted with `resize_city.py` once is never resized unattended by a later audit, even after a reviewed geometry is applied to it.
-The guard recognises that one note and nothing else.
-A geometry a person chose another way carries no such note and is still resized unattended when it grades `UNDER` below the threshold:
-an `apply_decisions.py` APPLY (it stamps only its own `APPLY_NOTE`), or a registration with explicit `--width`/`--height` (no note at all).
+Since #476 the guard recognises three notes (`db.HAND_CHOSEN_GEOMETRY_NOTES`), each matched as a whole text:
+
+- `db.EXPLICIT_GEOMETRY_NOTE`, written when a city is registered with `--width`/`--height`;
+- `db.MANUAL_RESIZE_NOTE`, written by `resize_city.py`;
+- `db.REVIEWED_DECISION_NOTE`, written by an `apply_decisions.py` APPLY, with the text it always had, so cities applied before #476 are covered too.
+
+The audit's own `REGEOM_NOTE` starts with the same `regeom #91` as the last one and is not a person's choice.
+When it follows a recognised note, the audit resized the grid after the person chose it, so the deferral says the current grid is the audit's instead of "keep current".
+Only that note counts as a later machine resize: a hand-chosen grid that `cap_oversized_grids.py` cut afterwards still reads "keep current".
+
+These paths still freeze a chosen geometry with no recognised note, so such a city is still resized unattended when it grades `UNDER` below the threshold:
+
+- a center-only registration (`--lat`/`--lng` without a size), left out on purpose: after a failed geocode its size is the 1,000 x 1,000 m placeholder, which the audit's resize repairs;
+- a registration with explicit `--width`/`--height` made before #476, which nothing in the row distinguishes;
+- a reviewer's "keep current" decision, which changes no geometry and stamps nothing;
+- `import_archival_scrapes.py`, for a city registered from its manifest identity (the archival extent is frozen on purpose);
+- `register_frame.py --center-from-geonames` (the center is chosen, the size is not).
+
+To protect one such city, append the note by hand; this is idempotent and touches no geometry:
+
+```bash
+python -c 'import sys; from streetscape_metadata_tracker import db; conn = db.connect(sys.argv[1]); print(db.append_city_note(conn, sys.argv[2], db.EXPLICIT_GEOMETRY_NOTE))' "$DATA/streetscape_tracker.db" <city_id>
+```
+
+The city's deferral then quotes "explicit grid size at registration", whichever of these paths chose the grid.
+On a row that already holds that note the command prints `False` and changes nothing, so it cannot turn "the current grid is the audit's" back into "keep current".
+
 `resize_city.py` refuses a city with real runs unless `--force`; these have none, so no `--force` is needed, and a refusal means something collected them — stop.
 
 ```bash

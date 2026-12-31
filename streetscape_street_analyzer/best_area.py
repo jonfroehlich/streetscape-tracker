@@ -8,10 +8,12 @@ walk, from the walk's own per-edge coverage artifact (``*_coverage.json.gz``)
 and, for the age figures, its snapshot CSV.
 
 Every caller goes through here, never a second copy: the writeup script
-(``scripts/street_best_area_analyze.py``) today, and the collector, the
-recompute and the backfill once the statistic is cataloged. The definition is
-frozen by the constants below; changing any of them is a whole-series
-recompute, as every street-stat definition is (#262), and bumps ``DEFINITION``.
+(``scripts/street_best_area_analyze.py``), and, through `attach_best_area`, the
+collector, ``scripts/recompute_streetwalk_stats.py`` and
+``scripts/backfill_streetwalk_best_area.py``. The definition is frozen by the
+constants below; changing any of them is a whole-series recompute, as every
+street-stat definition is (#262), and bumps ``DEFINITION`` here and its mirror
+``db.BEST_AREA_DEFINITION``.
 
 The definition, in the order the code applies it:
 
@@ -676,6 +678,37 @@ def compute_best_area(
     if square.status != FOUND:
         return block_for(square)
     return block_for(square, age_figures(scored, features, square.edge_ids, run_date))
+
+
+def attach_best_area(
+    geojson: dict[str, Any],
+    collected: pd.DataFrame,
+    *,
+    run_date: str,
+    provider: str,
+    spacing_m: float,
+    match_dist_m: float,
+    verify_frame: str = VERIFY_FOUND,
+) -> dict[str, Any]:
+    """
+    Compute a coverage document's best-area block, write it to
+    ``properties.metadata.best_area`` and return it.
+
+    The one call the collector, the recompute and the backfill all make, so the
+    three write the same block for the same walk. On an error the document is
+    left as it was. See `compute_best_area` for the arguments and what raises.
+    """
+    block = compute_best_area(
+        geojson.get("features") or [],
+        collected,
+        run_date=run_date,
+        provider=provider,
+        spacing_m=spacing_m,
+        match_dist_m=match_dist_m,
+        verify_frame=verify_frame,
+    )
+    geojson["properties"]["metadata"]["best_area"] = block
+    return block
 
 
 def load_features(path: str) -> list[dict]:

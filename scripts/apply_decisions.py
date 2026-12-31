@@ -20,6 +20,11 @@ Policy (per row, driven by the exported ``decision`` + ``chosen_*`` geometry):
 Read live from the DB, so it is idempotent: re-running after --execute applies
 nothing. Dry run by default. Makes ZERO provider API calls.
 
+An APPLY stamps ``db.REVIEWED_DECISION_NOTE`` on the city, which stops a later
+``reregister_boundaries.py --execute`` resizing it unattended (issue #476). A
+NOCHANGE stamps nothing, so "keep current" is NOT recorded as a choice: the
+review page's bulk button exports it for cities nobody looked at.
+
 Usage:
     python scripts/apply_decisions.py                       # dry run (default)
     python scripts/apply_decisions.py --execute             # apply changes
@@ -48,8 +53,9 @@ DEFAULT_DECISIONS = os.path.join(_PROJECT_ROOT, "audit", "boundary_decisions.csv
 _CENTER_EPS_DEG = 1e-7
 _SIZE_EPS_M = 1.0
 
-# Note stamped onto applied rows for the audit trail.
-APPLY_NOTE = "regeom #91: applied reviewed boundary decision"
+# Note stamped onto applied rows. Defined in db because reregister_boundaries.py
+# reads it: a rectangle a reviewer chose is never auto-resized (issue #476).
+APPLY_NOTE = db.REVIEWED_DECISION_NOTE
 
 
 @dataclass
