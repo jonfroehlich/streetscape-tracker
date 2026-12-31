@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """
-The Mapillary discovery scan, run on a schedule from a laptop (issue #383).
+The Mapillary discovery scan, run on a schedule from a Windows desktop (issue #383).
 
     python scripts/mapillary_discovery_scheduled.py --state-dir "$STATE"
 
-``deploy/launchd/scan.sh`` runs this once a day; most days it finds nothing due
-and exits. A frame whose newest kept list is ``CADENCE_DAYS`` old is scanned
-with the committed collector and scorer, compared with every list kept before
-it, and reported on a page that opens by itself. It registers, enables and
-collects nothing: the list is for a person.
+It runs under Linux, inside WSL. ``deploy/windows/`` starts it once a day; most
+days it finds nothing due and exits. A frame whose newest kept list is
+``CADENCE_DAYS`` old is scanned with the committed collector and scorer,
+compared with every list kept before it, and reported on a page. It registers,
+enables and collects nothing: the list is for a person. Opening the page and announcing a failure are the Windows
+half's work (``scan.ps1``), so this file needs nothing from Windows.
 
 What bounds its requests:
 
-  * the project's own published files are downloaded first, so a laptop that
-    woke without a network never asks Mapillary for anything;
+  * the project's own published files are downloaded first, so a machine
+    without a network never asks Mapillary for anything;
   * a tile refusal writes ``STOPPED`` in the state directory, and while that
     file exists nothing is requested. Only a person removes it;
   * each scan is counted in ``attempts-<frame>`` BEFORE its first request, and
@@ -25,7 +26,7 @@ What bounds its requests:
     the scan starts again from nothing the next day;
   * the production app's token is never used, and a collection host is refused.
 
-The state directory (set up in ``deploy/launchd/README.md``):
+The state directory (set up in ``deploy/windows/README.md``):
 
     cities500.txt                       GeoNames places; never fetched by this job
     history/<frame>/<date>/             one kept scan: places_ranked.csv, metrics.json,
@@ -81,7 +82,7 @@ MAX_ATTEMPTS = 3  # unfinished scans of a frame in a row before the job stops
 MAX_LOOKUPS = 100
 PUBLISHED_URL = "https://makeabilitylab.cs.washington.edu/public/streetscape-tracker/data/"
 PUBLISHED_FILES = ("cities.json.gz", "streetwalks.json.gz")
-DOWNLOAD_TRIES, DOWNLOAD_GAP_S = 8, 30  # a woken laptop can take minutes to join a network
+DOWNLOAD_TRIES, DOWNLOAD_GAP_S = 8, 30  # a woken machine can take minutes to join a network
 
 PLACES, STOP_FILE = Path("cities500.txt"), Path("STOPPED")
 SCRIPTS = Path(__file__).resolve().parent
@@ -293,26 +294,23 @@ so it can appear here as untracked.</li>
 """
 
 
-def report_newest(frame: str) -> int:
+def report_newest(frame: str) -> None:
     """
-    Write and open the newest kept scan's page, unless it has one. Reads only
-    kept files, so a page that failed is made on the next day's run without
-    scanning again. A starting list (no ``metrics.json``) was not a scan of
-    this job's and gets none.
+    Write the newest kept scan's page, unless it has one. Reads only kept files,
+    so a page that failed is made on the next day's run without scanning again.
+    A starting list has no ``metrics.json`` and gets no page, unless it is given
+    one: the README's first-run check does that to see a page open.
     """
     lists = kept_lists(frame)
     if not lists or not (lists[-1].parent / "metrics.json").exists():
-        return 0
+        return
     page = lists[-1].parent / "report.html"
     if page.exists():
-        return 0
+        return
     part = page.with_suffix(".part")
     part.write_text(report_html(frame, lists), encoding="utf-8")
     os.replace(part, page)
     say(f"{frame}: report written, {page}")
-    text = f'display notification "New report: {frame}" with title "Mapillary discovery"'
-    run(("osascript", "-e", text))
-    return int(run(("open", page)) != 0)
 
 
 def scan(frame: str, today: date, overdue: int) -> int | None:
@@ -401,8 +399,7 @@ def run_day() -> int:
         ended = scan(frame, today, overdue)
         if ended is not None:
             return ended
-        if report_newest(frame):
-            return 1
+        report_newest(frame)
     return 0
 
 
@@ -421,7 +418,7 @@ def main(argv=None) -> int:
         say(f"{TOKEN_ENV_VARS[0]} is not set; a scheduled scan never uses production's token")
         return 64
     if not PLACES.exists():
-        say(f"{PLACES} is missing from the state directory; see deploy/launchd/README.md")
+        say(f"{PLACES} is missing from the state directory; see deploy/windows/README.md")
         return 64
     try:
         with FileLock("scan.lock", timeout=0):

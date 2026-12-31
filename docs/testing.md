@@ -2467,22 +2467,24 @@ Added with the second region and the region-agnostic scorer (`scripts/mapillary_
 
 Not pinned by a test, because its inputs are gitignored: the scorer's parity with the committed tranche-3 record (`docs/experiments/mapillary-europe-screen.md`, "Parity").
 
-`tests/test_mapillary_discovery_scheduled.py` holds the scheduled scan (`scripts/mapillary_discovery_scheduled.py`, `deploy/launchd/`).
-The one way the script starts a subprocess is replaced by a fake that writes what the real step writes, so no test can make a request, open a window or show a notification.
+`tests/test_mapillary_discovery_scheduled.py` holds the scheduled scan (`scripts/mapillary_discovery_scheduled.py`, `deploy/windows/`).
+The one way the script starts a subprocess is replaced by a fake that writes what the real step writes, so no test can make a request.
 
 - **What must make no request**: a list 27 days old (28 scans), a `STOPPED` file (nothing is downloaded either, and the exit is 1 every day), published files that cannot be downloaded (exit 0 at 34 days and 1 at 35), production's token alone or no token (exit 64), a missing `cities500.txt`, and a collection host.
 - **What a stopped fetch means**: a 302, a 403 and an HTML or JSON 200 write `STOPPED` in any letter case; a 429 or 503 with an HTML body, no answer, and no entry at all (the host lock was busy) do not. All of them end the day before the next frame, which is loud if any frame is 35 days old, and none keeps a list. A complete scan that cannot be scored also writes it.
 - **The bound: at most three unfinished fetches of a frame**, each case run over 30 days. A collector that dies after good tiles, an unreadable request log, and a disk that fills before the list is kept are fetched once; the same full disk with `STOPPED` itself unwritable, and a job killed during every fetch, three times; an attempt that cannot be recorded, never. `STOPPED` is in place before the third attempt's fetch and gone after a kept list; deleting it buys one more attempt; a kept list restarts its own frame's count and not the other's.
 - **An earlier scan's tiles are gone before the fetch**, or the collector's cache would answer from last month for 0 requests.
 - **A failed name lookup is harmless**, whether its log ends in a 404 or the step exits nonzero: the list is kept, the report says how many uploaders are shown by number, and names already known are carried forward.
-- **A report that failed is written the next day from the kept list**, with no second fetch, and once; one that does not open is a failure.
+- **A report that failed is written the next day from the kept list**, with no second fetch, and once. The README's first-run check, a starting list given its metrics beside a `STOPPED` file, writes a page, asks for nothing and exits 1.
 - **Every step gets paths relative to the state directory**, since the scorer's recorded arguments are committed with a tranche.
 - **A second run under way at the same time touches nothing.**
 - **Each frame fetches its own regions**, and a frame with no history is scanned.
 - **New is judged by distance to every earlier list**: a new id 0.4 km from a place only the older of two lists holds is "near" it, one 6 km away is new, and the report puts new places first.
 - **The scan is dated in UTC**, frozen at 16:30 Pacific on the day before.
-- **The wrapper is run for real**, from the filled template's own `ProgramArguments` and with stand-ins for `caffeinate` (which must get `-i`) and `osascript`: a missing interpreter and a failing one are announced with the log's path, a success is not.
-- **The template** parses, runs daily in the daytime, holds no token, and has no placeholder the README does not fill; the README's starting history is each frame's committed list under the date its metrics record.
+- **The shell half is run for real**, in a directory whose name holds a space: a missing interpreter and a failing one pass their status on, all output is in the log, and the scan gets the state directory and its locks.
+- **The Windows half is run in PowerShell on CI's Linux runners**, and skipped on a machine without it; no test here runs on Windows. Stand-ins replace `wsl.exe`, the notice, opening a page and the Task Scheduler commands. A page the run wrote is opened, whatever the run's status, and an older one is not; a nonzero status is announced with the log's path; a WSL that fails, hangs or is missing is announced and nothing is scanned; a scan past its time is announced and left to finish; a page that does not open is announced.
+- **The task's settings** are pinned through the same stand-ins, which refuse any setting not listed (a retry, a wake): daily, a missed start runs late, never a second instance, no time limit, only while logged on. A state directory under `/mnt` is refused.
+- **The README** puts `STOPPED` in place before it registers the task and removes it only afterwards; its starting history is each frame's committed list under the date its metrics record. The files for Windows are ASCII, which Windows PowerShell 5.1 needs, and hold no token.
 
 The published-file snapshot (`catalog-snapshot --from-published`) is in `tests/test_mapillary_discovery.py`: over the e2e fixture for centres, and over a small record for what that fixture cannot show, a grid that is not square and an `all_public` Mapillary walk; an aggregate with no cities is refused.
 

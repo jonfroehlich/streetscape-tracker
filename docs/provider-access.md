@@ -835,7 +835,7 @@ What enabling it would change, and what it would not:
 
 Both pages must be read again before the enabling config is deployed.
 
-## The scheduled discovery scan runs from a laptop (issue #383, 2026-12-30)
+## The scheduled discovery scan runs from a desktop (issue #383, 2026-12-30)
 
 **What is sent.**
 Two frames of z6 sequence tiles, the US (97) and Europe (104), each every 28 days: about 13 scans of each a year, 2,613 tiles and about 9.3 GB.
@@ -843,9 +843,9 @@ Plus at most 100 Graph API lookups a scan, 3 s apart.
 Tiles go one at a time at the jittered 40/min, under the tile-host lock, stopping at the first response that is not a 200 or 204: the pace, size and stop rule of the four laptop scans before it (678 requests, all 200, at most 222 tiles in one sitting).
 
 **From where.**
-A laptop with an address of its own and the separate discovery app's token.
+A Windows desktop that is never turned off, with an address of its own and the separate discovery app's token (a laptop until 2026-12-31, when the maintainer moved the job before it had run).
 The script refuses a collection host, and refuses to run on production's token.
-A refusal would cost Mapillary on that laptop's network for about a day, and production nothing.
+A refusal would cost Mapillary on that desktop's network for about a day, and production nothing.
 
 **Why not production, inside the shared budget.**
 The tile pool served at least 900 of its 1,200 on 20 of 25 active nights in December and all 1,200 on 15 (`scripts/mapillary_night_report.py`, read 2026-12-30), so 201 tiles would come from cities already waiting.
@@ -868,7 +868,7 @@ Each scan is counted before its first request, and the third in a row that keeps
 - The forum's latest topics, first page only (activity 2026-12-10 to 12-30): nothing on tile limits, IP blocks, 429/403 or login redirects.
 
 Nothing published says what the per-IP layer counts.
-Both pages must be read again on the day the job is loaded, and the date noted here.
+Both pages must be read again on the day the job is installed, and the date noted here.
 
 ## Per-IP hosts and the cross-process host lock (issue #208)
 

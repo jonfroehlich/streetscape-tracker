@@ -1488,9 +1488,9 @@ The measurement behind it, including why the UTC date is the wrong grouping key,
 
 **Added after the 2026-08-22 split.**
 
-A launchd job on a laptop, never on a collection host; installing, pausing and updating it are in [`../deploy/launchd/README.md`](../deploy/launchd/README.md).
+A daily Windows task on a desktop, running the scan in WSL and never on a collection host; installing, checking, pausing and updating it are in [`../deploy/windows/README.md`](../deploy/windows/README.md).
 It ticks daily and scans a frame (the US, Europe) when that frame's newest kept list is 28 days old.
-`STATE` below is the directory it was installed with.
+`STATE` below is the directory it was installed with, on WSL's own disk.
 
 **The report** opens in the browser when a scan finishes, and stays beside its list as `STATE/history/<frame>/<date>/report.html`.
 If writing it fails, the next day's run writes it from the kept list, without scanning again.
@@ -1504,24 +1504,26 @@ The kept list, `STATE/history/<frame>/<date>/places_ranked.csv`, has the columns
 Its recorded paths are relative to `STATE`, so it can be committed as it is.
 Commit both with the round's writeup, build the manifest from them, vet its geometry, then register it with a runbook like tranche 2's.
 
-**A "scan failed" notice** means the day's run exited nonzero; it names `STATE/scan.log`.
+**A "scan failed" notice** means the day's run exited nonzero, or WSL did not start; it names `STATE/scan.log`.
+"Still running after 180 minutes" is only that: nothing has been stopped, and no later day's run starts until it ends.
 
 | What the log or `STATE/STOPPED` says | What to do |
 |---|---|
 | `the tile host refused a request` | Send Mapillary nothing from that network for at least a day, read the forum, then delete `STOPPED` |
-| `could not be scored`, `the collector failed after a tile was answered`, or `... before the list was kept` | Something on the laptop failed: a full disk, or an error printed above it in the log. Fix it, then delete `STOPPED` to scan again from nothing; what was fetched is in `STATE/work/<frame>/` until then |
-| `scans in a row did not finish` | Three scans of that frame ended without a list: a reboot or shutdown during each, a 429 or 5xx, no answer, or another process holding the tile-host lock. The log says which. Delete `STOPPED` for one more attempt; until a scan finishes, each deletion buys exactly one |
+| `could not be scored`, `the collector failed after a tile was answered`, or `... before the list was kept` | Something on the desktop failed: a full disk, or an error printed above it in the log. Fix it, then delete `STOPPED` to scan again from nothing; what was fetched is in `STATE/work/<frame>/` until then |
+| `scans in a row did not finish` | Three scans of that frame ended without a list: a reboot, a log-off, a sleep or a WSL shutdown during each, a 429 or 5xx, no answer, or another process holding the tile-host lock. The log says which. Delete `STOPPED` for one more attempt; until a scan finishes, each deletion buys exactly one |
 | `stopped, and nothing requested` | `STOPPED` is still there from an earlier day; read it |
 | `no catalog snapshot`, or `the fetch stopped without a refusal` | A frame is 35 days old or more and still cannot be scanned: no network at the tick, the published files unreadable, or one of the causes above |
 | `is not set` or `is missing` (exit 64) | The token or `cities500.txt` is not where the install put it |
-| Anything else, or nothing | Python, the checkout or the script itself is broken |
+| `WSL did not start` (in the notice; the log has nothing) | `wsl -d <distribution>` in a terminal shows why; WSL's own message is in `wsl-output.txt` or `wsl-errors.txt` in `%LOCALAPPDATA%\streetscape-discovery` |
+| Anything else, or nothing | Python, the checkout or the script itself is broken, or a page did not open: the notice says so |
 
 The notice repeats every day until the cause is fixed, `STOPPED` is deleted, or the job is paused.
 Whatever fails, a frame makes at most three unfinished fetches before a person has to act: each scan is counted in `STATE/attempts-<frame>` before its first request, and only a kept list clears the count.
 One or two interrupted scans need nothing done.
 Under 35 days, a day that could not scan is quiet, and the next day tries again.
 Whatever stops one frame ends the day for both.
-Nothing here notices a laptop that is off or offline at the tick for weeks, or a state directory deleted with the plist left in place; the dates in `STATE/history/` are the record of the first.
+Nothing here notices a desktop that is off or logged out for weeks, or a task that was disabled and forgotten; the dates in `STATE/history/` are the record of the first.
 
 **Judge the cadence after three scans of each frame** (about April 2027): how many new places each found against how many could be used, as a dated paragraph in [`experiments/mapillary-discovery-screen.md`](experiments/mapillary-discovery-screen.md).
 

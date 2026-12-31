@@ -1,17 +1,20 @@
 """The scheduled Mapillary discovery scan (#383): what makes a request, and what stops one.
 
 Nothing here runs a real step. ``sched.run``, the one way the script starts a
-subprocess (the collector, the scorer, ``open`` and ``osascript``), is replaced
-by a fake that writes the files the real step writes, so no test can make a
-request, open a window or show a notification. The wrapper is run for real, with
-stand-ins for ``caffeinate`` and ``osascript`` first on its path.
+subprocess (the collector and the scorer), is replaced by a fake that writes the
+files the real step writes, so no test can make a request.
+
+None of the Windows half has a Windows to run on here. ``scan.ps1`` and
+``register.ps1`` are run for real where PowerShell is installed, which CI's
+Linux runners have, with stand-ins for ``wsl.exe``, the notice, opening a page and
+the Task Scheduler commands. What Windows itself does with them is not tested.
 """
 
 import errno
 import json
 import os
-import plistlib
 import re
+import shutil
 import subprocess
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -26,7 +29,7 @@ from scripts import mapillary_discovery_scheduled as sched
 from streetscape_metadata_tracker import clock
 
 ROOT = Path(__file__).resolve().parent.parent
-LAUNCHD = ROOT / "deploy" / "launchd"
+WINDOWS = ROOT / "deploy" / "windows"
 FIXTURE = ROOT / "tests" / "e2e" / "fixture"
 NOW = datetime(2027, 1, 20, 18, 0, tzinfo=UTC)
 
@@ -52,7 +55,6 @@ class Steps:
         self.lookup_log = {"host": "graph", "status": 200}
         self.names = {"111": "surveyor"}
         self.score_rc = 0
-        self.open_rc = 0
         self.places = [place(1, "Laurens", 42.0)]
         self.tiles_at_fetch = None
         self.stopped_at_fetch = None
@@ -62,10 +64,6 @@ class Steps:
         argv = [str(a) for a in argv]
         self.calls.append(argv)
         name = argv[2] if argv[1].endswith("_collect.py") else Path(argv[1]).stem
-        if argv[0] == "open":
-            return self.open_rc
-        if argv[0] == "osascript":
-            return 0
         return getattr(self, name.replace("-", "_"))(argv)
 
     @staticmethod
@@ -209,8 +207,6 @@ def test_a_frame_is_scanned_when_its_newest_list_is_28_days_old_and_not_before(j
         "report.html",
     }
     assert not (job / "work" / "us").exists()  # the tiles are deleted
-    (opened,) = steps.named("open")
-    assert (job / opened[1]).exists()
 
 
 @pytest.mark.parametrize("age", [0, 34, 35, 400])
@@ -267,7 +263,7 @@ def test_only_a_refused_tile_writes_the_stop_file(job, steps, monkeypatch, last,
         assert "refused a request" in (job / "STOPPED").read_text()
     assert len(steps.named("fetch")) == 1  # any stop ends the day for every frame
     assert kept_dates(job) == ["2026-12-21"]
-    assert not steps.named("resolve-creators") and not steps.named("open")
+    assert not steps.named("resolve-creators")
 
 
 def test_a_fetch_that_keeps_stopping_is_reported_at_35_days(job, steps):
@@ -453,19 +449,26 @@ def test_a_report_that_failed_is_written_the_next_day_without_a_scan(job, steps,
         broken.setattr(sched, "report_html", lambda *a: 1 / 0)
         with pytest.raises(ZeroDivisionError):
             scan(job)
-    assert kept_dates(job)[-1] == "2027-01-20" and not steps.named("open")
+    assert kept_dates(job)[-1] == "2027-01-20" and not list(job.glob("history/us/*/report.html"))
     monkeypatch.setattr(clock, "_utc_clock", lambda: NOW + timedelta(days=1))
     assert scan(job) == 0
-    assert len(steps.named("fetch")) == 1 and len(steps.named("open")) == 1
+    assert len(steps.named("fetch")) == 1
     assert "Mapillary discovery scan: us, 2027-01-20" in report(job)
-    assert scan(job) == 0 and len(steps.named("open")) == 1  # written once, opened once
+    (page,) = job.glob("history/us/*/report.html")
+    page.write_text("read", encoding="utf-8")
+    assert scan(job) == 0 and page.read_text(encoding="utf-8") == "read"  # written once
 
 
-def test_a_report_that_does_not_open_is_a_failure(job, steps):
-    keep_list(job, 30)
-    steps.open_rc = 1
+def test_the_first_run_check_writes_a_report_and_requests_nothing(job, steps, monkeypatch):
+    # the README's check: a kept list with its metrics, and STOPPED in place
+    monkeypatch.setattr(sched.requests, "get", lambda *a, **k: pytest.fail("downloaded"))
+    keep_list(job, 28)
+    (kept,) = job.glob("history/us/*")
+    metrics = ROOT / "docs" / "experiments" / "mapillary-discovery-round3_us_metrics.json"
+    shutil.copy(metrics, kept / "metrics.json")
+    (job / "STOPPED").write_text("first-run check")
     assert scan(job) == 1
-    assert "New places" in report(job)
+    assert steps.calls == [] and "New places (1)" in report(job)
 
 
 def test_the_steps_are_given_paths_relative_to_the_state_directory(job, steps):
@@ -542,65 +545,227 @@ def test_a_missing_places_file_or_a_collection_host_is_refused(job, steps, monke
     assert steps.calls == []
 
 
-# ── The wrapper and the launchd template ──
+# ── The Linux half of the wrapper, and the Windows half ──
 
 
-def filled_template(python, state):
-    text = (LAUNCHD / "streetscape.mapillary-discovery.plist").read_text(encoding="utf-8")
-    readme = (LAUNCHD / "README.md").read_text(encoding="utf-8")
-    values = {"__PYTHON__": python, "__STATE__": state, "__LOCKS__": state / "locks"}
-    assert set(re.findall(r"__[A-Z]+__", text)) == set(values)
-    for name, value in values.items():
-        assert name in readme, f"the README's install command does not fill {name}"
-        text = text.replace(name, str(value))
-    return text
+def executable(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n" + body)
+    path.chmod(0o755)
+    return path
 
 
-def test_the_template_runs_the_wrapper_once_a_day_and_holds_no_token(tmp_path):
-    text = filled_template("/py", tmp_path)
-    plist = plistlib.loads(text.encode())
-    assert plist["ProgramArguments"][:2] == ["/bin/sh", f"{tmp_path}/scan.sh"]
-    assert set(plist["StartCalendarInterval"]) == {"Hour", "Minute"}  # no Day or Weekday: daily
-    assert 9 <= plist["StartCalendarInterval"]["Hour"] <= 17
-    assert plist["EnvironmentVariables"] == {"STREETSCAPE_LOCK_DIR": f"{tmp_path}/locks"}
-    assert "RunAtLoad" not in plist
-    assert "TOKEN" not in text.upper()
+@pytest.fixture
+def installed(tmp_path):
+    """A state directory with the shell wrapper in it, its path holding a space."""
+    state = tmp_path / "the state"
+    (state / "history").mkdir(parents=True)
+    shutil.copy(WINDOWS / "scan.sh", state)
+    return state
 
 
-@pytest.mark.parametrize("interpreter, code", [("absent", None), ("fails", 3), ("works", 0)])
-def test_the_wrapper_itself_reports_a_failure(tmp_path, interpreter, code):
-    state = tmp_path / "Application Support"  # the real path holds a space
-    bin_dir = tmp_path / "bin"
-    for folder in (state, bin_dir):
-        folder.mkdir()
-    (state / "scan.sh").write_bytes((LAUNCHD / "scan.sh").read_bytes())
-    stubs = {
-        bin_dir / "caffeinate": 'echo "awake $1"\nshift\nexec "$@"\n',
-        bin_dir / "osascript": f'for a in "$@"; do echo "$a"; done >> "{tmp_path}/notice"\n',
-        tmp_path / "fails": "echo broken import >&2\nexit 3\n",
-        tmp_path / "works": 'echo "argv $#: $*"\n',
-    }
-    for path, body in stubs.items():
-        path.write_text("#!/bin/sh\n" + body)
-        path.chmod(0o755)
-    plist = plistlib.loads(filled_template(tmp_path / interpreter, state).encode())
-    env = {"PATH": f"{bin_dir}:{os.defpath}"}
-    done = subprocess.run(plist["ProgramArguments"], env=env, capture_output=True, text=True)
+PYTHON = "checkout/.venv/bin/python"
+
+
+@pytest.mark.parametrize(
+    "body, code", [(None, None), ("echo broken import >&2\nexit 3\n", 3), ("env\necho $#: $*\n", 0)]
+)
+def test_the_shell_wrapper_logs_the_scan_and_passes_its_status_on(installed, body, code):
+    if body:
+        executable(installed / PYTHON, body)
+    done = subprocess.run(["/bin/sh", installed / "scan.sh"], capture_output=True, text=True)
     # a missing interpreter is 126 or 127, by shell
     assert done.returncode == code if code is not None else done.returncode > 0
-    log = (state / "scan.log").read_text()
-    assert "awake -i" in log
+    assert done.stdout == done.stderr == ""  # all of it is in the log
+    log = (installed / "scan.log").read_text()
     if code == 0:
-        script = f"{state}/checkout/scripts/mapillary_discovery_scheduled.py"
-        assert f"argv 3: {script} --state-dir {state}" in log
-        assert not (tmp_path / "notice").exists()
+        script = f"{installed}/checkout/scripts/mapillary_discovery_scheduled.py"
+        assert f"3: {script} --state-dir {installed}" in log
+        assert f"STREETSCAPE_LOCK_DIR={installed}/locks" in log
+    elif code:
+        assert "broken import" in log
+
+
+PWSH = shutil.which("pwsh")
+needs_pwsh = pytest.mark.skipif(
+    PWSH is None and not os.environ.get("GITHUB_ACTIONS"),
+    reason="PowerShell is not installed; CI's runners have it, and may not skip this",
+)
+
+
+def powershell(script, stand_ins="", **parameters):
+    """Run a copy of one of the scripts with PowerShell functions standing in for Windows."""
+    options = " ".join(f"-{name} '{value}'" for name, value in parameters.items())
+    command = f"{stand_ins}\n& '{script}' {options}\nexit $LASTEXITCODE"
+    argv = [PWSH, "-NoProfile", "-NonInteractive", "-Command", command]
+    return subprocess.run(argv, capture_output=True, text=True, timeout=120)
+
+
+@pytest.fixture
+def windows(installed, tmp_path):
+    """Runs scan.ps1 over ``installed``. ``wsl`` is the body of the stand-in for wsl.exe."""
+    folder = tmp_path / "local app data"
+    folder.mkdir()
+    shutil.copy(WINDOWS / "scan.ps1", folder)
+    seen = tmp_path / "seen"
+    (folder / "notice.ps1").write_text(f"param($Text)\nAdd-Content '{seen}' \"notice: $Text\"\n")
+    opens = f"function Invoke-Item($LiteralPath) {{ Add-Content '{seen}' \"open: $LiteralPath\" }}"
+
+    def run(wsl='shift 3\nexec "$@"\n', opens=opens, **parameters):
+        stub = executable(tmp_path / "wsl", f'echo "$*" >> "{tmp_path}/wsl-argv"\n{wsl}')
+        given = {"Distro": "Ubuntu", "State": installed, "Share": installed, "Wsl": stub}
+        done = powershell(folder / "scan.ps1", opens, **(given | parameters))
+        lines = seen.read_text().splitlines() if seen.exists() else []
+        return done, lines
+
+    return run
+
+
+def writes_a_page(state, code):
+    page = state / "history" / "us" / "2027-01-20" / "report.html"
+    body = f'mkdir -p "{page.parent}"\necho page > "{page}"\nexit {code}\n'
+    executable(state / PYTHON, body)
+    return page
+
+
+@needs_pwsh
+@pytest.mark.parametrize("code", [0, 1, 64])
+def test_the_task_opens_a_new_page_and_announces_a_failure(installed, windows, tmp_path, code):
+    old = installed / "history" / "us" / "2026-12-16" / "report.html"
+    old.parent.mkdir(parents=True)
+    old.write_text("opened long ago")
+    page = writes_a_page(installed, code)
+    done, seen = windows()
+    assert done.returncode == code, done.stderr
+    assert seen[0] == f"open: {page}"
+    if code:
+        (notice,) = seen[1:]
+        assert f"exit {code}" in notice and f"{installed}/scan.log" in notice
     else:
-        assert f"{state}/scan.log" in (tmp_path / "notice").read_text()
-        assert interpreter == "absent" or "broken import" in log
+        assert seen[1:] == []
+    probe, scan_call = (tmp_path / "wsl-argv").read_text().splitlines()
+    assert probe == "--distribution Ubuntu --exec /bin/true"
+    assert scan_call == f"--distribution Ubuntu --exec /bin/sh {installed}/scan.sh"
+
+
+@needs_pwsh
+@pytest.mark.parametrize(
+    "wsl, minutes, says",
+    [
+        ("echo no such distribution\nexit 255\n", 5, "WSL did not start: exit 255"),
+        ("exec sleep 60\n", 0.02, "WSL did not start in 0.02 minutes"),
+        (None, 5, "scan.log"),  # there is no wsl.exe at all
+    ],
+)
+def test_a_wsl_that_does_not_start_is_announced_and_nothing_is_run(
+    installed, windows, tmp_path, wsl, minutes, says
+):
+    page = writes_a_page(installed, 0)
+    given = {"StartMinutes": minutes} | ({} if wsl else {"Wsl": tmp_path / "absent"})
+    done, seen = windows(wsl or "", **given)
+    assert done.returncode == 1, done.stderr
+    (notice,) = seen
+    assert notice.startswith("notice: ") and says in notice
+    assert not page.exists()
+
+
+@needs_pwsh
+def test_a_scan_that_runs_too_long_is_announced_and_left_to_finish(installed, windows):
+    executable(installed / PYTHON, "sleep 6\necho finished\n")
+    done, seen = windows(ScanMinutes=0.02)
+    assert done.returncode == 0, done.stderr
+    assert len(seen) == 1 and "Still running" in seen[0]
+    assert "finished" in (installed / "scan.log").read_text()
+
+
+@needs_pwsh
+def test_a_page_that_does_not_open_is_announced(installed, windows):
+    writes_a_page(installed, 0)
+    done, seen = windows(opens="function Invoke-Item { throw 'no browser' }")
+    assert done.returncode == 1
+    (notice,) = seen
+    assert "no browser" in notice
+
+
+TASK_STAND_INS = """
+function show($command, $given) {
+    foreach ($p in $given) { foreach ($k in $p.Keys) { "$command $k=$($p[$k])" | Out-Host } }
+    $command
+}
+"""
+for command, switches in {
+    "New-ScheduledTaskAction": "$Execute, $Argument",
+    "New-ScheduledTaskTrigger": "[switch] $Daily, $At",
+    "New-ScheduledTaskPrincipal": "$UserId, $LogonType",
+    "New-ScheduledTaskSettingsSet": "[switch] $StartWhenAvailable, $MultipleInstances, "
+    "$ExecutionTimeLimit, [switch] $AllowStartIfOnBatteries, [switch] $DontStopIfGoingOnBatteries",
+    "Register-ScheduledTask": "$TaskName, $Action, $Trigger, $Principal, $Settings, [switch] $Force",
+}.items():
+    TASK_STAND_INS += (
+        f"function {command} {{ param({switches})\n show '{command}' $PSBoundParameters }}\n"
+    )
+
+
+@needs_pwsh
+def test_the_task_is_daily_never_doubled_never_cut_short_and_not_retried(tmp_path):
+    windows_env = "$env:LOCALAPPDATA='{}'; $env:USERDOMAIN='pc'; $env:USERNAME='me'"
+    stand_ins = windows_env.format(tmp_path) + TASK_STAND_INS
+    done = powershell(WINDOWS / "register.ps1", stand_ins, Distro="Ubuntu", State="/home/me/st")
+    assert done.returncode == 0, done.stderr
+    folder = tmp_path / "streetscape-discovery"
+    assert {p.name for p in folder.iterdir()} == {"scan.ps1", "notice.ps1"}
+    said = done.stdout
+    # an unknown setting (a retry, a wake) is refused by the stand-ins' parameter lists
+    for setting in (
+        "StartWhenAvailable=True",
+        "MultipleInstances=IgnoreNew",
+        "ExecutionTimeLimit=00:00:00",
+        "AllowStartIfOnBatteries=True",
+        "DontStopIfGoingOnBatteries=True",
+    ):
+        assert f"New-ScheduledTaskSettingsSet {setting}\n" in said
+    assert "New-ScheduledTaskTrigger Daily=True\n" in said
+    assert "New-ScheduledTaskPrincipal UserId=pc\\me\n" in said
+    assert "New-ScheduledTaskPrincipal LogonType=Interactive\n" in said
+    assert "-WindowStyle Hidden" in said
+    assert f'-File "{folder}/scan.ps1" -Distro "Ubuntu" -State "/home/me/st"\n' in said
+
+
+@needs_pwsh
+@pytest.mark.parametrize("state", ["/mnt/c/state", "C:/state", "state"])
+def test_a_state_directory_off_the_linux_disk_is_refused(tmp_path, state):
+    stand_ins = f"$env:LOCALAPPDATA='{tmp_path}'" + TASK_STAND_INS
+    done = powershell(WINDOWS / "register.ps1", stand_ins, Distro="Ubuntu", State=state)
+    assert done.returncode != 0 and "WSL's own disk" in done.stderr
+    assert not list(tmp_path.iterdir())
+
+
+@needs_pwsh
+def test_every_powershell_file_parses():
+    for path in WINDOWS.glob("*.ps1"):
+        parse = "$e = $null; $null = [Management.Automation.Language.Parser]::ParseFile("
+        parse += f"'{path}', [ref] $null, [ref] $e); $e; exit $e.Count"
+        done = subprocess.run([PWSH, "-NoProfile", "-Command", parse], capture_output=True)
+        assert done.returncode == 0, (path.name, done.stdout)
+
+
+def test_the_files_for_windows_are_ascii_and_hold_no_token():
+    for path in WINDOWS.iterdir():
+        text = path.read_text(encoding="utf-8")
+        if path.suffix in (".ps1", ".sh"):
+            assert text.isascii(), f"Windows PowerShell 5.1 would misread {path.name}"
+            assert "TOKEN" not in text.upper()
+
+
+def test_the_readme_blocks_the_first_scan_until_it_has_been_checked():
+    readme = (WINDOWS / "README.md").read_text(encoding="utf-8")
+    stopped = readme.index('> "$STATE/STOPPED"')
+    register, removed = readme.index('register.ps1" -Distro'), readme.index('rm "$STATE/STOPPED"')
+    assert stopped < register < removed
 
 
 def test_the_starting_history_is_the_two_committed_lists():
-    readme = (LAUNCHD / "README.md").read_text(encoding="utf-8")
+    readme = (WINDOWS / "README.md").read_text(encoding="utf-8")
     seeds = re.findall(
         r"docs/experiments/(\S+_ranked\.csv)\S* \"\$STATE/history/(\w+)/(\S+?)/", readme
     )

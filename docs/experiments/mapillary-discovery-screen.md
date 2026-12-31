@@ -13,7 +13,7 @@ Ranked candidates are in [`mapillary-discovery-screen_candidates.csv`](mapillary
 - **The coarsest sequence-layer zoom (z6) is a sufficient discovery instrument.** 97 tiles cover the contiguous US, southern Canada, Hawaii and two Alaskan regions, and the score they produce predicts measured street coverage (below).
 - **Score places, not clusters.** Each GeoNames place gets the recent-360° sequence length within 2 km of its point, per km² of that disc.
 - **25 uncatalogued towns were registered on production the same day, and enabled that afternoon** (see "What was done on production").
-- **The screen runs on a schedule, from a laptop and never from production** (decided 2026-12-30, #383's second acceptance item).
+- **The screen runs on a schedule, from a desktop and never from production** (decided 2026-12-30, #383's second acceptance item).
   A scheduled `screen-provider mapillary` had been recommended against, in favour of on-demand laptop scans ("Should the screen run on a schedule?", below).
 
 ## The instrument
@@ -366,9 +366,9 @@ Tranches 1 and 3 were capped at 60,000, and tranche 4's one larger place, Duluth
 
 **Decision: yes.**
 The maintainer chose scheduled scans over the recommendation below.
-What was built is a laptop job, not a `screen-provider mapillary`: `scripts/mapillary_discovery_scheduled.py`, run daily by launchd ([`deploy/launchd/`](../../deploy/launchd/README.md)), scans the US and Europe frames when each one's newest list is 28 days old, compares the new list with every earlier one, and opens a report.
+What was built is a job on a Windows desktop (moved from a laptop on 2026-12-31, before it had run), not a `screen-provider mapillary`: `scripts/mapillary_discovery_scheduled.py`, run daily in WSL by Task Scheduler ([`deploy/windows/`](../../deploy/windows/README.md)), scans the US and Europe frames when each one's newest list is 28 days old, compares the new list with every earlier one, and opens a report.
 It makes no request from the production address, and it registers, enables and collects nothing.
-Why a laptop is in [`docs/provider-access.md`](../provider-access.md), "The scheduled discovery scan runs from a laptop".
+Why not production is in [`docs/provider-access.md`](../provider-access.md), "The scheduled discovery scan runs from a desktop".
 Reason 1 below still holds: the scan was never the expensive step, and everything after it stays manual.
 
 **What had been recommended: no, not now.**
@@ -393,7 +393,7 @@ The reasons given, most durable first:
    What Mapillary's undocumented per-IP limit counts is unknown (#444).
 
 The recommendation added that a scheduled screen would also need a vendored cities500, a second host for the lookups, a published artifact with a reader, and a timer clear of the nightly batch, the tile CDN's rest day and the Panoramax screen.
-That list described a screen on production; the laptop job needs none of it.
+That list described a screen on production; the desktop job needs none of it.
 
 As of 2026-12-30, registering round 3 was itself waiting on #495.
 The recommendation does not depend on that: if #495 is deployed the pool cost falls, and once round 3 is registered 103 of the 128 ranked places still wait.
