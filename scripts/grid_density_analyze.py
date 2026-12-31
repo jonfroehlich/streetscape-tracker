@@ -787,8 +787,8 @@ def spacing_shares(hist: dict) -> dict:
     """
     The shares the writeup quotes from a `pano_nearest_neighbor_m` histogram:
     the +-1 m band around 10 m (the evidence the interval is regulated — a
-    bimodal distribution can have the same median), the sub-5 m share (a
-    neighbour on a *different* roadway), and where that sub-5 m mass peaks.
+    bimodal distribution can have the same median), the sub-5 m share (in
+    Seattle, one off-street capture month's track: issue #223), and where that sub-5 m mass peaks.
     `sub5_peak_m` is None when the sub-5 m mass has no bin above 1% of the
     total, i.e. there is no second mode to place.
     """
@@ -895,20 +895,14 @@ def make_distribution_figures(areas: dict, fig_dir: str, prefix: str) -> list[st
     # No text label on this line: the x-axis tick sits on 10 and every direct
     # label already names the 9-11 m band, so a "10 m" tag only adds collisions.
     ax.axvline(10.0, color=INK_2, linewidth=1, linestyle="--", alpha=0.55)
-    # The secondary sub-5 m mode is a finding, not noise: it is where nearest
-    # neighbour stops measuring the along-track capture interval and starts
-    # measuring the distance to a *different roadway*. Which roadway (a second
-    # pass, a bridge deck over the road beneath, an intersection) is deliberately
-    # NOT claimed here — see the writeup's mechanism table; the label says only
-    # what the distance data supports. Where the mode sits is READ from the
-    # histogram, not hard-coded, so a re-collection or another city relabels
-    # itself; the annotation is drawn only if some area actually has one.
+    # The secondary sub-5 m mode is a finding, not noise: mostly one capture month's
+    # track away from the streets (issue #223), so it is labelled rather than cropped.
     worst = max(shares, key=lambda k: shares[k]["sub5_pct"])
     peak_m = shares[worst]["sub5_peak_m"]
     if peak_m is not None:
         ax.annotate(
             f"second mode ≈{peak_m:.1f} m\n{worst.title()}: "
-            f"{shares[worst]['sub5_pct']:.1f}% under 5 m\n(neighbour on another roadway)",
+            f"{shares[worst]['sub5_pct']:.1f}% under 5 m\n(mostly one off-street capture month)",
             xy=(peak_m, shares[worst]["sub5_peak_pct"]),
             xytext=(0.6, 17),
             textcoords="data",
