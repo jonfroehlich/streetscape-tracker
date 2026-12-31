@@ -65,7 +65,8 @@ The margin is the distance from the GeoNames point to the nearest edge of the fr
 
 **Is the window what was really sampled?**
 Yes.
-The published aggregate's bounds are computed from the points a run queried, not from the catalog's center and size, and they confirm the windows: no edge differs by more than 0.0012 degrees, and the same six cities fall outside them.
+The published aggregate's bounds are computed from the points a run collected, not from the catalog's center and size, and they confirm the windows: no edge differs by more than 0.0012 degrees, and the same six cities fall outside them.
+The aggregate's center is itself the mean of those points, so it is not a second witness to the catalog's; it was compared with the frozen centers read from production for the plan, and agrees within 0.0002 degrees for all 45.
 Sydney's runs span longitude 150.586 to 151.019, and its GeoNames point is at 151.207.
 
 ## Results
