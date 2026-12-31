@@ -243,10 +243,10 @@ def test_overview_renders_without_infinity_or_nan(page: Page, base_url):
     errors = _capture_errors(page)
     page.goto(f"{base_url}/index.html")
 
-    # Both GSV cities (Alpha + the 0-pano Zero City) draw a rectangle. A B1–B4
+    # The GSV cities (Alpha, Core and the 0-pano Zero City) each draw a rectangle. A B1–B4
     # crash on the 0-pano city would abort rendering before this succeeds.
     rects = page.locator("path.leaflet-interactive")
-    expect(rects).to_have_count(2)
+    expect(rects).to_have_count(3)
 
     # Every popup must be free of the Infinity%/NaN/epoch-date bugs. Open one
     # at a time (close between) so the popup locator stays unambiguous.
@@ -265,32 +265,33 @@ def test_overview_renders_without_infinity_or_nan(page: Page, base_url):
 
 def test_provider_toggle_persists_via_query_param(page: Page, base_url):
     page.goto(f"{base_url}/index.html")
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)  # gsv default
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)  # gsv default
 
     page.locator('input[name="provider"][value="mapillary"]').check()
     page.wait_for_url("**provider=mapillary**")
-    # The two Mapillary cities remain; Zero City (gsv only) drops out. The
+    # Three cities again, but not the same three: Zero City (gsv only) drops
+    # out and Map Ville (no gsv) comes in. The
     # provider sets OVERLAP but are not equal, which is what makes the toggle
-    # observable at all — Alpha City is collected by both.
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    # observable at all — Alpha City and Core City are collected by both.
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
     # The choice survives a reload (persisted in the URL, re-read on load).
     page.reload()
     expect(page.locator('input[name="provider"][value="mapillary"]')).to_be_checked()
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
 
 def test_metric_toggle_recolors_and_persists_via_query_param(page: Page, base_url):
     errors = _capture_errors(page)
     page.goto(f"{base_url}/index.html")
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
     expect(page.locator("#legend h4")).to_have_text("Median Age (years)")  # default
 
     page.locator('input[name="metric"][value="coverage"]').check()
     page.wait_for_url("**metric=coverage**")
     # Same cities, recolored: legend switches to coverage deciles, and the
     # popup's always-on coverage line renders a percentage (no NaN/Infinity).
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
     expect(page.locator("#legend h4")).to_have_text("Grid Coverage (%)")
     page.locator("path.leaflet-interactive").first.click(force=True)
     popup = page.locator(".leaflet-popup-content")
@@ -312,7 +313,7 @@ def test_legend_range_filter_slider(page: Page, base_url):
     errors = _capture_errors(page)
     # Coverage metric: the slider span is always the full 10 deciles.
     page.goto(f"{base_url}/index.html?metric=coverage")
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
     # Keyboard on the max thumb: 9 -> 8 activates a 0-8 decile filter.
     hi = page.locator("#legend-slider-hi")
@@ -1346,7 +1347,7 @@ def test_streets_page_lists_published_road_walks(page: Page, base_url):
     link to its map if that join worked.
 
     Since issue #250 a row is a (city, NETWORK) pair with each provider as a
-    sub-column — so the fixture's five 'drive' walks collapse to two rows, and
+    sub-column — so the fixture's seven 'drive' walks collapse to three rows, and
     the 'all_public' walk is behind the network selector rather than beside
     them (a different street-km denominator must never share a column).
     """
@@ -1354,10 +1355,10 @@ def test_streets_page_lists_published_road_walks(page: Page, base_url):
     page.goto(f"{base_url}/streets.html")
 
     rows = page.locator("#streets-tbody tr")
-    expect(rows).to_have_count(2)  # Alpha City and Map Ville, on Roads
+    expect(rows).to_have_count(3)  # Alpha City, Core City and Map Ville, on Roads
 
     # Default sort is best GSV 360° coverage first, so Alpha City (85.1%)
-    # leads Map Ville, which has no GSV walk at all.
+    # leads Core City (80.6%) and Map Ville, which has no GSV walk at all.
     alpha_row = rows.first
     expect(alpha_row).to_contain_text("Alpha City")
     expect(alpha_row).to_contain_text("85.1%")
@@ -1382,7 +1383,8 @@ def test_streets_page_lists_published_road_walks(page: Page, base_url):
     expect(alpha_row.locator("td.coverage-cell").nth(2)).to_have_text("16.0%")  # KartaView
     expect(alpha_row.locator("td.coverage-cell").nth(3)).to_have_text("42.7%")  # Panoramax
     expect(alpha_row.locator("td.delta-cell")).to_have_count(0)
-    expect(rows.nth(1).locator("td.coverage-cell").nth(0)).to_have_text("—")
+    expect(rows.nth(1)).to_contain_text("Core City")
+    expect(rows.nth(2).locator("td.coverage-cell").nth(0)).to_have_text("—")
 
     # The link target comes from the aggregate, not the manifest — plus this
     # row's own network type, so the city page draws the walk the row advertises
@@ -1395,7 +1397,7 @@ def test_streets_page_lists_published_road_walks(page: Page, base_url):
     # for. There is no longer a dedicated actions/link header.
     expect(link).to_have_text("Alpha City, Alphastate, Testland")
     expect(page.locator("thead").get_by_text("Link to city map")).to_have_count(0)
-    expect(page.locator("#streets-caption")).to_contain_text("2 cities walked on Roads")
+    expect(page.locator("#streets-caption")).to_contain_text("3 cities walked on Roads")
 
     # And it actually lands on the city page with the overlay.
     link.click()
@@ -1516,7 +1518,7 @@ def test_streets_table_sorts_on_header_click(page: Page, base_url):
     errors = _capture_errors(page)
     page.goto(f"{base_url}/streets.html")
     rows = page.locator("#streets-tbody tr")
-    expect(rows).to_have_count(2)
+    expect(rows).to_have_count(3)
 
     # Opens on best-GSV-360°-coverage-first. pctBest has no column of its own,
     # so sorting by it would order the table by something invisible.
@@ -1544,9 +1546,11 @@ def test_streets_table_sorts_on_header_click(page: Page, base_url):
     expect(page.locator('th[data-key="deltaPct"]')).to_have_attribute("aria-sort", "descending")
     # Map Ville has no GSV walk, so its Δ is absent and sinks in both
     # directions: a missing comparison is not a small one.
-    expect(rows.first).to_contain_text("Alpha City")
+    expect(rows.first).to_contain_text("Core City")
+    expect(rows.last).to_contain_text("Map Ville")
     page.locator('th[data-key="deltaPct"] button').click()
     expect(rows.first).to_contain_text("Alpha City")
+    expect(rows.last).to_contain_text("Map Ville")
 
     assert errors == []
 
@@ -1563,12 +1567,12 @@ def test_streets_metric_colors_only_the_walked_cities(page: Page, base_url):
     expect(page.locator('input[name="metric"][value="streets"]')).to_be_checked()
     expect(page.locator("#legend h4")).to_have_text("Street Coverage (% of street-km)")
 
-    # Both GSV cities still draw; only one of them has a value.
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    # All three GSV cities still draw; Zero City has no value.
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
     expect(page.locator("#legend")).to_contain_text("No data (1)")
 
     # The banner states the sparse denominator outright.
-    expect(page.locator("#stats")).to_contain_text("1 of 2 Google Street View cities walked")
+    expect(page.locator("#stats")).to_contain_text("2 of 3 Google Street View cities walked")
 
     assert errors == []
 
@@ -1582,7 +1586,7 @@ def test_overview_popup_shows_street_coverage_in_the_default_metric(page: Page, 
     page.goto(f"{base_url}/index.html")  # default age mode
 
     rects = page.locator("path.leaflet-interactive")
-    expect(rects).to_have_count(2)
+    expect(rects).to_have_count(3)
 
     popup = page.locator(".leaflet-popup-content")
     with_line = []
@@ -1595,9 +1599,10 @@ def test_overview_popup_shows_street_coverage_in_the_default_metric(page: Page, 
         page.keyboard.press("Escape")
         expect(popup).to_have_count(0)
 
-    assert len(with_line) == 1, "exactly one fixture city has a road-walk"
-    assert "85.1% of street-km" in with_line[0]
-    assert "road-walk" in with_line[0]
+    assert len(with_line) == 2, "exactly two fixture GSV cities have a road-walk"
+    assert any("85.1% of street-km" in text for text in with_line)
+    assert any("80.6% of street-km" in text for text in with_line)
+    assert all("road-walk" in text for text in with_line)
 
     assert errors == []
 
@@ -1633,13 +1638,14 @@ def test_grid_page_lists_one_row_per_city(page: Page, base_url):
     page.goto(f"{base_url}/grid.html")
 
     rows = page.locator("#grid-tbody tr")
-    expect(rows).to_have_count(3)  # three CITIES, not six (city, provider) series
+    expect(rows).to_have_count(4)  # four CITIES, not eight (city, provider) series
 
     # Default sort is alphabetical (a browsable index).
     expect(page.locator('th[data-key="label"]')).to_have_attribute("aria-sort", "ascending")
     expect(rows.first).to_contain_text("Alpha City")
-    expect(rows.nth(1)).to_contain_text("Map Ville")
-    expect(rows.nth(2)).to_contain_text("Zero City")
+    expect(rows.nth(1)).to_contain_text("Core City")
+    expect(rows.nth(2)).to_contain_text("Map Ville")
+    expect(rows.nth(3)).to_contain_text("Zero City")
 
     # The header is two rows now: a colgroup cell per metric over its
     # per-provider leaves. Only the leaves are sortable.
@@ -1665,7 +1671,7 @@ def test_grid_page_lists_one_row_per_city(page: Page, base_url):
 
     # Map Ville has no GSV run at all: the union pivot keeps the row and the
     # missing provider reads as absent.
-    map_ville = rows.nth(1)
+    map_ville = rows.nth(2)
     expect(map_ville.locator("td.coverage-cell").nth(0)).to_have_text("—")
     expect(map_ville.locator("td.coverage-cell").nth(1)).to_have_text("66.7%")
 
@@ -1677,9 +1683,9 @@ def test_grid_page_lists_one_row_per_city(page: Page, base_url):
     )
     expect(page.locator("thead").get_by_text("Link to city map")).to_have_count(0)
     # Rows are cities and the underlying data is per-provider series, so both
-    # counts are reported: Alpha City's four plus one each for Map Ville and
-    # Zero City.
-    expect(page.locator("#grid-caption")).to_contain_text("3 cities (6 provider series)")
+    # counts are reported: Alpha City's four, Core City's two, and one each
+    # for Map Ville and Zero City.
+    expect(page.locator("#grid-caption")).to_contain_text("4 cities (8 provider series)")
 
     # A grouped LEAF header sorts (GSV grid coverage, best first: the 0-pano
     # city sinks, and Map Ville sinks below it because it has no GSV value at
@@ -1698,7 +1704,9 @@ def test_grid_page_lists_one_row_per_city(page: Page, base_url):
     page.locator("#table-preset").select_option("compare")
     page.locator('th[data-key="deltaPct"] button').click()
     expect(page.locator('th[data-key="deltaPct"]')).to_have_attribute("aria-sort", "descending")
-    expect(page.locator("#grid-tbody tr").first).to_contain_text("Alpha City")
+    # Core City's Δ is 0.0 and Alpha City's is negative; the other two have none.
+    expect(page.locator("#grid-tbody tr").first).to_contain_text("Core City")
+    expect(page.locator("#grid-tbody tr").nth(1)).to_contain_text("Alpha City")
     assert "sort=deltaPct" in page.url
     page.locator("#table-preset").select_option("overview")
 
@@ -1764,15 +1772,16 @@ def test_grid_collected_by_filter_replaces_the_multi_provider_checkbox(page: Pag
     page.goto(f"{base_url}/grid.html?provider=mapillary")
 
     rows = page.locator("#grid-tbody tr")
-    expect(rows).to_have_count(2)  # Alpha City and Map Ville
+    expect(rows).to_have_count(3)  # Alpha City, Core City and Map Ville
     expect(page.locator('select[data-filter="provider"]')).to_have_value("mapillary")
 
     page.locator('select[data-filter="provider"]').select_option("multi")
-    expect(rows).to_have_count(1)
+    expect(rows).to_have_count(2)
     expect(rows.first).to_contain_text("Alpha City")
-    # Alpha City alone, and its four series — the series count is summed over
-    # the SHOWN rows, so it narrows with them.
-    expect(page.locator("#grid-caption")).to_contain_text("1 of 3 cities (4 provider series)")
+    expect(rows.last).to_contain_text("Core City")
+    # Alpha City's four series and Core City's two — the series count is summed
+    # over the SHOWN rows, so it narrows with them.
+    expect(page.locator("#grid-caption")).to_contain_text("2 of 4 cities (6 provider series)")
 
     assert errors == []
 
@@ -1781,7 +1790,8 @@ def test_grid_reads_the_provider_screen_as_a_hint_not_a_measure(page: Page, base
     """
     grid.html is the reader of ``provider_screen.json.gz`` (#349). The fixture
     screens Panoramax twice: Alpha City positive (a bound, "≤ 1,234"), Zero
-    City a conclusive zero ("0 · none"), Map Ville never screened ("—").
+    City a conclusive zero ("0 · none"), Core City and Map Ville never screened
+    ("—").
     The column is a hint, so it is NOT in the default view; it lives in its
     own preset, and the zero/positive asymmetry has to survive into the cells.
     """
@@ -1789,7 +1799,7 @@ def test_grid_reads_the_provider_screen_as_a_hint_not_a_measure(page: Page, base
     page.goto(f"{base_url}/grid.html")
 
     rows = page.locator("#grid-tbody tr")
-    expect(rows).to_have_count(3)
+    expect(rows).to_have_count(4)
     # Never in the default (a hint is not a measure, and the default is the
     # headline read), but the caption names the latest screen's own counts.
     expect(page.locator('th[data-key="screen_panoramax"]')).to_have_count(0)
@@ -1829,8 +1839,9 @@ def test_grid_reads_the_provider_screen_as_a_hint_not_a_measure(page: Page, base
     expect(rows.first).to_contain_text("Zero City")
     assert "screen_panoramax=none" in page.url
     select.select_option("unscreened")
-    expect(rows).to_have_count(1)
-    expect(rows.first).to_contain_text("Map Ville")
+    expect(rows).to_have_count(2)
+    expect(rows.first).to_contain_text("Core City")
+    expect(rows.last).to_contain_text("Map Ville")
 
     assert errors == []
 
@@ -1846,7 +1857,7 @@ def test_grid_renders_as_before_when_the_provider_screen_is_absent(page: Page, b
     errors = _capture_errors(page)
     page.goto(f"{base_url}/grid.html")
 
-    expect(page.locator("#grid-tbody tr")).to_have_count(3)
+    expect(page.locator("#grid-tbody tr")).to_have_count(4)
     expect(page.locator('#table-preset option[value="screen"]')).to_have_count(0)
     expect(page.locator('select[data-filter="screen_panoramax"]')).to_have_count(0)
     expect(page.locator('th[data-key="screen_panoramax"]')).to_have_count(0)
@@ -1869,7 +1880,7 @@ def test_freshness_metric_recolors_by_collection_recency(page: Page, base_url):
 
     expect(page.locator('input[name="metric"][value="freshness"]')).to_be_checked()
     expect(page.locator("#legend h4")).to_have_text("Data Freshness (last collected)")
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
     # All five recency buckets always render (fixed set, freshest first).
     legend_rows = page.locator("button.legend-item")
@@ -1898,7 +1909,7 @@ def test_overview_chart_drawer_collapses_and_persists(page: Page, base_url):
     collapsed choice persists in localStorage."""
     errors = _capture_errors(page)
     page.goto(f"{base_url}/index.html")
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
     body = page.locator("#chart-drawer-body")
     expect(body).to_be_visible()
@@ -1911,7 +1922,7 @@ def test_overview_chart_drawer_collapses_and_persists(page: Page, base_url):
     assert legend_box["y"] >= header_box["y"] + header_box["height"]
 
     page.reload()
-    expect(page.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(page.locator("path.leaflet-interactive")).to_have_count(3)
     expect(page.locator("#chart-drawer-body")).to_be_hidden()
 
     page.locator("#chart-drawer-toggle").click()
@@ -1972,42 +1983,44 @@ def test_table_search_and_filters_narrow_the_rendered_rows(page: Page, base_url)
     errors = _capture_errors(page)
     page.goto(f"{base_url}/streets.html")
     rows = page.locator("#streets-tbody tr")
-    expect(rows).to_have_count(2)
+    expect(rows).to_have_count(3)
 
     # Free-text search is debounced, so assert on the settled state.
     page.locator("#table-search").fill("map ville")
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("Map Ville")
-    expect(page.locator("#streets-caption")).to_contain_text("1 of 2")
+    expect(page.locator("#streets-caption")).to_contain_text("1 of 3")
 
     # Clearing restores every row and the unqualified caption — and puts the
     # network selector back on its DEFAULT rather than blanking it, since a
     # blank network would stack two street-km denominators in one column.
     page.locator(".controls-clear").click()
-    expect(rows).to_have_count(2)
-    expect(page.locator("#streets-caption")).to_contain_text("2 cities walked on Roads")
+    expect(rows).to_have_count(3)
+    expect(page.locator("#streets-caption")).to_contain_text("3 cities walked on Roads")
     expect(page.locator('select[data-filter="network"]')).to_have_value("drive")
 
-    # A structured filter narrows the same way. Only Alpha City was walked by
+    # A structured filter narrows the same way. Map Ville was never walked by
     # Google Street View.
     page.locator('select[data-filter="provider"]').select_option("gsv")
-    expect(rows).to_have_count(1)
+    expect(rows).to_have_count(2)
     expect(rows.first).to_contain_text("Alpha City")
+    expect(rows.last).to_contain_text("Core City")
 
     assert errors == []
 
 
 def test_range_filter_excludes_rows_with_no_measured_value(page: Page, base_url):
-    """A numeric window is a question about a measured quantity: the Mapillary
-    fixture walk is 0.0% by 360° pano, so a 50–100 window must drop it rather
+    """A numeric window is a question about a measured quantity: Map Ville's
+    only walk is 0.0% by 360° pano, so a 50–100 window must drop it rather
     than treating "no imagery" as somewhere in range."""
     errors = _capture_errors(page)
     page.goto(f"{base_url}/streets.html")
     rows = page.locator("#streets-tbody tr")
 
     page.locator('input[data-filter="cov"][data-bound="min"]').fill("50")
-    expect(rows).to_have_count(1)
+    expect(rows).to_have_count(2)
     expect(rows.first).to_contain_text("Alpha City")
+    expect(rows.last).to_contain_text("Core City")
 
     assert errors == []
 
@@ -2023,7 +2036,7 @@ def test_the_view_round_trips_through_the_url(page: Page, base_url):
     page.locator('select[data-filter="provider"]').select_option("gsv")
     page.locator("#table-preset").select_option("kilometres")
     page.locator('th[data-key="label"] button').click()
-    expect(rows).to_have_count(1)
+    expect(rows).to_have_count(2)
 
     shared_url = page.url
     assert "provider=gsv" in shared_url
@@ -2033,7 +2046,7 @@ def test_the_view_round_trips_through_the_url(page: Page, base_url):
     # Reload the link cold: the controls, the column set and the sort all come
     # back, not just the row filter.
     page.goto(shared_url)
-    expect(page.locator("#streets-tbody tr")).to_have_count(1)
+    expect(page.locator("#streets-tbody tr")).to_have_count(2)
     expect(page.locator('select[data-filter="provider"]')).to_have_value("gsv")
     expect(page.locator("#table-preset")).to_have_value("kilometres")
     expect(page.locator('th[data-key="label"]')).to_have_attribute("aria-sort", "ascending")
@@ -2191,7 +2204,7 @@ def test_histogram_slider_narrows_the_table_by_keyboard(page: Page, base_url):
     errors = _capture_errors(page)
     page.goto(f"{base_url}/streets.html")
     rows = page.locator("#streets-tbody tr")
-    expect(rows).to_have_count(2)
+    expect(rows).to_have_count(3)
 
     lo = page.locator('.control-histogram[data-histogram="cov"] .hist-lo')
     # The step is derived from the data's own extent (sliderStepFor), so read
@@ -2200,9 +2213,10 @@ def test_histogram_slider_narrows_the_table_by_keyboard(page: Page, base_url):
     lo.press("ArrowRight")
 
     # Map Ville's walk is flat-imagery-only (0.0% by 360° pano), so any
-    # non-zero floor drops it and leaves Alpha City.
-    expect(rows).to_have_count(1)
+    # non-zero floor drops it and leaves Alpha City and Core City.
+    expect(rows).to_have_count(2)
     expect(rows.first).to_contain_text("Alpha City")
+    expect(rows.last).to_contain_text("Core City")
     expect(page.locator('input[data-filter="cov"][data-bound="min"]')).to_have_value(step)
     # URLSearchParams percent-encodes the "~" separator; the wire format itself
     # is unchanged from the plain `range` filter's.
@@ -2211,7 +2225,7 @@ def test_histogram_slider_narrows_the_table_by_keyboard(page: Page, base_url):
     # Full-span is not a filter: arrowing back to the floor clears it from the
     # URL rather than writing an inert "cov=0~".
     lo.press("ArrowLeft")
-    expect(rows).to_have_count(2)
+    expect(rows).to_have_count(3)
     assert "cov=" not in page.url
 
     assert errors == []
@@ -2233,8 +2247,8 @@ def test_histogram_bars_track_other_controls_but_not_their_own_selection(page: P
                  .filter((b) => parseFloat(b.style.height) > 0).length"""
         )
 
-    both = lit_bars()
-    assert both == 2, f"two walks at opposite ends of the range: {both} lit bars"
+    before = lit_bars()
+    assert before == 3, f"three cities, three distinct coverages: {before} lit bars"
 
     # Its OWN brush leaves the bars alone — the excluded buckets are dimmed,
     # not removed, and the axis does not rescale. (Typed through the precision
@@ -2242,11 +2256,11 @@ def test_histogram_bars_track_other_controls_but_not_their_own_selection(page: P
     # control stay in step: a bound typed on the right must move the handles
     # and the dimming on the left.)
     page.locator('input[data-filter="cov"][data-bound="min"]').fill("50")
-    expect(page.locator("#streets-tbody tr")).to_have_count(1)
-    assert lit_bars() == both, "a slider's own selection must not redraw its bars"
+    expect(page.locator("#streets-tbody tr")).to_have_count(2)
+    assert lit_bars() == before, "a slider's own selection must not redraw its bars"
     dimmed = page.locator('.control-histogram[data-histogram="cov"] .hist-bar.dimmed')
     expect(dimmed.first).to_be_attached()
-    # The bucket holding the surviving row is NOT dimmed, so dimming reads as
+    # The buckets holding the surviving rows are NOT dimmed, so dimming reads as
     # "outside the window" rather than "everything but the last bar".
     assert dimmed.count() < 24, "the whole histogram was dimmed"
 
@@ -2287,10 +2301,11 @@ def test_collected_by_scopes_the_numeric_filters(page: Page, base_url):
     expect(legend).to_have_text("Grid coverage % — any provider reaches")
     assert float(lo.get_attribute("max")) >= 75, lo.get_attribute("max")
 
-    # Alpha City qualifies on GSV's 75.0%, Map Ville on Mapillary's 66.7%:
+    # Alpha City qualifies on GSV's 75.0%, Map Ville on Mapillary's 66.7%
+    # (and Core City on either):
     # different providers, and either one counts.
     cov_min.fill("10")
-    expect(rows).to_have_count(2)
+    expect(rows).to_have_count(3)
 
     page.locator('select[data-filter="provider"]').select_option("mapillary")
 
@@ -2301,7 +2316,7 @@ def test_collected_by_scopes_the_numeric_filters(page: Page, base_url):
     # already re-filtered without it.
     expect(cov_min).to_have_value("")
     assert "cov=" not in page.url, page.url
-    expect(rows).to_have_count(2)  # both Mapillary cities, unfiltered
+    expect(rows).to_have_count(3)  # every Mapillary city, unfiltered
 
     # The axis re-seeds to the scoped provider's own range (a deliberate
     # loosening of the fixed-axis rule: a scope change is a different gesture
@@ -2311,8 +2326,8 @@ def test_collected_by_scopes_the_numeric_filters(page: Page, base_url):
     expect(cov_min).to_have_attribute("aria-label", "Minimum Grid coverage % — Mapillary")
     expect(lo).to_have_attribute("aria-label", "Minimum Grid coverage % — Mapillary")
 
-    # And the slider now reads Mapillary's column: neither city reaches 67% on
-    # Mapillary (both sit at 66.7), so the honest answer is no rows. Reading
+    # And the slider now reads Mapillary's column: no city reaches 67% on
+    # Mapillary (all sit at 66.7), so the honest answer is no rows. Reading
     # best-across here would keep Alpha City on GSV's 75 — a row whose own
     # Mapillary number contradicts the filter that returned it.
     cov_min.fill("67")
@@ -2330,7 +2345,7 @@ def test_a_scoped_window_survives_a_url_restore(page: Page, base_url):
 
     rows = page.locator("#grid-tbody tr")
     expect(rows).to_have_count(1)
-    expect(rows.first).to_contain_text("Map Ville")  # 4.0 yrs; Alpha City 2.0
+    expect(rows.first).to_contain_text("Map Ville")  # 4.0 yrs; the others under 3
     expect(page.locator('input[data-filter="age"][data-bound="min"]')).to_have_value("3")
     expect(page.locator("#f-age-legend")).to_have_text("Median age (yrs) — Mapillary")
 
@@ -4008,3 +4023,478 @@ def test_a_view_exactly_half_a_world_away_comes_to_rest(page: Page, base_url, zo
     )
     assert away == pytest.approx([180, 180], abs=1.5)  # a pixel at zoom 0 is 1.4 degrees
     assert errors == []
+
+
+# ── Coverage shapes on the overview (issue #139) ──────────────────────────────
+
+# Alpha City is 0.003 degrees tall with a 6x6 raster: 49 CSS px at zoom 14 (over
+# the 40 px a swap needs), 24 at 13 (under the 30 it is kept to), and 19 px a
+# raster cell at 15 (over the 16 a cell may be). So 14 is its one shape zoom.
+# Core City beside it is 33 px tall at 14, too small for a shape or a request.
+_SHAPE_ZOOM = 14
+
+
+def _go_to(page: Page, lat, lon, zoom=_SHAPE_ZOOM):
+    page.evaluate("([a, b, z]) => map.setView([a, b], z, { animate: false })", [lat, lon, zoom])
+
+
+def _alpha_view(page: Page, zoom=_SHAPE_ZOOM):
+    _go_to(page, 44.0015, -121.0, zoom)
+
+
+def _open_overview(page: Page, base_url, query=""):
+    page.goto(f"{base_url}/index.html{query}")
+    page.wait_for_function("() => mapRectangles.length > 0")
+
+
+def _expect_shapes(page: Page, count: int):
+    """Exactly ``count`` shapes drawn, and the legend section iff there is one."""
+    expect(page.locator(".leaflet-silhouettes-pane canvas")).to_have_count(count)
+    expect(page.locator("#silhouette-legend")).to_have_count(1 if count else 0)
+
+
+# A city's rectangle, as [its own fill opacity, the canvas's (null: flat), the
+# opacity the city should have, its outline's south edge].
+_ALPHA_STYLE_JS = """() => {
+  const r = mapRectangles.find((m) => m.city.city_id.startsWith("alpha"));
+  return [r.options.fillOpacity, r.silhouette && r.silhouette.getElement().style.opacity,
+          r.cityFillOpacity, r.getBounds().getSouth()];
+}"""
+
+
+def _record_run_requests(page: Page):
+    """Collect every per-run summary JSON the page asks for."""
+    seen = []
+    page.on(
+        "request",
+        lambda r: (
+            seen.append(r.url.split("/data/")[-1])
+            if re.search(r"_step_20[^/]*\.json\.gz$", r.url)
+            else None
+        ),
+    )
+    return seen
+
+
+def _hold_run_json(page: Page, pattern: str):
+    """Hold matching per-run JSONs; returns (held, release)."""
+    held = []
+    page.route(re.compile(pattern), lambda route: held.append(route))
+
+    def release():
+        while held:
+            held.pop().fallback()
+
+    return held, release
+
+
+def test_zooming_in_swaps_a_city_for_its_shape_and_back(page: Page, base_url):
+    errors = _capture_errors(page)
+    requests = _record_run_requests(page)
+    _open_overview(page, base_url)
+    _alpha_view(page, 13)
+    _expect_shapes(page, 0)
+    fill, opacity, _, south = page.evaluate(_ALPHA_STYLE_JS)
+    assert (fill, opacity, south) == (0.6, None, 44.0)
+    assert requests == [], "nothing is fetched before a city is big enough"
+
+    _alpha_view(page)
+    _expect_shapes(page, 1)
+    fill, opacity, _, south = page.evaluate(_ALPHA_STYLE_JS)
+    # The outline sits on the raster's own bounds, half a grid step further out.
+    assert (fill, opacity) == (0, "0.6")
+    assert south < 44.0
+    assert requests == [ALPHA_LATEST.replace(".csv.gz", ".json.gz")]
+    expect(page.locator("#silhouette-legend")).to_contain_text(
+        "panorama within 50 m of a sampled point"
+    )
+    # Ink: only the west column of the 6x6 raster holds points.
+    lit = page.evaluate("""() => {
+      const c = document.querySelector('.leaflet-silhouettes-pane canvas');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const columns = new Set();
+      for (let i = 3; i < d.length; i += 4) if (d[i]) columns.add((i >> 2) % c.width);
+      return [c.getAttribute('aria-hidden'), Math.min(...columns), Math.max(...columns)];
+    }""")
+    assert lit == ["true", 0, 3]
+    # Over the tiles (200), under the rectangle and its outline (400).
+    pane = page.locator(".leaflet-silhouettes-pane")
+    assert 200 < int(pane.evaluate("(p) => getComputedStyle(p).zIndex")) < 400
+
+    _alpha_view(page, 15)
+    _expect_shapes(page, 0)
+    _alpha_view(page)
+    _expect_shapes(page, 1)
+    _alpha_view(page, 13)
+    _expect_shapes(page, 0)
+    assert page.evaluate(_ALPHA_STYLE_JS) == [0.6, None, 0.6, 44.0]
+    assert len(requests) == 1, "the second visit draws from the cache"
+    assert errors == []
+
+
+def test_hover_filter_and_click_act_on_a_swapped_city(page: Page, base_url):
+    """The three restyling paths keep the shape: none may paint the flat fill back."""
+    errors = _capture_errors(page)
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    _expect_shapes(page, 1)
+
+    # The chart drawer covers the middle of the map at this viewport size.
+    page.locator("#chart-drawer-toggle").click()
+    # A real mouse, on the rectangle whose own fill is now fully transparent.
+    box = page.evaluate("""() => {
+      const r = mapRectangles.find((m) => m.silhouette);
+      const p = map.latLngToContainerPoint(r.getBounds().getCenter());
+      const m = map.getContainer().getBoundingClientRect();
+      return [m.x + p.x, m.y + p.y];
+    }""")
+    page.mouse.move(*box)
+    page.wait_for_function(f"() => ({_ALPHA_STYLE_JS})()[1] === '0.8'")
+    assert page.evaluate(_ALPHA_STYLE_JS)[0] == 0
+    page.mouse.move(box[0] + 200, box[1])
+    page.wait_for_function(f"() => ({_ALPHA_STYLE_JS})()[1] === '0.6'")
+    assert page.evaluate(_ALPHA_STYLE_JS)[0] == 0
+
+    page.mouse.click(*box)
+    expect(page.locator(".leaflet-popup-content")).to_contain_text("Alpha City")
+    page.keyboard.press("Escape")
+    page.mouse.move(box[0] + 200, box[1])
+
+    # Filtered in, then out, by the legend: the flat fill stays off both times.
+    for low, opacity in ((0, "0.8"), (90, "0.1")):
+        page.evaluate(
+            "(low) => { filterRange = { min: low, max: low + 50 }; applyFilterStyles(); }", low
+        )
+        assert page.evaluate(_ALPHA_STYLE_JS)[:2] == [0, opacity]
+    _expect_shapes(page, 1)
+    assert errors == []
+
+
+def test_a_metric_switch_repaints_from_the_cache(page: Page, base_url):
+    requests = _record_run_requests(page)
+    _open_overview(page, base_url, "?provider=mapillary")
+    _alpha_view(page)
+    _expect_shapes(page, 1)
+    expect(page.locator("#silhouette-legend")).to_contain_text("360° imagery assigned")
+
+    page.locator('input[name="metric"][value="coverage_any"]').check()
+    _expect_shapes(page, 1)
+    expect(page.locator("#silhouette-legend")).to_contain_text("Lit: imagery assigned")
+    # A share of street length has no grid shape.
+    page.locator('input[name="metric"][value="streets"]').check()
+    _expect_shapes(page, 0)
+    page.locator('input[name="metric"][value="age"]').check()
+    _expect_shapes(page, 1)
+    assert len(requests) == 1
+
+
+def test_a_provider_switch_mid_fetch_never_draws_the_old_providers_shape(page: Page, base_url):
+    errors = _capture_errors(page)
+    held, release = _hold_run_json(page, r"alpha-city[^/]*_step_20_2026-04-15\.json\.gz$")
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    page.wait_for_function("() => silhouettesInFlight.size === 1")
+    page.locator('input[name="provider"][value="mapillary"]').check()
+    _expect_shapes(page, 1)
+
+    painted = "() => document.querySelector('.leaflet-silhouettes-pane canvas').toDataURL()"
+    before = page.evaluate(painted)
+    assert len(held) == 1
+    release()
+    page.wait_for_function("() => silhouettesInFlight.size === 0 && silhouetteCache.size === 2")
+    _expect_shapes(page, 1)
+    assert page.evaluate(painted) == before
+    expect(page.locator("#silhouette-legend")).to_contain_text("360° imagery assigned")
+    assert errors == []
+
+
+def test_leaving_and_returning_mid_fetch_asks_once_and_draws_once(page: Page, base_url):
+    requests = _record_run_requests(page)
+    held, release = _hold_run_json(page, r"alpha-city[^/]*_step_20_2026-04-15\.json\.gz$")
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    page.wait_for_function("() => silhouettesInFlight.size === 1")
+    _go_to(page, 10, 10)
+    _alpha_view(page)
+    assert len(requests) == 1 and len(held) == 1
+    # Released while the city is out of view: kept, not drawn, until it is back.
+    _go_to(page, 10, 10)
+    release()
+    page.wait_for_function("() => silhouetteCache.size === 1")
+    _expect_shapes(page, 0)
+    _alpha_view(page)
+    _expect_shapes(page, 1)
+    # A drawn shape goes when its city leaves the view.
+    _go_to(page, 10, 10)
+    _expect_shapes(page, 0)
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("missing", ["flag", "file"])
+def test_a_city_without_a_shape_keeps_its_rectangle(page: Page, base_url, missing):
+    """No flag: nothing is requested. A flagged file that 404s: asked once, never again."""
+
+    def unflagged(route):
+        with gzip.open(os.path.join(FIXTURE_DIR, "cities.json.gz")) as f:
+            payload = json.load(f)
+        for city in payload["cities"]:
+            for block in city["providers"].values():
+                block["latest"].pop("has_silhouette", None)
+        route.fulfill(
+            status=200,
+            body=gzip.compress(json.dumps(payload).encode()),
+            headers={"Access-Control-Allow-Origin": "*"},
+        )
+
+    requests = _record_run_requests(page)
+    if missing == "flag":
+        page.route(re.compile(r"/data/cities\.json\.gz"), unflagged)
+    else:
+        page.route(
+            re.compile(r"alpha-city[^/]*_step_20_2026-04-15\.json\.gz$"),
+            lambda r: r.fulfill(status=404, headers={"Access-Control-Allow-Origin": "*"}),
+        )
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    if missing == "file":
+        page.wait_for_function("() => silhouetteCache.size === 1")
+    _alpha_view(page, 13)
+    _alpha_view(page)
+    # Opening the popup asks for the file too, under the same two rules.
+    page.evaluate("() => mapRectangles.find((m) => m.city.city_id.startsWith('alpha')).openPopup()")
+    page.wait_for_timeout(300)
+    _expect_shapes(page, 0)
+    assert page.evaluate(_ALPHA_STYLE_JS) == [0.6, None, 0.6, 44.0]
+    assert len(requests) == (0 if missing == "flag" else 1)
+
+
+# The colours of a shape's fully opaque pixels, and the city's own colour.
+_SHAPE_COLOR_JS = """() => {
+  const r = mapRectangles.find((m) => m.silhouette);
+  const c = r.silhouette.getElement();
+  const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+  const seen = new Set();
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 255) seen.add([d[i], d[i + 1], d[i + 2]].join());
+  }
+  const probe = document.createElement("canvas").getContext("2d");
+  probe.fillStyle = r.options.color;
+  probe.fillRect(0, 0, 1, 1);
+  return [[...seen], [...probe.getImageData(0, 0, 1, 1).data.slice(0, 3)].join()];
+}"""
+
+
+def test_a_shape_is_painted_in_the_citys_colour_under_the_metric(page: Page, base_url):
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    colours = []
+    for metric in ("age", "coverage"):
+        page.locator(f'input[name="metric"][value="{metric}"]').check()
+        _expect_shapes(page, 1)
+        painted, own = page.evaluate(_SHAPE_COLOR_JS)
+        assert painted == [own], metric
+        colours.append(own)
+    assert colours[0] != colours[1]
+
+
+def test_at_most_six_run_files_are_fetched_at_once(page: Page, base_url):
+    """Nine copies of Alpha City in one view, so the bound can be exceeded."""
+    name = ALPHA_LATEST.replace(".csv.gz", ".json.gz")
+    with gzip.open(os.path.join(FIXTURE_DIR, "cities.json.gz")) as f:
+        payload = json.load(f)
+    alpha = next(c for c in payload["cities"] if c["city_id"].startswith("alpha"))
+    payload["cities"] = []
+    for i in range(9):
+        copy = json.loads(json.dumps(alpha))
+        copy["city_id"] = f"alpha-{i}"
+        copy["providers"]["gsv"]["latest"]["json_file"] = f"copy-{i}.json.gz"
+        payload["cities"].append(copy)
+    with open(os.path.join(FIXTURE_DIR, name), "rb") as f:
+        run = f.read()
+    cors = {"Access-Control-Allow-Origin": "*"}
+    page.route(
+        re.compile(r"/data/cities\.json\.gz"),
+        lambda r: r.fulfill(body=gzip.compress(json.dumps(payload).encode()), headers=cors),
+    )
+    held = []
+    page.route(re.compile(r"/data/copy-\d\.json\.gz"), lambda r: held.append(r))
+
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    page.wait_for_timeout(300)
+    assert len(held) == 6
+    held.pop().fulfill(body=run, headers=cors)
+    page.wait_for_function("() => silhouetteCache.size === 1 && silhouettesInFlight.size === 6")
+    page.wait_for_timeout(100)
+    assert len(held) == 6
+    # Every freed slot is taken up until all nine are drawn.
+    for _ in range(40):
+        while held:
+            held.pop().fulfill(body=run, headers=cors)
+        if page.evaluate("() => silhouetteCache.size") == 9:
+            break
+        page.wait_for_timeout(50)
+    _expect_shapes(page, 9)
+
+
+def test_a_city_just_outside_the_view_is_fetched_before_it_is_panned_to(page: Page, base_url):
+    requests = _record_run_requests(page)
+    _open_overview(page, base_url)
+    # The view is 0.11 degrees wide at this zoom, so its edge is 0.055 away and
+    # the padded edge 0.082.
+    _go_to(page, 44.0015, -120.93)
+    page.wait_for_function("() => silhouetteCache.size === 1")
+    assert page.evaluate("() => map.getBounds().contains([44.0015, -121.0])") is False
+    assert len(requests) == 1
+
+
+# Is the row holding focus the thing you see in the middle of its visible part?
+_FOCUSED_ROW_SEEN_JS = """() => {
+  const row = document.activeElement;
+  const r = row.getBoundingClientRect();
+  const panel = row.closest("#legend").getBoundingClientRect();
+  const top = Math.max(r.top, panel.top);
+  const bottom = Math.min(r.bottom, panel.bottom);
+  const hit = document.elementFromPoint(r.x + r.width / 2, (top + bottom) / 2);
+  return bottom - top > 5 && row.contains(hit);
+}"""
+
+
+@pytest.mark.parametrize(
+    ("width", "height"), [(1440, 700), (1440, 620), (1280, 400), (1024, 500), (844, 390)]
+)
+def test_a_focused_legend_row_is_never_under_the_shape_section(page: Page, base_url, width, height):
+    """The section sticks to the panel's end only where that leaves the rows room.
+
+    The page is resized, and its chart drawer toggled, with the shape already
+    drawn: neither moves the map, so neither re-renders the section.
+    """
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    _expect_shapes(page, 1)
+    page.set_viewport_size({"width": width, "height": height})
+    legend = page.locator("#legend")
+    rows = page.locator("#legend button.legend-item")
+    for drawer in ("open", "closed"):
+        if drawer == "closed":
+            page.locator("#chart-drawer-toggle").click()
+        page.wait_for_timeout(100)
+        _expect_shapes(page, 1)
+        if width != 1440 or drawer == "open":
+            assert legend.evaluate("(l) => l.scrollHeight > l.clientHeight"), "it scrolls"
+        # Stuck wherever it can be, so the section is still seen without scrolling.
+        sticky = page.locator("#silhouette-legend").evaluate(
+            "(s) => getComputedStyle(s).position === 'sticky'"
+        )
+        assert sticky == (drawer == "closed" or height == 700)
+        rows.first.focus()
+        for key in ("Tab", "Shift+Tab"):
+            for i in range(rows.count()):
+                assert page.evaluate(_FOCUSED_ROW_SEEN_JS), (drawer, key, i)
+                if i < rows.count() - 1:
+                    page.keyboard.press(key)
+    if height == 700:
+        # Larger text, with no map move: the reserved room follows.
+        page.evaluate("document.getElementById('silhouette-legend').style.fontSize = '18px'")
+        page.wait_for_function(
+            """() => {
+          const s = document.getElementById("silhouette-legend");
+          const room = document.getElementById("legend").style.scrollPaddingBottom;
+          return s.offsetHeight > 120 && room === `${s.offsetHeight}px`;
+        }""",
+            timeout=5000,
+        )
+    # The room it reserves goes with it.
+    _alpha_view(page, 13)
+    _expect_shapes(page, 0)
+    page.wait_for_function(
+        "() => document.getElementById('legend').style.scrollPaddingBottom === ''", timeout=5000
+    )
+
+
+@pytest.mark.parametrize("failed", [0, 1])
+@pytest.mark.parametrize(("zoom", "metric"), [(8, "age"), (_SHAPE_ZOOM, "streets")])
+def test_the_popup_names_the_unanswered_share_at_any_zoom_and_metric(
+    page: Page, base_url, failed, zoom, metric
+):
+    """No shape is drawn here, so opening the popup is what asks for the file."""
+    name = ALPHA_LATEST.replace(".csv.gz", ".json.gz")
+    with gzip.open(os.path.join(FIXTURE_DIR, name)) as f:
+        run = json.load(f)
+    run["coverage"]["num_points_with_errors"] = failed
+    run["search_grid"]["total_search_points"] = 40
+    page.route(
+        re.compile(re.escape(name) + "$"),
+        lambda r: r.fulfill(
+            body=gzip.compress(json.dumps(run).encode()),
+            headers={"Access-Control-Allow-Origin": "*"},
+        ),
+    )
+    requests = _record_run_requests(page)
+    _open_overview(page, base_url, f"?metric={metric}")
+    _alpha_view(page, zoom)
+    assert requests == []
+    line = page.locator(".leaflet-popup-content [data-no-answer-for]")
+    for _ in range(2):
+        page.evaluate(
+            "() => mapRectangles.find((m) => m.city.city_id.startsWith('alpha')).openPopup()"
+        )
+        page.wait_for_function("() => silhouetteCache.size === 1")
+        expect(line).to_be_visible() if failed else expect(line).to_be_hidden()
+        page.evaluate("() => map.closePopup()")
+    assert len(requests) == 1
+    _expect_shapes(page, 0)
+
+
+def test_an_old_page_without_the_silhouette_script_still_works(page: Page, base_url):
+    """A browser can hold a cached index.html beside a new index.js."""
+    errors = _capture_errors(page)
+    requests = _record_run_requests(page)
+    page.route("**/js/silhouette.js", lambda r: r.fulfill(body="", content_type="text/javascript"))
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    page.evaluate("() => mapRectangles[0].openPopup()")
+    expect(page.locator(".leaflet-popup-content")).to_be_visible()
+    page.wait_for_timeout(300)
+    assert page.evaluate(_ALPHA_STYLE_JS)[:2] == [0.6, None]
+    # Alpha's popup asks for no file the page could not decode.
+    assert requests == []
+    assert errors == []
+
+
+def test_an_unanswered_share_is_hatched_and_named_in_the_popup(page: Page, base_url):
+    """Popup opened before the file lands (the search box does this): filled in then."""
+    name = ALPHA_LATEST.replace(".csv.gz", ".json.gz")
+    with gzip.open(os.path.join(FIXTURE_DIR, name)) as f:
+        run = json.load(f)
+    block = run["silhouette"]
+    points = [i for i, c in enumerate(block["pano"]) if c != "."]
+    empty = [i for i in points if block["pano"][i] == "0"]
+    assert empty, "precondition: a sampled pixel with nothing found"
+    block["no_answer"] = "".join(
+        "f" if i == empty[0] else ("0" if i in points else ".") for i in range(len(block["pano"]))
+    )
+    run["coverage"]["num_points_with_errors"] = 1
+    run["search_grid"]["total_search_points"] = 40
+    held = []
+    page.route(re.compile(re.escape(name) + "$"), lambda route: held.append(route))
+    requests = _record_run_requests(page)
+
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    page.wait_for_function("() => silhouettesInFlight.size === 1")
+    page.evaluate("() => mapRectangles.find((m) => m.city.city_id.startsWith('alpha')).openPopup()")
+    popup = page.locator(".leaflet-popup-content")
+    expect(popup).to_be_visible()
+    expect(popup.locator("[data-no-answer-for]")).to_be_hidden()
+    held.pop().fulfill(
+        status=200,
+        body=gzip.compress(json.dumps(run).encode()),
+        headers={"Access-Control-Allow-Origin": "*"},
+    )
+    line = popup.locator("[data-no-answer-for]")
+    expect(line).to_be_visible()
+    expect(line).to_contain_text("No answer: 2.5% of search points")
+    # The popup waited for the request already in flight.
+    assert len(requests) == 1
+    expect(page.locator("#silhouette-legend")).to_contain_text("Hatched")

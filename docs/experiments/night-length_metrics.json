@@ -1,0 +1,3584 @@
+{
+ "_about": {
+  "experiment": "night-length",
+  "writeup": "docs/experiments/night-length.md",
+  "generated_by": "scripts/night_length_analyze.py --launches experiments/night-length/launches.json --logs-dir experiments/night-length/scheduler_lines --host-usage experiments/night-length/host_usage.csv --reflog experiments/night-length/prod_reflog.txt --docs-dir docs/experiments",
+  "extracted_at": "2026-12-31T00:23:23Z",
+  "catalog_user_version": 23,
+  "note": "Observational production data: the slate varies night to night. Hours are child-process wall clock. Night rows are in night-length_nights.csv; the deploy table is night-length_deploys.csv."
+ },
+ "night_rule": {
+  "quality": {
+   "died": 1,
+   "done": 30,
+   "gap": 85,
+   "issue": 3
+  },
+  "gap_rule_minus_done_h": {
+   "n": 30,
+   "min": -0.0071,
+   "p25": -0.0055,
+   "p50": -0.003,
+   "p75": -0.0002,
+   "p90": 0.002,
+   "p95": 0.2882,
+   "max": 0.792
+  },
+  "gap_rule_off_by_over_half_an_hour": {
+   "2026-12-01": 0.79,
+   "2026-12-15": 0.52
+  }
+ },
+ "ended_by": {
+  "deadline": 1,
+  "own slate": 28,
+  "wind-down": 1
+ },
+ "regimes": {
+  "one lane": {
+   "nights": 21,
+   "quality": {
+    "gap": 21
+   },
+   "length_h": {
+    "n": 0
+   },
+   "overlap_h": {
+    "n": 21,
+    "min": 0.0,
+    "p25": 0.0,
+    "p50": 0.0,
+    "p75": 0.0,
+    "p90": 0.0,
+    "p95": 0.0,
+    "max": 0.0
+   },
+   "hours_by_host": {
+    "gsv": {
+     "n": 21,
+     "min": 4.7653,
+     "p25": 6.2271,
+     "p50": 7.1325,
+     "p75": 7.9216,
+     "p90": 9.048,
+     "p95": 9.2416,
+     "max": 9.3561
+    },
+    "mapillary": {
+     "n": 21,
+     "min": 0.0,
+     "p25": 0.4618,
+     "p50": 0.7915,
+     "p75": 1.0121,
+     "p90": 1.4656,
+     "p95": 1.8897,
+     "max": 2.3386
+    },
+    "kartaview": {
+     "n": 21,
+     "min": 0.0,
+     "p25": 0.1581,
+     "p50": 0.219,
+     "p75": 0.3338,
+     "p90": 0.3868,
+     "p95": 0.5574,
+     "max": 0.8026
+    },
+    "panoramax": {
+     "n": 21,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.0,
+     "p75": 0.0,
+     "p90": 0.0,
+     "p95": 0.1396,
+     "max": 4.8501
+    }
+   }
+  },
+  "two lanes": {
+   "nights": 5,
+   "quality": {
+    "gap": 5
+   },
+   "length_h": {
+    "n": 0
+   },
+   "overlap_h": {
+    "n": 5,
+    "min": 0.0603,
+    "p25": 0.3268,
+    "p50": 0.6012,
+    "p75": 1.117,
+    "p90": 1.1776,
+    "p95": 1.1978,
+    "max": 1.218
+   },
+   "hours_by_host": {
+    "gsv": {
+     "n": 5,
+     "min": 1.0569,
+     "p25": 3.0776,
+     "p50": 3.126,
+     "p75": 4.3646,
+     "p90": 4.3971,
+     "p95": 4.408,
+     "max": 4.4188
+    },
+    "mapillary": {
+     "n": 5,
+     "min": 0.171,
+     "p25": 0.2362,
+     "p50": 0.5003,
+     "p75": 0.5132,
+     "p90": 0.5526,
+     "p95": 0.5658,
+     "max": 0.5789
+    },
+    "kartaview": {
+     "n": 5,
+     "min": 0.1657,
+     "p25": 0.3057,
+     "p50": 0.3282,
+     "p75": 0.386,
+     "p90": 0.5359,
+     "p95": 0.5859,
+     "max": 0.6359
+    },
+    "panoramax": {
+     "n": 5,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.0,
+     "p75": 0.0,
+     "p90": 1.3811,
+     "p95": 1.8414,
+     "max": 2.3018
+    }
+   }
+  },
+  "80-city cap": {
+   "nights": 23,
+   "quality": {
+    "gap": 23
+   },
+   "length_h": {
+    "n": 0
+   },
+   "overlap_h": {
+    "n": 23,
+    "min": 0.0,
+    "p25": 0.2359,
+    "p50": 0.9919,
+    "p75": 2.2457,
+    "p90": 4.1155,
+    "p95": 4.4463,
+    "max": 5.5436
+   },
+   "hours_by_host": {
+    "gsv": {
+     "n": 23,
+     "min": 0.0,
+     "p25": 2.1496,
+     "p50": 3.9366,
+     "p75": 7.5008,
+     "p90": 9.9309,
+     "p95": 10.5756,
+     "max": 13.6862
+    },
+    "mapillary": {
+     "n": 23,
+     "min": 0.0,
+     "p25": 0.1008,
+     "p50": 0.9887,
+     "p75": 1.4845,
+     "p90": 1.6414,
+     "p95": 1.6968,
+     "max": 2.4335
+    },
+    "kartaview": {
+     "n": 23,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.2374,
+     "p75": 1.1087,
+     "p90": 2.9226,
+     "p95": 3.4419,
+     "max": 3.9899
+    },
+    "panoramax": {
+     "n": 23,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.0,
+     "p75": 0.7362,
+     "p90": 2.8353,
+     "p95": 3.9318,
+     "max": 4.885
+    }
+   }
+  },
+  "KartaView down, then paused": {
+   "nights": 19,
+   "quality": {
+    "gap": 19
+   },
+   "length_h": {
+    "n": 0
+   },
+   "overlap_h": {
+    "n": 19,
+    "min": 0.0,
+    "p25": 0.0,
+    "p50": 0.0569,
+    "p75": 0.2362,
+    "p90": 0.4373,
+    "p95": 0.6173,
+    "max": 0.9641
+   },
+   "hours_by_host": {
+    "gsv": {
+     "n": 19,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.2843,
+     "p75": 1.4128,
+     "p90": 2.6057,
+     "p95": 2.998,
+     "max": 4.1037
+    },
+    "mapillary": {
+     "n": 19,
+     "min": 0.0,
+     "p25": 0.0017,
+     "p50": 0.1922,
+     "p75": 0.4506,
+     "p90": 0.5602,
+     "p95": 0.7761,
+     "max": 0.9494
+    },
+    "kartaview": {
+     "n": 19,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.0,
+     "p75": 0.0,
+     "p90": 0.1618,
+     "p95": 0.8171,
+     "max": 0.888
+    },
+    "panoramax": {
+     "n": 19,
+     "min": 0.0,
+     "p25": 0.0892,
+     "p50": 2.1137,
+     "p75": 5.5653,
+     "p90": 5.6586,
+     "p95": 5.6937,
+     "max": 5.718
+    }
+   }
+  },
+  "KartaView back at 1.5/min": {
+   "nights": 15,
+   "quality": {
+    "gap": 12,
+    "issue": 3
+   },
+   "length_h": {
+    "n": 3,
+    "min": 11.33,
+    "p25": 11.375,
+    "p50": 11.42,
+    "p75": 11.63,
+    "p90": 11.756,
+    "p95": 11.798,
+    "max": 11.84
+   },
+   "overlap_h": {
+    "n": 15,
+    "min": 0.039,
+    "p25": 0.4223,
+    "p50": 0.6618,
+    "p75": 1.0131,
+    "p90": 1.0672,
+    "p95": 1.0942,
+    "max": 1.1152
+   },
+   "hours_by_host": {
+    "gsv": {
+     "n": 15,
+     "min": 0.039,
+     "p25": 3.6671,
+     "p50": 4.3485,
+     "p75": 5.2144,
+     "p90": 5.4241,
+     "p95": 5.7128,
+     "max": 6.2688
+    },
+    "mapillary": {
+     "n": 15,
+     "min": 0.0,
+     "p25": 0.3512,
+     "p50": 0.8373,
+     "p75": 0.9564,
+     "p90": 1.0795,
+     "p95": 1.2885,
+     "max": 1.6446
+    },
+    "kartaview": {
+     "n": 15,
+     "min": 2.7474,
+     "p25": 5.9992,
+     "p50": 6.5738,
+     "p75": 7.8539,
+     "p90": 8.5098,
+     "p95": 9.3891,
+     "max": 11.2823
+    },
+    "panoramax": {
+     "n": 15,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.0,
+     "p75": 0.0,
+     "p90": 0.0228,
+     "p95": 0.061,
+     "max": 0.1227
+    }
+   }
+  },
+  "KartaView's first backlog drained": {
+   "nights": 27,
+   "quality": {
+    "done": 22,
+    "gap": 5
+   },
+   "length_h": {
+    "n": 22,
+    "min": 2.46,
+    "p25": 4.95,
+    "p50": 6.15,
+    "p75": 7.195,
+    "p90": 7.604,
+    "p95": 7.7435,
+    "max": 8.25
+   },
+   "overlap_h": {
+    "n": 27,
+    "min": 0.0055,
+    "p25": 0.2697,
+    "p50": 0.5012,
+    "p75": 0.9643,
+    "p90": 1.6164,
+    "p95": 2.0806,
+    "max": 3.0136
+   },
+   "hours_by_host": {
+    "gsv": {
+     "n": 27,
+     "min": 0.6703,
+     "p25": 3.0593,
+     "p50": 4.6236,
+     "p75": 5.4177,
+     "p90": 6.6658,
+     "p95": 6.7906,
+     "max": 8.475
+    },
+    "mapillary": {
+     "n": 27,
+     "min": 0.0,
+     "p25": 0.4924,
+     "p50": 0.7403,
+     "p75": 0.8375,
+     "p90": 0.8855,
+     "p95": 1.0024,
+     "max": 1.2976
+    },
+    "kartaview": {
+     "n": 27,
+     "min": 0.5072,
+     "p25": 0.8679,
+     "p50": 1.2317,
+     "p75": 1.7363,
+     "p90": 2.2514,
+     "p95": 3.0203,
+     "max": 4.0088
+    },
+    "panoramax": {
+     "n": 27,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.0,
+     "p75": 0.3287,
+     "p90": 0.9852,
+     "p95": 1.4444,
+     "max": 1.6988
+    }
+   }
+  },
+  "#509 deployed": {
+   "nights": 9,
+   "quality": {
+    "died": 1,
+    "done": 8
+   },
+   "length_h": {
+    "n": 8,
+    "min": 5.69,
+    "p25": 7.295,
+    "p50": 9.89,
+    "p75": 11.3075,
+    "p90": 11.651,
+    "p95": 11.7455,
+    "max": 11.84
+   },
+   "overlap_h": {
+    "n": 8,
+    "min": 0.0,
+    "p25": 0.0111,
+    "p50": 0.9216,
+    "p75": 2.645,
+    "p90": 3.6487,
+    "p95": 3.9353,
+    "max": 4.2219
+   },
+   "hours_by_host": {
+    "gsv": {
+     "n": 8,
+     "min": 0.0,
+     "p25": 0.011,
+     "p50": 1.1733,
+     "p75": 6.2568,
+     "p90": 7.315,
+     "p95": 8.1132,
+     "max": 8.9114
+    },
+    "mapillary": {
+     "n": 8,
+     "min": 0.0,
+     "p25": 0.5291,
+     "p50": 0.7911,
+     "p75": 0.8908,
+     "p90": 0.9073,
+     "p95": 0.909,
+     "max": 0.9106
+    },
+    "kartaview": {
+     "n": 8,
+     "min": 2.9527,
+     "p25": 4.0625,
+     "p50": 5.449,
+     "p75": 7.0215,
+     "p90": 8.9288,
+     "p95": 9.3711,
+     "max": 9.8133
+    },
+    "panoramax": {
+     "n": 8,
+     "min": 0.01,
+     "p25": 0.3082,
+     "p50": 0.5364,
+     "p75": 2.2734,
+     "p90": 2.9082,
+     "p95": 3.1262,
+     "max": 3.3441
+    }
+   }
+  }
+ },
+ "two_lane_overlap_h": {
+  "2026-09-22": 1.218,
+  "2026-09-23": 1.117,
+  "2026-09-24": 0.6012,
+  "2026-09-25": 0.3268,
+  "2026-09-26": 0.0603
+ },
+ "kartaview_windows": {
+  "2026-11-10..2026-11-24": {
+   "nights": 15,
+   "died_and_left_out": [],
+   "minutes_by_kind": {
+    "fresh": 5347.1,
+    "resume": 761.9,
+    "cached": 22.4,
+    "finalize": 10.0
+   },
+   "resume_share_of_charged": 0.1247,
+   "charged_minutes_per_night": {
+    "n": 15,
+    "min": 164.1,
+    "p25": 358.75,
+    "p50": 393.5,
+    "p75": 464.9,
+    "p90": 508.76,
+    "p95": 562.5,
+    "max": 675.2
+   },
+   "grid_minutes_by_cause": {
+    "never completed": 6077.2,
+    "other": 24.4
+   },
+   "fresh_minutes_after": {
+    "120": {
+     "n": 15,
+     "min": 41.59,
+     "p25": 231.565,
+     "p50": 259.6,
+     "p75": 329.66,
+     "p90": 372.058,
+     "p95": 423.082,
+     "max": 540.01
+    },
+    "240": {
+     "n": 15,
+     "min": 0.0,
+     "p25": 106.185,
+     "p50": 136.74,
+     "p75": 214.375,
+     "p90": 254.984,
+     "p95": 308.239,
+     "max": 431.39
+    },
+    "360": {
+     "n": 15,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 29.02,
+     "p75": 93.745,
+     "p90": 145.954,
+     "p95": 195.608,
+     "max": 295.19
+    }
+   },
+   "kartaview_hours": 102.36,
+   "kartaview_exclusive_h": 101.56,
+   "exclusive_h_per_night": {
+    "n": 15,
+    "min": 2.7474,
+    "p25": 5.9992,
+    "p50": 6.5738,
+    "p75": 7.663,
+    "p90": 8.3367,
+    "p95": 9.2139,
+    "max": 11.2433
+   },
+   "exclusive_share_of_the_night": 0.6134,
+   "launches_by_kind_and_outcome": {
+    "cached_completed": 324,
+    "finalize_completed": 3,
+    "fresh_completed": 255,
+    "fresh_none": 1,
+    "fresh_paused": 77,
+    "resume_completed": 72,
+    "resume_failed": 3,
+    "resume_paused": 11
+   },
+   "followed_at_once_by_its_own_city": 0
+  },
+  "2026-11-25..2026-12-21": {
+   "nights": 27,
+   "died_and_left_out": [],
+   "minutes_by_kind": {
+    "fresh": 1555.1,
+    "resume": 785.5,
+    "cached": 18.1,
+    "finalize": 0
+   },
+   "resume_share_of_charged": 0.3356,
+   "charged_minutes_per_night": {
+    "n": 27,
+    "min": 30.4,
+    "p25": 51.55,
+    "p50": 73.2,
+    "p75": 103.4,
+    "p90": 133.96,
+    "p95": 179.65,
+    "max": 239.3
+   },
+   "grid_minutes_by_cause": {
+    "echo of late September": 339.2,
+    "never completed": 879.0,
+    "other": 1068.5
+   },
+   "fresh_minutes_after": {
+    "120": {
+     "n": 27,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.0,
+     "p75": 0.0,
+     "p90": 10.722,
+     "p95": 57.711,
+     "max": 116.73
+    },
+    "240": {
+     "n": 27,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.0,
+     "p75": 0.0,
+     "p90": 0.0,
+     "p95": 0.0,
+     "max": 0.0
+    },
+    "360": {
+     "n": 27,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.0,
+     "p75": 0.0,
+     "p90": 0.0,
+     "p95": 0.0,
+     "max": 0.0
+    }
+   },
+   "kartaview_hours": 39.31,
+   "kartaview_exclusive_h": 37.76,
+   "exclusive_h_per_night": {
+    "n": 27,
+    "min": 0.5011,
+    "p25": 0.8445,
+    "p50": 1.1996,
+    "p75": 1.6159,
+    "p90": 2.0389,
+    "p95": 2.9364,
+    "max": 3.9657
+   },
+   "exclusive_share_of_the_night": 0.2348,
+   "launches_by_kind_and_outcome": {
+    "cached_completed": 318,
+    "fresh_completed": 352,
+    "fresh_paused": 10,
+    "resume_completed": 4,
+    "resume_paused": 31
+   },
+   "followed_at_once_by_its_own_city": 1
+  },
+  "2026-12-22..2026-12-30": {
+   "nights": 8,
+   "died_and_left_out": [
+    "2026-12-24"
+   ],
+   "minutes_by_kind": {
+    "fresh": 1086.3,
+    "resume": 1687.1,
+    "cached": 6.7,
+    "finalize": 0
+   },
+   "resume_share_of_charged": 0.6083,
+   "charged_minutes_per_night": {
+    "n": 8,
+    "min": 177.1,
+    "p25": 242.475,
+    "p50": 326.6,
+    "p75": 419.725,
+    "p90": 534.97,
+    "p95": 561.535,
+    "max": 588.1
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 1394.2,
+    "echo of late September": 737.6,
+    "never completed": 224.4,
+    "unfinishable before #509": 408.3
+   },
+   "fresh_minutes_after": {
+    "120": {
+     "n": 8,
+     "min": 0.0,
+     "p25": 35.5825,
+     "p50": 98.07,
+     "p75": 145.3875,
+     "p90": 242.751,
+     "p95": 341.9305,
+     "max": 441.11
+    },
+    "240": {
+     "n": 8,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 36.685,
+     "p75": 99.86,
+     "p90": 179.264,
+     "p95": 243.202,
+     "max": 307.14
+    },
+    "360": {
+     "n": 8,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.0,
+     "p75": 5.075,
+     "p90": 74.777,
+     "p95": 138.3335,
+     "max": 201.89
+    }
+   },
+   "kartaview_hours": 46.34,
+   "kartaview_exclusive_h": 41.15,
+   "exclusive_h_per_night": {
+    "n": 8,
+    "min": 2.9527,
+    "p25": 3.37,
+    "p50": 4.4603,
+    "p75": 6.8142,
+    "p90": 7.9856,
+    "p95": 8.2631,
+    "max": 8.5407
+   },
+   "exclusive_share_of_the_night": 0.5588,
+   "launches_by_kind_and_outcome": {
+    "cached_completed": 97,
+    "fresh_completed": 81,
+    "fresh_paused": 29,
+    "resume_completed": 20,
+    "resume_paused": 53
+   },
+   "followed_at_once_by_its_own_city": 2
+  },
+  "2026-12-21..2026-12-30": {
+   "nights": 9,
+   "died_and_left_out": [
+    "2026-12-24"
+   ],
+   "minutes_by_kind": {
+    "fresh": 1277.2,
+    "resume": 1735.5,
+    "cached": 8.0,
+    "finalize": 0
+   },
+   "resume_share_of_charged": 0.5761,
+   "charged_minutes_per_night": {
+    "n": 9,
+    "min": 177.1,
+    "p25": 239.3,
+    "p50": 308.4,
+    "p75": 388.9,
+    "p90": 527.38,
+    "p95": 557.74,
+    "max": 588.1
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 1394.2,
+    "echo of late September": 904.8,
+    "never completed": 248.7,
+    "unfinishable before #509": 408.3
+   },
+   "fresh_minutes_after": {
+    "120": {
+     "n": 9,
+     "min": 0.0,
+     "p25": 45.4,
+     "p50": 111.67,
+     "p75": 141.27,
+     "p90": 214.414,
+     "p95": 327.762,
+     "max": 441.11
+    },
+    "240": {
+     "n": 9,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 17.73,
+     "p75": 91.66,
+     "p90": 160.996,
+     "p95": 234.068,
+     "max": 307.14
+    },
+    "360": {
+     "n": 9,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.0,
+     "p75": 0.0,
+     "p90": 56.618,
+     "p95": 129.254,
+     "max": 201.89
+    }
+   },
+   "kartaview_hours": 50.34,
+   "kartaview_exclusive_h": 45.12,
+   "exclusive_h_per_night": {
+    "n": 9,
+    "min": 2.9527,
+    "p25": 3.4951,
+    "p50": 4.3204,
+    "p75": 6.5031,
+    "p90": 7.9063,
+    "p95": 8.2235,
+    "max": 8.5407
+   },
+   "exclusive_share_of_the_night": 0.5622,
+   "launches_by_kind_and_outcome": {
+    "cached_completed": 120,
+    "fresh_completed": 115,
+    "fresh_paused": 31,
+    "resume_completed": 20,
+    "resume_paused": 55
+   },
+   "followed_at_once_by_its_own_city": 2
+  }
+ },
+ "kartaview_nights": {
+  "2026-12-21": {
+   "launches": 61,
+   "by_kind_and_outcome": {
+    "cached_completed": 23,
+    "fresh_completed": 34,
+    "fresh_paused": 2,
+    "resume_paused": 2
+   },
+   "minutes_by_kind": {
+    "fresh": 190.9,
+    "resume": 48.4,
+    "cached": 1.3,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of late September": 167.2,
+    "never completed": 24.3
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-09-28": 22
+   },
+   "fresh_minutes_after": {
+    "120": 116.73,
+    "240": 0.0,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 4
+  },
+  "2026-12-22": {
+   "launches": 54,
+   "by_kind_and_outcome": {
+    "cached_completed": 23,
+    "fresh_completed": 24,
+    "fresh_paused": 3,
+    "resume_paused": 4
+   },
+   "minutes_by_kind": {
+    "fresh": 161.3,
+    "resume": 96.7,
+    "cached": 1.2,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of late September": 157.2,
+    "never completed": 24.3,
+    "unfinishable before #509": 74.4
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-08-28": 1,
+    "2026-09-29": 23,
+    "never": 2
+   },
+   "fresh_minutes_after": {
+    "120": 111.67,
+    "240": 17.73,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 1,
+   "walks_deferred_behind_a_paused_grid": 7
+  },
+  "2026-12-23": {
+   "launches": 75,
+   "by_kind_and_outcome": {
+    "cached_completed": 33,
+    "fresh_completed": 34,
+    "fresh_paused": 1,
+    "resume_paused": 7
+   },
+   "minutes_by_kind": {
+    "fresh": 157.7,
+    "resume": 231.2,
+    "cached": 1.8,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of late September": 283.5,
+    "never completed": 24.3,
+    "unfinishable before #509": 74.4
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-09-30": 34
+   },
+   "fresh_minutes_after": {
+    "120": 157.74,
+    "240": 124.46,
+    "360": 20.3
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 8
+  },
+  "2026-12-24": {
+   "launches": 5,
+   "by_kind_and_outcome": {
+    "fresh_completed": 1,
+    "resume_none": 1,
+    "resume_paused": 3
+   },
+   "minutes_by_kind": {
+    "fresh": 3.4,
+    "resume": 222.3,
+    "cached": 0,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of late September": 84.2,
+    "never completed": 54.3,
+    "unfinishable before #509": 83.7
+   },
+   "fresh_grid_launches_by_previous_run": {},
+   "fresh_minutes_after": {
+    "120": 3.41,
+    "240": 0.0,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 3
+  },
+  "2026-12-25": {
+   "launches": 9,
+   "by_kind_and_outcome": {
+    "fresh_completed": 2,
+    "resume_paused": 7
+   },
+   "minutes_by_kind": {
+    "fresh": 6.1,
+    "resume": 171.0,
+    "cached": 0,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 6.1,
+    "echo of late September": 72.4,
+    "never completed": 24.3,
+    "unfinishable before #509": 74.3
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-10-01": 2
+   },
+   "fresh_minutes_after": {
+    "120": 6.13,
+    "240": 0.0,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 7
+  },
+  "2026-12-26": {
+   "launches": 38,
+   "by_kind_and_outcome": {
+    "cached_completed": 9,
+    "fresh_completed": 8,
+    "fresh_paused": 17,
+    "resume_completed": 1,
+    "resume_paused": 3
+   },
+   "minutes_by_kind": {
+    "fresh": 490.0,
+    "resume": 98.1,
+    "cached": 0.7,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 490.0,
+    "never completed": 24.3,
+    "unfinishable before #509": 73.8
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-10-03": 25
+   },
+   "fresh_minutes_after": {
+    "120": 441.11,
+    "240": 307.14,
+    "360": 201.89
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 23
+  },
+  "2026-12-27": {
+   "launches": 32,
+   "by_kind_and_outcome": {
+    "cached_completed": 9,
+    "resume_completed": 9,
+    "resume_paused": 14
+   },
+   "minutes_by_kind": {
+    "fresh": 0,
+    "resume": 512.2,
+    "cached": 0.8,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 305.8,
+    "echo of late September": 102.5,
+    "never completed": 54.3,
+    "unfinishable before #509": 49.6
+   },
+   "fresh_grid_launches_by_previous_run": {},
+   "fresh_minutes_after": {
+    "120": 0.0,
+    "240": 0.0,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 14
+  },
+  "2026-12-28": {
+   "launches": 36,
+   "by_kind_and_outcome": {
+    "cached_completed": 16,
+    "fresh_completed": 10,
+    "resume_completed": 6,
+    "resume_paused": 4
+   },
+   "minutes_by_kind": {
+    "fresh": 45.4,
+    "resume": 150.5,
+    "cached": 1.5,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 159.3,
+    "never completed": 24.3,
+    "unfinishable before #509": 12.3
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-10-05": 10
+   },
+   "fresh_minutes_after": {
+    "120": 45.4,
+    "240": 0.0,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 8
+  },
+  "2026-12-29": {
+   "launches": 22,
+   "by_kind_and_outcome": {
+    "cached_completed": 6,
+    "fresh_completed": 3,
+    "fresh_paused": 5,
+    "resume_completed": 3,
+    "resume_paused": 5
+   },
+   "minutes_by_kind": {
+    "fresh": 141.3,
+    "resume": 203.5,
+    "cached": 0.6,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 199.3,
+    "echo of late September": 96.4,
+    "never completed": 24.3,
+    "unfinishable before #509": 24.7
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-10-06": 8
+   },
+   "fresh_minutes_after": {
+    "120": 141.27,
+    "240": 91.66,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 10
+  },
+  "2026-12-30": {
+   "launches": 14,
+   "by_kind_and_outcome": {
+    "cached_completed": 1,
+    "fresh_paused": 3,
+    "resume_completed": 1,
+    "resume_paused": 9
+   },
+   "minutes_by_kind": {
+    "fresh": 84.5,
+    "resume": 223.9,
+    "cached": 0.1,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 233.7,
+    "echo of late September": 25.6,
+    "never completed": 24.3,
+    "unfinishable before #509": 24.8
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-10-07": 3
+   },
+   "fresh_minutes_after": {
+    "120": 84.47,
+    "240": 55.64,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 1,
+   "walks_deferred_behind_a_paused_grid": 12
+  }
+ },
+ "kartaview_pace": {
+  "2026-09-27..2026-10-15": {
+   "crawls": 64,
+   "requests_per_minute": {
+    "n": 64,
+    "min": 4.397,
+    "p25": 8.1862,
+    "p50": 11.0375,
+    "p75": 13.9055,
+    "p90": 14.8737,
+    "p95": 15.5477,
+    "max": 16.013
+   }
+  },
+  "2026-12-22..2026-12-30": {
+   "crawls": 31,
+   "requests_per_minute": {
+    "n": 31,
+    "min": 1.283,
+    "p25": 1.492,
+    "p50": 1.518,
+    "p75": 1.5245,
+    "p90": 1.529,
+    "p95": 1.5315,
+    "max": 1.553
+   }
+  }
+ },
+ "kartaview_need": {
+  "members": 883,
+  "members_with_a_completed_run": 882,
+  "requests_per_latest_run": {
+   "n": 882,
+   "min": 3,
+   "p25": 6.0,
+   "p50": 11.0,
+   "p75": 23.0,
+   "p90": 44.0,
+   "p95": 71.9,
+   "max": 985
+  },
+  "mean_requests_per_latest_run": 25.21,
+  "latest_runs_reading_zero_requests": 0,
+  "S_requests_per_night": 267.9,
+  "S_minutes_per_night": 178.6,
+  "since_2026_11_10_runs": 763,
+  "since_2026_11_10_mean": 19.0,
+  "since_2026_11_10_S": 202.2,
+  "held_cities": [
+   "chesterville--ohio--united-states"
+  ],
+  "live_crawls": [
+   {
+    "city": "barcelona--catalonia--spain",
+    "spent": 74,
+    "units": "47/132",
+    "remainder_by_roots": 134,
+    "remainder_by_last_sweep": 82
+   },
+   {
+    "city": "brussels--belgium",
+    "spent": 74,
+    "units": "55/144",
+    "remainder_by_roots": 120,
+    "remainder_by_last_sweep": 78
+   },
+   {
+    "city": "copenhagen--capital-region--denmark",
+    "spent": 74,
+    "units": "5/130",
+    "remainder_by_roots": 1850,
+    "remainder_by_last_sweep": 205
+   },
+   {
+    "city": "dar-es-salaam--tanzania",
+    "spent": 37,
+    "units": "35/841",
+    "remainder_by_roots": 852,
+    "remainder_by_last_sweep": 806
+   },
+   {
+    "city": "fredericktown--ohio--united-states",
+    "spent": 230,
+    "units": "4/9",
+    "remainder_by_roots": 288,
+    "remainder_by_last_sweep": 0
+   },
+   {
+    "city": "kaysville--utah--united-states",
+    "spent": 185,
+    "units": "19/36",
+    "remainder_by_roots": 166,
+    "remainder_by_last_sweep": 76
+   },
+   {
+    "city": "melbourne--victoria--australia",
+    "spent": 37,
+    "units": "26/841",
+    "remainder_by_roots": 1160,
+    "remainder_by_last_sweep": 948
+   },
+   {
+    "city": "milan--lombardy--italy",
+    "spent": 74,
+    "units": "69/168",
+    "remainder_by_roots": 106,
+    "remainder_by_last_sweep": 103
+   },
+   {
+    "city": "mount-vernon--ohio--united-states",
+    "spent": 497,
+    "units": "40/42",
+    "remainder_by_roots": 25,
+    "remainder_by_last_sweep": null
+   },
+   {
+    "city": "munich--bavaria--germany",
+    "spent": 74,
+    "units": "31/300",
+    "remainder_by_roots": 642,
+    "remainder_by_last_sweep": 471
+   },
+   {
+    "city": "prague--czechia",
+    "spent": 37,
+    "units": "31/475",
+    "remainder_by_roots": 530,
+    "remainder_by_last_sweep": 456
+   },
+   {
+    "city": "yogyakarta--special-region-of-yogyakarta--indonesia",
+    "spent": 259,
+    "units": "51/121",
+    "remainder_by_roots": 355,
+    "remainder_by_last_sweep": 399
+   }
+  ],
+  "live_crawls_spent": 1652,
+  "live_crawls_remainder_by_roots": 6228,
+  "live_crawls_remainder_by_last_sweep": 3624,
+  "due_and_not_started": {
+   "as_of": "2026-12-30",
+   "cities": 9,
+   "requests_at_the_last_sweep": 483
+  },
+  "allowance_drain": {
+   "120": {
+    "requests_per_night": 180,
+    "margin_over_S": -87.9,
+    "nights_to_drain": null
+   },
+   "240": {
+    "requests_per_night": 360,
+    "margin_over_S": 92.1,
+    "nights_to_drain": 44.6
+   },
+   "360": {
+    "requests_per_night": 540,
+    "margin_over_S": 272.1,
+    "nights_to_drain": 15.1
+   }
+  },
+  "backlog_requests": 4107
+ },
+ "gsv_echo": {
+  "2026-12-22": {
+   "gsv_h": 0.0975,
+   "night_84_days_before": "2026-09-29",
+   "gsv_h_then": 0.1634
+  },
+  "2026-12-23": {
+   "gsv_h": 0.0147,
+   "night_84_days_before": "2026-09-30",
+   "gsv_h_then": 0.0
+  },
+  "2026-12-24": {
+   "gsv_h": 0.0,
+   "night_84_days_before": "2026-10-01",
+   "gsv_h_then": 0.0
+  },
+  "2026-12-25": {
+   "gsv_h": 0.0,
+   "night_84_days_before": "2026-10-02",
+   "gsv_h_then": 0.0
+  },
+  "2026-12-26": {
+   "gsv_h": 2.2491,
+   "night_84_days_before": "2026-10-03",
+   "gsv_h_then": 2.1515
+  },
+  "2026-12-27": {
+   "gsv_h": 0.0,
+   "night_84_days_before": "2026-10-04",
+   "gsv_h_then": null
+  },
+  "2026-12-28": {
+   "gsv_h": 8.9114,
+   "night_84_days_before": "2026-10-05",
+   "gsv_h_then": 10.3338
+  },
+  "2026-12-29": {
+   "gsv_h": 6.1321,
+   "night_84_days_before": "2026-10-06",
+   "gsv_h_then": 7.4863
+  },
+  "2026-12-30": {
+   "gsv_h": 6.6309,
+   "night_84_days_before": "2026-10-07",
+   "gsv_h_then": 6.4159
+  }
+ },
+ "mapillary_order": {
+  "nights": 30,
+  "nights_with_a_known_room": 28,
+  "deadline_deferred": {
+   "2026-12-28": 2,
+   "2026-12-29": 2
+  },
+  "winddown_cut": {},
+  "clock_ended_nights": {
+   "2026-12-28": {
+    "served": 1200,
+    "room_at_end": 0,
+    "room_left_by_the_clock": 0
+   },
+   "2026-12-29": {
+    "served": 1200,
+    "room_at_end": 0,
+    "room_left_by_the_clock": 0
+   },
+   "2026-12-30": {
+    "served": 1200,
+    "room_at_end": 0,
+    "room_left_by_the_clock": 0
+   }
+  },
+  "pool_deferred_launches": {
+   "n": 30,
+   "min": 0,
+   "p25": 394.25,
+   "p50": 482.5,
+   "p75": 548.75,
+   "p90": 631.0,
+   "p95": 643.3,
+   "max": 678
+  },
+  "rest_nights": {
+   "2026-12-06": 423,
+   "2026-12-13": 521,
+   "2026-12-20": 636,
+   "2026-12-27": 586
+  },
+  "overpass": {
+   "2026-11-30": {
+    "first_refused_channel": "gsv_streets",
+    "first_refused_city": "ballerup--capital-region--denmark",
+    "walks_skipped": {
+     "gsv_streets": 17,
+     "mapillary_streets": 17,
+     "panoramax_streets": 15
+    },
+    "mapillary_walks_not_run_later": [
+     "ballerup--capital-region--denmark",
+     "boom--flanders--belgium",
+     "budakalasz--pest-county--hungary",
+     "caselle-torinese--piedmont--italy",
+     "cirie--piedmont--italy",
+     "floeha--saxony--germany",
+     "fonsorbes--occitanie--france",
+     "joensuu--north-karelia--finland",
+     "kontich--flanders--belgium",
+     "leguevin--occitanie--france",
+     "lievendaal--north-brabant--netherlands",
+     "loerrach--baden-wurttemberg--germany",
+     "marupe--latvia",
+     "plaisance-du-touch--occitanie--france",
+     "rixensart--wallonia--belgium",
+     "sint-amandsberg--flanders--belgium",
+     "wilten--tyrol--austria"
+    ]
+   },
+   "2026-12-01": {
+    "first_refused_channel": "gsv_streets",
+    "first_refused_city": "ballerup--capital-region--denmark",
+    "walks_skipped": {
+     "gsv_streets": 16,
+     "mapillary_streets": 17,
+     "panoramax_streets": 15
+    },
+    "mapillary_walks_not_run_later": [
+     "ballerup--capital-region--denmark",
+     "boom--flanders--belgium",
+     "budakalasz--pest-county--hungary",
+     "caselle-torinese--piedmont--italy",
+     "cirie--piedmont--italy",
+     "floeha--saxony--germany",
+     "fonsorbes--occitanie--france",
+     "joensuu--north-karelia--finland",
+     "kontich--flanders--belgium",
+     "leguevin--occitanie--france",
+     "lievendaal--north-brabant--netherlands",
+     "loerrach--baden-wurttemberg--germany",
+     "marupe--latvia",
+     "plaisance-du-touch--occitanie--france",
+     "rixensart--wallonia--belgium",
+     "sint-amandsberg--flanders--belgium",
+     "wilten--tyrol--austria"
+    ]
+   },
+   "2026-12-15": {
+    "first_refused_channel": "gsv_streets",
+    "first_refused_city": "cheongju-si--south-korea",
+    "walks_skipped": {
+     "gsv_streets": 2,
+     "kartaview_streets": 2,
+     "mapillary_streets": 2,
+     "panoramax_streets": 1
+    },
+    "mapillary_walks_not_run_later": [
+     "cheongju-si--south-korea",
+     "seoul--south-korea"
+    ]
+   }
+  },
+  "overpass_mapillary_walks": {
+   "skips": 36,
+   "walks": 19,
+   "never_landed": 0,
+   "days_late": {
+    "n": 19,
+    "min": 0,
+    "p25": 2.0,
+    "p50": 3.0,
+    "p75": 4.0,
+    "p90": 5.0,
+    "p95": 5.2,
+    "max": 7
+   }
+  }
+ },
+ "due_waves": {
+  "gsv": [
+   {
+    "from": "2026-12-31",
+    "to": "2027-03-24",
+    "cities": 1334,
+    "requests": 583057925
+   }
+  ],
+  "gsv_streets": [
+   {
+    "from": "2026-12-31",
+    "to": "2027-03-24",
+    "cities": 1334,
+    "requests": 82716662
+   }
+  ],
+  "kartaview": [
+   {
+    "from": "2026-12-31",
+    "to": "2027-01-07",
+    "cities": 98,
+    "requests": 2398
+   },
+   {
+    "from": "2027-02-02",
+    "to": "2027-03-24",
+    "cities": 763,
+    "requests": 14499
+   }
+  ],
+  "kartaview_streets": [
+   {
+    "from": "2026-12-31",
+    "to": "2027-01-07",
+    "cities": 98,
+    "requests": 0
+   },
+   {
+    "from": "2027-02-02",
+    "to": "2027-03-24",
+    "cities": 763,
+    "requests": 147
+   }
+  ],
+  "mapillary": [
+   {
+    "from": "2026-12-31",
+    "to": "2027-03-24",
+    "cities": 1077,
+    "requests": 59839
+   }
+  ],
+  "mapillary_streets": [
+   {
+    "from": "2026-12-31",
+    "to": "2027-01-07",
+    "cities": 179,
+    "requests": 0
+   },
+   {
+    "from": "2027-01-18",
+    "to": "2027-03-24",
+    "cities": 727,
+    "requests": 5384
+   }
+  ],
+  "panoramax": [
+   {
+    "from": "2026-12-31",
+    "to": "2027-01-01",
+    "cities": 10,
+    "requests": 4305
+   },
+   {
+    "from": "2027-01-14",
+    "to": "2027-02-05",
+    "cities": 366,
+    "requests": 83037
+   },
+   {
+    "from": "2027-02-20",
+    "to": "2027-03-24",
+    "cities": 83,
+    "requests": 39397
+   }
+  ],
+  "panoramax_streets": [
+   {
+    "from": "2026-12-31",
+    "to": "2027-01-01",
+    "cities": 8,
+    "requests": 0
+   },
+   {
+    "from": "2027-01-14",
+    "to": "2027-02-05",
+    "cities": 366,
+    "requests": 60361
+   },
+   {
+    "from": "2027-02-20",
+    "to": "2027-03-24",
+    "cities": 89,
+    "requests": 8071
+   }
+  ]
+ },
+ "due_fortnights": {
+  "gsv": {
+   "2026-12-31..2027-01-13": {
+    "cities": 420,
+    "requests": 167960692
+   },
+   "2027-01-14..2027-01-27": {
+    "cities": 65,
+    "requests": 10028815
+   },
+   "2027-01-28..2027-02-10": {
+    "cities": 139,
+    "requests": 86066384
+   },
+   "2027-02-11..2027-02-24": {
+    "cities": 321,
+    "requests": 133377535
+   },
+   "2027-02-25..2027-03-10": {
+    "cities": 278,
+    "requests": 131842757
+   },
+   "2027-03-11..2027-03-24": {
+    "cities": 111,
+    "requests": 53781742
+   }
+  },
+  "gsv_streets": {
+   "2026-12-31..2027-01-13": {
+    "cities": 233,
+    "requests": 13079100
+   },
+   "2027-01-14..2027-01-27": {
+    "cities": 63,
+    "requests": 1542412
+   },
+   "2027-01-28..2027-02-10": {
+    "cities": 116,
+    "requests": 10065064
+   },
+   "2027-02-11..2027-02-24": {
+    "cities": 322,
+    "requests": 21034191
+   },
+   "2027-02-25..2027-03-10": {
+    "cities": 278,
+    "requests": 18517201
+   },
+   "2027-03-11..2027-03-24": {
+    "cities": 322,
+    "requests": 18478694
+   }
+  },
+  "kartaview": {
+   "2026-12-31..2027-01-13": {
+    "cities": 98,
+    "requests": 2398
+   },
+   "2027-01-14..2027-01-27": {
+    "cities": 0,
+    "requests": 0
+   },
+   "2027-01-28..2027-02-10": {
+    "cities": 199,
+    "requests": 5961
+   },
+   "2027-02-11..2027-02-24": {
+    "cities": 192,
+    "requests": 3706
+   },
+   "2027-02-25..2027-03-10": {
+    "cities": 158,
+    "requests": 1096
+   },
+   "2027-03-11..2027-03-24": {
+    "cities": 214,
+    "requests": 3736
+   }
+  },
+  "kartaview_streets": {
+   "2026-12-31..2027-01-13": {
+    "cities": 98,
+    "requests": 0
+   },
+   "2027-01-14..2027-01-27": {
+    "cities": 0,
+    "requests": 0
+   },
+   "2027-01-28..2027-02-10": {
+    "cities": 199,
+    "requests": 0
+   },
+   "2027-02-11..2027-02-24": {
+    "cities": 197,
+    "requests": 31
+   },
+   "2027-02-25..2027-03-10": {
+    "cities": 141,
+    "requests": 11
+   },
+   "2027-03-11..2027-03-24": {
+    "cities": 226,
+    "requests": 105
+   }
+  },
+  "mapillary": {
+   "2026-12-31..2027-01-13": {
+    "cities": 321,
+    "requests": 14965
+   },
+   "2027-01-14..2027-01-27": {
+    "cities": 106,
+    "requests": 4859
+   },
+   "2027-01-28..2027-02-10": {
+    "cities": 123,
+    "requests": 7751
+   },
+   "2027-02-11..2027-02-24": {
+    "cities": 174,
+    "requests": 11745
+   },
+   "2027-02-25..2027-03-10": {
+    "cities": 188,
+    "requests": 11373
+   },
+   "2027-03-11..2027-03-24": {
+    "cities": 165,
+    "requests": 9146
+   }
+  },
+  "mapillary_streets": {
+   "2026-12-31..2027-01-13": {
+    "cities": 179,
+    "requests": 0
+   },
+   "2027-01-14..2027-01-27": {
+    "cities": 66,
+    "requests": 0
+   },
+   "2027-01-28..2027-02-10": {
+    "cities": 113,
+    "requests": 1413
+   },
+   "2027-02-11..2027-02-24": {
+    "cities": 170,
+    "requests": 941
+   },
+   "2027-02-25..2027-03-10": {
+    "cities": 174,
+    "requests": 157
+   },
+   "2027-03-11..2027-03-24": {
+    "cities": 204,
+    "requests": 2873
+   }
+  },
+  "panoramax": {
+   "2026-12-31..2027-01-13": {
+    "cities": 10,
+    "requests": 4305
+   },
+   "2027-01-14..2027-01-27": {
+    "cities": 360,
+    "requests": 82452
+   },
+   "2027-01-28..2027-02-10": {
+    "cities": 6,
+    "requests": 585
+   },
+   "2027-02-11..2027-02-24": {
+    "cities": 17,
+    "requests": 2196
+   },
+   "2027-02-25..2027-03-10": {
+    "cities": 29,
+    "requests": 16559
+   },
+   "2027-03-11..2027-03-24": {
+    "cities": 37,
+    "requests": 20642
+   }
+  },
+  "panoramax_streets": {
+   "2026-12-31..2027-01-13": {
+    "cities": 8,
+    "requests": 0
+   },
+   "2027-01-14..2027-01-27": {
+    "cities": 360,
+    "requests": 60361
+   },
+   "2027-01-28..2027-02-10": {
+    "cities": 6,
+    "requests": 0
+   },
+   "2027-02-11..2027-02-24": {
+    "cities": 17,
+    "requests": 0
+   },
+   "2027-02-25..2027-03-10": {
+    "cities": 30,
+    "requests": 1505
+   },
+   "2027-03-11..2027-03-24": {
+    "cities": 42,
+    "requests": 6566
+   }
+  }
+ },
+ "due_calendar": {
+  "gsv": {
+   "2026-12-31": {
+    "cities": 22,
+    "requests": 3014424
+   },
+   "2027-01-01": {
+    "cities": 55,
+    "requests": 12810730
+   },
+   "2027-01-02": {
+    "cities": 13,
+    "requests": 9318248
+   },
+   "2027-01-03": {
+    "cities": 51,
+    "requests": 14214543
+   },
+   "2027-01-04": {
+    "cities": 46,
+    "requests": 6426410
+   },
+   "2027-01-05": {
+    "cities": 42,
+    "requests": 17034161
+   },
+   "2027-01-06": {
+    "cities": 26,
+    "requests": 16966117
+   },
+   "2027-01-07": {
+    "cities": 48,
+    "requests": 4440807
+   },
+   "2027-01-08": {
+    "cities": 18,
+    "requests": 9947548
+   },
+   "2027-01-09": {
+    "cities": 14,
+    "requests": 9665712
+   },
+   "2027-01-11": {
+    "cities": 27,
+    "requests": 17315378
+   },
+   "2027-01-12": {
+    "cities": 49,
+    "requests": 28472419
+   },
+   "2027-01-13": {
+    "cities": 9,
+    "requests": 18334195
+   },
+   "2027-01-18": {
+    "cities": 18,
+    "requests": 962578
+   },
+   "2027-01-20": {
+    "cities": 1,
+    "requests": 3150179
+   },
+   "2027-01-22": {
+    "cities": 7,
+    "requests": 147464
+   },
+   "2027-01-23": {
+    "cities": 10,
+    "requests": 995300
+   },
+   "2027-01-24": {
+    "cities": 1,
+    "requests": 6120
+   },
+   "2027-01-25": {
+    "cities": 24,
+    "requests": 4101812
+   },
+   "2027-01-26": {
+    "cities": 2,
+    "requests": 10837
+   },
+   "2027-01-27": {
+    "cities": 2,
+    "requests": 654525
+   },
+   "2027-01-28": {
+    "cities": 24,
+    "requests": 3298276
+   },
+   "2027-01-29": {
+    "cities": 19,
+    "requests": 5367455
+   },
+   "2027-01-30": {
+    "cities": 19,
+    "requests": 10144199
+   },
+   "2027-01-31": {
+    "cities": 10,
+    "requests": 6634676
+   },
+   "2027-02-01": {
+    "cities": 7,
+    "requests": 2932249
+   },
+   "2027-02-02": {
+    "cities": 12,
+    "requests": 928211
+   },
+   "2027-02-04": {
+    "cities": 1,
+    "requests": 2859542
+   },
+   "2027-02-05": {
+    "cities": 5,
+    "requests": 7711606
+   },
+   "2027-02-06": {
+    "cities": 4,
+    "requests": 7382508
+   },
+   "2027-02-07": {
+    "cities": 6,
+    "requests": 8930190
+   },
+   "2027-02-08": {
+    "cities": 5,
+    "requests": 10282492
+   },
+   "2027-02-09": {
+    "cities": 11,
+    "requests": 8895149
+   },
+   "2027-02-10": {
+    "cities": 16,
+    "requests": 10699831
+   },
+   "2027-02-11": {
+    "cities": 12,
+    "requests": 11038537
+   },
+   "2027-02-12": {
+    "cities": 15,
+    "requests": 9720581
+   },
+   "2027-02-13": {
+    "cities": 17,
+    "requests": 10065408
+   },
+   "2027-02-14": {
+    "cities": 18,
+    "requests": 6771506
+   },
+   "2027-02-15": {
+    "cities": 20,
+    "requests": 7250883
+   },
+   "2027-02-16": {
+    "cities": 19,
+    "requests": 6415433
+   },
+   "2027-02-17": {
+    "cities": 20,
+    "requests": 9741627
+   },
+   "2027-02-18": {
+    "cities": 41,
+    "requests": 10182997
+   },
+   "2027-02-19": {
+    "cities": 17,
+    "requests": 10285339
+   },
+   "2027-02-20": {
+    "cities": 28,
+    "requests": 14188410
+   },
+   "2027-02-21": {
+    "cities": 25,
+    "requests": 9151078
+   },
+   "2027-02-22": {
+    "cities": 36,
+    "requests": 10552414
+   },
+   "2027-02-23": {
+    "cities": 24,
+    "requests": 8164642
+   },
+   "2027-02-24": {
+    "cities": 29,
+    "requests": 9848680
+   },
+   "2027-02-25": {
+    "cities": 28,
+    "requests": 15399568
+   },
+   "2027-02-26": {
+    "cities": 14,
+    "requests": 10984984
+   },
+   "2027-02-27": {
+    "cities": 23,
+    "requests": 15319814
+   },
+   "2027-02-28": {
+    "cities": 12,
+    "requests": 4695935
+   },
+   "2027-03-01": {
+    "cities": 29,
+    "requests": 7177379
+   },
+   "2027-03-02": {
+    "cities": 27,
+    "requests": 9977690
+   },
+   "2027-03-03": {
+    "cities": 16,
+    "requests": 11357441
+   },
+   "2027-03-04": {
+    "cities": 14,
+    "requests": 9016262
+   },
+   "2027-03-05": {
+    "cities": 13,
+    "requests": 11236908
+   },
+   "2027-03-06": {
+    "cities": 13,
+    "requests": 9777714
+   },
+   "2027-03-07": {
+    "cities": 21,
+    "requests": 7397459
+   },
+   "2027-03-08": {
+    "cities": 28,
+    "requests": 7688078
+   },
+   "2027-03-09": {
+    "cities": 29,
+    "requests": 6110125
+   },
+   "2027-03-10": {
+    "cities": 11,
+    "requests": 5703400
+   },
+   "2027-03-11": {
+    "cities": 3,
+    "requests": 3056802
+   },
+   "2027-03-12": {
+    "cities": 2,
+    "requests": 1753824
+   },
+   "2027-03-17": {
+    "cities": 1,
+    "requests": 27040
+   },
+   "2027-03-20": {
+    "cities": 25,
+    "requests": 3978845
+   },
+   "2027-03-22": {
+    "cities": 32,
+    "requests": 19139514
+   },
+   "2027-03-23": {
+    "cities": 25,
+    "requests": 12452939
+   },
+   "2027-03-24": {
+    "cities": 23,
+    "requests": 13372778
+   },
+   "by 2026-12-30": {
+    "cities": 1,
+    "requests": 2200450
+   }
+  },
+  "gsv_streets": {
+   "2026-12-31": {
+    "cities": 12,
+    "requests": 292088
+   },
+   "2027-01-01": {
+    "cities": 46,
+    "requests": 1790621
+   },
+   "2027-01-03": {
+    "cities": 33,
+    "requests": 1012869
+   },
+   "2027-01-04": {
+    "cities": 28,
+    "requests": 368665
+   },
+   "2027-01-05": {
+    "cities": 24,
+    "requests": 1249984
+   },
+   "2027-01-06": {
+    "cities": 5,
+    "requests": 747513
+   },
+   "2027-01-07": {
+    "cities": 28,
+    "requests": 217244
+   },
+   "2027-01-12": {
+    "cities": 47,
+    "requests": 3480192
+   },
+   "2027-01-13": {
+    "cities": 10,
+    "requests": 3919924
+   },
+   "2027-01-18": {
+    "cities": 18,
+    "requests": 136844
+   },
+   "2027-01-20": {
+    "cities": 1,
+    "requests": 290388
+   },
+   "2027-01-22": {
+    "cities": 7,
+    "requests": 27451
+   },
+   "2027-01-23": {
+    "cities": 11,
+    "requests": 693709
+   },
+   "2027-01-24": {
+    "cities": 1,
+    "requests": 1273
+   },
+   "2027-01-25": {
+    "cities": 23,
+    "requests": 390820
+   },
+   "2027-01-26": {
+    "cities": 2,
+    "requests": 1927
+   },
+   "2027-01-28": {
+    "cities": 24,
+    "requests": 202805
+   },
+   "2027-01-29": {
+    "cities": 16,
+    "requests": 318494
+   },
+   "2027-01-30": {
+    "cities": 2,
+    "requests": 20734
+   },
+   "2027-01-31": {
+    "cities": 2,
+    "requests": 38131
+   },
+   "2027-02-01": {
+    "cities": 3,
+    "requests": 44116
+   },
+   "2027-02-02": {
+    "cities": 2,
+    "requests": 609965
+   },
+   "2027-02-03": {
+    "cities": 1,
+    "requests": 5693
+   },
+   "2027-02-04": {
+    "cities": 18,
+    "requests": 751186
+   },
+   "2027-02-05": {
+    "cities": 5,
+    "requests": 1429866
+   },
+   "2027-02-06": {
+    "cities": 4,
+    "requests": 759906
+   },
+   "2027-02-07": {
+    "cities": 9,
+    "requests": 1910186
+   },
+   "2027-02-08": {
+    "cities": 9,
+    "requests": 2491812
+   },
+   "2027-02-09": {
+    "cities": 6,
+    "requests": 134571
+   },
+   "2027-02-10": {
+    "cities": 15,
+    "requests": 1347599
+   },
+   "2027-02-11": {
+    "cities": 12,
+    "requests": 1917250
+   },
+   "2027-02-12": {
+    "cities": 15,
+    "requests": 1564617
+   },
+   "2027-02-13": {
+    "cities": 19,
+    "requests": 1358611
+   },
+   "2027-02-14": {
+    "cities": 14,
+    "requests": 338769
+   },
+   "2027-02-15": {
+    "cities": 19,
+    "requests": 1753245
+   },
+   "2027-02-16": {
+    "cities": 21,
+    "requests": 1349504
+   },
+   "2027-02-17": {
+    "cities": 20,
+    "requests": 1487576
+   },
+   "2027-02-18": {
+    "cities": 41,
+    "requests": 2524220
+   },
+   "2027-02-19": {
+    "cities": 22,
+    "requests": 2415411
+   },
+   "2027-02-20": {
+    "cities": 21,
+    "requests": 453008
+   },
+   "2027-02-21": {
+    "cities": 30,
+    "requests": 2517995
+   },
+   "2027-02-22": {
+    "cities": 25,
+    "requests": 1216130
+   },
+   "2027-02-23": {
+    "cities": 34,
+    "requests": 659323
+   },
+   "2027-02-24": {
+    "cities": 29,
+    "requests": 1478532
+   },
+   "2027-02-25": {
+    "cities": 34,
+    "requests": 3541069
+   },
+   "2027-02-26": {
+    "cities": 25,
+    "requests": 2332054
+   },
+   "2027-02-27": {
+    "cities": 14,
+    "requests": 662920
+   },
+   "2027-03-01": {
+    "cities": 33,
+    "requests": 1312066
+   },
+   "2027-03-02": {
+    "cities": 8,
+    "requests": 70451
+   },
+   "2027-03-03": {
+    "cities": 30,
+    "requests": 2718068
+   },
+   "2027-03-04": {
+    "cities": 26,
+    "requests": 2151929
+   },
+   "2027-03-05": {
+    "cities": 24,
+    "requests": 1507272
+   },
+   "2027-03-06": {
+    "cities": 19,
+    "requests": 645812
+   },
+   "2027-03-07": {
+    "cities": 5,
+    "requests": 97448
+   },
+   "2027-03-08": {
+    "cities": 11,
+    "requests": 709846
+   },
+   "2027-03-09": {
+    "cities": 30,
+    "requests": 1377127
+   },
+   "2027-03-10": {
+    "cities": 19,
+    "requests": 1391139
+   },
+   "2027-03-11": {
+    "cities": 35,
+    "requests": 1541947
+   },
+   "2027-03-12": {
+    "cities": 35,
+    "requests": 2213477
+   },
+   "2027-03-13": {
+    "cities": 35,
+    "requests": 1198350
+   },
+   "2027-03-14": {
+    "cities": 51,
+    "requests": 3120774
+   },
+   "2027-03-15": {
+    "cities": 54,
+    "requests": 2192734
+   },
+   "2027-03-16": {
+    "cities": 6,
+    "requests": 179935
+   },
+   "2027-03-17": {
+    "cities": 1,
+    "requests": 2839
+   },
+   "2027-03-20": {
+    "cities": 25,
+    "requests": 517748
+   },
+   "2027-03-22": {
+    "cities": 32,
+    "requests": 3144600
+   },
+   "2027-03-23": {
+    "cities": 26,
+    "requests": 1913922
+   },
+   "2027-03-24": {
+    "cities": 22,
+    "requests": 2452368
+   },
+   "by 2026-12-30": {
+    "cities": 1,
+    "requests": 243150
+   }
+  },
+  "kartaview": {
+   "2026-12-31": {
+    "cities": 12,
+    "requests": 632
+   },
+   "2027-01-01": {
+    "cities": 25,
+    "requests": 1356
+   },
+   "2027-01-03": {
+    "cities": 22,
+    "requests": 133
+   },
+   "2027-01-04": {
+    "cities": 10,
+    "requests": 69
+   },
+   "2027-01-05": {
+    "cities": 13,
+    "requests": 90
+   },
+   "2027-01-07": {
+    "cities": 16,
+    "requests": 118
+   },
+   "2027-02-02": {
+    "cities": 22,
+    "requests": 481
+   },
+   "2027-02-03": {
+    "cities": 28,
+    "requests": 817
+   },
+   "2027-02-04": {
+    "cities": 37,
+    "requests": 1149
+   },
+   "2027-02-05": {
+    "cities": 11,
+    "requests": 382
+   },
+   "2027-02-06": {
+    "cities": 12,
+    "requests": 408
+   },
+   "2027-02-07": {
+    "cities": 23,
+    "requests": 813
+   },
+   "2027-02-08": {
+    "cities": 20,
+    "requests": 579
+   },
+   "2027-02-09": {
+    "cities": 23,
+    "requests": 671
+   },
+   "2027-02-10": {
+    "cities": 23,
+    "requests": 661
+   },
+   "2027-02-11": {
+    "cities": 20,
+    "requests": 488
+   },
+   "2027-02-12": {
+    "cities": 18,
+    "requests": 483
+   },
+   "2027-02-13": {
+    "cities": 20,
+    "requests": 519
+   },
+   "2027-02-14": {
+    "cities": 33,
+    "requests": 810
+   },
+   "2027-02-15": {
+    "cities": 25,
+    "requests": 568
+   },
+   "2027-02-16": {
+    "cities": 9,
+    "requests": 300
+   },
+   "2027-02-19": {
+    "cities": 9,
+    "requests": 176
+   },
+   "2027-02-20": {
+    "cities": 14,
+    "requests": 86
+   },
+   "2027-02-21": {
+    "cities": 8,
+    "requests": 58
+   },
+   "2027-02-22": {
+    "cities": 10,
+    "requests": 49
+   },
+   "2027-02-23": {
+    "cities": 12,
+    "requests": 84
+   },
+   "2027-02-24": {
+    "cities": 14,
+    "requests": 85
+   },
+   "2027-02-26": {
+    "cities": 6,
+    "requests": 32
+   },
+   "2027-02-27": {
+    "cities": 6,
+    "requests": 33
+   },
+   "2027-02-28": {
+    "cities": 5,
+    "requests": 28
+   },
+   "2027-03-01": {
+    "cities": 9,
+    "requests": 50
+   },
+   "2027-03-02": {
+    "cities": 17,
+    "requests": 122
+   },
+   "2027-03-03": {
+    "cities": 14,
+    "requests": 99
+   },
+   "2027-03-04": {
+    "cities": 14,
+    "requests": 106
+   },
+   "2027-03-05": {
+    "cities": 18,
+    "requests": 105
+   },
+   "2027-03-06": {
+    "cities": 12,
+    "requests": 85
+   },
+   "2027-03-07": {
+    "cities": 8,
+    "requests": 37
+   },
+   "2027-03-08": {
+    "cities": 17,
+    "requests": 202
+   },
+   "2027-03-09": {
+    "cities": 19,
+    "requests": 118
+   },
+   "2027-03-10": {
+    "cities": 13,
+    "requests": 79
+   },
+   "2027-03-11": {
+    "cities": 20,
+    "requests": 212
+   },
+   "2027-03-12": {
+    "cities": 17,
+    "requests": 261
+   },
+   "2027-03-13": {
+    "cities": 23,
+    "requests": 121
+   },
+   "2027-03-14": {
+    "cities": 35,
+    "requests": 253
+   },
+   "2027-03-15": {
+    "cities": 20,
+    "requests": 160
+   },
+   "2027-03-16": {
+    "cities": 23,
+    "requests": 148
+   },
+   "2027-03-17": {
+    "cities": 33,
+    "requests": 220
+   },
+   "2027-03-19": {
+    "cities": 2,
+    "requests": 11
+   },
+   "2027-03-20": {
+    "cities": 9,
+    "requests": 268
+   },
+   "2027-03-21": {
+    "cities": 9,
+    "requests": 504
+   },
+   "2027-03-22": {
+    "cities": 16,
+    "requests": 750
+   },
+   "2027-03-23": {
+    "cities": 6,
+    "requests": 513
+   },
+   "2027-03-24": {
+    "cities": 1,
+    "requests": 315
+   },
+   "by 2026-12-30": {
+    "cities": 20,
+    "requests": 5212
+   },
+   "never": {
+    "cities": 1,
+    "requests": 0
+   }
+  },
+  "kartaview_streets": {
+   "2026-12-31": {
+    "cities": 12,
+    "requests": 0
+   },
+   "2027-01-01": {
+    "cities": 25,
+    "requests": 0
+   },
+   "2027-01-03": {
+    "cities": 22,
+    "requests": 0
+   },
+   "2027-01-04": {
+    "cities": 10,
+    "requests": 0
+   },
+   "2027-01-05": {
+    "cities": 13,
+    "requests": 0
+   },
+   "2027-01-07": {
+    "cities": 16,
+    "requests": 0
+   },
+   "2027-02-02": {
+    "cities": 7,
+    "requests": 0
+   },
+   "2027-02-03": {
+    "cities": 26,
+    "requests": 0
+   },
+   "2027-02-04": {
+    "cities": 54,
+    "requests": 0
+   },
+   "2027-02-05": {
+    "cities": 11,
+    "requests": 0
+   },
+   "2027-02-06": {
+    "cities": 12,
+    "requests": 0
+   },
+   "2027-02-07": {
+    "cities": 23,
+    "requests": 0
+   },
+   "2027-02-08": {
+    "cities": 20,
+    "requests": 0
+   },
+   "2027-02-09": {
+    "cities": 23,
+    "requests": 0
+   },
+   "2027-02-10": {
+    "cities": 23,
+    "requests": 0
+   },
+   "2027-02-11": {
+    "cities": 19,
+    "requests": 0
+   },
+   "2027-02-12": {
+    "cities": 18,
+    "requests": 0
+   },
+   "2027-02-13": {
+    "cities": 20,
+    "requests": 0
+   },
+   "2027-02-14": {
+    "cities": 33,
+    "requests": 0
+   },
+   "2027-02-15": {
+    "cities": 25,
+    "requests": 0
+   },
+   "2027-02-16": {
+    "cities": 15,
+    "requests": 31
+   },
+   "2027-02-19": {
+    "cities": 9,
+    "requests": 0
+   },
+   "2027-02-20": {
+    "cities": 14,
+    "requests": 0
+   },
+   "2027-02-21": {
+    "cities": 8,
+    "requests": 0
+   },
+   "2027-02-22": {
+    "cities": 10,
+    "requests": 0
+   },
+   "2027-02-23": {
+    "cities": 12,
+    "requests": 0
+   },
+   "2027-02-24": {
+    "cities": 14,
+    "requests": 0
+   },
+   "2027-02-25": {
+    "cities": 2,
+    "requests": 11
+   },
+   "2027-02-26": {
+    "cities": 6,
+    "requests": 0
+   },
+   "2027-02-27": {
+    "cities": 6,
+    "requests": 0
+   },
+   "2027-03-01": {
+    "cities": 10,
+    "requests": 0
+   },
+   "2027-03-02": {
+    "cities": 9,
+    "requests": 0
+   },
+   "2027-03-03": {
+    "cities": 14,
+    "requests": 0
+   },
+   "2027-03-04": {
+    "cities": 14,
+    "requests": 0
+   },
+   "2027-03-05": {
+    "cities": 18,
+    "requests": 0
+   },
+   "2027-03-06": {
+    "cities": 12,
+    "requests": 0
+   },
+   "2027-03-07": {
+    "cities": 8,
+    "requests": 0
+   },
+   "2027-03-08": {
+    "cities": 11,
+    "requests": 0
+   },
+   "2027-03-09": {
+    "cities": 18,
+    "requests": 0
+   },
+   "2027-03-10": {
+    "cities": 13,
+    "requests": 0
+   },
+   "2027-03-11": {
+    "cities": 20,
+    "requests": 0
+   },
+   "2027-03-12": {
+    "cities": 17,
+    "requests": 0
+   },
+   "2027-03-13": {
+    "cities": 19,
+    "requests": 0
+   },
+   "2027-03-14": {
+    "cities": 33,
+    "requests": 0
+   },
+   "2027-03-15": {
+    "cities": 37,
+    "requests": 84
+   },
+   "2027-03-16": {
+    "cities": 24,
+    "requests": 4
+   },
+   "2027-03-17": {
+    "cities": 34,
+    "requests": 11
+   },
+   "2027-03-18": {
+    "cities": 1,
+    "requests": 6
+   },
+   "2027-03-20": {
+    "cities": 9,
+    "requests": 0
+   },
+   "2027-03-21": {
+    "cities": 9,
+    "requests": 0
+   },
+   "2027-03-22": {
+    "cities": 16,
+    "requests": 0
+   },
+   "2027-03-23": {
+    "cities": 6,
+    "requests": 0
+   },
+   "2027-03-24": {
+    "cities": 1,
+    "requests": 0
+   },
+   "by 2026-12-30": {
+    "cities": 21,
+    "requests": 658
+   },
+   "never": {
+    "cities": 1,
+    "requests": 0
+   }
+  },
+  "mapillary": {
+   "2026-12-31": {
+    "cities": 31,
+    "requests": 1955
+   },
+   "2027-01-01": {
+    "cities": 61,
+    "requests": 2445
+   },
+   "2027-01-02": {
+    "cities": 1,
+    "requests": 182
+   },
+   "2027-01-03": {
+    "cities": 50,
+    "requests": 2324
+   },
+   "2027-01-04": {
+    "cities": 46,
+    "requests": 1236
+   },
+   "2027-01-05": {
+    "cities": 42,
+    "requests": 2270
+   },
+   "2027-01-06": {
+    "cities": 25,
+    "requests": 1651
+   },
+   "2027-01-07": {
+    "cities": 49,
+    "requests": 1271
+   },
+   "2027-01-08": {
+    "cities": 16,
+    "requests": 1631
+   },
+   "2027-01-14": {
+    "cities": 19,
+    "requests": 1132
+   },
+   "2027-01-15": {
+    "cities": 15,
+    "requests": 444
+   },
+   "2027-01-16": {
+    "cities": 6,
+    "requests": 778
+   },
+   "2027-01-18": {
+    "cities": 18,
+    "requests": 221
+   },
+   "2027-01-19": {
+    "cities": 1,
+    "requests": 374
+   },
+   "2027-01-21": {
+    "cities": 2,
+    "requests": 681
+   },
+   "2027-01-22": {
+    "cities": 7,
+    "requests": 35
+   },
+   "2027-01-23": {
+    "cities": 11,
+    "requests": 595
+   },
+   "2027-01-25": {
+    "cities": 25,
+    "requests": 595
+   },
+   "2027-01-26": {
+    "cities": 2,
+    "requests": 4
+   },
+   "2027-01-28": {
+    "cities": 27,
+    "requests": 595
+   },
+   "2027-01-29": {
+    "cities": 15,
+    "requests": 595
+   },
+   "2027-01-30": {
+    "cities": 13,
+    "requests": 203
+   },
+   "2027-02-01": {
+    "cities": 2,
+    "requests": 1012
+   },
+   "2027-02-02": {
+    "cities": 28,
+    "requests": 1087
+   },
+   "2027-02-04": {
+    "cities": 9,
+    "requests": 1107
+   },
+   "2027-02-05": {
+    "cities": 9,
+    "requests": 1301
+   },
+   "2027-02-06": {
+    "cities": 2,
+    "requests": 104
+   },
+   "2027-02-08": {
+    "cities": 6,
+    "requests": 832
+   },
+   "2027-02-09": {
+    "cities": 12,
+    "requests": 915
+   },
+   "2027-02-11": {
+    "cities": 9,
+    "requests": 1631
+   },
+   "2027-02-12": {
+    "cities": 7,
+    "requests": 1108
+   },
+   "2027-02-13": {
+    "cities": 18,
+    "requests": 994
+   },
+   "2027-02-15": {
+    "cities": 7,
+    "requests": 1205
+   },
+   "2027-02-16": {
+    "cities": 14,
+    "requests": 688
+   },
+   "2027-02-18": {
+    "cities": 5,
+    "requests": 892
+   },
+   "2027-02-19": {
+    "cities": 11,
+    "requests": 182
+   },
+   "2027-02-20": {
+    "cities": 10,
+    "requests": 651
+   },
+   "2027-02-22": {
+    "cities": 14,
+    "requests": 2218
+   },
+   "2027-02-23": {
+    "cities": 46,
+    "requests": 1097
+   },
+   "2027-02-24": {
+    "cities": 33,
+    "requests": 1079
+   },
+   "2027-02-25": {
+    "cities": 19,
+    "requests": 947
+   },
+   "2027-02-26": {
+    "cities": 20,
+    "requests": 532
+   },
+   "2027-02-27": {
+    "cities": 18,
+    "requests": 780
+   },
+   "2027-03-01": {
+    "cities": 9,
+    "requests": 1160
+   },
+   "2027-03-02": {
+    "cities": 23,
+    "requests": 1106
+   },
+   "2027-03-03": {
+    "cities": 17,
+    "requests": 860
+   },
+   "2027-03-04": {
+    "cities": 11,
+    "requests": 170
+   },
+   "2027-03-05": {
+    "cities": 8,
+    "requests": 581
+   },
+   "2027-03-06": {
+    "cities": 8,
+    "requests": 623
+   },
+   "2027-03-08": {
+    "cities": 11,
+    "requests": 3026
+   },
+   "2027-03-09": {
+    "cities": 32,
+    "requests": 1173
+   },
+   "2027-03-10": {
+    "cities": 12,
+    "requests": 415
+   },
+   "2027-03-11": {
+    "cities": 1,
+    "requests": 441
+   },
+   "2027-03-12": {
+    "cities": 3,
+    "requests": 746
+   },
+   "2027-03-15": {
+    "cities": 5,
+    "requests": 1498
+   },
+   "2027-03-16": {
+    "cities": 45,
+    "requests": 1172
+   },
+   "2027-03-17": {
+    "cities": 31,
+    "requests": 971
+   },
+   "2027-03-18": {
+    "cities": 49,
+    "requests": 1008
+   },
+   "2027-03-20": {
+    "cities": 4,
+    "requests": 1080
+   },
+   "2027-03-22": {
+    "cities": 9,
+    "requests": 334
+   },
+   "2027-03-23": {
+    "cities": 7,
+    "requests": 1149
+   },
+   "2027-03-24": {
+    "cities": 11,
+    "requests": 747
+   },
+   "by 2026-12-30": {
+    "cities": 258,
+    "requests": 16992
+   }
+  },
+  "mapillary_streets": {
+   "2026-12-31": {
+    "cities": 13,
+    "requests": 0
+   },
+   "2027-01-01": {
+    "cities": 46,
+    "requests": 0
+   },
+   "2027-01-03": {
+    "cities": 33,
+    "requests": 0
+   },
+   "2027-01-04": {
+    "cities": 28,
+    "requests": 0
+   },
+   "2027-01-05": {
+    "cities": 24,
+    "requests": 0
+   },
+   "2027-01-06": {
+    "cities": 6,
+    "requests": 0
+   },
+   "2027-01-07": {
+    "cities": 29,
+    "requests": 0
+   },
+   "2027-01-18": {
+    "cities": 18,
+    "requests": 0
+   },
+   "2027-01-19": {
+    "cities": 1,
+    "requests": 0
+   },
+   "2027-01-21": {
+    "cities": 2,
+    "requests": 0
+   },
+   "2027-01-22": {
+    "cities": 7,
+    "requests": 0
+   },
+   "2027-01-23": {
+    "cities": 11,
+    "requests": 0
+   },
+   "2027-01-25": {
+    "cities": 25,
+    "requests": 0
+   },
+   "2027-01-26": {
+    "cities": 2,
+    "requests": 0
+   },
+   "2027-01-28": {
+    "cities": 24,
+    "requests": 0
+   },
+   "2027-01-29": {
+    "cities": 15,
+    "requests": 0
+   },
+   "2027-01-30": {
+    "cities": 2,
+    "requests": 0
+   },
+   "2027-02-01": {
+    "cities": 5,
+    "requests": 0
+   },
+   "2027-02-04": {
+    "cities": 25,
+    "requests": 77
+   },
+   "2027-02-05": {
+    "cities": 6,
+    "requests": 4
+   },
+   "2027-02-06": {
+    "cities": 17,
+    "requests": 984
+   },
+   "2027-02-08": {
+    "cities": 7,
+    "requests": 348
+   },
+   "2027-02-09": {
+    "cities": 12,
+    "requests": 0
+   },
+   "2027-02-11": {
+    "cities": 6,
+    "requests": 0
+   },
+   "2027-02-12": {
+    "cities": 7,
+    "requests": 0
+   },
+   "2027-02-13": {
+    "cities": 18,
+    "requests": 0
+   },
+   "2027-02-15": {
+    "cities": 7,
+    "requests": 0
+   },
+   "2027-02-16": {
+    "cities": 15,
+    "requests": 77
+   },
+   "2027-02-18": {
+    "cities": 5,
+    "requests": 484
+   },
+   "2027-02-19": {
+    "cities": 10,
+    "requests": 380
+   },
+   "2027-02-20": {
+    "cities": 9,
+    "requests": 0
+   },
+   "2027-02-22": {
+    "cities": 14,
+    "requests": 0
+   },
+   "2027-02-23": {
+    "cities": 40,
+    "requests": 0
+   },
+   "2027-02-24": {
+    "cities": 39,
+    "requests": 0
+   },
+   "2027-02-25": {
+    "cities": 19,
+    "requests": 0
+   },
+   "2027-02-26": {
+    "cities": 20,
+    "requests": 0
+   },
+   "2027-02-27": {
+    "cities": 18,
+    "requests": 0
+   },
+   "2027-03-01": {
+    "cities": 9,
+    "requests": 0
+   },
+   "2027-03-02": {
+    "cities": 4,
+    "requests": 0
+   },
+   "2027-03-03": {
+    "cities": 17,
+    "requests": 0
+   },
+   "2027-03-04": {
+    "cities": 11,
+    "requests": 0
+   },
+   "2027-03-05": {
+    "cities": 10,
+    "requests": 103
+   },
+   "2027-03-06": {
+    "cities": 9,
+    "requests": 16
+   },
+   "2027-03-08": {
+    "cities": 11,
+    "requests": 25
+   },
+   "2027-03-09": {
+    "cities": 29,
+    "requests": 0
+   },
+   "2027-03-10": {
+    "cities": 17,
+    "requests": 13
+   },
+   "2027-03-11": {
+    "cities": 11,
+    "requests": 210
+   },
+   "2027-03-12": {
+    "cities": 6,
+    "requests": 195
+   },
+   "2027-03-13": {
+    "cities": 17,
+    "requests": 667
+   },
+   "2027-03-15": {
+    "cities": 5,
+    "requests": 0
+   },
+   "2027-03-16": {
+    "cities": 45,
+    "requests": 0
+   },
+   "2027-03-17": {
+    "cities": 31,
+    "requests": 0
+   },
+   "2027-03-18": {
+    "cities": 49,
+    "requests": 0
+   },
+   "2027-03-20": {
+    "cities": 8,
+    "requests": 861
+   },
+   "2027-03-22": {
+    "cities": 14,
+    "requests": 940
+   },
+   "2027-03-23": {
+    "cities": 7,
+    "requests": 0
+   },
+   "2027-03-24": {
+    "cities": 11,
+    "requests": 0
+   },
+   "by 2026-12-30": {
+    "cities": 429,
+    "requests": 9321
+   }
+  },
+  "panoramax": {
+   "2026-12-31": {
+    "cities": 5,
+    "requests": 1283
+   },
+   "2027-01-01": {
+    "cities": 5,
+    "requests": 3022
+   },
+   "2027-01-14": {
+    "cities": 23,
+    "requests": 1947
+   },
+   "2027-01-15": {
+    "cities": 3,
+    "requests": 408
+   },
+   "2027-01-16": {
+    "cities": 74,
+    "requests": 5842
+   },
+   "2027-01-17": {
+    "cities": 75,
+    "requests": 6458
+   },
+   "2027-01-18": {
+    "cities": 20,
+    "requests": 1429
+   },
+   "2027-01-19": {
+    "cities": 8,
+    "requests": 7693
+   },
+   "2027-01-20": {
+    "cities": 21,
+    "requests": 7829
+   },
+   "2027-01-21": {
+    "cities": 21,
+    "requests": 8143
+   },
+   "2027-01-22": {
+    "cities": 27,
+    "requests": 7751
+   },
+   "2027-01-23": {
+    "cities": 18,
+    "requests": 7354
+   },
+   "2027-01-24": {
+    "cities": 17,
+    "requests": 8486
+   },
+   "2027-01-25": {
+    "cities": 19,
+    "requests": 7681
+   },
+   "2027-01-26": {
+    "cities": 20,
+    "requests": 5719
+   },
+   "2027-01-27": {
+    "cities": 14,
+    "requests": 5712
+   },
+   "2027-01-30": {
+    "cities": 2,
+    "requests": 112
+   },
+   "2027-02-02": {
+    "cities": 3,
+    "requests": 113
+   },
+   "2027-02-05": {
+    "cities": 1,
+    "requests": 360
+   },
+   "2027-02-20": {
+    "cities": 1,
+    "requests": 1152
+   },
+   "2027-02-22": {
+    "cities": 15,
+    "requests": 1029
+   },
+   "2027-02-24": {
+    "cities": 1,
+    "requests": 15
+   },
+   "2027-02-25": {
+    "cities": 11,
+    "requests": 4221
+   },
+   "2027-02-26": {
+    "cities": 1,
+    "requests": 165
+   },
+   "2027-02-27": {
+    "cities": 3,
+    "requests": 1945
+   },
+   "2027-03-03": {
+    "cities": 4,
+    "requests": 2043
+   },
+   "2027-03-04": {
+    "cities": 1,
+    "requests": 15
+   },
+   "2027-03-05": {
+    "cities": 1,
+    "requests": 238
+   },
+   "2027-03-08": {
+    "cities": 5,
+    "requests": 3524
+   },
+   "2027-03-09": {
+    "cities": 3,
+    "requests": 4408
+   },
+   "2027-03-15": {
+    "cities": 2,
+    "requests": 961
+   },
+   "2027-03-16": {
+    "cities": 1,
+    "requests": 1505
+   },
+   "2027-03-17": {
+    "cities": 1,
+    "requests": 746
+   },
+   "2027-03-19": {
+    "cities": 6,
+    "requests": 3859
+   },
+   "2027-03-20": {
+    "cities": 11,
+    "requests": 2995
+   },
+   "2027-03-23": {
+    "cities": 5,
+    "requests": 2844
+   },
+   "2027-03-24": {
+    "cities": 11,
+    "requests": 7732
+   },
+   "by 2026-12-30": {
+    "cities": 11,
+    "requests": 4203
+   }
+  },
+  "panoramax_streets": {
+   "2026-12-31": {
+    "cities": 3,
+    "requests": 0
+   },
+   "2027-01-01": {
+    "cities": 5,
+    "requests": 0
+   },
+   "2027-01-14": {
+    "cities": 23,
+    "requests": 0
+   },
+   "2027-01-15": {
+    "cities": 3,
+    "requests": 0
+   },
+   "2027-01-16": {
+    "cities": 74,
+    "requests": 0
+   },
+   "2027-01-17": {
+    "cities": 75,
+    "requests": 0
+   },
+   "2027-01-18": {
+    "cities": 20,
+    "requests": 0
+   },
+   "2027-01-19": {
+    "cities": 21,
+    "requests": 6658
+   },
+   "2027-01-20": {
+    "cities": 19,
+    "requests": 7812
+   },
+   "2027-01-21": {
+    "cities": 27,
+    "requests": 7831
+   },
+   "2027-01-22": {
+    "cities": 17,
+    "requests": 7840
+   },
+   "2027-01-23": {
+    "cities": 20,
+    "requests": 7872
+   },
+   "2027-01-24": {
+    "cities": 16,
+    "requests": 7294
+   },
+   "2027-01-25": {
+    "cities": 23,
+    "requests": 7880
+   },
+   "2027-01-26": {
+    "cities": 14,
+    "requests": 7174
+   },
+   "2027-01-27": {
+    "cities": 8,
+    "requests": 0
+   },
+   "2027-01-30": {
+    "cities": 1,
+    "requests": 0
+   },
+   "2027-02-04": {
+    "cities": 4,
+    "requests": 0
+   },
+   "2027-02-05": {
+    "cities": 1,
+    "requests": 0
+   },
+   "2027-02-20": {
+    "cities": 1,
+    "requests": 0
+   },
+   "2027-02-23": {
+    "cities": 15,
+    "requests": 0
+   },
+   "2027-02-24": {
+    "cities": 1,
+    "requests": 0
+   },
+   "2027-02-25": {
+    "cities": 11,
+    "requests": 0
+   },
+   "2027-02-26": {
+    "cities": 1,
+    "requests": 0
+   },
+   "2027-02-27": {
+    "cities": 3,
+    "requests": 0
+   },
+   "2027-03-03": {
+    "cities": 4,
+    "requests": 0
+   },
+   "2027-03-04": {
+    "cities": 1,
+    "requests": 0
+   },
+   "2027-03-05": {
+    "cities": 1,
+    "requests": 0
+   },
+   "2027-03-08": {
+    "cities": 6,
+    "requests": 1505
+   },
+   "2027-03-09": {
+    "cities": 3,
+    "requests": 0
+   },
+   "2027-03-15": {
+    "cities": 2,
+    "requests": 0
+   },
+   "2027-03-17": {
+    "cities": 1,
+    "requests": 0
+   },
+   "2027-03-18": {
+    "cities": 2,
+    "requests": 1010
+   },
+   "2027-03-19": {
+    "cities": 4,
+    "requests": 0
+   },
+   "2027-03-20": {
+    "cities": 11,
+    "requests": 0
+   },
+   "2027-03-23": {
+    "cities": 10,
+    "requests": 3880
+   },
+   "2027-03-24": {
+    "cities": 12,
+    "requests": 1676
+   },
+   "by 2026-12-30": {
+    "cities": 9,
+    "requests": 1292
+   }
+  }
+ }
+}

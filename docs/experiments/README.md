@@ -27,6 +27,14 @@ Outside Brussels-Capital, dense recent Mapillary 360° capture is concentrated i
 Panoramax's 360° bounds rank places differently (Mechelen, Boom/Rumst, Leuven, Braine-l'Alleud/Waterloo), and its largest all-picture bounds (Menen, Mouscron, Wervik) are 86–92% flat, which is why a screen reads the 360° bound and never the picture count.
 The derivation is an offline replay of the research script that reproduced its output byte for byte; the tiles it replays are not committed, so the per-place CSV is the earliest re-runnable step.
 
+### `capped-grid-centers.md`
+
+Issue #185 — how far the 45 grids cut at the 40 km cap sit from their city's center, read offline out of the published aggregate and the vendored GeoNames rows.
+**The city's GeoNames point is outside the sampled window in 6 of the 37 cities matched by rule (Sydney, Curico, Cairo, Manavgat, Rio de Janeiro, Kangding), and outside or within 5 km of an edge in 8 (two more sit on the 5 km line).**
+A cap keeps the middle of an administrative bounding box, and for a large municipality that middle can be countryside.
+Where a cached geocoder answer exists (27 cities whose box is over the cap), centering on the geocoder's own point instead leaves none near an edge, but that cache holds only one of the six outside cities.
+Generalizes: when a distance to a reference point is the thing under test, refuse an ambiguous match instead of taking the nearest candidate, which biases the answer toward zero.
+
 ### `capture-date-precision.md`
 
 Issue #226 — what capture-date formats are actually on disk, and what the loader's strict `'%Y-%m-%d'` cost.
@@ -82,6 +90,7 @@ Before the regeneration the same rebuild found the two stale capture-history fil
 ### `grid-density.md`
 
 Issue #106 — why production stays on the 20 m grid; below ~10 m you buy redundancy, not information, since official panos sit ~10 m apart.
+Issue #223 — Seattle's sub-5 m mode is one capture month's track, off the drive network and about 3 m apart, not a second roadway: **a nearest-neighbour median mixes capture programs, so check month and position before reading a second mode as geometry**.
 
 ### `gsv-history-pilot.md`
 
@@ -168,6 +177,8 @@ Three things generalize.
 **(2) Distance to a centre is not membership.** A frozen grid can be 40 km across; 37 places on the thinned list the 10 km rule admitted were already inside one.
 **(3) Score the unit you will act on.** Connected-cell clusters merged a statewide sweep into one 10,687 km blob; scoring each place from its own point is what ranks towns.
 It also registered its first 25 candidates on production and enabled them the same day, and found that the uploader, not the town, is the unit that generalizes.
+Five tranches later (#441), 64 of 95 discovery towns meet the strict bar on their first walk, while re-walking 695 cities already tracked made none of them strict.
+It recommends against a scheduled `screen-provider mapillary` for now: the scan is the cheap step, so it stays an on-demand laptop run.
 
 ### `mapillary-europe-screen.md`
 
@@ -203,6 +214,21 @@ Three things generalize.
 **(2) The UTC date filed both older batches a day late**, because an American evening is the next UTC day; grouping by mean solar day (UTC + lon/15 h) is free and puts them back — though whether those captures really were evening or a local clock stored as UTC, `captured_at` cannot say.
 **(3) "Captured before our run" is not "seen by our run"**: the August batch predates the September run by 18 days and was still absent, so `scripts/mapillary_user_activity.py` flags `after_last_run` and `newer_than_seen` separately.
 
+### `night-length.md`
+
+Issues #464/#277/#375 — where the night's hours go, over 119 production nights rebuilt from 12,374 child-log launches: KartaView alone for 41.2 of its 46.3 h on the 8 complete nights of 2026-12-22..30, two lanes overlapping 0.06–1.22 h a night, and four Mapillary channels lost to the deadline in 30 nights.
+Three things generalize.
+**(1) A refresh cycle echoes**: what one night collected comes due together 84 dates later, and if the provider has slowed since, the echo is longer than the original — 77% of KartaView's grid minutes on those nights.
+**(2) A bound that exempts resumes bounds little once crawls span nights**: 61% of the charged minutes were resumes.
+**(3) A mean over "the cities not done yet" is not the steady-state mean**: the expensive ones are left till last, so it read 38.9 requests a city against 25.2 for the whole.
+
+### `overview-silhouette-artifact.md`
+
+What a 64 px coverage raster per run costs and shows, over the latest run of 1,144 GSV cities and four census runs (#139): a mean 761 B on top of the run's own summary JSON, against 927,233 B for all of them if they sat in the aggregate.
+Two things generalize.
+**(1) A share of cells touched is not a coverage figure**: the median city covers 29% of its points and lights 43% of its pixels, and the second number moves with the raster's size.
+**(2) A remainder is only as good as "one row per point"**: `num_points_with_errors` goes negative on legacy GSV files whose duplicate rows disagree.
+
 ### `pano-spacing-cities.md`
 
 The many-city follow-up to `pano-spacing.md`: Mapillary 360° spacing over all 317 catalog cities with at least 10,000 360° panos (46 countries, 74.9 M panos), and a dedicated 5 m GSV sweep of one random 1 km tile in each of 20 cities (808,054 requests).
@@ -210,7 +236,7 @@ GSV is about 10 m in 18 of 20 tiles (median tile 9.86 m); Mapillary is 3.5–5 m
 Three things generalize.
 **(1) Pooled spacing is a real quantity, and it needs its own unit.** Per pano it is size-biased toward re-driven cities; per city it is not; passes per location (75.4% of imaged 10 m cells saw one pass) answers "how many independent views", which neither distance does.
 **(2) A grid run cannot measure what it samples, and a sweep has to show it converged.** GSV spacing needed its own 5 m sweep, on tiles drawn at random where both providers have imagery, never the densest block; checked against its own 10 m sub-lattice, it is a census at 10 m spacing but not in the three 3 m tiles.
-**(3) GSV's sub-5 m mode (#223) is official, local and not drive overlap**: three tiles carry it (Sydney 59%, a lower bound), and restricting to one capture month does not remove it.
+**(3) GSV's sub-5 m mode (#223) is official, local and not drive overlap**: three tiles carry it (Sydney 59%, a lower bound), and nearly all of it comes from one capture month in each, so restricting to one month does not remove it (in Sydney that month is also 72.8% of the whole tile).
 The sweep cannot be repeated, so its reduction (positions, capture months and per-tile accounting, no pano ids) is committed, and the GSV half re-runs from git alone with `--gsv-only`.
 
 ### `pano-spacing.md`

@@ -312,7 +312,7 @@ The best-area statistic answers "where is the covered area, and how big is it?" 
 The writeup, with the production distribution and the sensitivity check that froze the parameters, is [`docs/experiments/street-best-area.md`](experiments/street-best-area.md).
 
 **One seam: `streetscape_street_analyzer/best_area.py`.**
-Every caller goes through it, never a second copy: the writeup script `scripts/street_best_area_analyze.py` today, and the collector, the recompute and a backfill once the statistic is cataloged (the later PRs of #493).
+Every caller goes through it, never a second copy: the collector, the recompute, the backfill and the writeup script `scripts/street_best_area_analyze.py`.
 `find_best_square(features)` is pure numpy over the artifact's per-edge features (no geo stack, no CSV); `compute_best_area(features, collected, ...)` adds the age figures from the snapshot CSV and returns the artifact block.
 
 **The definition, frozen by the module's constants** (changing any is a whole-series recompute and bumps `best_area.DEFINITION`):
@@ -349,8 +349,22 @@ Each covered sample of the square's edges stands for `length_m / total_samples` 
 They are scored by `street_coverage.score_walk_samples`, which `compute_streetwalk_coverage` itself calls, so there is no second copy of the covered test.
 
 **The frame check.** Every regenerated sample's key must be a row of the CSV, and every edge's regenerated total and covered sample counts must equal the feature's `total_samples` and `covered_samples`; otherwise `BestAreaFrameError` with a reason.
-`verify_frame="found"` (the default, for a caller that built the artifact from this frame moments earlier) checks only when the age figures need the samples; `verify_frame="all"` (the writeup script, and a future backfill, which read artifacts of unknown vintage) checks for every status, so no `below_threshold` or `no_urban_area` is computed from an artifact that would fail it.
+`verify_frame="found"` (the default, for a caller that built the artifact from this frame moments earlier) checks only when the age figures need the samples; `verify_frame="all"` (the writeup script and the backfill, which read artifacts of unknown vintage) checks for every status, so no `below_threshold` or `no_urban_area` is computed from an artifact that would fail it.
 An artifact written under an older coverage definition and never recomputed fails the check (#262's runbook recomputes those first).
+
+**Where it is computed, and what repairs it.**
+`best_area.attach_best_area` puts the block in the artifact's `properties.metadata.best_area`, and the catalog row and the manifest carry it without `definition` and `bounds` ([`architecture.md`](architecture.md), schema v24).
+Every (provider, network type) walk gets one.
+
+- **The collector** attaches it before the artifact is written.
+  A defect in it is logged and leaves the walk without the figure; it never costs the walk, whose requests are already spent.
+- **The night** counts the walks dated today that have an artifact and no figure, names the count on the `Done:` line and alerts ([`scheduler.md`](scheduler.md)), since nothing else would show a collector that had stopped computing it.
+- **The salvage** of an orphaned walk and `import-bundle` carry the block they find.
+  A bundle whose artifact and row disagree, or whose block has another `definition`, is refused.
+- **The recompute** treats it as one more walk statistic: a missing block is stale, listed under its own heading ("Walks that lack only the best-area figure") apart from walks whose stats moved, and a frame error refuses the whole series.
+- **The backfill** (`scripts/backfill_streetwalk_best_area.py`) fills the walks cataloged before schema v24, one walk at a time; the runbook is in [`operations.md`](operations.md).
+
+A change to the definition is the recompute's job, over the whole series, never the backfill's, which only looks at walks with no status.
 
 **Caveat.** The 10 km/km² floor was calibrated on `drive` walks; on `all_public` the same floor is easier to reach, so its values are not comparable to `drive`'s.
 

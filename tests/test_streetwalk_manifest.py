@@ -325,6 +325,55 @@ def test_manifest_overwrites_a_previous_manifest(conn, data_dir):
     assert _read_manifest(data_dir)["walks"] == []
 
 
+_FOUND = {
+    "definition": 1,
+    "status": "found",
+    "side_km": 6,
+    "capped": True,
+    "coverage_pct": 98.2,
+    "length_km": 415.02,
+    "center_lat": 44.05,
+    "center_lon": -121.31,
+    "bounds": [-121.35, 44.02, -121.27, 44.08],
+    "median_age_years": None,
+    "fresh_pct": 0.0,
+    "dated_pct": 0.0,
+}
+
+
+@pytest.mark.parametrize(
+    ("block", "published"),
+    [
+        (None, None),
+        ({"definition": 1, "status": "no_urban_area"}, {"status": "no_urban_area"}),
+        ({"definition": 1, "status": "below_threshold"}, {"status": "below_threshold"}),
+        (_FOUND, {k: v for k, v in _FOUND.items() if k not in ("definition", "bounds")}),
+    ],
+)
+def test_manifest_best_area_block(conn, data_dir, block, published):
+    """Absent when never computed, ``{status}`` alone when there is no square,
+    every figure when there is one (issue #493); ``bounds`` stays in the
+    artifact. Mutations: publishing null for "not computed", or null figures
+    beside a non-found status."""
+    city_id = _register_city(conn, "Adrian", "Oregon", "OR")
+    db.register_street_walk(
+        conn,
+        city_id=city_id,
+        run_date=date(2026, 7, 17),
+        csv_filename="a.csv.gz",
+        coverage_filename="a_coverage.json.gz",
+        best_area=block,
+    )
+    generate_streetwalk_manifest(conn, data_dir)
+    manifest = _read_manifest(data_dir)
+    assert manifest["schema_version"] == 1
+    walk = manifest["walks"][0]
+    if published is None:
+        assert "best_area" not in walk
+    else:
+        assert walk["best_area"] == published
+
+
 # ── The "since last walk" change block (issue #101) ─────────────────────────
 
 

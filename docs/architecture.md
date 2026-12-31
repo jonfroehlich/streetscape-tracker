@@ -27,7 +27,7 @@ Legacy pre-2026 undated files are registered as `is_baseline=1` runs by `scripts
 
 ## The catalog
 
-The SQLite catalog `data/streetscape_tracker.db` (`streetscape_metadata_tracker/db.py`, stdlib sqlite3/WAL, no ORM; schema v23, auto-migrated on connect) is the operational source of truth.
+The SQLite catalog `data/streetscape_tracker.db` (`streetscape_metadata_tracker/db.py`, stdlib sqlite3/WAL, no ORM; schema v24, auto-migrated on connect) is the operational source of truth.
 It is **local-only and never rsynced** — it lives in exactly one place, which is why the dated backups in [`catalog-backups.md`](catalog-backups.md) exist.
 
 | Table | Key / uniqueness | Holds |
@@ -103,6 +103,14 @@ v23 added `schedule_state.stalled_pauses` (`INTEGER NOT NULL DEFAULT 0`) and `sc
 `crawl_hold` follows `last_success_at`'s convention: NULL is an event that has not happened (the pair is not held), never "not measured".
 The step (`_migrate_add_crawl_hold_columns`) runs on its v22 → v23 rung **and** on every connect, through `_add_missing_columns`, so a catalog another branch stamped v23 without the columns still gains them.
 It backfills nothing: no existing pair starts held or with a stall count.
+
+v24 added ten `street_walks.best_area_*` columns ([#493](https://github.com/jonfroehlich/streetscape-tracker/issues/493)): `status`, `side_km`, `capped`, `coverage_pct`, `length_km`, `center_lat`, `center_lon`, `median_age_years`, `fresh_pct`, `dated_pct` — the walk's largest at least 90%-covered square ([`street-coverage.md`](street-coverage.md)).
+`best_area_status` is `found`, `below_threshold` or `no_urban_area`, and NULL means **not computed**.
+On the last two statuses the other nine are NULL because there is no square, so the status is the only column that says whether a walk was computed.
+The step (`_migrate_add_best_area_columns`) runs on its v23 → v24 rung **and** on every connect, like v23's.
+It backfills nothing: `scripts/backfill_streetwalk_best_area.py` fills the walks collected before it ([`operations.md`](operations.md), "Backfilling the best area").
+The square's `bounds` and the `definition` stay in the coverage artifact only.
+`db.BEST_AREA_DEFINITION` and `db.BEST_AREA_STATUSES` mirror `best_area.py`, which this package never imports, and a test pins them equal.
 
 ### Row counts are not grid points (#289)
 
@@ -251,6 +259,22 @@ It is carried by the per-run summary's `run` block, the aggregate's `latest` and
 Existing rows gain it at the first `regenerate-aggregate` after the deploy wherever their census began on an earlier UTC date (gaps of about one to three days, never over seven, under the old wall); the per-run JSONs gain it only when rebuilt.
 The city page's snapshot selector labels such a run `YYYY-MM-DD (observed from YYYY-MM-DD)` (`runOptionLabel`, [`frontend.md`](frontend.md)).
 
+Both stay put across #139, which publishes where a run's coverage is.
+The per-run summary gains an optional `silhouette` block (`streetscape_metadata_tracker/silhouette.py`): a raster of the run's grid, at most 64 pixels a side, holding per pixel the share of its grid points with a panorama (`pano`), with flat imagery only (`flat_only`) and with no answer (`no_answer`).
+
+- **Each channel is a string of `width` × `height` characters**, row 0 north and column 0 west: `0`–`f` for 16 levels, `.` for a pixel that holds no grid point.
+  `0` means exactly none and `f` exactly all; everything between rounds up, so a road one point wide never disappears.
+  `flat_only` and `no_answer` are **absent when all zero**.
+- **A grid point takes the best of its rows**: a pano (`PRESENT_STATUSES`), then flat-only, then a real "nothing here" (`ZERO_RESULTS`, or a GSV pano beyond the 50 m rule), then no answer.
+  The integer counts behind the levels equal `calculate_coverage_stats`, except its error count on three legacy GSV files whose rows for one point disagree ([measured](experiments/overview-silhouette-artifact.md)).
+- **`bounds` are the pixels' own**, not the query points': half a grid step wider, and out to the last whole pixel, or an image stretched over them would be shifted.
+  `block` is the grid points per pixel side, `step_m` the run's step, `query_radius_m` 50 for GSV and null for a census.
+  The geometry is the run's own filename's, never the city's current grid.
+- **It can never fail a run**: any error building it is logged and the key is omitted.
+- The aggregate's `latest` carries `has_silhouette: true` when that run's JSON has the block and **no key at all otherwise**, so a catalog without rasters publishes the same bytes as before; the raster itself stays out of the aggregate, which every page load fetches.
+
+Runs summarized before it lack the block until the backfill in [`operations.md`](operations.md); sizes and costs are in [`experiments/overview-silhouette-artifact.md`](experiments/overview-silhouette-artifact.md).
+
 The provider screen stays at 1 across #406's measured cell (v19's `provider_screen_cells`).
 `instrument.cell` is still a string — its value is now derived from the latest pass's decoded hexagon ids instead of the literal "H3 resolution 6 (~36 km²)", which the ids contradicted (resolution 7) — and every other change is a new key: `instrument.cell_resolutions` (null for a screen that predates the measurement), `instrument.cell_area_source`, the absent-unless-unexpected `instrument.cell_warning`, and a per-date `cell_resolutions` on each `series` point.
 The `caveat` text changed meaning but not shape.
@@ -260,3 +284,7 @@ The streetwalk manifest's version deliberately stayed 1 across the v12 catalog a
 The four scalar v12 keys (`length_km`, `length_km_covered`, `length_km_covered_any`, `median_covered_age_years`) are written unconditionally, so on a walk cataloged before v12 they are **present carrying `null`**, not absent; only the optional `coverage_by_highway` and `change` blocks are omitted when they have nothing to say.
 So key presence is never a version probe, and a null length means "this walk has no length cataloged" — never "this manifest predates lengths".
 One v1 manifest legitimately holds both, since a pre-v12 walk reads NULL until `scripts/backfill_streetwalk_length.py` runs.
+
+It stays at 1 across #493 too: a walk entry gains `best_area`, **absent** when the walk's status is NULL.
+The block is `status` plus, for a `found` walk only, `side_km`, `capped`, `coverage_pct`, `length_km`, `center_lat`, `center_lon`, `median_age_years`, `fresh_pct` and `dated_pct`.
+So here key presence does mean "computed", and an absent block is never "no urban area", which is a status of its own.

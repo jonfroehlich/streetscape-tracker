@@ -1323,6 +1323,8 @@ function adaptCityRecord(rec, provider = "gsv") {
       latest_run_date: rec.latest_run_date ?? null,
       // A v1 record predates #508's census window and never carries it.
       latest_observed_from: null,
+      // ...and #139's coverage silhouette.
+      has_silhouette: false,
       copyright_info_available: rec.copyright_info_available ?? true,
       // v1 is gsv-only; any-imagery coverage equals the 360° rate there.
       any_imagery_coverage_rate_percent: rec.coverage_rate_percent ?? null,
@@ -1423,6 +1425,9 @@ function adaptCityRecord(rec, provider = "gsv") {
     // it is earlier than the run date; null otherwise. Each runs[] entry
     // carries its own `observed_from` the same way.
     latest_observed_from: latest.observed_from ?? null,
+    // Issue #139: the latest run's JSON (`json_file`) carries a coverage
+    // silhouette. The aggregate omits the key otherwise; always a boolean here.
+    has_silhouette: latest.has_silhouette === true,
     runs: block.runs || [],
     change: block.change || null,
     // False for archival GSV runs that never captured copyright_info
