@@ -3852,8 +3852,9 @@ def test_a_wheel_zoom_on_the_city_lands_on_its_dots(page: Page, base_url, zoom, 
     if zoom == 1:
         x += 512
     page.mouse.move(x, y)
-    for _ in range(4):
-        z = page.evaluate("map.getZoom()")
+    # To a zoom, not a number of ticks: Leaflet zooms further per tick on Linux
+    # than on macOS, and the pointer's sub-pixel aim is lost if it goes too deep.
+    while (z := page.evaluate("map.getZoom()")) < 9:
         page.mouse.wheel(0, -300)
         page.wait_for_function("(z) => map.getZoom() > z && !map._animatingZoom", arg=z)
     assert _center_lng(page) == pytest.approx(page.evaluate("cityLng"), abs=5)
