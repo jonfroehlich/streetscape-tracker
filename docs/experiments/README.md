@@ -214,6 +214,13 @@ Three things generalize.
 **(2) A bound that exempts resumes bounds little once crawls span nights**: 61% of the charged minutes were resumes.
 **(3) A mean over "the cities not done yet" is not the steady-state mean**: the expensive ones are left till last, so it read 38.9 requests a city against 25.2 for the whole.
 
+### `overview-silhouette-artifact.md`
+
+What a 64 px coverage raster per run costs and shows, over the latest run of 1,144 GSV cities and four census runs (#139): a mean 761 B on top of the run's own summary JSON, against 927,233 B for all of them if they sat in the aggregate.
+Two things generalize.
+**(1) A share of cells touched is not a coverage figure**: the median city covers 29% of its points and lights 43% of its pixels, and the second number moves with the raster's size.
+**(2) A remainder is only as good as "one row per point"**: `num_points_with_errors` goes negative on legacy GSV files whose duplicate rows disagree.
+
 ### `pano-spacing-cities.md`
 
 The many-city follow-up to `pano-spacing.md`: Mapillary 360° spacing over all 317 catalog cities with at least 10,000 360° panos (46 countries, 74.9 M panos), and a dedicated 5 m GSV sweep of one random 1 km tile in each of 20 cities (808,054 requests).

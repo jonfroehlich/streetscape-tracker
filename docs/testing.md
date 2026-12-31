@@ -2115,6 +2115,46 @@ Since the fourth review it also requires the year filter's own announcement to s
 `test_the_flat_toggle_acts_on_points_streamed_before_it` (third review) holds the CSV, wraps `buildFlatOnlyPopupHtml` so the stream itself toggles flat-only on at the 700th flat point and off at the 1,400th, and requires 999 flat points on the map at the 1,000th and none after the load; the second review's `city.js` fails it (300 at the 1,000th, since the toggle did nothing to the points already streamed).
 `test_the_dense_city_is_named_by_the_generator_and_holds_what_it_says` (fast suite, `tests/test_e2e_fixture.py`) fails on a hand-built filename and on a city with no contributor district.
 
+## The coverage silhouettes (issue #139)
+
+Every mutation named here was applied and watched to fail its test.
+
+`tests/test_silhouette.py` pins the raster in the per-run JSON, the aggregate's flag and the backfill.
+
+- **Counts**: a census point with three rows counts once, a `NO_DATE`-only point counts, and the totals equal `calculate_coverage_stats` (count rows; treat `OK` alone as present; keep the first row instead of the best, checked in both row orders).
+  A failed request is `no_answer` and `ZERO_RESULTS` is not; a real answer at the same point wins; `FLAT_ONLY` stays out of `pano`.
+- **Levels**: 1, 5, 63 and 64 points of 64 and an empty pixel give `1`, `2`, `e`, `f` and `.`.
+  The 5 is what separates rounding up from rounding to nearest and from flooring, since the clip hides both at the ends.
+- **Geometry**: one covered corner lands at its index on a 5×3 grid (flip an axis; transpose); the dimensions at 1, 24, 64, 65, 128, 129 and 5,279 points; a real lattice from `generate_grid_arrays` at high latitude loses almost no pixel (floor the index); the bounds cover the whole last pixel (take them from the query points); one point is one pixel with real bounds, with numpy errors raised, because a 0/0 cast to an integer happens to be 0 on some CPUs (drop the zero-span guard).
+- **The golden block** `www/js/__tests__/silhouette-golden.json` is what the builder writes, and the node suite spells out its levels by hand: row order and the alphabet are pinned across the two languages there.
+- **Summarizer and aggregate**: a pano 80 m from its point lights nothing, through the real loader; the geometry is the filename's; a census has no radius; a builder that raises costs the block and nothing else; the flag is present or absent, never false.
+- **Backfill**: the dry run writes nothing, `--execute` splices the latest runs and changes no other key, a second pass splices nothing, an in-flight `run-due` or another schema version refuses it, and one unreadable run does not stop the rest.
+  A run with no rows or no CSV is skipped and the pass still exits 0, `--no-publish-json` leaves the aggregate alone, and the narrow read equals the loader's own columns in value and dtype, on a longitude pandas' default parser misreads before 3.1 (from 3.1 on, dropping the exact-float option no longer fails it).
+
+`www/js/__tests__/silhouette.test.js` pins the browser's pure half.
+
+- **Decode**: a wrong length, an unknown character or missing bounds is null, never a wrong shape.
+- **Planner**: enter at 40, leave below 30, 35 keeps its state, flat over 16 px a pixel; each of no flag, out of view, Street coverage and a null value is flat **and asks for nothing** (each gate removed in turn); a value of 0 is a value; a raster that lights nothing under the metric stays flat.
+- **Painter**: every nonzero level at one opacity, the empty footprint, the sentinel transparent, the hatch as lines over the footprint, rows down the canvas.
+- **Legend**: the lit cell's meaning follows the raster's radius, and the hatch has a row only while something is hatched.
+
+`adaptCityRecord` makes `has_silhouette` a boolean on every record version (`streetscape-utils.test.js`).
+
+The browser half is in `tests/e2e/test_smoke.py`, on Alpha City, whose one shape zoom is 14.
+
+- `test_zooming_in_swaps_a_city_for_its_shape_and_back`: nothing is requested before it is big enough, one request in all, the outline moves to the raster's bounds and back, the legend section comes and goes, and only the raster's west column has ink.
+- `test_hover_filter_and_click_act_on_a_swapped_city` uses a real mouse, since the rectangle's own fill is fully transparent by then; each restyling path that bypasses `styleCityRectangle` fails it.
+- `test_a_metric_switch_repaints_from_the_cache`, `test_a_provider_switch_mid_fetch_never_draws_the_old_providers_shape` and `test_leaving_and_returning_mid_fetch_asks_once_and_draws_once` hold the per-run file to order the events.
+- `test_a_city_without_a_shape_keeps_its_rectangle`: no flag means no request, and a file that fails is asked for once, with the popup opened too (drop the flag from the popup's check).
+- `test_an_unanswered_share_is_hatched_and_named_in_the_popup` opens the popup before the file arrives, as the search box does, and requires one request (drop the in-flight check from the popup's); `test_the_popup_names_the_unanswered_share_at_any_zoom_and_metric` opens it where no shape is drawn, with a failed request (line) and without (none), and requires one request.
+- `test_at_most_six_run_files_are_fetched_at_once` serves nine copies of the city, because one city can never reach the bound.
+- `test_a_shape_is_painted_in_the_citys_colour_under_the_metric` compares the canvas's opaque pixels with the rectangle's colour under two metrics.
+- `test_a_city_just_outside_the_view_is_fetched_before_it_is_panned_to` pins the padding.
+- `test_a_focused_legend_row_is_never_under_the_shape_section` tabs both ways through the legend at five window sizes with the charts open and closed (drop the `scroll-padding-bottom`; stick the section always; never stick it; stop observing the panel, or the section).
+- `test_an_old_page_without_the_silhouette_script_still_works` serves an empty `silhouette.js`, a cached page's state, and requires no error and no request (drop either `typeof` guard).
+
+`tests/test_overview_silhouette_analyze.py` pins the sizing study: the request load counts the padded view and the 40 px rule and drops over-coarse rasters from what is drawn, one synthetic run is measured end to end, and every table row of the writeup equals the committed metrics.
+
 ## Generated maps carry the CARTO key
 
 `tests/test_vis.py` builds both `vis.py` maps, the `--check-boundary` preview (`test_search_area_preview_basemap_carries_the_carto_key`) and the coverage map (`test_coverage_map_basemap_carries_the_carto_key`), and requires every tile layer to point at `basemaps.cartocdn.com` and end in `?key=` plus the URL-encoded key that `basemap.carto_basemap_key` reads from `www/js/streetscape-utils.js`.

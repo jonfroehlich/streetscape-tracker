@@ -193,6 +193,39 @@ button.legend-item:focus-visible {
   flex-shrink: 0;
 }
 
+/* The "Coverage shape" section (issue #139), present only while a city is drawn
+   as its shape. The chips sit on the dark basemap's tone, as the shapes do, and
+   the hairline keeps the chip itself at 3:1 on the light panel. Sticky, because
+   the age legend's 18 rows overflow the panel on a 900 px screen and would hide
+   a section at their end below the fold. */
+#silhouette-legend {
+  /* As wide as the panel, without its text ever widening the panel. */
+  box-sizing: border-box;
+  width: 0;
+  min-width: calc(100% + 20px);
+  margin: 8px -10px -10px;
+  padding: 4px 10px 8px;
+  border-top: 1px solid rgba(0, 0, 0, 0.15);
+  background: #dcdcdc;
+}
+
+/* Set by index.js, only while the panel is at least twice the section's height. */
+#silhouette-legend.pinned {
+  position: sticky;
+  bottom: -10px; /* the panel's own padding */
+}
+
+.silhouette-chip {
+  box-sizing: border-box;
+  background: #262626;
+  border: 1px solid #767676;
+}
+
+.silhouette-chip i {
+  display: block;
+  height: 100%;
+}
+
 /* Rows outside the active filter range mirror the map's dimming */
 .legend-item.dimmed {
   opacity: 0.45;
