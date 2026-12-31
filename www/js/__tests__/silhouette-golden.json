@@ -1,0 +1,19 @@
+{
+  "generated_by": "tests/test_silhouette.py::_golden_block",
+  "block": {
+    "width": 4,
+    "height": 3,
+    "block": 1,
+    "step_m": 20,
+    "query_radius_m": null,
+    "bounds": {
+      "min_lat": 43.99955,
+      "max_lat": 44.00009,
+      "min_lon": -121.000125,
+      "max_lon": -120.999125
+    },
+    "pano": "f00000.0000f",
+    "flat_only": "000f00.00000",
+    "no_answer": "00000f.00000"
+  }
+}

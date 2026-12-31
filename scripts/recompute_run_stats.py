@@ -136,6 +136,17 @@ nightly tail writes cities.json.gz through the same temp name. Only this mode
 is gated; the stats pass above keeps its existing behaviour. A dry run
 proceeds and says a batch is running.
 
+THE SILHOUETTE BACKFILL (issue #139)
+--regenerate-json-silhouette is the same kind of separate mode: it splices the
+`silhouette` block into the per-run JSON of the LATEST run of each (city,
+provider) that lacks one, reading only the columns the raster needs and leaving
+every other key as it was. Selected from the JSONs alone, so a second pass
+selects nothing. It opens the catalog query-only and never migrates it (another
+schema version exits 64), refuses --execute while a run-due is in flight, and
+then rebuilds cities.json.gz. A run whose JSON is missing is reported and left
+to --regenerate-json. One run that cannot be read is reported and skipped, and
+the exit status is then 1. --provider takes one provider at a time.
+
 Usage:
     python scripts/recompute_run_stats.py                        # dry run
     python scripts/recompute_run_stats.py --execute              # apply (refused if dates move)
@@ -145,6 +156,10 @@ Usage:
         --regenerate-json-mapillary-meta   # issue #321's backfill: list only
     python scripts/recompute_run_stats.py --provider mapillary \\
         --regenerate-json-mapillary-meta --execute   # ...and apply (daytime)
+    python scripts/recompute_run_stats.py --provider gsv \\
+        --regenerate-json-silhouette       # issue #139's backfill: list only
+    python scripts/recompute_run_stats.py --provider gsv \\
+        --regenerate-json-silhouette --execute       # ...and apply (daytime)
     python scripts/recompute_run_stats.py --only total_grid_points   # #289 preview
     python scripts/recompute_run_stats.py --only total_grid_points \\
         --provider mapillary --execute     # issue #289's backfill, one provider at a time
@@ -166,23 +181,30 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from scripts.sweep_orphan_diff_details import CatalogRefused, open_catalog_readonly  # noqa: E402
 from streetscape_metadata_tracker import db  # noqa: E402
 from streetscape_metadata_tracker.analysis import (  # noqa: E402
     GRID_POINT_COLUMNS,
     GSV_QUERY_RADIUS_M,
+    apply_query_radius,
     calculate_run_stats,
     count_grid_points,
     implausible_capture_date_count,
     out_of_radius_count,
 )
 from streetscape_metadata_tracker.config import MAPILLARY_METADATA_DTYPES  # noqa: E402
-from streetscape_metadata_tracker.fileutils import load_city_csv_file  # noqa: E402
+from streetscape_metadata_tracker.fileutils import (  # noqa: E402
+    EXACT_FLOAT_READ_KWARGS,
+    dtypes_for_run_path,
+    load_city_csv_file,
+)
 from streetscape_metadata_tracker.json_summarizer import (  # noqa: E402
     _write_json_gz_atomic,
     compute_mapillary_quality,
     generate_aggregate_v2,
     generate_driving_plan_summary,
     regenerate_run_json,
+    silhouette_block,
 )
 from streetscape_metadata_tracker.mapillary_quality import (  # noqa: E402
     BLOCK_COLUMNS,
@@ -546,6 +568,118 @@ def backfill_mapillary_quality(data_dir: str, *, execute: bool, publish: bool) -
     return 0
 
 
+# What the raster reads. The pano's own position is there for gsv's 50 m rule.
+_SILHOUETTE_COLUMNS = [*GRID_POINT_COLUMNS, "status"]
+_SILHOUETTE_GSV_COLUMNS = [*_SILHOUETTE_COLUMNS, "pano_lat", "pano_lon"]
+
+
+def _splice_silhouette(data_dir: str, row, payload: dict) -> bool:
+    """Build one run's silhouette from a narrow CSV read and insert it.
+
+    Read exactly as ``load_city_csv_file`` would read these columns (the file's
+    own dtypes, exact floats) and passed through ``analysis.apply_query_radius``
+    itself, so the block equals the one the live summarizer builds from the full
+    frame. Returns False (nothing written) when no block can be built.
+    """
+    csv_path = os.path.join(data_dir, row["csv_filename"])
+    columns = _SILHOUETTE_GSV_COLUMNS if row["provider"] == "gsv" else _SILHOUETTE_COLUMNS
+    dtypes = dtypes_for_run_path(csv_path)
+    df = pd.read_csv(
+        csv_path,
+        usecols=columns,
+        dtype={c: t for c, t in dtypes.items() if c in columns},
+        **EXACT_FLOAT_READ_KWARGS,
+    )
+    df = apply_query_radius(df, row["provider"])
+    block = silhouette_block(df, csv_path, row["provider"])
+    if block is None:
+        return False
+    payload["silhouette"] = block
+    _write_json_gz_atomic(os.path.join(data_dir, row["json_filename"]), payload)
+    return True
+
+
+def backfill_silhouettes(
+    data_dir: str, *, provider: str | None, execute: bool, publish: bool
+) -> int:
+    """
+    Issue #139's backfill: give the latest run of each (city, provider) whose
+    JSON lacks a ``silhouette`` block its block (see the module docstring).
+
+    Dry run by default. Returns 0; ``USAGE_EXIT_CODE`` when ``execute`` is
+    refused because a `run-due` is in flight, or when the catalog is missing or
+    of another schema version; 1 when some selected run could not be given one.
+    """
+    from streetscape_metadata_tracker.scheduler import USAGE_EXIT_CODE, _run_due_in_flight
+
+    in_flight = _run_due_in_flight()
+    if in_flight:
+        if execute:
+            logger.error(
+                f"A run-due is in flight on this machine ({in_flight}); refusing --execute: "
+                "this backfill rewrites cities.json.gz, as the night's tail does. "
+                "Wait for the night to finish."
+            )
+            return USAGE_EXIT_CODE
+        logger.warning(f"A run-due is in flight on this machine ({in_flight}); dry run only.")
+    try:
+        conn = open_catalog_readonly(db.get_default_db_path(data_dir))
+    except CatalogRefused as exc:
+        logger.error(str(exc))
+        return USAGE_EXIT_CODE
+
+    latest = {}
+    for r in conn.execute(
+        """SELECT city_id, provider, run_date, csv_filename, json_filename, total_points
+             FROM runs WHERE ? IS NULL OR provider = ?
+            ORDER BY city_id, provider, run_date""",
+        (provider, provider),
+    ):
+        latest[r["city_id"], r["provider"]] = r
+
+    selected = []  # (row, payload)
+    has_block = no_json = no_csv = 0
+    for r in latest.values():
+        payload = _read_run_json(data_dir, r["json_filename"])
+        if payload is None:
+            logger.warning(
+                f"JSON missing or unreadable, skipping: {r['json_filename'] or r['csv_filename']}"
+            )
+            no_json += 1
+        elif "silhouette" in payload:
+            has_block += 1
+        elif not os.path.exists(os.path.join(data_dir, r["csv_filename"])):
+            logger.warning(f"CSV missing, skipping: {r['csv_filename']}")
+            no_csv += 1
+        else:
+            selected.append((r, payload))
+            print(f"  {r['city_id']} [{r['provider']}] {r['run_date']}: {r['csv_filename']}")
+
+    print(
+        f"\n{len(latest)} latest runs scanned: {has_block} already carry the block, "
+        f"{len(selected)} {'will' if execute else 'would'} gain it "
+        f"({sum(r['total_points'] or 0 for r, _ in selected):,} CSV rows to read), "
+        f"{no_json} skipped (missing or unreadable JSON), {no_csv} skipped (missing CSV)"
+    )
+    if not execute:
+        print("\nDry run complete. Re-run with --execute to apply (daytime only).")
+        return 0
+
+    done = 0
+    for r, payload in selected:
+        # One bad file must not cost the other thousand their raster.
+        try:
+            done += _splice_silhouette(data_dir, r, payload)
+        except Exception:
+            logger.exception(f"Could not read {r['csv_filename']}; its JSON is unchanged")
+    print(f"Updated {done} of {len(selected)} per-run JSON summaries.")
+    if publish:
+        generate_aggregate_v2(conn, data_dir)
+        print(f"Regenerated aggregate: {os.path.join(data_dir, 'cities.json.gz')}")
+    conn.close()
+    return 0 if done == len(selected) else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Recompute stored per-run stats from every run's CSV under "
@@ -594,6 +728,15 @@ def main() -> int:
         "on production); --execute is refused while run-due is in flight",
     )
     parser.add_argument(
+        "--regenerate-json-silhouette",
+        action="store_true",
+        help="Issue #139's backfill, a SEPARATE mode that skips the stats pass: "
+        "splice the coverage silhouette into the per-run JSON of the latest run "
+        "of each (city, provider) that lacks one. Reads three to five CSV columns "
+        "per selected run, opens the catalog query-only, and refuses --execute "
+        "while run-due is in flight. Use --provider for one provider at a time",
+    )
+    parser.add_argument(
         "--only",
         choices=ONLY_COLUMNS,
         help="Refresh ONLY this column, reading only the CSV columns it needs. "
@@ -616,6 +759,21 @@ def main() -> int:
     if args.only and args.regenerate_json:
         parser.error(
             "--only writes one catalog column and rebuilds no JSON; drop --regenerate-json"
+        )
+
+    if args.regenerate_json_silhouette:
+        if (
+            args.regenerate_json
+            or args.regenerate_json_mapillary_meta
+            or args.only
+            or args.allow_unrebuilt_dates
+        ):
+            parser.error("--regenerate-json-silhouette is its own mode; run the others separately")
+        return backfill_silhouettes(
+            args.data_dir,
+            provider=args.provider,
+            execute=args.execute,
+            publish=not args.no_publish_json,
         )
 
     if args.regenerate_json_mapillary_meta:
