@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The daily tick of the scheduled Mapillary discovery scan (issue #383).
+     A template: README.md beside it fills the placeholders and installs it.
+     The tick is daily; the scan itself decides whether a frame is due. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>streetscape.mapillary-discovery</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>__STATE__/scan.sh</string>
+    <string>__PYTHON__</string>
+    <string>__STATE__</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- the main checkout's locks/, so a hand scan and this one exclude each other -->
+    <key>STREETSCAPE_LOCK_DIR</key>
+    <string>__LOCKS__</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>10</integer>
+    <key>Minute</key>
+    <integer>37</integer>
+  </dict>
+</dict>
+</plist>

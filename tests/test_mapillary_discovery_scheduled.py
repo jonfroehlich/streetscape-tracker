@@ -1,0 +1,395 @@
+"""The scheduled Mapillary discovery scan (#383): what makes a request, and what stops one.
+
+Nothing here runs a real step. ``sched.run``, the one way the script starts a
+subprocess (the collector, the scorer, ``open`` and ``osascript``), is replaced
+by a fake that writes the files the real step writes, so no test can make a
+request, open a window or show a notification. The wrapper is run for real, with
+stand-ins for ``caffeinate`` and ``osascript`` first on its path.
+"""
+
+import json
+import os
+import plistlib
+import re
+import subprocess
+import time
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import requests
+
+from scripts import mapillary_discovery_collect as mdcol
+from scripts import mapillary_discovery_scheduled as sched
+from streetscape_metadata_tracker import clock
+
+ROOT = Path(__file__).resolve().parent.parent
+LAUNCHD = ROOT / "deploy" / "launchd"
+FIXTURE = ROOT / "tests" / "e2e" / "fixture"
+NOW = datetime(2027, 1, 20, 18, 0, tzinfo=UTC)
+
+OK_TILE = {"host": "tiles", "status": 200, "ctype": "application/x-protobuf"}
+LOGIN_REDIRECT = {"host": "tiles", "status": 302, "ctype": "text/html"}
+
+
+def place(geonameid, name, lat, user="111"):
+    row = {"geonameid": geonameid, "name": name, "admin1": "IA", "cc": "US", "lat": lat}
+    row |= {"lon": -94.0, "pop": 1500, "user": user, "top_share": 0.98, "n_cre": 1}
+    row |= {"foot_share": 0.0, "med_age": 0.5, "newest_age": 0.4, "v0": 5.0, "v1": 5.0}
+    return row | {"v4": 1.1, "catalog_km": 42.0, "uploader_walked": 0, "uploader_strict": 0}
+
+
+class Steps:
+    """Stands in for ``sched.run``: records each step and writes what the real one writes."""
+
+    def __init__(self):
+        self.calls = []
+        self.fetch_log = [OK_TILE]
+        self.fetch_rc = 0
+        self.lookup_rc = 0
+        self.lookup_log = {"host": "graph", "status": 200}
+        self.names = {"111": "surveyor"}
+        self.score_rc = 0
+        self.places = [place(1, "Laurens", 42.0)]
+        self.tiles_at_fetch = None
+
+    def __call__(self, argv):
+        argv = [str(a) for a in argv]
+        self.calls.append(argv)
+        name = argv[2] if argv[1].endswith("_collect.py") else Path(argv[1]).stem
+        if argv[0] in ("open", "osascript"):
+            return 0
+        return getattr(self, name.replace("-", "_"))(argv)
+
+    @staticmethod
+    def after(argv, flag):
+        return argv[argv.index(flag) + 1]
+
+    def named(self, name):
+        return [c for c in self.calls if name in c]
+
+    def catalog_snapshot(self, argv):
+        assert (Path(self.after(argv, "--from-published")) / "cities.json.gz").exists()
+        Path(self.after(argv, "--out")).write_text("table\n")
+        return 0
+
+    def fetch(self, argv):
+        out = Path(self.after(argv, "--out-dir"))
+        self.tiles_at_fetch = sorted(p.name for p in out.glob("tiles/*"))
+        (out / "tiles").mkdir(exist_ok=True)
+        (out / "tiles" / "6_1_1.mvt").write_bytes(b"new")
+        self.log(out, self.fetch_log)
+        return self.fetch_rc
+
+    @staticmethod
+    def log(out, entries):
+        with (out / "request_log.jsonl").open("a") as f:
+            f.writelines(json.dumps(e) + "\n" for e in entries)
+
+    def resolve_creators(self, argv):
+        out = Path(self.after(argv, "--out-dir"))
+        self.log(out, [self.lookup_log])
+        if self.lookup_rc == 0:
+            (out / "creators.json").write_text(json.dumps(self.names))
+        return self.lookup_rc
+
+    def mapillary_discovery_score(self, argv):
+        if self.score_rc:
+            return self.score_rc
+        out = Path(self.after(argv, "--out-dir"))
+        out.mkdir(exist_ok=True)
+        rows = pd.DataFrame(self.places)
+        if "--creators" in argv:
+            names = json.loads(Path(self.after(argv, "--creators")).read_text())
+            rows["user"] = rows.user.map(lambda u: names.get(u, u))
+        rows.to_csv(out / "places_ranked.csv", index=False)
+        (out / "metrics.json").write_text("{}")
+        return 0
+
+
+@pytest.fixture
+def steps(monkeypatch):
+    fake = Steps()
+    monkeypatch.setattr(sched, "run", fake)
+    return fake
+
+
+@pytest.fixture
+def job(steps, tmp_path, monkeypatch):
+    """A state directory with only the US frame due-able, a token, and a working network."""
+    monkeypatch.setattr(clock, "_utc_clock", lambda: NOW)
+    monkeypatch.setattr(sched, "FRAMES", {"us": sched.FRAMES["us"]})
+    monkeypatch.setattr(mdcol, "ENV_FILE", tmp_path / "no.env")
+    monkeypatch.setenv("MAPILLARY_DISCOVERY_ACCESS_TOKEN", "secret")
+    monkeypatch.delenv("MAPILLARY_ACCESS_TOKEN", raising=False)
+    monkeypatch.setattr(sched.time, "sleep", lambda s: None)
+
+    def get(url, **kwargs):
+        response = requests.Response()
+        response.status_code = 200
+        response._content = (FIXTURE / url.rsplit("/", 1)[1]).read_bytes()
+        return response
+
+    monkeypatch.setattr(sched.requests, "get", get)
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "cities500.txt").write_text("")
+    return state
+
+
+def keep_list(state, age_days, places=(), frame="us"):
+    folder = state / "history" / frame / (NOW.date() - timedelta(days=age_days)).isoformat()
+    folder.mkdir(parents=True)
+    rows = pd.DataFrame(list(places) or [place(99, "Elsewhere", 30.0)])
+    rows.to_csv(folder / "places_ranked.csv", index=False)
+
+
+def scan(state):
+    return sched.main(["--state-dir", str(state)])
+
+
+def kept_dates(state, frame="us"):
+    return sorted(p.name for p in (state / "history" / frame).iterdir())
+
+
+def report(state):
+    (path,) = (state / "reports").glob("*.html")
+    return path.read_text(encoding="utf-8")
+
+
+def test_a_frame_is_scanned_when_its_newest_list_is_28_days_old_and_not_before(job, steps):
+    keep_list(job, 60)
+    keep_list(job, 27)
+    assert scan(job) == 0 and steps.calls == []
+    (job / "history" / "us" / kept_dates(job)[-1]).rename(job / "history/us/2026-12-23")  # 28 days
+    assert scan(job) == 0 and len(steps.named("fetch")) == 1
+    (fetch,) = steps.named("fetch")
+    assert steps.after(fetch, "--max-requests") == "97"
+    assert kept_dates(job)[-1] == "2027-01-20"
+    kept = job / "history" / "us" / "2027-01-20"
+    assert {p.name for p in kept.iterdir()} == {
+        "places_ranked.csv",
+        "metrics.json",
+        "request_log.jsonl",
+    }
+    assert not (job / "work" / "us").exists()  # the tiles are deleted
+    (opened,) = steps.named("open")
+    assert Path(opened[1]).exists()
+
+
+def test_a_stop_file_means_no_step_and_no_download(job, steps, monkeypatch):
+    monkeypatch.setattr(sched.requests, "get", lambda *a, **k: pytest.fail("downloaded"))
+    (job / "STOPPED").write_text("refused")
+    keep_list(job, 60)
+    assert scan(job) == 0
+    assert steps.calls == []
+
+
+@pytest.mark.parametrize("age, code", [(34, 0), (35, 1)])
+def test_without_a_network_mapillary_is_never_asked(job, steps, monkeypatch, age, code):
+    def offline(*args, **kwargs):
+        raise requests.ConnectionError("no route")
+
+    monkeypatch.setattr(sched.requests, "get", offline)
+    keep_list(job, age)
+    assert scan(job) == code
+    assert steps.calls == []
+
+
+def test_an_earlier_scans_tiles_are_gone_before_the_fetch(job, steps):
+    left = job / "work" / "us" / "tiles"
+    left.mkdir(parents=True)
+    (left / "6_9_9.mvt").write_bytes(b"last month")
+    keep_list(job, 30)
+    assert scan(job) == 0
+    assert steps.tiles_at_fetch == []
+
+
+@pytest.mark.parametrize(
+    "last, refused",
+    [
+        (LOGIN_REDIRECT, True),
+        ({"host": "tiles", "status": 403, "ctype": "text/plain"}, True),
+        ({"host": "tiles", "status": 200, "ctype": "text/html"}, True),
+        ({"host": "tiles", "status": 200, "ctype": "application/json"}, True),
+        ({"host": "tiles", "status": 429, "ctype": "text/html"}, False),
+        ({"host": "tiles", "status": 503, "ctype": "text/html"}, False),
+        ({"host": "tiles", "status": None, "error": "ConnectionError"}, False),
+        (None, False),  # the collector never asked: another process holds the tile-host lock
+    ],
+)
+def test_only_a_refused_tile_writes_the_stop_file(job, steps, monkeypatch, last, refused):
+    monkeypatch.setattr(sched, "FRAMES", {"us": ("hawaii",), "europe": ("europe",)})
+    steps.fetch_rc, steps.fetch_log = 1, [OK_TILE, last] if last else []
+    for frame in ("us", "europe"):
+        keep_list(job, 30, frame=frame)
+    assert scan(job) == (1 if refused else 0)
+    assert (job / "STOPPED").exists() is refused
+    assert len(steps.named("fetch")) == (1 if refused else 2)  # a refusal ends the whole run
+    assert kept_dates(job) == ["2026-12-21"]
+    assert not steps.named("resolve-creators") and not steps.named("open")
+
+
+def test_a_scan_that_cannot_be_scored_is_not_fetched_again_tomorrow(job, steps):
+    keep_list(job, 30)
+    steps.score_rc = 1
+    assert scan(job) == 1
+    assert "scored" in (job / "STOPPED").read_text()
+    assert kept_dates(job) == ["2026-12-21"]
+
+
+@pytest.mark.parametrize("rc, status", [(0, 404), (1, 200)])
+def test_a_failed_name_lookup_still_gives_a_list_and_a_report(job, steps, rc, status):
+    keep_list(job, 30)
+    steps.lookup_rc, steps.names = rc, {}
+    steps.lookup_log = {"host": "graph", "status": status}
+    assert scan(job) == 0
+    assert not (job / "STOPPED").exists()
+    assert kept_dates(job)[-1] == "2027-01-20"
+    assert "1 uploader shown by number" in report(job)
+
+
+def test_names_are_carried_to_the_next_scan(job, steps):
+    keep_list(job, 30)
+    assert scan(job) == 0
+    assert "surveyor" in report(job) and "shown by number" not in report(job)
+    assert json.loads((job / "creators.json").read_text()) == {"111": "surveyor"}
+    (job / "history" / "us" / "2027-01-20").rename(job / "history/us/2026-12-22")
+    steps.places.append(place(2, "Same Uploader", 45.0))
+    steps.lookup_rc = 1  # the next scan's lookups fail outright
+    assert scan(job) == 0
+    assert "surveyor" in report(job)
+
+
+def test_new_means_far_from_every_place_ever_listed(job, steps):
+    # 0.4 km is 0.0036 degrees of latitude, 6 km is 0.054
+    keep_list(job, 60, [place(1, "Millis", 42.0)])
+    keep_list(job, 30, [place(2, "Laurens", 43.0), place(3, "Gone", 44.0)])
+    steps.places = [
+        place(4, "Millis-Clicquot", 42.0036),
+        place(5, "Sixkm", 42.054),
+        place(2, "Laurens", 43.0),
+    ]
+    earlier = pd.concat(map(pd.read_csv, sched.kept_lists(job, "us")), ignore_index=True)
+    got = sched.compare(pd.DataFrame(steps.places), earlier)
+    assert dict(zip(got.name, got.status, strict=True)) == {
+        "Millis-Clicquot": "near",
+        "Sixkm": "new",
+        "Laurens": "listed",
+    }
+    assert scan(job) == 0
+    text = report(job)
+    assert text.index("Sixkm") < text.index("Millis-Clicquot") and "near Millis" in text
+    assert "1 listed before, 1 no longer listed" in text
+    assert "a road walk is the only measurement" in text
+    assert "Nothing was registered, enabled or collected." in text
+
+
+def test_the_scan_is_dated_in_utc(job, steps, monkeypatch):
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    time.tzset()
+    try:  # 16:30 on the 19th in Los Angeles
+        monkeypatch.setattr(clock, "_utc_clock", lambda: datetime(2027, 1, 20, 0, 30, tzinfo=UTC))
+        keep_list(job, 30)
+        assert scan(job) == 0
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    scored = [c for c in steps.calls if "--scan-date" in c]
+    assert [steps.after(c, "--scan-date") for c in scored] == ["2027-01-20"] * 2
+
+
+def test_productions_token_is_never_a_fallback(job, steps, monkeypatch, capsys):
+    keep_list(job, 30)
+    monkeypatch.delenv("MAPILLARY_DISCOVERY_ACCESS_TOKEN")
+    assert scan(job) == 64
+    monkeypatch.setenv("MAPILLARY_ACCESS_TOKEN", "production-secret")
+    assert scan(job) == 64
+    assert steps.calls == []
+    assert "production-secret" not in capsys.readouterr().out
+
+
+def test_a_missing_places_file_or_a_collection_host_is_refused(job, steps, monkeypatch):
+    keep_list(job, 30)
+    (job / "cities500.txt").unlink()
+    assert scan(job) == 64
+    (job / "cities500.txt").write_text("")
+    monkeypatch.setattr("socket.gethostname", lambda: "makelab2.cs.washington.edu")
+    with pytest.raises(SystemExit):
+        scan(job)
+    assert steps.calls == []
+
+
+# ── The wrapper and the launchd template ──
+
+
+def filled_template(python, state):
+    text = (LAUNCHD / "streetscape.mapillary-discovery.plist").read_text(encoding="utf-8")
+    readme = (LAUNCHD / "README.md").read_text(encoding="utf-8")
+    values = {"__PYTHON__": python, "__STATE__": state, "__LOCKS__": state / "locks"}
+    assert set(re.findall(r"__[A-Z]+__", text)) == set(values)
+    for name, value in values.items():
+        assert name in readme, f"the README's install command does not fill {name}"
+        text = text.replace(name, str(value))
+    return text
+
+
+def test_the_template_runs_the_wrapper_once_a_day_and_holds_no_token(tmp_path):
+    text = filled_template("/py", tmp_path)
+    plist = plistlib.loads(text.encode())
+    assert plist["ProgramArguments"][:2] == ["/bin/sh", f"{tmp_path}/scan.sh"]
+    assert set(plist["StartCalendarInterval"]) == {"Hour", "Minute"}  # no Day or Weekday: daily
+    assert 9 <= plist["StartCalendarInterval"]["Hour"] <= 17
+    assert plist["EnvironmentVariables"] == {"STREETSCAPE_LOCK_DIR": f"{tmp_path}/locks"}
+    assert "RunAtLoad" not in plist
+    assert "TOKEN" not in text.upper()
+
+
+@pytest.mark.parametrize("interpreter, code", [("absent", None), ("fails", 3), ("works", 0)])
+def test_the_wrapper_itself_reports_a_failure(tmp_path, interpreter, code):
+    state = tmp_path / "Application Support"  # the real path holds a space
+    bin_dir = tmp_path / "bin"
+    for folder in (state, bin_dir):
+        folder.mkdir()
+    (state / "scan.sh").write_bytes((LAUNCHD / "scan.sh").read_bytes())
+    stubs = {
+        bin_dir / "caffeinate": 'shift\nexec "$@"\n',
+        bin_dir / "osascript": f'for a in "$@"; do echo "$a"; done >> "{tmp_path}/notice"\n',
+        tmp_path / "fails": "echo broken import >&2\nexit 3\n",
+        tmp_path / "works": 'echo "argv $*"\n',
+    }
+    for path, body in stubs.items():
+        path.write_text("#!/bin/sh\n" + body)
+        path.chmod(0o755)
+    plist = plistlib.loads(filled_template(tmp_path / interpreter, state).encode())
+    env = {"PATH": f"{bin_dir}:{os.defpath}"}
+    done = subprocess.run(plist["ProgramArguments"], env=env, capture_output=True, text=True)
+    # a missing interpreter is 126 or 127, by shell
+    assert done.returncode == code if code is not None else done.returncode > 0
+    log = (state / "scan.log").read_text()
+    if code == 0:
+        script = f"{state}/checkout/scripts/mapillary_discovery_scheduled.py"
+        assert f"argv {script} --state-dir {state}" in log
+        assert not (tmp_path / "notice").exists()
+    else:
+        assert f"{state}/scan.log" in (tmp_path / "notice").read_text()
+        assert interpreter == "absent" or "broken import" in log
+
+
+def test_the_starting_history_is_the_two_committed_lists():
+    readme = (LAUNCHD / "README.md").read_text(encoding="utf-8")
+    seeds = re.findall(
+        r"docs/experiments/(\S+_ranked\.csv)\S* \"\$STATE/history/(\w+)/(\S+?)/", readme
+    )
+    assert {(frame, day) for _, frame, day in seeds} == {
+        ("us", "2026-12-16"),
+        ("europe", "2026-11-25"),
+    }
+    assert {frame for _, frame, _ in seeds} == set(sched.FRAMES)
+    for name, _, day in seeds:
+        metrics = name.replace("_ranked.csv", "_metrics.json")
+        about = json.loads((ROOT / "docs" / "experiments" / metrics).read_text())["_about"]
+        assert about["scan_date"] == day and date.fromisoformat(day)
+        listed = pd.read_csv(ROOT / "docs" / "experiments" / name)
+        assert {"geonameid", "name", "lat", "lon"} <= set(listed)
