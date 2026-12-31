@@ -497,6 +497,7 @@
  "kartaview_windows": {
   "2026-11-10..2026-11-24": {
    "nights": 15,
+   "died_and_left_out": [],
    "minutes_by_kind": {
     "fresh": 5347.1,
     "resume": 761.9,
@@ -577,6 +578,7 @@
   },
   "2026-11-25..2026-12-21": {
    "nights": 27,
+   "died_and_left_out": [],
    "minutes_by_kind": {
     "fresh": 1555.1,
     "resume": 785.5,
@@ -654,18 +656,103 @@
    "followed_at_once_by_its_own_city": 1
   },
   "2026-12-22..2026-12-30": {
-   "nights": 9,
+   "nights": 8,
+   "died_and_left_out": [
+    "2026-12-24"
+   ],
    "minutes_by_kind": {
-    "fresh": 1089.7,
-    "resume": 1909.4,
+    "fresh": 1086.3,
+    "resume": 1687.1,
     "cached": 6.7,
     "finalize": 0
    },
-   "resume_share_of_charged": 0.6367,
+   "resume_share_of_charged": 0.6083,
+   "charged_minutes_per_night": {
+    "n": 8,
+    "min": 177.1,
+    "p25": 242.475,
+    "p50": 326.6,
+    "p75": 419.725,
+    "p90": 534.97,
+    "p95": 561.535,
+    "max": 588.1
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 1394.2,
+    "echo of late September": 737.6,
+    "never completed": 224.4,
+    "unfinishable before #509": 408.3
+   },
+   "fresh_minutes_after": {
+    "120": {
+     "n": 8,
+     "min": 0.0,
+     "p25": 35.5825,
+     "p50": 98.07,
+     "p75": 145.3875,
+     "p90": 242.751,
+     "p95": 341.9305,
+     "max": 441.11
+    },
+    "240": {
+     "n": 8,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 36.685,
+     "p75": 99.86,
+     "p90": 179.264,
+     "p95": 243.202,
+     "max": 307.14
+    },
+    "360": {
+     "n": 8,
+     "min": 0.0,
+     "p25": 0.0,
+     "p50": 0.0,
+     "p75": 5.075,
+     "p90": 74.777,
+     "p95": 138.3335,
+     "max": 201.89
+    }
+   },
+   "kartaview_hours": 46.34,
+   "kartaview_exclusive_h": 41.15,
+   "exclusive_h_per_night": {
+    "n": 8,
+    "min": 2.9527,
+    "p25": 3.37,
+    "p50": 4.4603,
+    "p75": 6.8142,
+    "p90": 7.9856,
+    "p95": 8.2631,
+    "max": 8.5407
+   },
+   "exclusive_share_of_the_night": 0.5588,
+   "launches_by_kind_and_outcome": {
+    "cached_completed": 97,
+    "fresh_completed": 81,
+    "fresh_paused": 29,
+    "resume_completed": 20,
+    "resume_paused": 53
+   },
+   "followed_at_once_by_its_own_city": 2
+  },
+  "2026-12-21..2026-12-30": {
+   "nights": 9,
+   "died_and_left_out": [
+    "2026-12-24"
+   ],
+   "minutes_by_kind": {
+    "fresh": 1277.2,
+    "resume": 1735.5,
+    "cached": 8.0,
+    "finalize": 0
+   },
+   "resume_share_of_charged": 0.5761,
    "charged_minutes_per_night": {
     "n": 9,
     "min": 177.1,
-    "p25": 225.7,
+    "p25": 239.3,
     "p50": 308.4,
     "p75": 388.9,
     "p90": 527.38,
@@ -674,16 +761,16 @@
    },
    "grid_minutes_by_cause": {
     "echo of October": 1394.2,
-    "echo of late September": 821.8,
-    "never completed": 278.7,
-    "unfinishable before #509": 492.0
+    "echo of late September": 904.8,
+    "never completed": 248.7,
+    "unfinishable before #509": 408.3
    },
    "fresh_minutes_after": {
     "120": {
      "n": 9,
      "min": 0.0,
-     "p25": 6.13,
-     "p50": 84.47,
+     "p25": 45.4,
+     "p50": 111.67,
      "p75": 141.27,
      "p90": 214.414,
      "p95": 327.762,
@@ -710,8 +797,8 @@
      "max": 201.89
     }
    },
-   "kartaview_hours": 50.1,
-   "kartaview_exclusive_h": 44.92,
+   "kartaview_hours": 50.34,
+   "kartaview_exclusive_h": 45.12,
    "exclusive_h_per_night": {
     "n": 9,
     "min": 2.9527,
@@ -722,96 +809,344 @@
     "p95": 8.2235,
     "max": 8.5407
    },
-   "exclusive_share_of_the_night": 0.565,
-   "launches_by_kind_and_outcome": {
-    "cached_completed": 97,
-    "fresh_completed": 82,
-    "fresh_paused": 29,
-    "resume_completed": 20,
-    "resume_none": 1,
-    "resume_paused": 56
-   },
-   "followed_at_once_by_its_own_city": 2
-  },
-  "2026-12-21..2026-12-30": {
-   "nights": 10,
-   "minutes_by_kind": {
-    "fresh": 1280.6,
-    "resume": 1957.8,
-    "cached": 8.0,
-    "finalize": 0
-   },
-   "resume_share_of_charged": 0.6046,
-   "charged_minutes_per_night": {
-    "n": 10,
-    "min": 177.1,
-    "p25": 229.1,
-    "p50": 283.2,
-    "p75": 377.875,
-    "p90": 519.79,
-    "p95": 553.945,
-    "max": 588.1
-   },
-   "grid_minutes_by_cause": {
-    "echo of October": 1394.2,
-    "echo of late September": 989.0,
-    "never completed": 303.0,
-    "unfinishable before #509": 492.0
-   },
-   "fresh_minutes_after": {
-    "120": {
-     "n": 10,
-     "min": 0.0,
-     "p25": 15.9475,
-     "p50": 98.07,
-     "p75": 135.135,
-     "p90": 186.077,
-     "p95": 313.5935,
-     "max": 441.11
-    },
-    "240": {
-     "n": 10,
-     "min": 0.0,
-     "p25": 0.0,
-     "p50": 8.865,
-     "p75": 82.655,
-     "p90": 142.728,
-     "p95": 224.934,
-     "max": 307.14
-    },
-    "360": {
-     "n": 10,
-     "min": 0.0,
-     "p25": 0.0,
-     "p50": 0.0,
-     "p75": 0.0,
-     "p90": 38.459,
-     "p95": 120.1745,
-     "max": 201.89
-    }
-   },
-   "kartaview_hours": 54.1,
-   "kartaview_exclusive_h": 48.88,
-   "exclusive_h_per_night": {
-    "n": 10,
-    "min": 2.9527,
-    "p25": 3.5616,
-    "p50": 4.1431,
-    "p75": 6.0274,
-    "p90": 7.827,
-    "p95": 8.1838,
-    "max": 8.5407
-   },
-   "exclusive_share_of_the_night": 0.5677,
+   "exclusive_share_of_the_night": 0.5622,
    "launches_by_kind_and_outcome": {
     "cached_completed": 120,
-    "fresh_completed": 116,
+    "fresh_completed": 115,
     "fresh_paused": 31,
     "resume_completed": 20,
-    "resume_none": 1,
-    "resume_paused": 58
+    "resume_paused": 55
    },
    "followed_at_once_by_its_own_city": 2
+  }
+ },
+ "kartaview_nights": {
+  "2026-12-21": {
+   "launches": 61,
+   "by_kind_and_outcome": {
+    "cached_completed": 23,
+    "fresh_completed": 34,
+    "fresh_paused": 2,
+    "resume_paused": 2
+   },
+   "minutes_by_kind": {
+    "fresh": 190.9,
+    "resume": 48.4,
+    "cached": 1.3,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of late September": 167.2,
+    "never completed": 24.3
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-09-28": 22
+   },
+   "fresh_minutes_after": {
+    "120": 116.73,
+    "240": 0.0,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 4
+  },
+  "2026-12-22": {
+   "launches": 54,
+   "by_kind_and_outcome": {
+    "cached_completed": 23,
+    "fresh_completed": 24,
+    "fresh_paused": 3,
+    "resume_paused": 4
+   },
+   "minutes_by_kind": {
+    "fresh": 161.3,
+    "resume": 96.7,
+    "cached": 1.2,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of late September": 157.2,
+    "never completed": 24.3,
+    "unfinishable before #509": 74.4
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-08-28": 1,
+    "2026-09-29": 23,
+    "never": 2
+   },
+   "fresh_minutes_after": {
+    "120": 111.67,
+    "240": 17.73,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 1,
+   "walks_deferred_behind_a_paused_grid": 7
+  },
+  "2026-12-23": {
+   "launches": 75,
+   "by_kind_and_outcome": {
+    "cached_completed": 33,
+    "fresh_completed": 34,
+    "fresh_paused": 1,
+    "resume_paused": 7
+   },
+   "minutes_by_kind": {
+    "fresh": 157.7,
+    "resume": 231.2,
+    "cached": 1.8,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of late September": 283.5,
+    "never completed": 24.3,
+    "unfinishable before #509": 74.4
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-09-30": 34
+   },
+   "fresh_minutes_after": {
+    "120": 157.74,
+    "240": 124.46,
+    "360": 20.3
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 8
+  },
+  "2026-12-24": {
+   "launches": 5,
+   "by_kind_and_outcome": {
+    "fresh_completed": 1,
+    "resume_none": 1,
+    "resume_paused": 3
+   },
+   "minutes_by_kind": {
+    "fresh": 3.4,
+    "resume": 222.3,
+    "cached": 0,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of late September": 84.2,
+    "never completed": 54.3,
+    "unfinishable before #509": 83.7
+   },
+   "fresh_grid_launches_by_previous_run": {},
+   "fresh_minutes_after": {
+    "120": 3.41,
+    "240": 0.0,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 3
+  },
+  "2026-12-25": {
+   "launches": 9,
+   "by_kind_and_outcome": {
+    "fresh_completed": 2,
+    "resume_paused": 7
+   },
+   "minutes_by_kind": {
+    "fresh": 6.1,
+    "resume": 171.0,
+    "cached": 0,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 6.1,
+    "echo of late September": 72.4,
+    "never completed": 24.3,
+    "unfinishable before #509": 74.3
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-10-01": 2
+   },
+   "fresh_minutes_after": {
+    "120": 6.13,
+    "240": 0.0,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 7
+  },
+  "2026-12-26": {
+   "launches": 38,
+   "by_kind_and_outcome": {
+    "cached_completed": 9,
+    "fresh_completed": 8,
+    "fresh_paused": 17,
+    "resume_completed": 1,
+    "resume_paused": 3
+   },
+   "minutes_by_kind": {
+    "fresh": 490.0,
+    "resume": 98.1,
+    "cached": 0.7,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 490.0,
+    "never completed": 24.3,
+    "unfinishable before #509": 73.8
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-10-03": 25
+   },
+   "fresh_minutes_after": {
+    "120": 441.11,
+    "240": 307.14,
+    "360": 201.89
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 23
+  },
+  "2026-12-27": {
+   "launches": 32,
+   "by_kind_and_outcome": {
+    "cached_completed": 9,
+    "resume_completed": 9,
+    "resume_paused": 14
+   },
+   "minutes_by_kind": {
+    "fresh": 0,
+    "resume": 512.2,
+    "cached": 0.8,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 305.8,
+    "echo of late September": 102.5,
+    "never completed": 54.3,
+    "unfinishable before #509": 49.6
+   },
+   "fresh_grid_launches_by_previous_run": {},
+   "fresh_minutes_after": {
+    "120": 0.0,
+    "240": 0.0,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 14
+  },
+  "2026-12-28": {
+   "launches": 36,
+   "by_kind_and_outcome": {
+    "cached_completed": 16,
+    "fresh_completed": 10,
+    "resume_completed": 6,
+    "resume_paused": 4
+   },
+   "minutes_by_kind": {
+    "fresh": 45.4,
+    "resume": 150.5,
+    "cached": 1.5,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 159.3,
+    "never completed": 24.3,
+    "unfinishable before #509": 12.3
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-10-05": 10
+   },
+   "fresh_minutes_after": {
+    "120": 45.4,
+    "240": 0.0,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 8
+  },
+  "2026-12-29": {
+   "launches": 22,
+   "by_kind_and_outcome": {
+    "cached_completed": 6,
+    "fresh_completed": 3,
+    "fresh_paused": 5,
+    "resume_completed": 3,
+    "resume_paused": 5
+   },
+   "minutes_by_kind": {
+    "fresh": 141.3,
+    "resume": 203.5,
+    "cached": 0.6,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 199.3,
+    "echo of late September": 96.4,
+    "never completed": 24.3,
+    "unfinishable before #509": 24.7
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-10-06": 8
+   },
+   "fresh_minutes_after": {
+    "120": 141.27,
+    "240": 91.66,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 0,
+   "walks_deferred_behind_a_paused_grid": 10
+  },
+  "2026-12-30": {
+   "launches": 14,
+   "by_kind_and_outcome": {
+    "cached_completed": 1,
+    "fresh_paused": 3,
+    "resume_completed": 1,
+    "resume_paused": 9
+   },
+   "minutes_by_kind": {
+    "fresh": 84.5,
+    "resume": 223.9,
+    "cached": 0.1,
+    "finalize": 0
+   },
+   "grid_minutes_by_cause": {
+    "echo of October": 233.7,
+    "echo of late September": 25.6,
+    "never completed": 24.3,
+    "unfinishable before #509": 24.8
+   },
+   "fresh_grid_launches_by_previous_run": {
+    "2026-10-07": 3
+   },
+   "fresh_minutes_after": {
+    "120": 84.47,
+    "240": 55.64,
+    "360": 0.0
+   },
+   "followed_at_once_by_its_own_city": 1,
+   "walks_deferred_behind_a_paused_grid": 12
+  }
+ },
+ "kartaview_pace": {
+  "2026-09-27..2026-10-15": {
+   "crawls": 64,
+   "requests_per_minute": {
+    "n": 64,
+    "min": 4.397,
+    "p25": 8.1862,
+    "p50": 11.0375,
+    "p75": 13.9055,
+    "p90": 14.8737,
+    "p95": 15.5477,
+    "max": 16.013
+   }
+  },
+  "2026-12-22..2026-12-30": {
+   "crawls": 31,
+   "requests_per_minute": {
+    "n": 31,
+    "min": 1.283,
+    "p25": 1.492,
+    "p50": 1.518,
+    "p75": 1.5245,
+    "p90": 1.529,
+    "p95": 1.5315,
+    "max": 1.553
+   }
   }
  },
  "kartaview_need": {
@@ -999,6 +1334,7 @@
  },
  "mapillary_order": {
   "nights": 30,
+  "nights_with_a_known_room": 28,
   "deadline_deferred": {
    "2026-12-28": 2,
    "2026-12-29": 2

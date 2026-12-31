@@ -418,6 +418,7 @@ ISSUE_464_HOURS = {"2026-11-10": 11.84, "2026-11-11": 11.33, "2026-11-12": 11.42
 DUE_WALL_DAYS = 83  # [schedule].cycle_days - grace_days
 MAX_FAILURES = 5  # [schedule].max_consecutive_failures
 KV_PER_MIN = 1.5  # [providers.kartaview].max_requests_per_minute
+PACE_MIN_REQUESTS = 20
 TILE_POOL = 1200  # [hosts.mapillary_tiles].rolling_24h_request_budget
 ALLOWANCES = (120, 240, 360)
 STUDY_END = "2026-12-30"  # 900619c was deployed that afternoon
@@ -657,13 +658,18 @@ def pool_room_at(ledger, at: datetime, budget: int) -> int | None:
     return budget - sum(n for t, n in ledger if since <= t <= at)
 
 
-def room_left_by_the_clock(why: str | None, room: int | None) -> int | None:
+def stopped_by_the_clock(why: str | None, deadline_deferred: int) -> bool:
+    """Did time refuse Mapillary anything: the night was cut, or a launch would not fit?"""
+    return why in ("deadline", "wind-down") or deadline_deferred > 0
+
+
+def room_left_by_the_clock(by_the_clock: bool, room: int | None) -> int | None:
     """Room the night left BECAUSE its clock ran out, the only room an order could fill.
 
     A night that worked its whole slate left its room for want of a city that fitted,
     which is docs/experiments/pool-carryover.md's question.
     """
-    return room if why in ("deadline", "wind-down") else 0
+    return room if by_the_clock else 0
 
 
 def due_date(last_success_at: str) -> str:
@@ -712,6 +718,10 @@ _EXIT_76_RE = re.compile(rf"^{_TS} - .* - ERROR - (?P<city>\S+) \[(?P<channel>\w
 _SIBLING_RE = re.compile(
     rf"^{_TS} - .* - INFO - (?P<city>\S+) \[(?P<channel>kartaview_streets)\]: deferring — "
     r"kartaview has an in-flight checkpoint"
+)
+_POOL_ASK_RE = re.compile(
+    rf"^{_TS} - .* - INFO - \S+ \[mapillary\w*\]: deferred — (?P<room>-?\d+) requests left in the "
+    r"rolling-24h budget of Mapillary's tile CDN"
 )
 _UNFINISHABLE_RE = re.compile(
     rf"^{_TS} - .* - WARNING - (?P<city>\S+) \[kartaview\]: skipping — ~\d+ estimated requests "
@@ -978,18 +988,38 @@ def kartaview_night(night: dict, runs: dict, unfinishable: set[str]) -> dict:
     }
 
 
-def _mapillary_columns(log_dir: str) -> dict[str, dict]:
-    """Per run date, #375's counts as ``mapillary_night_report.py`` reads them."""
+def kartaview_pace(nights: list[dict]) -> dict:
+    """Requests a minute over fresh grid crawls big enough for startup not to dominate."""
+    crawls = [
+        (x["requests"], launch_minutes(x))
+        for n in nights
+        for x in kartaview_launches(n)
+        if x["channel"] == "kartaview"
+        and launch_kind(x) == "fresh"
+        and (x["requests"] or 0) >= PACE_MIN_REQUESTS
+    ]
+    return {
+        "crawls": len(crawls),
+        "requests_per_minute": _spread([round(r / m, 3) for r, m in crawls if m]),
+    }
+
+
+def _mapillary_columns(log_dir: str) -> dict[tuple[str, float | None], dict]:
+    """#375's counts as ``mapillary_night_report.py`` reads them, per (run date, hours).
+
+    That reader keeps no clock, so the hours are what tell the nightly from another
+    unfiltered run on its date.
+    """
     if _REPO_ROOT not in sys.path:
         sys.path.insert(0, _REPO_ROOT)
     # Imported here: that module imports this one.
     from scripts.mapillary_night_report import read_scheduler_logs
 
-    out: dict[str, dict] = {}
+    out: dict = {}
     for run in read_scheduler_logs(log_dir):
         if run.done and not run.filtered:
             out.setdefault(
-                run.date,
+                (run.date, run.hours),
                 {
                     "deadline_deferred": run.deadline_deferred,
                     "winddown_cut": run.winddown_cut,
@@ -1040,6 +1070,9 @@ def study(document: dict, log_text: str, log_dir: str, ledger) -> dict:
         if night["quality"] == "done":
             room = pool_room_at(ledger, night["end"], TILE_POOL)
             complete = room is not None
+            columns = mapillary[(night["date"], night["length_h"])]
+            by_the_clock = stopped_by_the_clock(night["ended_by"], columns["deadline_deferred"])
+            asks = list(_in_night(_POOL_ASK_RE, log_text, night))
             record["tile_cdn"] = {
                 "served": (
                     sum(n for t, n in ledger if night["start"] <= t <= night["end"])
@@ -1047,8 +1080,13 @@ def study(document: dict, log_text: str, log_dir: str, ledger) -> dict:
                     else None
                 ),
                 "room_at_end": room,
-                "room_left_by_the_clock": room_left_by_the_clock(night["ended_by"], room),
-                **mapillary[night["date"]],
+                "by_the_clock": by_the_clock,
+                "room_left_by_the_clock": room_left_by_the_clock(by_the_clock, room),
+                "last_refused_ask_utc": (
+                    _pacific(asks[-1].group(1)).isoformat(timespec="seconds") if asks else None
+                ),
+                "room_at_last_refused_ask": int(asks[-1].group("room")) if asks else None,
+                **columns,
             }
         records.append(record)
 
@@ -1074,7 +1112,12 @@ def study(document: dict, log_text: str, log_dir: str, ledger) -> dict:
         ("2026-12-22", STUDY_END),
         ("2026-12-21", STUDY_END),
     ):
-        mine = [r for r in records if first <= r["date"] <= last]
+        dated = [r for r in records if first <= r["date"] <= last]
+        # A night that died stopped part-way, so it would floor every per-night figure and
+        # lean every share towards the resumes, which run first.
+        mine = [r for r in dated if r["quality"] != "died"]
+        if not mine:
+            continue
         minutes = {
             k: round(sum(r["kartaview"]["minutes_by_kind"][k] for r in mine), 1)
             for k in ("fresh", "resume", "cached", "finalize")
@@ -1085,8 +1128,9 @@ def study(document: dict, log_text: str, log_dir: str, ledger) -> dict:
             causes.update(r["kartaview"]["grid_minutes_by_cause"])
         windows[f"{first}..{last}"] = {
             "nights": len(mine),
+            "died_and_left_out": [r["date"] for r in dated if r["quality"] == "died"],
             "minutes_by_kind": minutes,
-            "resume_share_of_charged": round(minutes["resume"] / charged, 4),
+            "resume_share_of_charged": round(minutes["resume"] / charged, 4) if charged else None,
             "charged_minutes_per_night": _spread(
                 [
                     r["kartaview"]["minutes_by_kind"]["fresh"]
@@ -1180,6 +1224,13 @@ def study(document: dict, log_text: str, log_dir: str, ledger) -> dict:
             r["date"]: r["overlap_h"] for r in records if r["regime"] == "two lanes"
         },
         "kartaview_windows": windows,
+        "kartaview_nights": {
+            r["date"]: r["kartaview"] for r in records if r["date"] >= "2026-12-21"
+        },
+        "kartaview_pace": {
+            f"{first}..{last}": kartaview_pace([n for n in nights if first <= n["date"] <= last])
+            for first, last in (("2026-09-27", "2026-10-15"), ("2026-12-22", STUDY_END))
+        },
         "kartaview_need": need,
         "gsv_echo": {
             r["date"]: {
@@ -1194,6 +1245,9 @@ def study(document: dict, log_text: str, log_dir: str, ledger) -> dict:
         },
         "mapillary_order": {
             "nights": len(done_nights),
+            "nights_with_a_known_room": sum(
+                r["tile_cdn"]["room_at_end"] is not None for r in done_nights
+            ),
             "deadline_deferred": {
                 r["date"]: r["tile_cdn"]["deadline_deferred"]
                 for r in done_nights
@@ -1209,7 +1263,7 @@ def study(document: dict, log_text: str, log_dir: str, ledger) -> dict:
                     k: r["tile_cdn"][k] for k in ("served", "room_at_end", "room_left_by_the_clock")
                 }
                 for r in done_nights
-                if r["ended_by"] in ("deadline", "wind-down") or r["tile_cdn"]["deadline_deferred"]
+                if r["tile_cdn"]["by_the_clock"]
             },
             "pool_deferred_launches": _spread(
                 [r["tile_cdn"]["pool_deferred"] for r in done_nights]

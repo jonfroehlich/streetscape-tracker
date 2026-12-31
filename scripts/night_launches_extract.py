@@ -2,7 +2,7 @@
 """
 Every collection launch on the catalog host, as raw facts (issues #464, #277, #375).
 
-    ssh HOST 'nice python3 - --logs-dir LOGS --db-path DB --since 2026-09-15' \
+    ssh HOST 'nice python3 - --logs-dir LOGS --db-path DB --since 2026-09-01' \
         < scripts/night_launches_extract.py > experiments/night-length/launches.json
 
 It is piped over ssh, so it leaves nothing on the host: standard library only,

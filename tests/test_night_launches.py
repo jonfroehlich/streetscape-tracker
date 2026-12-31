@@ -6,6 +6,7 @@ catalog host over ssh stdin and emits raw facts; the ``--launches`` mode of
 Each test names the mutation that kills it.
 """
 
+import csv
 import json
 import os
 import sqlite3
@@ -351,7 +352,8 @@ def test_exclusive_hours_are_the_ones_no_other_child_shared():
 
 def test_only_a_night_the_clock_ended_can_have_lost_tile_room_to_it():
     """300 of 1,200 spent inside the window and 700 just outside it, so the room is 900 on
-    BOTH nights. Killed by dropping the ended-by condition, and by dropping the window."""
+    EVERY night. A night on its own slate counts once the deadline deferred a launch of
+    its. Killed by dropping either half of the condition, and by dropping the window."""
     end = _utc("2026-12-28T21:00:00")
     ledger = [
         (_utc("2026-12-27T20:59:59"), 700),
@@ -359,9 +361,10 @@ def test_only_a_night_the_clock_ended_can_have_lost_tile_room_to_it():
         (_utc("2026-12-28T21:00:01"), 50),
     ]
     assert nla.pool_room_at(ledger, end, 1200) == 900
-    assert nla.room_left_by_the_clock("deadline", 900) == 900
-    assert nla.room_left_by_the_clock("wind-down", 900) == 900
-    assert nla.room_left_by_the_clock("own slate", 900) == 0
+    asked = [("deadline", 0), ("wind-down", 0), ("own slate", 2), ("own slate", 0)]
+    clocked = [nla.stopped_by_the_clock(why, deferred) for why, deferred in asked]
+    assert clocked == [True, True, True, False]
+    assert [nla.room_left_by_the_clock(c, 900) for c in clocked] == [900, 900, 900, 0]
 
 
 def test_room_is_unknown_when_the_ledger_starts_inside_the_window():
@@ -653,12 +656,12 @@ def test_the_studys_constants_are_production_s():
     wall = cfg["schedule"]["cycle_days"] - cfg["schedule"]["grace_days"]
     assert nla.DUE_WALL_DAYS == wall
     assert nla.MAX_FAILURES == cfg["schedule"]["max_consecutive_failures"]
+    assert nla.KV_PER_MIN == cfg["providers"]["kartaview"]["max_requests_per_minute"]
+    assert nla.TILE_POOL == cfg["hosts"]["mapillary_tiles"]["rolling_24h_request_budget"]
 
 
 def test_every_regime_that_names_a_deploy_starts_on_its_first_night():
     """The regimes are read off the committed deploy table. Killed by moving either date."""
-    import csv
-
     path = _ROOT / "docs" / "experiments" / nla.DOCS_DEPLOYS_NAME
     with open(path, encoding="utf-8", newline="") as fh:
         rows = list(csv.DictReader(fh))
@@ -668,3 +671,222 @@ def test_every_regime_that_names_a_deploy_starts_on_its_first_night():
     assert named == {k: v for k, v in starts.items() if k != "after this study (#499)"}
     assert len(named) == 5
     assert starts["after this study (#499)"] > nla.STUDY_END
+
+
+# --- the committed record, end to end ----------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def record(tmp_path_factory):
+    """The three committed files over five small nights, through ``main``.
+
+    12-27 and 12-28 are complete, 12-29 died, 11-10 ends on #464's figure and 10-05 on the
+    gap rule. Each city exists to separate two readings; the asserts say which.
+    """
+    root = tmp_path_factory.mktemp("night-length")
+    kv, walk = "kartaview", "kartaview_streets"
+
+    def launch(city, channel, day, start, end, *marks, **extra):
+        times = (f"{day}T{start}:00", f"{day}T{end}:00")
+        return _launch(city, channel, day, *times, *marks, **({"requests": None} | extra))
+
+    crawl = {"requests": 90, "units_done": 10, "unit_count": 40, "prior_requests": None}
+    launches = [
+        launch("a", "gsv", "2026-10-05", "10:00", "12:00"),
+        launch("a", "gsv", "2026-11-10", "10:00", "11:00"),
+        launch("b", "gsv", "2026-11-10", "13:30", "14:00"),
+        launch("echo", kv, "2026-12-27", "10:00", "11:00", "paused", **crawl),
+        launch("echo", "gsv", "2026-12-27", "11:00", "11:30"),
+        launch("res", kv, "2026-12-27", "11:00", "13:00", "resume_kartaview", "completed"),
+        launch("other", "gsv", "2026-12-27", "13:00", "13:01"),
+        launch("cached", walk, "2026-12-27", "13:01", "13:21", "reuse_kartaview", "completed"),
+        launch("big", kv, "2026-12-28", "10:00", "12:30", "resume_kartaview", "completed"),
+        launch("sep", kv, "2026-12-28", "12:30", "13:15", "completed"),
+        launch(
+            "echo",
+            kv,
+            "2026-12-29",
+            "10:00",
+            "11:00",
+            "resume_kartaview",
+            "paused",
+            **(crawl | {"prior_requests": 90}),
+        ),
+        launch("late", "gsv", "2026-12-31", "10:00", "11:00"),
+    ]
+    noon = "T12:00:00+00:00"
+    pairs = [
+        # city, last success, hold, failures, then its latest run's date and requests
+        ("echo", "2026-10-03", None, 0, 400),
+        ("res", "2026-12-27", None, 0, 100),
+        ("big", "2026-12-28", None, 0, 500),
+        ("sep", "2026-12-28", None, 0, 45),
+        ("waiting", "2026-10-05", None, 0, 60),
+        ("due-on-the-last-night", "2026-10-07", None, 0, 40),
+        ("held", "2026-10-05", "stalled", 0, 830),
+        ("quarantined", "2026-10-05", None, 5, 10),
+        ("january", "2026-10-21", None, 0, 30),
+        ("february", "2026-11-10", None, 0, 20),
+        ("february-too", "2026-11-15", None, 0, 25),
+    ]
+    earlier = [("big", kv, "2026-08-28", 480), ("sep", kv, "2026-09-28", 50)]
+    walks = [
+        ("w", "mapillary", "2026-12-20", 0, "drive"),
+        ("w", "mapillary", "2026-12-28", 0, "all_public"),
+        ("w", "mapillary", "2026-12-30", 0, "drive"),
+    ]
+    state = "city_id provider member last_success_at enabled consecutive_failures crawl_hold"
+    catalog = {
+        "user_version": 23,
+        "schedule_state": _table(
+            state.split(), *((c, kv, 1, at + noon, 1, n, hold) for c, at, hold, n, _ in pairs)
+        ),
+        "runs": _table(
+            ["city_id", "provider", "run_date", "api_requests"],
+            *earlier,
+            *((c, kv, at, requests) for c, at, _, _, requests in pairs),
+        ),
+        "street_walks": _table(
+            ["city_id", "provider", "run_date", "api_requests", "network_type"], *walks
+        ),
+    }
+    document = {"extracted_at": "x", "launches": launches, "catalog": catalog}
+    (root / "launches.json").write_text(json.dumps(document), encoding="utf-8")
+
+    def line(ts, text, level="INFO"):
+        return f"{ts},000 - streetscape_scheduler - {level} - {text}"
+
+    def unfinishable(ts, city):
+        text = f"{city} [kartaview]: skipping — ~297 estimated requests is more than the ~222 a "
+        return line(ts, text + "crawl held to the 60-minute per-city ceiling", "WARNING")
+
+    overpass = "skipping — the Overpass API (overpass-api.de) already refused this host."
+    pool = "the rolling-24h budget of Mapillary's tile CDN (tiles.mapillary.com)"
+    (root / "streetscape_scheduler.log").write_text(
+        _log(
+            unfinishable("2026-12-10 02:30:00", "big"),
+            # A targeted run's own Done: line must not stand in for the nightly's.
+            _done("2026-12-27 01:00:00", "2026-12-27", "0.10", _CITY_MARK),
+            _start("2026-12-27 02:00:00", "2026-12-27"),
+            line("2026-12-27 03:00:00", f"w [mapillary_streets]: {overpass}"),
+            line("2026-12-27 03:00:00", f"w [gsv_streets]: {overpass}"),
+            _done("2026-12-27 06:00:00", "2026-12-27", "4.00", tail=f"; 7 deferred for {pool}"),
+            # Dated 12-28 but logged before that night began.
+            _done("2026-12-27 17:00:00", "2026-12-28", "1.00"),
+            _start("2026-12-28 02:00:00", "2026-12-28"),
+            unfinishable("2026-12-28 02:10:00", "echo"),
+            line(
+                "2026-12-28 02:20:00",
+                f"m [mapillary]: deferred — 3 requests left in {pool} (1,197 of 1,200 used)",
+            ),
+            line(
+                "2026-12-28 02:30:00",
+                "sep [kartaview_streets]: deferring — kartaview has an in-flight checkpoint over",
+            ),
+            _done(
+                "2026-12-28 06:00:00",
+                "2026-12-28",
+                "4.00",
+                tail="; 2 channel(s) deferred for the deadline (gsv 1, mapillary 1)",
+            ),
+            _start("2026-12-29 02:00:00", "2026-12-29"),
+        ),
+        encoding="utf-8",
+    )
+    (root / "host_usage.csv").write_text(
+        "recorded_at,host,provider,requests\n"
+        "2026-12-26T13:00:00+00:00,mapillary_tiles,mapillary,7\n"
+        "2026-12-28T10:30:00+00:00,panoramax,panoramax,999\n"
+        "2026-12-28T11:00:00+00:00,mapillary_tiles,mapillary,300\n",
+        encoding="utf-8",
+    )
+    (root / "reflog.txt").write_text(
+        "b470359 HEAD@{2026-12-21 18:47:20 -0800}: pull: Fast-forward\n", encoding="utf-8"
+    )
+    argv = ["--launches", "launches.json", "--host-usage", "host_usage.csv"]
+    argv = [a if a.startswith("--") else str(root / a) for a in [*argv, "--reflog", "reflog.txt"]]
+    assert nla.main([*argv, "--logs-dir", str(root), "--docs-dir", str(root)]) == 0
+    return json.loads((root / nla.DOCS_METRICS_NAME).read_text(encoding="utf-8")), root
+
+
+def test_the_kartaview_window_is_the_complete_nights_only(record):
+    """Fresh 60 + 45, resumed 120 + 150, cached 20; 12-29's 60 resumed minutes are left out.
+    Killed by keeping the died night (0.76), by cached minutes in the share (0.68), by the
+    walk or the run's own success reaching the cause split, and by an unbounded
+    'unfinishable' list, which would claim ``echo``."""
+    window = record[0]["kartaview_windows"]["2026-12-22..2026-12-30"]
+    assert (window["nights"], window["died_and_left_out"]) == (2, ["2026-12-29"])
+    assert window["resume_share_of_charged"] == 0.72
+    assert window["grid_minutes_by_cause"] == {
+        "echo of October": 60.0,
+        "echo of late September": 45.0,
+        "never completed": 120.0,
+        "unfinishable before #509": 150.0,
+    }
+    held = {a: spread["max"] for a, spread in window["fresh_minutes_after"].items()}
+    assert held == {"120": 45.0, "240": 0.0, "360": 0.0}
+    # Only ``echo``'s own gsv launch counts; ``other`` starts as ``res`` ends.
+    assert window["followed_at_once_by_its_own_city"] == 1
+    nights = record[0]["kartaview_nights"]
+    assert nights["2026-12-27"]["fresh_grid_launches_by_previous_run"] == {"2026-10-03": 1}
+    assert nights["2026-12-28"]["walks_deferred_behind_a_paused_grid"] == 1
+
+
+def test_the_nights_and_their_regimes_reach_the_record(record):
+    """12-31 is after the study. Killed by reading it, by a ``Done:`` line from before the
+    night's floor, by dropping #464's lengths, by the died night in a spread, and by 83."""
+    got = record[0]
+    assert got["night_rule"]["quality"] == {"died": 1, "done": 2, "gap": 1, "issue": 1}
+    regime = got["regimes"]["#509 deployed"]
+    assert (regime["nights"], regime["length_h"]["n"], regime["overlap_h"]["n"]) == (3, 2, 2)
+    assert got["regimes"]["KartaView back at 1.5/min"]["length_h"]["max"] == 11.84
+    assert [n["gsv_h_then"] for n in got["gsv_echo"].values()] == [None, 2.0, None]
+    with open(record[1] / nla.DOCS_NIGHTS_NAME, encoding="utf-8", newline="") as fh:
+        rows = {r["date"]: r for r in csv.DictReader(fh)}
+    assert rows["2026-12-28"]["length_h"] == "4.0"
+    # The second launch follows a 2.5 h gap, inside the 11.84 h the issue recorded.
+    assert rows["2026-11-10"]["launches"] == "2"
+
+
+def test_the_need_and_the_drain_reach_the_record(record):
+    """2,060 requests / 83 = 24.8, over 1.5 = 16.5 min. The backlog is ``echo``'s 400 - 180
+    plus the two not started (60 + 40); a live, held, quarantined or not-yet-due city is not
+    waiting. Killed by multiplying by the pace, by a drain without S (1.8), by the estimate
+    from roots (4.1), and by any of those cities waiting."""
+    need = record[0]["kartaview_need"]
+    assert (need["S_requests_per_night"], need["S_minutes_per_night"]) == (24.8, 16.5)
+    assert need["since_2026_11_10_mean"] == 138.0
+    assert need["due_and_not_started"]["cities"] == 2
+    assert need["backlog_requests"] == 320
+    assert need["allowance_drain"]["120"]["nights_to_drain"] == 2.1
+
+
+def test_the_calendar_leaves_out_what_can_never_be_due(record):
+    """Killed by keeping the held or quarantined pair, by a due date ON the last night
+    counted as the future, by windows sharing a day (01-13 twice), and by a wave split at a
+    five-day pause."""
+    got = record[0]
+    by = got["due_calendar"]["kartaview"]["by 2026-12-30"]
+    assert by == {"cities": 3, "requests": 500}
+    fortnights = [w["cities"] for w in got["due_fortnights"]["kartaview"].values()]
+    assert fortnights == [1, 0, 2, 0, 0, 3]
+    waves = [(w["from"], w["to"], w["cities"]) for w in got["due_waves"]["kartaview"]]
+    assert waves[:2] == [("2027-01-13", "2027-01-13", 1), ("2027-02-02", "2027-02-07", 2)]
+
+
+def test_the_mapillary_columns_reach_the_record(record):
+    """12-28 ended on its own slate but deferred a Mapillary launch for the deadline, so its
+    room counts. ``w`` lands on 12-30: not on 12-20, before the skip, nor on 12-28, which is
+    another network. Killed by the panoramax ledger row, by served over all time (307), by
+    the targeted run's columns, and by counting the gsv walk's skip."""
+    order = record[0]["mapillary_order"]
+    assert order["clock_ended_nights"] == {
+        "2026-12-28": {"served": 300, "room_at_end": 900, "room_left_by_the_clock": 900}
+    }
+    assert (order["nights_with_a_known_room"], order["pool_deferred_launches"]["max"]) == (2, 7)
+    walks = order["overpass_mapillary_walks"]
+    assert (walks["skips"], walks["walks"], walks["days_late"]["max"]) == (1, 1, 3)
+    with open(record[1] / nla.DOCS_NIGHTS_NAME, encoding="utf-8", newline="") as fh:
+        row = next(r for r in csv.DictReader(fh) if r["date"] == "2026-12-28")
+    asked = (row["tile_last_refused_ask_utc"], row["tile_room_at_last_refused_ask"])
+    assert asked == ("2026-12-28T10:20:00+00:00", "3")
