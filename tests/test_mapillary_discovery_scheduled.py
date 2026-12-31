@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -984,10 +985,12 @@ def windows(installed, tmp_path):
     folder.mkdir()
     shutil.copy(WINDOWS / "scan.ps1", folder)
     seen = tmp_path / "seen"
-    (folder / "notice.ps1").write_text(f"param($Text)\nAdd-Content '{seen}' \"notice: $Text\"\n")
     opens = f"function Invoke-Item($LiteralPath) {{ Add-Content '{seen}' \"open: $LiteralPath\" }}"
 
-    def run(wsl='shift 3\nexec "$@"\n', opens=opens, **parameters):
+    says = f"param($Text = $env:SCAN_NOTICE)\nAdd-Content '{seen}' \"notice: $Text\"\n"
+
+    def run(wsl='shift 3\nexec "$@"\n', opens=opens, then="", **parameters):
+        (folder / "notice.ps1").write_text(says + then)
         stub = executable(tmp_path / "wsl", f'echo "$*" >> "{tmp_path}/wsl-argv"\n{wsl}')
         given = {"Distro": "Ubuntu", "State": installed, "Share": installed, "Wsl": stub}
         done = powershell(folder / "scan.ps1", opens, **(given | parameters))
@@ -1051,7 +1054,7 @@ def test_a_wsl_that_does_not_start_is_announced_and_nothing_is_run(
 @needs_pwsh
 def test_a_scan_that_runs_too_long_is_announced_again_and_left_to_finish(installed, windows):
     # at the default the second notice comes a day after the first; here, after 5 seconds
-    executable(installed / PYTHON, "sleep 9\necho finished\n")
+    executable(installed / PYTHON, "sleep 10\necho finished\n")
     done, seen = windows(ScanMinutes=0.01)
     assert done.returncode == 0, done.stderr
     assert len(seen) == 2 and all("Still running since" in line for line in seen)
@@ -1059,16 +1062,27 @@ def test_a_scan_that_runs_too_long_is_announced_again_and_left_to_finish(install
 
 
 @needs_pwsh
-def test_a_notice_windows_refuses_becomes_a_box_that_closes_by_itself():
+def test_a_notice_nobody_answers_is_closed(installed, windows):
+    executable(installed / PYTHON, "exit 1\n")
+    start = time.monotonic()
+    done, seen = windows(then="Start-Sleep 100", NoticeMinutes=0.1)
+    assert done.returncode == 1, done.stderr
+    (notice,) = seen
+    assert "Scan failed, exit 1" in notice
+    assert time.monotonic() - start < 60
+
+
+@needs_pwsh
+def test_a_notice_windows_refuses_becomes_a_message_box():
     # there are no notifications here, so the real notice.ps1 takes its other branch
     box = """
-function New-Object($ComObject) {
-    [pscustomobject] @{} | Add-Member -PassThru ScriptMethod Popup {
-        param($text, $seconds, $title) "box ${ComObject}: $text, $seconds, $title" | Out-Host
-    }
-}"""
-    done = powershell(WINDOWS / "notice.ps1", box, Text="it broke")
-    assert "it broke, 3600, Mapillary discovery scan" in done.stdout, done.stderr
+Add-Type 'namespace System.Windows.Forms { public static class MessageBox {
+    public static void Show(string text, string title) { System.Console.WriteLine(title + "|" + text); }
+} }'
+function Add-Type {}
+$env:SCAN_NOTICE = 'it "broke"'"""
+    done = powershell(WINDOWS / "notice.ps1", box)
+    assert 'Mapillary discovery scan|it "broke"' in done.stdout, done.stderr
 
 
 @needs_pwsh
