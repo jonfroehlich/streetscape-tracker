@@ -408,7 +408,7 @@ function stubRenderEnv(fetchImpl) {
         setStyle: (fn) => {
           captured.styleFn = fn;
         },
-        getLayers: () => [{}],
+        getLayers: () => fc.features.map(() => ({ options: {} })),
       };
       captured.layer = layer;
       return layer;
@@ -448,7 +448,10 @@ function stubRenderEnv(fetchImpl) {
     getPane: (n) => panes[n],
     createPane: (n) => (panes[n] = { style: {} }),
     getContainer: () => ({ addEventListener() {} }),
-    getRenderer: () => ({}),
+    getRenderer: (path) => {
+      captured.rendererPane = path.options.pane;
+      return {};
+    },
   };
   return captured;
 }
@@ -523,6 +526,19 @@ test("renderStreetCoverage: with a manifest filename, fetches THAT artifact — 
   assert.deepEqual(env.urls, ["https://example.test/data/" + WALK_FILE]);
   assert.equal(env.added, 1);
   teardownRenderEnv();
+});
+
+test("renderStreetCoverage: hover is relayed to the street pane's canvas, whatever the first feature is", async () => {
+  // A GeometryCollection's layer names no pane, and an empty network has no layer.
+  for (const features of [streetwalkArtifact().features, []]) {
+    const env = stubRenderEnv(async () => ({ ...streetwalkArtifact(), features }));
+    try {
+      await renderStreetCoverage(env.map, GRID_RUN, "gsv", { streetwalkFile: WALK_FILE });
+      assert.equal(env.rendererPane, "streetCoverage");
+    } finally {
+      teardownRenderEnv();
+    }
+  }
 });
 
 test("renderStreetCoverage: with no manifest entry, falls back to the derived _streets.json.gz", async () => {

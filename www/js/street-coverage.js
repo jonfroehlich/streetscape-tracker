@@ -762,7 +762,7 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
       lyr.bindTooltip(`${p.highway} · ${status}`, { sticky: true });
     },
   }).addTo(map);
-  relayHoverToStreets(map, map.getRenderer(layer.getLayers()[0]));
+  relayHoverToStreets(map, map.getRenderer({ options: { pane: "streetCoverage" } }));
 
   // ── Layer control (top-left) ─────────────────────────────────
   // Expanded, never collapsed: Leaflet's collapsed control expands on hover,

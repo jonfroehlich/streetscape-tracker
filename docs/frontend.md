@@ -300,6 +300,8 @@ Hiding the dots never hides the flat-only points: those have their own legend to
 **Hovering a street names it, though the dots' canvas is on top.**
 Every canvas pane covers the whole map, so the topmost one takes each pointer event and Leaflet hit-tests only what that canvas draws: the tooltip bound to each street (its type, coverage and date) never opened until this was fixed in #77's wide-view PR.
 `relayHoverToStreets` (`street-coverage.js`) hands each `mousemove` over a map canvas to the street canvas's own hover code, and treats the legend, a control or a popup as leaving the map.
+At street level a dot sits on its street, so the tooltip shows on dots too; it takes no clicks, so a dot under it still opens its popup.
+The hit test runs on every such `mousemove`: a median 4.9 ms against 1.3 ms before, on Seattle at zoom 15.
 It listens on the DOM, not on the Leaflet map, because that hover code fires the map's own `mousemove` and would call itself; it uses two methods private to Leaflet 1.9.4, which has no public hit test.
 
 ## The best area on streets.html and city.html (issue #493)
