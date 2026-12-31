@@ -656,20 +656,23 @@ def test_the_three_causes_are_told_apart(city, prev, cause):
     assert nla.kartaview_cause(row, city, {"big"}) == cause
 
 
-def test_the_studys_constants_are_production_s():
-    """Copies, so the analyzer needs no package import. Killed by editing either side."""
-    import tomllib
-
+def test_the_channel_tables_copy_the_schedulers_registry():
+    """Copies, so the analyzer needs no package import. Killed by flipping one default
+    membership, or by dropping a channel from ``HOST_GROUPS`` or the extractor's ``CHANNELS``."""
     from streetscape_metadata_tracker import scheduler
 
     assert nla.DEFAULT_MEMBER == scheduler.CHANNEL_DEFAULT_MEMBERSHIP
     assert set(nla.HOST_GROUPS) == set(nle.CHANNELS) == set(scheduler.CHANNEL_HOSTS)
-    cfg = tomllib.loads((_ROOT / "config/scheduler.makelab1.toml").read_text(encoding="utf-8"))
-    wall = cfg["schedule"]["cycle_days"] - cfg["schedule"]["grace_days"]
-    assert nla.DUE_WALL_DAYS == wall
-    assert nla.MAX_FAILURES == cfg["schedule"]["max_consecutive_failures"]
-    assert nla.KV_PER_MIN == cfg["providers"]["kartaview"]["max_requests_per_minute"]
-    assert nla.TILE_POOL == cfg["hosts"]["mapillary_tiles"]["rolling_24h_request_budget"]
+
+
+def test_the_studys_settings_are_the_ones_in_force_when_it_was_read():
+    """Production's settings on 2026-12-30, as literals: the study is finished, so a later
+    config change must not move them. Each assert is killed by editing its constant."""
+    assert nla.STUDY_END == "2026-12-30"
+    assert nla.DUE_WALL_DAYS == 90 - 7  # cycle_days - grace_days
+    assert nla.MAX_FAILURES == 5
+    assert nla.KV_PER_MIN == 1.5  # since 2026-11-10
+    assert nla.TILE_POOL == 1200  # since 2026-10-17; the request ledger read starts 12-01
 
 
 def test_every_regime_that_names_a_deploy_starts_on_its_first_night():
