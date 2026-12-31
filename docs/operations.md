@@ -1493,6 +1493,7 @@ It ticks daily and scans a frame (the US, Europe) when that frame's newest kept 
 `STATE` below is the directory it was installed with, on WSL's own disk.
 
 **The report** opens in the browser when a scan finishes, and stays beside its list as `STATE/history/<frame>/<date>/report.html`.
+Once the private repository is set up, the same report, with its list, comparison and metrics, is also in `reports/mapillary-discovery/<date>-<frame>/` there.
 If writing it fails, the next day's run writes it from the kept list, without scanning again.
 New places come first: those more than 5 km from every place in every earlier list of that frame.
 "Near" places are a GeoNames neighbour of one already listed, usually the same sweep under another name.
@@ -1503,6 +1504,10 @@ Every step after the list is manual, as for the tranches above.
 The kept list, `STATE/history/<frame>/<date>/places_ranked.csv`, has the columns of a committed ranked record, and `metrics.json` beside it is the scorer's record.
 Its recorded paths are relative to `STATE`, so it can be committed as it is.
 Commit both with the round's writeup, build the manifest from them, vet its geometry, then register it with a runbook like tranche 2's.
+
+**A "not stored on GitHub" notice** (exit 3) is not a scan failure: the round is kept in `STATE/history/`, nothing about the next scan changes, and it is tried again every day with no request to Mapillary.
+The line above `kept here but not stored` in the log is git's own message.
+`not known to be private` means GitHub showed the repository to a stranger, or gave no clear answer: check its visibility before anything else.
 
 **A "scan failed" notice** means the day's run exited nonzero, or WSL did not start; it names `STATE/scan.log`.
 "Still running after 180 minutes" is only that: nothing has been stopped, and no later day's run starts until it ends.

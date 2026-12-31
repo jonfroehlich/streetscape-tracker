@@ -1,6 +1,7 @@
 # The scheduled Mapillary discovery scan, on a Windows desktop (issue #383)
 
 A daily Windows task that scans the US and Europe frames for fresh 360° Mapillary capture outside the catalog, each every 28 days, and opens a page listing the places it had not listed before.
+It can also store each round in a private GitHub repository.
 It registers, enables and collects nothing.
 Task Scheduler starts it and the scan runs under Linux Python in WSL 2, never on a collection host (the script refuses one); why is in [`../../docs/provider-access.md`](../../docs/provider-access.md), "The scheduled discovery scan runs from a desktop".
 What its report and its failure notice mean is in [`../../docs/operations.md`](../../docs/operations.md), "The scheduled Mapillary discovery scan".
@@ -83,6 +84,41 @@ $State = wsl.exe -d $Distro --exec sh -c 'echo $HOME/streetscape-discovery'
 powershell.exe -ExecutionPolicy Bypass -File "\\wsl.localhost\$Distro$($State.Replace('/', '\'))\checkout\deploy\windows\register.ps1" -Distro $Distro -State $State
 ```
 
+**4. Storing the reports on GitHub** (optional; until it is done, reports stay on this machine).
+Each finished round goes to `reports/mapillary-discovery/<date>-<frame>/` in a private repository: `report.md`, which GitHub renders, the list, the comparison and the metrics, and never tiles, request logs or the token.
+The kept lists already in `history/` go too, so **the history, which cannot be made again, gets a second copy**.
+
+First, on GitHub, create the private repository, named after this one with `-private`, with a README so that it has a first commit.
+Then, in WSL, make a key that can reach that repository and nothing else:
+
+```bash
+OWNER=...    # the account that holds the private repository
+KEY="$HOME/.ssh/streetscape-reports"
+ssh-keygen -t ed25519 -N "" -C "discovery reports" -f "$KEY"
+cat "$KEY.pub"
+```
+
+Add the printed line in that repository's Settings > Deploy keys > Add deploy key, with **Allow write access** ticked.
+A [deploy key](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys) "only grant[s] access to a single repository"; the private half stays in `~/.ssh` and goes in no repository.
+
+```bash
+# it asks once about github.com's key: compare it with
+# https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
+GIT_SSH_COMMAND="ssh -i '$KEY' -o IdentitiesOnly=yes" git clone "git@github.com:$OWNER/streetscape-tracker-private.git" "$STATE/private"
+git -C "$STATE/private" config core.sshCommand "ssh -i '$KEY' -o IdentitiesOnly=yes -o BatchMode=yes"
+
+echo "$STATE/private" > "$STATE/reports-clone"    # the setting; delete this file to stop storing
+```
+
+- **Before each push the job asks GitHub, with no credential, whether the repository can be seen.**
+  GitHub [answers 404](https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api) for a private one, and the pull just before the push shows that it exists.
+  Any other answer, or no answer, and nothing is pushed.
+  This cannot help if the repository is made public later: what is already there becomes public with it.
+- **A failure here never costs a scan.**
+  It is announced as "not stored on GitHub", touches neither `STOPPED` nor the attempts, and is tried again every day from the kept files, with no request to Mapillary.
+- The job never force-pushes; commits made by others are merged.
+  A stored file that someone edits or deletes in the repository is put back from `history/`.
+
 ## First-run check: no request to Mapillary
 
 `STOPPED` is still in place, so the scan stops before its first download, and says so by failing.
@@ -95,7 +131,9 @@ The published files are not fetched either.
 2. `(Get-ScheduledTaskInfo streetscape-mapillary-discovery).LastTaskResult` is 1.
 3. A WSL that will not start is announced too:
    `powershell.exe -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\streetscape-discovery\scan.ps1" -Distro none -State /none` shows "WSL did not start".
-4. Watch for a console window in step 1.
+4. If step 4 of the install was done, the private repository now holds `reports/mapillary-discovery/2026-12-16-us/` and `2026-11-25-europe/`, and `scan.log` says `stored on GitHub`.
+   Open the first one's `report.md` there and see that its tables render.
+5. Watch for a console window in step 1.
    A flash is expected; one that stays open is covered under "What Windows does", below.
 
 If the page or the notice is missing, leave `STOPPED` where it is, and look at `scan.log`, at `wsl-output.txt` and `wsl-errors.txt` in `%LOCALAPPDATA%\streetscape-discovery`, and at Settings > System > Notifications, where Do not disturb hides it.
@@ -134,8 +172,8 @@ A log-off, a shutdown, `wsl --shutdown` or a WSL update during a scan ends it, a
   If a `.ps1` changed, run `register.ps1` again.
 - **Change what it does:** the cadence, the overdue age, the frames, the 5 km and the lookup cap are constants at the top of the script; the time of day is in `register.ps1`.
 - **Another scan by hand on this machine** must share the job's locks: `export STREETSCAPE_LOCK_DIR="$STATE/locks"` first.
-- **Back up `$STATE/history` now and then.**
-  It exists only on this distribution's disk, and [`wsl --unregister`](https://learn.microsoft.com/en-us/windows/wsl/basic-commands#unregister-or-uninstall-a-linux-distribution), or resetting or uninstalling Ubuntu, permanently deletes that disk.
+- **Without the private repository, back up `$STATE/history` now and then.**
+  It then exists only on this distribution's disk, and [`wsl --unregister`](https://learn.microsoft.com/en-us/windows/wsl/basic-commands#unregister-or-uninstall-a-linux-distribution), or resetting or uninstalling Ubuntu, permanently deletes that disk.
 
 ## Remove it
 
@@ -159,5 +197,6 @@ ls "$STATE" "$STATE"/history/*/*
 rm -r --one-file-system "$STATE/checkout"
 ```
 
-What is left in `$STATE` is `cities500`, the uploader names, the log and `history/`.
+If reports were stored on GitHub, also delete the deploy key in that repository's settings and `~/.ssh/streetscape-reports*` here.
+What is left in `$STATE` is `cities500`, the uploader names, the log, the clone in `private/` and `history/`.
 **The history is the only record of what each scan listed, and it cannot be made again**, because Mapillary's tiles change: keep it, or copy it somewhere and compare the copy before deleting the directory by hand.

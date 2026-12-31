@@ -8,8 +8,9 @@ It runs under Linux, inside WSL. ``deploy/windows/`` starts it once a day; most
 days it finds nothing due and exits. A frame whose newest kept list is
 ``CADENCE_DAYS`` old is scanned with the committed collector and scorer,
 compared with every list kept before it, and reported on a page. It registers,
-enables and collects nothing: the list is for a person. Opening the page and announcing a failure are the Windows
-half's work (``scan.ps1``), so this file needs nothing from Windows.
+enables and collects nothing: the list is for a person. Opening the page and
+announcing a failure are the Windows half's work (``scan.ps1``), so this file
+needs nothing from Windows.
 
 What bounds its requests:
 
@@ -26,16 +27,23 @@ What bounds its requests:
     the scan starts again from nothing the next day;
   * the production app's token is never used, and a collection host is refused.
 
+If the state directory holds a ``reports-clone`` file, each round is also
+committed and pushed to the private repository whose clone it names. That runs
+after the day's scanning and from kept files alone, so its failure costs no scan
+and is tried again the next day.
+
 The state directory (set up in ``deploy/windows/README.md``):
 
     cities500.txt                       GeoNames places; never fetched by this job
     history/<frame>/<date>/             one kept scan: places_ranked.csv, metrics.json,
-                                        request_log.jsonl and report.html, the page a person reads
+                                        request_log.jsonl, comparison.csv (the list with new, near
+                                        or listed), report.md, and report.html, the same as a page
     creators.json                       uploader names already looked up
     work/<frame>/                       the scan in progress, emptied before each one
     scan.lock                           held while a run is under way
     attempts-<frame>                    one line for each scan since the last kept list
     STOPPED                             nothing is requested while this exists
+    reports-clone                       optional: one line, the path of the private clone
 
 The script works from inside that directory and gives every step paths relative
 to it, because the scorer records its arguments in ``metrics.json``, and that
@@ -43,7 +51,8 @@ file is committed when a list becomes a tranche.
 
 Exit codes: 0 done, not due, or not scanned today while every frame's list is
 under ``OVERDUE_DAYS`` old; 1 needs a person, every day until ``STOPPED`` is
-removed; 64 not set up.
+removed; 3 the scanning was fine but a round could not be stored in the private
+repository; 64 not set up.
 """
 
 from __future__ import annotations
@@ -51,6 +60,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -85,6 +95,10 @@ PUBLISHED_FILES = ("cities.json.gz", "streetwalks.json.gz")
 DOWNLOAD_TRIES, DOWNLOAD_GAP_S = 8, 30  # a woken machine can take minutes to join a network
 
 PLACES, STOP_FILE = Path("cities500.txt"), Path("STOPPED")
+CLONE_FILE, STORED = Path("reports-clone"), Path("reports", "mapillary-discovery")
+# What of a round goes to GitHub: never the request log, the tiles or the page's HTML twin.
+STORED_FILES = ("report.md", "places_ranked.csv", "comparison.csv", "metrics.json")
+GIT_TIMEOUT_S = 300
 SCRIPTS = Path(__file__).resolve().parent
 COLLECT = (sys.executable, SCRIPTS / "mapillary_discovery_collect.py")
 SCORE = (sys.executable, SCRIPTS / "mapillary_discovery_score.py")
@@ -175,9 +189,10 @@ class MustStop(Exception):
 
 def judge_stopped_fetch(work: Path) -> None:
     """
-    Raise ``MustStop`` unless a stopped fetch may be tried again tomorrow. A 429, a 5xx or no answer is inconclusive, never a refusal (#444),
-    whatever its body. So is no log at all: nothing was asked, as when another
-    process holds the tile-host lock. A log that cannot be read raises too.
+    Raise ``MustStop`` unless a stopped fetch may be tried again tomorrow. A 429,
+    a 5xx or no answer is inconclusive, never a refusal (#444), whatever its
+    body. So is no log at all: nothing was asked, as when another process holds
+    the tile-host lock. A log that cannot be read raises too.
     """
     log = work / "request_log.jsonl"
     if not log.exists():
@@ -244,32 +259,29 @@ def names_note(shown: pd.DataFrame) -> str:
     return f"<p>{who} shown by number: the name lookup failed or gave no name.</p>"
 
 
-def report_html(frame: str, lists: list[Path]) -> str:
-    """The newest list's page: new places first, then what bounds how far to trust it."""
-    newest, before = lists[-1], lists[:-1]
-    day = newest.parent.name
+def compare_newest(lists: list[Path]) -> pd.DataFrame:
+    """The newest list, compared with every one before it."""
     earlier = pd.DataFrame({"geonameid": []})
-    if before:
-        earlier = pd.concat(map(pd.read_csv, before), ignore_index=True)
-    got = compare(pd.read_csv(newest, dtype={"user": str}), earlier)
+    if lists[1:]:
+        earlier = pd.concat(map(pd.read_csv, lists[:-1]), ignore_index=True)
+    return compare(pd.read_csv(lists[-1], dtype={"user": str}), earlier)
+
+
+def report_body(frame: str, lists: list[Path], got: pd.DataFrame) -> str:
+    """
+    The newest list's report: new places first, then what bounds how far to trust
+    it. It is HTML that GitHub also renders inside a Markdown file, so one text
+    serves both. A blank line may only come before a line that starts with a tag,
+    or Markdown would read what follows as its own.
+    """
+    newest, before = lists[-1], lists[:-1]
     new, near = got[got.status == "new"], got[got.status == "near"]
     listed = int((got.status == "listed").sum())
     dropped = count_dropped(got, pd.read_csv(before[-1])) if before else 0
     compared = ", ".join(p.parent.name for p in before)
     compared = compared or "nothing: this is the frame's first list"
     requested = request_summary(newest.parent).get("by_host_and_status", {})
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Mapillary discovery: {frame} {day}</title>
-  <style>
-    body {{ font: 16px/1.5 system-ui, sans-serif; margin: 2rem; }}
-    th, td {{ padding: 0.25rem 0.75rem; text-align: left; border-bottom: 1px solid #767676; }}
-  </style>
-</head>
-<body>
-<h1>Mapillary discovery scan: {frame}, {day}</h1>
+    return f"""<h1>Mapillary discovery scan: {frame}, {newest.parent.name}</h1>
 <p>Screening signal, never coverage: a road walk is the only measurement.
 Nothing was registered, enabled or collected.</p>
 <h2>New places ({len(new)})</h2>
@@ -289,14 +301,29 @@ so it can appear here as untracked.</li>
 <li>Distances are to the centre of a city's latest run, not to its frozen centre.</li>
 <li>Requests by host and status: {requested}.</li>
 </ul>
-</body>
+"""
+
+
+def as_page(title: str, body: str) -> str:
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{title}</title>
+  <style>
+    body {{ font: 16px/1.5 system-ui, sans-serif; margin: 2rem; }}
+    th, td {{ padding: 0.25rem 0.75rem; text-align: left; border-bottom: 1px solid #767676; }}
+  </style>
+</head>
+<body>
+{body}</body>
 </html>
 """
 
 
 def report_newest(frame: str) -> None:
     """
-    Write the newest kept scan's page, unless it has one. Reads only kept files,
+    Write the newest kept scan's report, unless it has one. Reads only kept files,
     so a page that failed is made on the next day's run without scanning again.
     A starting list has no ``metrics.json`` and gets no page, unless it is given
     one: the README's first-run check does that to see a page open.
@@ -304,11 +331,16 @@ def report_newest(frame: str) -> None:
     lists = kept_lists(frame)
     if not lists or not (lists[-1].parent / "metrics.json").exists():
         return
-    page = lists[-1].parent / "report.html"
+    kept = lists[-1].parent
+    page = kept / "report.html"
     if page.exists():
         return
-    part = page.with_suffix(".part")
-    part.write_text(report_html(frame, lists), encoding="utf-8")
+    got = compare_newest(lists)
+    got.to_csv(kept / "comparison.csv", index=False)
+    body = report_body(frame, lists, got)
+    (kept / "report.md").write_text(body, encoding="utf-8")
+    part = page.with_suffix(".part")  # the page comes last: it marks the other two as whole
+    part.write_text(as_page(f"Mapillary discovery: {frame} {kept.name}", body), encoding="utf-8")
     os.replace(part, page)
     say(f"{frame}: report written, {page}")
 
@@ -382,6 +414,85 @@ def fetch_and_keep(frame: str, today: date, work: Path, snapshot: Path) -> bool:
     return True
 
 
+def is_private(url: str) -> bool:
+    """
+    Whether a push address is a GitHub repository that strangers cannot see.
+    GitHub's API answers 404, without a credential, for a private repository and
+    for none at all; the pull before each push shows that this one exists. Any
+    other answer, or an address this cannot read, counts as not private.
+    """
+    address = r"(?:git@github\.com:|ssh://git@github\.com/|https://github\.com/)([\w-]+/[\w.-]+?)"
+    match = re.fullmatch(address + r"(?:\.git)?", url)
+    if not match:
+        return False
+    r = requests.get(
+        f"https://api.github.com/repos/{match[1]}", headers={"User-Agent": USER_AGENT}, timeout=60
+    )
+    return r.status_code == 404
+
+
+def git(clone: Path, *args) -> str:
+    """Run one git command in the clone and return what it printed. Never asks for anything."""
+    who = ("-c", "user.name=Mapillary discovery scan", "-c", "user.email=scan@localhost")
+    done = subprocess.run(
+        ["git", "-C", clone, *who, "-c", "commit.gpgsign=false", *args],
+        env=os.environ | {"GIT_TERMINAL_PROMPT": "0"},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=GIT_TIMEOUT_S,
+    )
+    if done.returncode:
+        say(done.stderr.strip())
+        raise OSError(f"git {args[0]} failed")
+    return done.stdout
+
+
+def store_rounds() -> int:
+    """
+    Copy every kept round into the private clone, commit and push. Works out what
+    is missing from the files each time, so a day that failed anywhere is made
+    good by the next, and a day with nothing to send contacts nothing.
+    Returns 3 if a round could not be stored.
+    """
+    if not CLONE_FILE.exists():
+        return 0
+    try:
+        setting = CLONE_FILE.read_text(encoding="utf-8").strip()
+        clone = Path(setting)
+        if not setting or not (clone / ".git").exists():
+            raise OSError(f"{CLONE_FILE} does not name a clone")
+        copies = {}
+        for source in Path("history").glob("*/*/*"):
+            if source.name in STORED_FILES:
+                frame, day = source.parts[1:3]
+                copies[source] = clone / STORED / f"{day}-{frame}" / source.name
+        missing = {
+            source: target
+            for source, target in copies.items()
+            if not target.exists() or target.read_bytes() != source.read_bytes()
+        }
+        uncommitted = git(clone, "status", "--porcelain", "--", STORED)
+        if not (missing or uncommitted or git(clone, "rev-list", "@{upstream}..HEAD")):
+            return 0
+        addresses = git(clone, "remote", "get-url", "--push", "--all", "origin").splitlines()
+        if not all(is_private(url) for url in addresses):
+            raise OSError("the clone's remote is not known to be private")
+        git(clone, "pull", "--no-rebase", "--no-edit")
+        for source, target in missing.items():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(source, target)
+        git(clone, "add", "--", STORED)
+        if git(clone, "diff", "--cached", "--name-only"):
+            git(clone, "commit", "-m", "Mapillary discovery scan: kept rounds")
+        git(clone, "push", "origin", "HEAD")
+    except (OSError, subprocess.SubprocessError) as e:  # requests' errors are OSErrors too
+        say(f"kept here but not stored on GitHub, to be tried again tomorrow: {e}")
+        return 3
+    say("stored on GitHub")
+    return 0
+
+
 def run_day() -> int:
     """One day's run, from inside the state directory. Returns the exit code."""
     for frame in FRAMES:  # an earlier day's page, if writing it failed
@@ -422,7 +533,8 @@ def main(argv=None) -> int:
         return 64
     try:
         with FileLock("scan.lock", timeout=0):
-            return run_day()
+            scanned, stored = run_day(), store_rounds()
+            return scanned or stored
     except Timeout:
         say("another run is under way; nothing to do")
         return 0

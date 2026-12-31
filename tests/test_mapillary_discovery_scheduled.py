@@ -182,6 +182,13 @@ def fail_writes(monkeypatch, name, text=""):
     monkeypatch.setattr(sched, "write_durably", write)
 
 
+def executable(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n" + body)
+    path.chmod(0o755)
+    return path
+
+
 def kept_dates(state, frame="us"):
     return sorted(p.name for p in (state / "history" / frame).iterdir())
 
@@ -204,6 +211,8 @@ def test_a_frame_is_scanned_when_its_newest_list_is_28_days_old_and_not_before(j
         "places_ranked.csv",
         "metrics.json",
         "request_log.jsonl",
+        "comparison.csv",
+        "report.md",
         "report.html",
     }
     assert not (job / "work" / "us").exists()  # the tiles are deleted
@@ -446,7 +455,7 @@ def test_names_are_carried_to_the_next_scan(job, steps):
 def test_a_report_that_failed_is_written_the_next_day_without_a_scan(job, steps, monkeypatch):
     keep_list(job, 30)
     with monkeypatch.context() as broken:
-        broken.setattr(sched, "report_html", lambda *a: 1 / 0)
+        broken.setattr(sched, "report_body", lambda *a: 1 / 0)
         with pytest.raises(ZeroDivisionError):
             scan(job)
     assert kept_dates(job)[-1] == "2027-01-20" and not list(job.glob("history/us/*/report.html"))
@@ -545,14 +554,207 @@ def test_a_missing_places_file_or_a_collection_host_is_refused(job, steps, monke
     assert steps.calls == []
 
 
+# ── The second copy, in a private repository. Local bare repositories stand in for GitHub ──
+
+
+def git(where, *args):
+    who = ("-c", "user.name=t", "-c", "user.email=t@localhost")
+    done = subprocess.run(["git", "-C", where, *who, *args], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+@pytest.fixture
+def store(job, tmp_path, monkeypatch):
+    """A clone the job is set to use, its bare remote, and the remotes it asked about."""
+    for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
+        monkeypatch.setenv(name, os.devnull)  # the job's commit must not need a person's config
+    bare, clone = tmp_path / "private.git", tmp_path / "private clone"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(bare))
+    git(tmp_path, "clone", "-q", str(bare), str(clone))
+    (clone / "README.md").write_text("private\n")
+    git(clone, "add", "README.md")
+    git(clone, "commit", "-qm", "first")
+    git(clone, "push", "-qu", "origin", "HEAD:main")
+    (job / "reports-clone").write_text(f"{clone}\n")
+    asked = []
+    monkeypatch.setattr(sched, "is_private", lambda url: asked.append(url) or True)
+    return clone, bare, asked
+
+
+def stored(bare):
+    return set(git(bare, "ls-tree", "-r", "--name-only", "main").splitlines()) - {"README.md"}
+
+
+ROUND = "reports/mapillary-discovery/2027-01-20-us"
+EARLIER = "reports/mapillary-discovery/2026-12-21-us/places_ranked.csv"
+FILES = ("comparison.csv", "metrics.json", "places_ranked.csv", "report.md")
+
+
+def test_a_finished_round_is_pushed_once_with_only_its_small_files(job, steps, store):
+    clone, bare, asked = store
+    keep_list(job, 30)
+    assert scan(job) == 0
+    assert stored(bare) == {f"{ROUND}/{name}" for name in FILES} | {EARLIER}  # the history too
+    kept = job / "history" / "us" / "2027-01-20"
+    for name in FILES:
+        assert git(bare, "show", f"main:{ROUND}/{name}") == (kept / name).read_text()
+    text = git(bare, "show", f"main:{ROUND}/report.md")
+    assert "Laurens" in text and text.startswith("<h1>")
+    # GitHub leaves HTML in a Markdown file alone up to a blank line, so a tag must follow one
+    assert re.findall(r"\n\s*\n(.)", text) in ([], ["<"])
+    head = git(bare, "rev-parse", "main")
+    assert asked == [str(bare)]
+    assert scan(job) == 0
+    assert git(bare, "rev-parse", "main") == head
+    assert asked == [str(bare)]  # nothing to send, so nothing is contacted
+
+
+def test_without_the_setting_the_report_stays_here(job, steps, store):
+    clone, bare, asked = store
+    (job / "reports-clone").unlink()
+    keep_list(job, 30)
+    assert scan(job) == 0
+    assert "Laurens" in report(job)
+    assert stored(bare) == set() and asked == []
+
+
+def test_a_failed_push_costs_no_scan_and_is_retried_without_one(job, steps, store, monkeypatch):
+    clone, bare, _ = store
+    keep_list(job, 28)
+    away = bare.with_name("away.git")
+    bare.rename(away)
+    assert run_days(job, monkeypatch, 3) == [3, 3, 3]
+    assert len(steps.named("fetch")) == 1
+    assert not (job / "STOPPED").exists() and not list(job.glob("attempts*"))
+    away.rename(bare)
+    assert run_days(job, monkeypatch, 2, first=3) == [0, 0]
+    assert f"{ROUND}/report.md" in stored(bare)
+    assert len(steps.named("fetch")) == 1
+
+
+def test_a_commit_that_was_not_pushed_is_pushed_the_next_day(job, steps, store):
+    clone, bare, _ = store
+    keep_list(job, 30)
+    hook = executable(bare / "hooks" / "pre-receive", "exit 1\n")
+    assert scan(job) == 3
+    assert "main...origin/main [ahead 1]" in git(clone, "status", "-sb")
+    hook.unlink()
+    assert scan(job) == 0
+    assert f"{ROUND}/report.md" in stored(bare)
+
+
+def test_files_copied_but_not_committed_are_sent_the_next_day(job, steps, store, monkeypatch):
+    clone, bare, _ = store
+    keep_list(job, 30)
+    real = sched.git
+
+    def interrupted(where, *args):
+        if args[0] == "add":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(where, *args)
+
+    with monkeypatch.context() as broken:
+        broken.setattr(sched, "git", interrupted)
+        assert scan(job) == 3
+    assert stored(bare) == set()
+    assert scan(job) == 0
+    assert f"{ROUND}/report.md" in stored(bare)
+
+
+def test_someone_elses_commit_is_merged_never_overwritten(job, steps, store, tmp_path):
+    clone, bare, _ = store
+    keep_list(job, 30)
+    hook = executable(bare / "hooks" / "pre-receive", "exit 1\n")
+    assert scan(job) == 3  # so this clone and the remote both move
+    hook.unlink()
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(bare), str(other))
+    (other / "note.md").write_text("theirs")
+    git(other, "add", "note.md")
+    git(other, "commit", "-qm", "theirs")
+    git(other, "push", "-q")
+    theirs = git(other, "rev-parse", "HEAD").strip()
+    assert scan(job) == 0
+    assert {"note.md", f"{ROUND}/report.md"} <= stored(bare)
+    assert theirs in git(bare, "rev-list", "main")
+
+
+def test_a_remote_not_known_to_be_private_gets_nothing(job, steps, store, monkeypatch, capsys):
+    clone, bare, _ = store
+    monkeypatch.setattr(sched, "is_private", lambda url: False)
+    keep_list(job, 30)
+    assert scan(job) == 3
+    assert stored(bare) == set() and git(clone, "status", "--porcelain") == ""
+    assert "not known to be private" in capsys.readouterr().out
+
+
+def test_every_address_a_push_would_go_to_is_checked(job, steps, store, tmp_path, monkeypatch):
+    clone, bare, _ = store
+    public = tmp_path / "public.git"
+    git(tmp_path, "clone", "-q", "--bare", str(bare), str(public))
+    for url in (bare, public):
+        git(clone, "remote", "set-url", "--add", "--push", "origin", str(url))
+    monkeypatch.setattr(sched, "is_private", lambda url: url != str(public))
+    keep_list(job, 30)
+    assert scan(job) == 3
+    assert stored(bare) == stored(public) == set()
+
+
+def test_a_stopped_job_still_sends_what_it_kept(job, steps, store):
+    clone, bare, _ = store
+    keep_list(job, 30)
+    (job / "STOPPED").write_text("refused")
+    assert scan(job) == 1  # the scan's own code wins over the push's
+    assert stored(bare) == {EARLIER}
+    assert steps.calls == []
+
+
+@pytest.mark.parametrize("setting", ["", "/nowhere/at/all"])
+def test_a_setting_that_names_no_clone_is_a_failure(job, steps, store, setting):
+    (job / "reports-clone").write_text(setting)
+    keep_list(job, 30)
+    assert scan(job) == 3
+    assert "Laurens" in report(job)
+
+
+@pytest.mark.parametrize(
+    "url, status, private",
+    [
+        ("git@github.com:owner/some.repo-private.git", 404, True),
+        ("ssh://git@github.com/owner/some.repo-private", 404, True),
+        ("https://github.com/owner/some.repo-private.git", 404, True),
+        ("git@github.com:owner/some.repo-private.git", 200, False),
+        ("git@github.com:owner/some.repo-private.git", 403, False),  # the hourly limit
+        ("git@github.com:owner/some.repo-private.git", 500, False),
+        ("git@github.com.example.org:owner/some.repo-private.git", 404, False),
+        ("git@my-alias:owner/some.repo-private.git", 404, False),
+        ("/a/local/path", 404, False),
+        ("https://user:secret@github.com/owner/some.repo-private.git", 404, False),
+    ],
+)
+def test_private_means_github_denies_it_exists_to_a_stranger(monkeypatch, url, status, private):
+    asked = []
+
+    def get(address, **kwargs):
+        asked.append((address, kwargs))
+        response = requests.Response()
+        response.status_code = status
+        return response
+
+    monkeypatch.setattr(sched.requests, "get", get)
+    assert sched.is_private(url) is private
+    for address, kwargs in asked:
+        assert address == "https://api.github.com/repos/owner/some.repo-private"
+        assert "Authorization" not in kwargs["headers"] and kwargs["timeout"]
+
+
+def test_no_push_is_ever_forced():
+    code = Path(sched.__file__).read_text(encoding="utf-8")
+    assert "force" not in code[code.index("def git(") : code.index("def run_day(")]
+
+
 # ── The Linux half of the wrapper, and the Windows half ──
-
-
-def executable(path, body):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("#!/bin/sh\n" + body)
-    path.chmod(0o755)
-    return path
 
 
 @pytest.fixture
@@ -629,7 +831,7 @@ def writes_a_page(state, code):
 
 
 @needs_pwsh
-@pytest.mark.parametrize("code", [0, 1, 64])
+@pytest.mark.parametrize("code", [0, 1, 3, 64])
 def test_the_task_opens_a_new_page_and_announces_a_failure(installed, windows, tmp_path, code):
     old = installed / "history" / "us" / "2026-12-16" / "report.html"
     old.parent.mkdir(parents=True)
@@ -638,9 +840,12 @@ def test_the_task_opens_a_new_page_and_announces_a_failure(installed, windows, t
     done, seen = windows()
     assert done.returncode == code, done.stderr
     assert seen[0] == f"open: {page}"
-    if code:
+    if code == 3:
         (notice,) = seen[1:]
-        assert f"exit {code}" in notice and f"{installed}/scan.log" in notice
+        assert "not stored on GitHub" in notice and "Scan failed" not in notice
+    elif code:
+        (notice,) = seen[1:]
+        assert f"Scan failed, exit {code}" in notice and f"{installed}/scan.log" in notice
     else:
         assert seen[1:] == []
     probe, scan_call = (tmp_path / "wsl-argv").read_text().splitlines()

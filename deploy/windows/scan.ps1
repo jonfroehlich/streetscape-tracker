@@ -61,5 +61,6 @@ catch {
     $reason = "$_. $reason, and wsl-*.txt in $PSScriptRoot"
     if ($code -eq 0) { $code = 1 }
 }
-if ($code -ne 0) { & $notice "Scan failed, exit $code. $reason" }
+if ($code -eq 3) { & $notice "The report was kept here but not stored on GitHub. $reason" }
+elseif ($code -ne 0) { & $notice "Scan failed, exit $code. $reason" }
 exit $code

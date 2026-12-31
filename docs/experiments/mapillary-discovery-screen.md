@@ -366,7 +366,7 @@ Tranches 1 and 3 were capped at 60,000, and tranche 4's one larger place, Duluth
 
 **Decision: yes.**
 The maintainer chose scheduled scans over the recommendation below.
-What was built is a job on a Windows desktop (moved from a laptop on 2026-12-31, before it had run), not a `screen-provider mapillary`: `scripts/mapillary_discovery_scheduled.py`, run daily in WSL by Task Scheduler ([`deploy/windows/`](../../deploy/windows/README.md)), scans the US and Europe frames when each one's newest list is 28 days old, compares the new list with every earlier one, and opens a report.
+What was built is a job on a Windows desktop (moved from a laptop on 2026-12-31, before it had run), not a `screen-provider mapillary`: `scripts/mapillary_discovery_scheduled.py`, run daily in WSL by Task Scheduler ([`deploy/windows/`](../../deploy/windows/README.md)), scans the US and Europe frames when each one's newest list is 28 days old, compares the new list with every earlier one, opens a report, and can store each round in a private repository.
 It makes no request from the production address, and it registers, enables and collects nothing.
 Why not production is in [`docs/provider-access.md`](../provider-access.md), "The scheduled discovery scan runs from a desktop".
 Reason 1 below still holds: the scan was never the expensive step, and everything after it stays manual.
