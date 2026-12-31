@@ -571,3 +571,22 @@ test("presetTitle: the clause list is Oxford-joined, and an absent one is absent
   assert.equal(presetTitle({ columns: [] }, [], groupOf, isDelta), undefined);
   assert.equal(presetTitle({ title: "fixed" }, [], groupOf, isDelta), "fixed");
 });
+
+// --- a column that orders its own missing values (issue #493) ----------------
+
+test("sortRowsBy: missingRank orders the null cells, below every value, in both directions", () => {
+  const rank = { none: 0, dense: 1 };
+  const columns = [{ key: "v", type: "number", missingRank: (r) => rank[r.why] ?? 2 }];
+  const rows = [
+    { cityId: "a", v: null },
+    { cityId: "b", v: null, why: "dense" },
+    { cityId: "c", v: null, why: "none" },
+    { cityId: "d", v: 1 },
+    { cityId: "e", v: 2 },
+  ];
+  const ids = (dir, cols = columns) => sortRowsBy(cols, rows, "v", dir).map((r) => r.cityId).join("");
+  assert.equal(ids("desc"), "edcba");
+  assert.equal(ids("asc"), "decba");
+  // Without the hook, nulls still tie on the tie key, as on every other column.
+  assert.equal(ids("desc", [{ key: "v", type: "number" }]), "edabc");
+});

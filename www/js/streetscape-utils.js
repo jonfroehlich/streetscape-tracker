@@ -1106,6 +1106,98 @@ function lookupStreetwalk(
 }
 
 /**
+ * The best-area definition's numbers that the pages put into words (issue
+ * #493). No published block carries them, so they are mirrored from
+ * streetscape_street_analyzer/best_area.py, and a test in
+ * tests/test_best_area.py fails if either side moves alone.
+ */
+const BEST_AREA = {
+  thresholdPct: 90,
+  minSideKm: 2,
+  maxSideKm: 6,
+  freshYears: 2,
+};
+
+/**
+ * Is this block a square the pages can show? Its status must be `found` and
+ * the three figures every reader prints must be numbers; a block that fails is
+ * read as not computed. The writer publishes all three with every square, so
+ * this only keeps one malformed row from blanking the page for every city.
+ *
+ * @param {?Object} block - A walk's `best_area`.
+ * @returns {boolean}
+ */
+function isBestAreaSquare(block) {
+  return (
+    block?.status === "found" &&
+    [block.side_km, block.coverage_pct, block.length_km].every(Number.isFinite)
+  );
+}
+
+/**
+ * A walk's best area in a few words: the side of its largest square with at
+ * least 90% street coverage, or which of the two reasons there is none.
+ *
+ * Null means NOT COMPUTED, which is a different fact from "no urban area" and
+ * is left to the caller to draw as nothing or as an em dash. A status this
+ * build does not know is read the same way, not as one of the two it does.
+ *
+ * @param {?Object} block - A walk's `best_area`, from the manifest or from the
+ *   coverage artifact's metadata.
+ * @returns {?string} Plain text; escape it like any other data.
+ * @example
+ *   bestAreaText({ status: "below_threshold" }); // "none ≥ 90%"
+ */
+function bestAreaText(block) {
+  switch (block?.status) {
+    case "found":
+      if (!isBestAreaSquare(block)) return null;
+      return `${block.side_km}${block.capped ? "+" : ""} km`;
+    case "below_threshold":
+      return `none ≥ ${BEST_AREA.thresholdPct}%`;
+    case "no_urban_area":
+      return "no urban area";
+    default:
+      return null;
+  }
+}
+
+/**
+ * The sentence behind `bestAreaText`: a found square's figures, or what the
+ * status means. Null when not computed.
+ *
+ * @param {?Object} block - As for bestAreaText.
+ * @returns {?string} Plain text.
+ */
+function bestAreaSentence(block) {
+  const { thresholdPct, minSideKm, freshYears } = BEST_AREA;
+  switch (block?.status) {
+    case "found": {
+      if (!isBestAreaSquare(block)) return null;
+      const parts = [
+        `${block.coverage_pct.toFixed(1)}% of ${block.length_km.toFixed(1)} km of street covered`,
+      ];
+      if (block.median_age_years == null) parts.push("no dated imagery");
+      else if (Number.isFinite(block.median_age_years)) {
+        parts.push(`median age ${block.median_age_years.toFixed(1)} yrs`);
+      }
+      if (Number.isFinite(block.fresh_pct) && Number.isFinite(block.median_age_years)) {
+        parts.push(
+          `${block.fresh_pct.toFixed(1)}% captured within ${freshYears} years of the walk`
+        );
+      }
+      return parts.join("; ");
+    }
+    case "below_threshold":
+      return `No square of ${minSideKm} km or more has ${thresholdPct}% of its streets covered`;
+    case "no_urban_area":
+      return `No square of ${minSideKm} km or more has enough streets to measure`;
+    default:
+      return null;
+  }
+}
+
+/**
  * Attach each city's road-walk record from the manifest, in place.
  *
  * Adapted city records carry the canonical `city_id` and `provider`, which is
@@ -1969,6 +2061,10 @@ if (typeof module !== "undefined" && module.exports) {
     DEFAULT_STREET_NETWORK_TYPE,
     STREET_NETWORK_LABELS,
     streetNetworkLabel,
+    BEST_AREA,
+    isBestAreaSquare,
+    bestAreaText,
+    bestAreaSentence,
     isKnownStreetNetworkType,
     lookupStreetwalk,
     mergeStreetwalkStats,

@@ -102,9 +102,10 @@ Every lever short of scrolling was measured and none closes a 375px gap: the 12p
 
 So the wrap's `overflow-x` becomes the desktop layout rather than the narrow-viewport safety net it was.
 But only where the window is actually too narrow: until [#438](https://github.com/jonfroehlich/streetscape-tracker/issues/438) the page itself was centred and capped at 1500px, so the wrap was 1160px at ANY window width and a 27" monitor scrolled the default beside ~1000px of empty screen.
-The filters are now docked to the window's left edge and the content sits left-aligned beside them, each block capped at 1760px — sized to the widest preset on ANY of the three pages, which is driving.html's Plan (~1640px measured live), not a streets one (at four providers: Overview 1373px, Kilometres 1489px, Change 1360px, Network 1160px).
+The filters are now docked to the window's left edge and the content sits left-aligned beside them, each block capped at 1760px — sized to what was then the widest preset on ANY of the three pages, driving.html's Plan (~1640px measured live), not a streets one (at four providers: Overview 1373px, Kilometres 1489px, Change 1360px, Network 1160px).
+The streets Best area preset ([#493](https://github.com/jonfroehlich/streetscape-tracker/issues/493)) is wider than the cap and scrolls at any window width.
 It stays a cap rather than `none` because the table is `width: 100%`, so past the widest preset extra width only stretches leaves.
-Every preset fits unscrolled from a 1920px window with the sidebar open (`test_every_streets_preset_fits_unscrolled_on_a_large_monitor`) and from 1600px with it collapsed (`test_collapsing_the_sidebar_fits_every_streets_preset_at_1600px`); at 1440px the tables still scroll, which the pinned-column test below depends on.
+Every other preset fits unscrolled from a 1920px window with the sidebar open (`test_every_streets_preset_fits_unscrolled_on_a_large_monitor`) and from 1600px with it collapsed (`test_collapsing_the_sidebar_fits_every_streets_preset_at_1600px`); at 1440px the tables still scroll, which the pinned-column test below depends on.
 ADR 0001 is untouched — this is horizontal scrolling of one element, not pagination or virtualization.
 What does NOT change is that **the document itself must never scroll sideways**: the table's width has to stay inside `.streets-table-wrap`, which needs `position: relative` or the header's absolutely-positioned `.visually-hidden` span escapes the scroll container and drags the page with it.
 `test_the_page_itself_never_scrolls_sideways` pins that on all three pages, and `driving.html` — one row per PLACE, no provider fan-out, so its width does not grow — keeps the strict fits-its-container assertion in `test_driving_table_still_fits_its_container`.
@@ -279,7 +280,8 @@ The top-left street panel it replaced was deleted, not hidden, and its contents 
 
 - **The legend** gains a "Street coverage" section between the flat-only toggle and the year filter: the headline, the Color-by modes, Highlight gaps, and the per-mode chips.
   The year list is the only unbounded section, so it stays last.
-- **The layer control** lists Panoramas and Streets, and only exists when a street layer was drawn — a one-entry control on a city without a walk would be noise.
+  Since [#493](https://github.com/jonfroehlich/streetscape-tracker/issues/493) the best-area line (below) sits directly under the headline.
+- **The layer control** lists Panoramas and Streets, plus Best area when the walk has one, and only exists when a street layer was drawn — a one-entry control on a city without a walk would be noise.
 - **The street-type chart** moved to `#street-chart-container`, a panel stacked ABOVE the capture-date chart in `#bottom-right-panels`, so the capture-date chart keeps its corner.
 
 Why the section is rebuilt from state, never patched in place: `updateLegend` rewrites the whole legend with `innerHTML` on every interaction, so a section that is not re-derivable is wiped by the next year toggle.
@@ -293,6 +295,48 @@ Its container is deliberately NOT `.gsv-mode-toggle`: that class means "this run
 The pano dots are reconciled individually (`reconcile()`), not held in a LayerGroup, and the reconcile model hides them in work proportional to what is drawn, never to the city's whole pano count.
 So `panoVisibilityLayer(setVisible)` is an empty `L.layerGroup()` whose `add`/`remove` events drive `panoDotsHidden` through `applyDesired()`; re-showing respects the mode, year, date and the view (see the next section).
 Hiding the dots never hides the flat-only points: those have their own legend toggle.
+
+## The best area on streets.html and city.html (issue #493)
+
+Written after the split.
+A walk's **best area** is the largest square, 2 to 6 km a side, in which at least 90% of the street-km has 360° imagery ([`street-coverage.md`](street-coverage.md) has the definition).
+The manifest carries its figures and the coverage artifact also its `bounds`; both leave the `best_area` block out when it was never computed.
+
+**The block's presence is the gate, not the provider's.**
+`bestAreaProvidersIn` lists the providers whose walks carry a block, which can be fewer than the ones that walked, since old walks have none until the backfill reaches them.
+With no block in the manifest, `streets.html` builds no column, preset, filter or help text, and `city.html` adds no line, outline or checkbox: both pages render as they did before.
+
+**There are four readings, all in words, and none is 0.**
+`bestAreaText` in `streetscape-utils.js` is the one place they are spelled: "3 km" (or "6+ km" when `capped`), "none ≥ 90%", "no urban area", and null for not computed, which the table draws as an em dash and the city page as nothing.
+A status the page does not know reads as not computed, and so does a `found` block whose side, coverage or length is not a number (`isBestAreaSquare`), in the words, the figures, the filters and the outline alike: one malformed row must not blank the table.
+`bestAreaSentence` beside it gives a square's figures, or the reason there is none; it is the cell's tooltip and the legend's second line.
+The definition's numbers in those words are mirrored in `BEST_AREA`, because no published block carries them, and `tests/test_best_area.py` fails if they and `best_area.py` differ.
+
+**`streets.html`.**
+Five provider groups follow the age group: the side, then the square's coverage, street-km, median age and fresh share.
+None has a Δ leaf: two providers' squares are usually different places, so a difference describes neither.
+The side column sorts "none ≥ 90%", then "no urban area", then not computed, below every square in both directions (`missingRank`, an opt-in of `sortRowsBy`).
+They live in the "Best area" preset only.
+With the side group in it the Overview was 1779px wide at four providers and no longer fitted a 1920px window, so it stays as it was; putting the group there is one line in `buildStreetPresets` and a `titleParts` clause.
+The Best area preset is 2012px in the e2e fixture and scrolls inside the wrap.
+
+**The five filters are joint.**
+Under "Any provider" a row passes when some ONE provider's square meets every best-area filter that is set.
+Take a city where GSV's square is 3 km and 80% fresh and Mapillary's is 5 km and 10% fresh.
+"At least 3 km and 50% fresh" lists it; "at least 4 km and 50% fresh" does not, though each half is true of some provider.
+The chassis expresses this with two descriptor fields: filters sharing a `joint` name, whose `fieldsFor(values)` returns parallel lists of row keys, one position per provider.
+A joint histogram counts squares rather than rows, and only those the other best-area filters admit, so its bars never show a square the table refused.
+A slider at full range keeps the rows with no square and a narrowed one drops them, as on every other filter.
+
+**They are offered only while a best-area column is shown**, and only when the "Collected by" provider has a block to read.
+**A filter that is not on offer is cleared, not just hidden**, so rows are never narrowed by a control the reader cannot see: a link that carries `bside` without the columns opens every row and drops it from the URL, and so does leaving the preset, unchecking the last best-area column, or scoping to a provider with no block.
+The chassis hook is `offeredFor(values, visibleKeys)` on a range filter, applied by `withdrawFilters` in one place.
+
+**`city.html`.**
+The square is a white, long-dashed, unfilled rectangle in the street pane, on by default, with its own entry in the one layer control.
+The dash tells it apart without colour: the bounds polygon is solid and an uncovered street's dash is much shorter.
+It has no tooltip, because the pano dots' canvas lies over the street pane and takes every pointer event; the legend line carries the figures instead.
+The two refusals get the legend line without a swatch, since there is no outline to key.
 
 ## Every pano in view is drawn on a city over the render cap (issue #77)
 

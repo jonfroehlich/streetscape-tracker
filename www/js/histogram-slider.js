@@ -309,7 +309,9 @@ function createHistogramSlider({ rootEl, filter, onInput }) {
     setDomain(next) {
       const rawMin = next.min;
       const rawMax = next.max > next.min ? next.max : next.min + 1;
-      step = sliderStepFor(rawMin, rawMax);
+      // A descriptor may fix the step: a metric that only takes whole values
+      // (#493's square sides) must not be steered through ones it cannot have.
+      step = filter.step ?? sliderStepFor(rawMin, rawMax);
       const min = roundSliderValue(Math.floor(rawMin / step) * step);
       const max = roundSliderValue(Math.ceil(rawMax / step) * step);
       domain = { min, max: max > min ? max : min + step };
@@ -348,10 +350,11 @@ function createHistogramSlider({ rootEl, filter, onInput }) {
           // it away — a bar for one row is the interesting one.
           const height =
             bucket.count > 0 ? Math.max(Math.round((bucket.count / tallest) * 100), 4) : 0;
+          const from = `${formatCellNumber(bucket.from, digits)}${unit}`;
+          const to = `${formatCellNumber(bucket.to, digits)}${unit}`;
           const label =
-            `${formatCellNumber(bucket.from, digits)}${unit}–` +
-            `${formatCellNumber(bucket.to, digits)}${unit}: ` +
-            `${formatCellNumber(bucket.count)} row${bucket.count === 1 ? "" : "s"}`;
+            `${from === to ? from : `${from}–${to}`}: ` +
+            `${formatCellNumber(bucket.count)} ${filter.countNoun ?? "row"}${bucket.count === 1 ? "" : "s"}`;
           return `<span class="hist-bar" title="${label}" style="height:${height}%"></span>`;
         })
         .join("");

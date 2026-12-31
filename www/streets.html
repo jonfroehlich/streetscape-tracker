@@ -84,6 +84,22 @@
             divide by different street-km totals, so they are never shown side
             by side.
           </p>
+          <!-- Unhidden by streets.js once a published walk carries a best
+               area (#493), so it never describes columns that are not there. -->
+          <p id="streets-best-area-help" hidden>
+            The <strong>best area</strong> is the largest square, 2 to 6 km a
+            side, in which at least 90% of the street length has 360&deg;
+            imagery; &quot;6+ km&quot; means it reached the largest size
+            tested. &quot;None &ge; 90%&quot; means the city has dense enough
+            streets but no such square; &quot;no urban area&quot; means no
+            square has enough streets to ask; a dash means it has not been
+            computed. How dense is enough was set on &quot;Roads&quot;, so
+            do not compare its sizes with &quot;Roads + paths&quot;.
+            Two providers' best areas can be different places, so the
+            best-area filters only list a city where one provider's square
+            meets all of them. Choose &quot;Best area&quot; under Columns to
+            see the figures and those filters.
+          </p>
           <p>
             Collection runs on the same rolling schedule as the grid, so cities
             appear here as they are walked. Google Street View costs one

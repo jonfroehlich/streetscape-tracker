@@ -506,6 +506,27 @@
   transition: none;
 }
 
+/* The best-area outline (#493), as it looks on the dark map: a white dashed
+   square. The dark fill is what makes white readable on the light legend. The
+   dashes are gradients because a dashed border this small closes into a solid
+   ring. */
+.legend .street-chip i.best-area {
+  width: 18px;
+  height: 18px;
+  border: 2px solid #1b1f24;
+  background:
+    repeating-linear-gradient(90deg, #fff 0 4px, transparent 4px 5px) top / 100% 2px no-repeat,
+    repeating-linear-gradient(90deg, #fff 0 4px, transparent 4px 5px) bottom / 100% 2px no-repeat,
+    repeating-linear-gradient(0deg, #fff 0 4px, transparent 4px 5px) left / 2px 100% no-repeat,
+    repeating-linear-gradient(0deg, #fff 0 4px, transparent 4px 5px) right / 2px 100% no-repeat,
+    #1b1f24;
+}
+
+.legend .street-best-area {
+  margin: 8px 0 0;
+  color: #333;
+}
+
 /* Non-motorized ways are drawn a step thinner on the map (styleStreetByType). */
 .legend .street-chip i.thin {
   height: 5px;

@@ -18,6 +18,12 @@ global.escapeHtml = (s) =>
 global.PROVIDERS = { gsv: { label: "Google Street View" }, mapillary: { label: "Mapillary" } };
 global.streetNetworkLabel = (n) => ({ drive: "Roads", all_public: "Roads + paths" })[n] ?? n;
 
+// The real wording, not a stub: the legend and the table share it (#493).
+{
+  const { bestAreaText, bestAreaSentence, isBestAreaSquare } = require("../streetscape-utils.js");
+  Object.assign(global, { bestAreaText, bestAreaSentence, isBestAreaSquare });
+}
+
 const {
   streetsUrlForDataFile,
   styleStreetFeature,
@@ -411,6 +417,19 @@ function stubRenderEnv(fetchImpl) {
         captured.layersControl = { base, overlays, opts };
         return { addTo: () => ({ getContainer: () => captured.controlEl }) };
       },
+    },
+    rectangle: (bounds, opts) => {
+      const rect = {
+        bounds,
+        opts,
+        onMap: false,
+        addTo() {
+          rect.onMap = true;
+          return rect;
+        },
+      };
+      (captured.rectangles ??= []).push(rect);
+      return rect;
     },
     layerGroup: () => {
       const handlers = {};
@@ -966,4 +985,99 @@ test("labelTextColorFor: dark ink on light fills, white on dark fills", () => {
   // is its higher-contrast pairing (≈4.6:1 vs ≈3.7:1 for white).
   assert.equal(labelTextColorFor(STREET_TYPE_COLORS.motorway), "#0e1a12");
   assert.equal(labelTextColorFor("#000000"), "#fff");
+});
+
+// ── The best area square (issue #493) ────────────────────────────────────────
+
+const BEST_FOUND = {
+  definition: 1,
+  status: "found",
+  side_km: 3,
+  capped: false,
+  coverage_pct: 99.6,
+  length_km: 126.04,
+  center_lat: 44.05,
+  center_lon: -121.3,
+  bounds: [-121.32, 44.04, -121.28, 44.07], // [w, s, e, n]
+  median_age_years: 2.34,
+  fresh_pct: 11.2,
+  dated_pct: 100,
+};
+
+/** Render a walk whose artifact carries `block` (undefined: no block at all). */
+async function renderWithBestArea(block, { grid = false } = {}) {
+  const env = stubRenderEnv(() => {
+    const fc = grid ? gridArtifact() : streetwalkArtifact();
+    if (block !== undefined) fc.properties.metadata.best_area = block;
+    return fc;
+  });
+  const states = [];
+  await renderStreetCoverage(env.map, GRID_RUN, "gsv", {
+    ...(grid ? {} : { streetwalkFile: WALK_FILE, networkType: "drive" }),
+    panoLayer: {},
+    onChange: (s) => states.push(s),
+  });
+  teardownRenderEnv();
+  return { env, state: states[0], html: streetLegendSectionHtml(states[0]) };
+}
+
+test("best area: a found square is outlined, on by default, and listed once in the layer control", async () => {
+  const { env, html } = await renderWithBestArea(BEST_FOUND);
+  assert.equal(env.rectangles.length, 1);
+  const [rect] = env.rectangles;
+  // Leaflet takes [[south, west], [north, east]]; the artifact is [w, s, e, n].
+  assert.deepEqual(rect.bounds, [[44.04, -121.32], [44.07, -121.28]]);
+  assert.equal(rect.onMap, true);
+  assert.deepEqual(Object.keys(env.layersControl.overlays), ["Panoramas", "Streets", "Best area"]);
+  assert.equal(env.layersControl.overlays["Best area"], rect);
+  // An outline told apart by its dash, not by a colour alone, that hides no street.
+  assert.equal(rect.opts.pane, "streetCoverage");
+  assert.equal(rect.opts.fill, false);
+  assert.ok(rect.opts.dashArray);
+  // The legend carries the figures: a tooltip here could never open, under the
+  // pano dots' canvas.
+  assert.match(html, /Best area: <strong>3 km<\/strong>/);
+  assert.match(html, /99\.6% of 126\.0 km/);
+  assert.match(html, /<i class="best-area"[^>]*aria-hidden="true"/);
+  // Directly under the headline: at the end of the section it sat below the
+  // fold of the legend's own scroller.
+  assert.ok(html.indexOf("street-headline") < html.indexOf("street-best-area"));
+  assert.ok(html.indexOf("street-best-area") < html.indexOf('class="street-mode"'));
+});
+
+test("best area: the two refusals get a legend line, no outline and no layer entry", async () => {
+  for (const [status, words] of [
+    ["below_threshold", "none ≥ 90%"],
+    ["no_urban_area", "no urban area"],
+  ]) {
+    const { env, html } = await renderWithBestArea({ definition: 1, status });
+    assert.equal(env.rectangles, undefined, status);
+    assert.deepEqual(Object.keys(env.layersControl.overlays), ["Panoramas", "Streets"], status);
+    assert.ok(html.includes(`Best area: <strong>${words}</strong>`), html);
+    // No swatch: it would key an outline that is not on the map.
+    assert.ok(!html.includes('<i class="best-area"'), html);
+  }
+});
+
+test("best area: an absent or unknown block adds nothing to the map, control or legend", async () => {
+  const plain = await renderWithBestArea(undefined);
+  assert.equal(plain.env.rectangles, undefined);
+  assert.deepEqual(Object.keys(plain.env.layersControl.overlays), ["Panoramas", "Streets"]);
+  assert.doesNotMatch(plain.html, /best/i);
+  const unknown = await renderWithBestArea({ ...BEST_FOUND, definition: 9, status: "someday" });
+  assert.equal(unknown.env.rectangles, undefined);
+  assert.equal(unknown.html, plain.html);
+  // So does a square missing a figure: no outline the legend cannot describe.
+  const partial = await renderWithBestArea({ ...BEST_FOUND, coverage_pct: null });
+  assert.equal(partial.env.rectangles, undefined);
+  assert.equal(partial.html, plain.html);
+});
+
+test("best area: a found block without usable bounds keeps its words and draws nothing", async () => {
+  const { env, html } = await renderWithBestArea({ ...BEST_FOUND, bounds: undefined });
+  assert.equal(env.added, 1, "the street layer must survive");
+  assert.equal(env.rectangles, undefined);
+  assert.deepEqual(Object.keys(env.layersControl.overlays), ["Panoramas", "Streets"]);
+  assert.match(html, /Best area: <strong>3 km/);
+  assert.ok(!html.includes('<i class="best-area"'), "a swatch would key nothing");
 });

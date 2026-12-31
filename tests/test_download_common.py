@@ -455,7 +455,10 @@ def test_the_default_sampler_is_the_unit_exponential():
 
     draws = [_unit_exponential() for _ in range(50_000)]
     assert statistics.fmean(draws) == pytest.approx(1.0, rel=0.02)
-    assert statistics.pstdev(draws) == pytest.approx(1.0, rel=0.02)  # CV 1.0
+    # CV 1.0. The draws are unseeded, and at this n the standard error of an
+    # exponential's standard deviation is sqrt(8 / n) / 2 = 0.0063, so 2% failed
+    # by chance roughly once in 600 to 1,000 runs. 5% is eight of them.
+    assert statistics.pstdev(draws) == pytest.approx(1.0, rel=0.05)
     assert min(draws) >= 0.0
 
 
