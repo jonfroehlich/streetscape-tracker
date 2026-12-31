@@ -308,12 +308,15 @@ The dot tier is now **view-dependent** for such a city.
 
 Rules that must survive without a read:
 
-- **Hysteresis.** Leaving complete needs `TIER_LEAVE_FACTOR` (1.25) × the budget; entering needs the budget. Without the band a view near 40,000 flips tier on every small pan.
+- **Hysteresis.** Leaving complete needs `TIER_LEAVE_FACTOR` (1.25) × the budget while the zoom is unchanged; entering needs the budget. Without the band a view near 40,000 flips tier on every small pan.
   **The band holds only a "complete" a view earned** (`completeFromView`): mode "all" is also "complete", but it drew the whole population because the population fit (a year filter, "Render all"), so after it the next view-dependent plan enters at the budget like a first one.
   Banding it drew all 45,000 panos of the dense Mapillary city at every zoom once a year filter had been toggled on and off, and more than the cap with no "Render all" (review 3 of the PR).
-  **Only the year-filter and "Render all" routes were closed.**
-  A zoom round trip reaches the same end state by design: zoom in until a view earns "complete", zoom back out, and the band holds it, so a city of at most 1.25 × the cap (40,001–50,000 panos) then draws every pano at every zoom for the session, with a truthful "Showing all N panoramas in view." (review 4 of the PR).
-  The band is anti-flicker, and a view did earn the tier; holding it only while the zoom is unchanged is a possible follow-up, not a fix this PR makes.
+  **A zoom ends the band** (issue #478): each plan records its zoom, and a plan at another zoom than the previous plan's re-enters at the budget.
+  Held across zooms, a city of 40,001–50,000 panos drew every one of them at every zoom for the rest of the session once a zoom-in had earned "complete".
+  A hidden plan carries the zoom of the plan it hid, not the current one: moves are not planned while the Panoramas layer is off but a date click is, so recording the current zoom would let hide, zoom out, click a date, show keep the band.
+  The freeze below is not zoom-gated, since an auto-pan never zooms.
+  **One route to more than the cap remains, by design**: at one zoom, pan away until the drawn area holds at most the cap and pan back, and the band holds (45,000 drawn on the dense Mapillary city), with a truthful notice, until the next zoom.
+  That is the anti-flicker band doing its job; dropping it there too would bring the flicker back.
   So without "Render all" the map draws more than `RENDER_CAP` pano dots only inside that band, at most 1.25 × the cap, plus a selected date's panoramas and an open popup's.
 - **An open popup's auto-pan never re-tiers** (`autopanstart` freezes the tier for that move), and the open popup's pano is kept in the drawn set on **every** re-plan while it is open — a move, a date, the flat toggle, Render all — because removing a Leaflet marker closes its popup.
   The planner drops it only when it leaves the population (a year or imagery mode that excludes it) or the Panoramas layer goes off.
@@ -330,6 +333,24 @@ Rules that must survive without a read:
   The legend's notice `#map-drawn-notice` is patched in place on every move, without rebuilding the legend.
 - **The first plan runs after `fitBounds`** (non-animated) on the fitted view, so a dense city is never counted at Leaflet's default view and re-tiered a frame later.
 - **"Render all" stays** as the opt-in override (its label back is "Limit to view"), and the diff overlay is untouched: it still stride-samples at `RENDER_CAP / 4` at every zoom.
+
+**A view on another copy of the world comes back to the city's (issue #478).**
+Leaflet repeats the basemap across world copies but draws an overlay on one copy only, so a view one world over showed an empty map, and the dot tier truthfully counted 0 panoramas in it.
+`returnToCityCopy` (`city.js`) runs first in the `moveend` handler: a view that ended more than half a world (and a degree) from the fitted one moves by whole worlds to the same place on the city's copy, whichever way it got there (a drag, the arrow keys, a wheel-zoom, a fling).
+Four rules in it:
+
+- **Before anything is planned**, and before the popup's freeze flag is consumed: the move back fires `moveend` again, and that is the one plan the reader gets.
+  Planned first, a dense city would earn "complete" from a count of 0 on the empty copy and announce it.
+- **Measured from the city, not from longitude 0.**
+  Leaflet's own `worldCopyJump` keeps the centre within ±180°, so it wraps a view that still shows the city onto a copy with no overlays, and leaves its drag wrap stale after the arrow keys; it was tried and dropped ([`docs/experiments/city-map-world-copy-jump.md`](experiments/city-map-world-copy-jump.md)).
+- **Not at exactly half a world.**
+  `setView` fires `moveend` within the call, and with the city's longitude on the pixel grid a view 180° away was as far one way as the other, so at zooms 0 and 1 it bounced until the stack overflowed; the extra degree is what stops that.
+- **Never while a drag has hold of the map** (`L.Draggable._dragging`, private to Leaflet, and read as "no drag" if it ever goes away).
+  Grabbing a coasting map ends the coast after Leaflet has recorded where the drag started, so moving the view there makes it jump; the drag's own `moveend` brings it back.
+  A press that never moves ends in no `moveend` of its own, so the map's `click` handler asks for the return too, before it re-plans: a coast that ended on another copy during the press would otherwise leave a dense city "complete" there from a count of 0.
+
+While a drag is still held the other copy shows no overlays; they appear when it ends.
+Each return reprojects every drawn dot, as a zoom does: about 0.2 s at the 40,000-dot cap on a real 501,479-pano run, once per crossing.
 
 **The index is the slippy-map pyramid, not an extent grid.**
 Each pano's cell is its Web Mercator tile at the index level (`mercatorCell`, a floor of Leaflet's own projection), Morton-coded so a cell is one contiguous id range after a sort.

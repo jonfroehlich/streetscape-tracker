@@ -419,6 +419,50 @@ test("planner: a 'complete' from mode all earns no band — the view re-enters a
   }
 });
 
+test("planner: the band holds only while the zoom is unchanged", () => {
+  // Issue #478: a zoom-in earned "complete" on a 45,000-pano city, and the band
+  // then drew every one of its panos at every zoom for the rest of the session.
+  const entered = planMapView(state({ prevTier: "sampled", zoom: 16, countInView: () => BUDGET }));
+  assert.equal(entered.tier, "complete");
+  assert.equal(entered.zoom, 16);
+  const next = (zoom, count) => planMapView(state({
+    prevTier: entered.tier, prevPlan: entered, zoom, countInView: () => count,
+  }));
+  // Same zoom (a pan): the band, as before.
+  const panned = next(16, LEAVE);
+  assert.equal(panned.tier, "complete");
+  assert.equal(panned.announce, null);
+  // Zoomed out: the budget, and the change is said.
+  const out = next(15, LEAVE);
+  assert.equal(out.tier, "sampled");
+  assert.equal(out.announce, TIER_ANNOUNCEMENTS.sampled);
+  assert.equal(out.zoom, 15);
+  // Zoomed out to a view that still fits the budget: nothing to leave.
+  assert.equal(next(15, BUDGET).tier, "complete");
+  // Zoomed in is a zoom too.
+  assert.equal(next(17, LEAVE).tier, "sampled");
+  // The freeze is not zoom-gated: a frozen plan keeps the tier whatever its zoom.
+  assert.equal(planMapView(state({
+    prevTier: entered.tier, prevPlan: entered, zoom: 15, freezeTier: true, countInView: () => LEAVE,
+  })).tier, "complete");
+});
+
+test("planner: a hidden plan carries the zoom of the plan it hid", () => {
+  // Moves are not planned while the Panoramas layer is off, but a date click
+  // is, so the current zoom must not be recorded as the one that earned the tier.
+  const entered = planMapView(state({ prevTier: "sampled", zoom: 16, countInView: () => BUDGET }));
+  const hide = (prev) => planMapView(state({
+    panosHidden: true, prevTier: prev.tier, prevPlan: prev, zoom: 12,
+  }));
+  const hidden = hide(hide(entered));
+  assert.equal(hidden.mode, "hidden");
+  const show = (zoom) => planMapView(state({
+    prevTier: hidden.tier, prevPlan: hidden, zoom, countInView: () => LEAVE,
+  }));
+  assert.equal(show(12).tier, "sampled");
+  assert.equal(show(16).tier, "complete");
+});
+
 test("planner: announces once per actual tier change, never on the first plan or a plain pan", () => {
   assert.equal(
     planMapView(state({ prevTier: "sampled", countInView: () => 10 })).announce,

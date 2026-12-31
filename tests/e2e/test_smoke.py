@@ -3597,10 +3597,8 @@ def test_a_year_filter_round_trip_leaves_no_band_behind(page: Page, base_url, de
     The 45,000-pano census city loads sampled. A year filter fits the cap, so it
     is drawn whole (mode "all", tier "complete"); clearing the filter on the same
     view used to keep "complete" through the 1.25x band and draw all 45,000 dots,
-    more than RENDER_CAP, at every zoom from then on. Only this route and Render
-    all are closed: zooming in until a view earns "complete" and back out keeps
-    it by design (the band is anti-flicker, and a view earned it), so that
-    session does draw all 45,000 (review 4, N1).
+    more than RENDER_CAP, at every zoom from then on. Render all is the same
+    route; the zoom one is test_a_zoom_round_trip_leaves_no_band_behind (#478).
 
     The year filter's own announcement says "of this year", as the legend does,
     which pins city.js passing `yearFiltered` to the planner (review 4, N2).
@@ -3620,6 +3618,76 @@ def test_a_year_filter_round_trip_leaves_no_band_behind(page: Page, base_url, de
     assert (s["tier"], s["mode"]) == ("sampled", "sample"), s
     assert s["onMap"] <= page.evaluate("RENDER_CAP"), s
     assert s["status"] == _SAMPLED
+    assert errors == []
+
+
+def _open_census_city(page: Page, base_url, dense_cities):
+    """Open the 45,000-pano city, whose whole population fits the leave band, sampled."""
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{base_url}/city.html?file={dense_cities['census']['csv']}")
+    expect(page.locator("#map-drawn-notice")).to_be_visible()
+    s = _dense_state(page)
+    assert (s["tier"], s["onMap"]) == ("sampled", 40_000), s
+
+
+def test_a_zoom_round_trip_leaves_no_band_behind(page: Page, base_url, dense_cities):
+    """Zooming in until a view earns "complete" and back out restores the sample (#478).
+
+    The 1.25x leave band is anti-flicker for a pan. Held across a zoom it drew
+    all 45,000 panos of this city at every zoom for the rest of the session.
+    The node tests pin the rule; this pins city.js handing the planner its zoom.
+    """
+    errors = _capture_errors(page)
+    _open_census_city(page, base_url, dense_cities)
+
+    _zoom_by(page, 2, "complete")
+    assert _dense_state(page)["mode"] == "view"
+
+    _zoom_by(page, -2, "sampled")
+    s = _dense_state(page)
+    assert (s["mode"], s["onMap"]) == ("sample", 40_000), s
+    assert s["status"] == _SAMPLED
+    assert errors == []
+
+
+def test_a_zoom_out_while_the_dots_are_hidden_ends_the_band(page: Page, base_url, dense_cities):
+    """Hide the dots, zoom out, show them: the sample, as if they had been shown (#478).
+
+    Moves are not planned while the Panoramas layer is off, so the plan made on
+    showing it must be given the map's zoom then, not the last plan's.
+    """
+    errors = _capture_errors(page)
+    _open_census_city(page, base_url, dense_cities)
+    _zoom_by(page, 2, "complete")
+
+    page.evaluate("setPanoLayerVisible(false)")
+    page.evaluate("void map.setZoom(map.getZoom() - 2, {animate: false})")
+    page.evaluate("setPanoLayerVisible(true)")
+    s = _dense_state(page)
+    assert (s["mode"], s["onMap"]) == ("sample", 40_000), s
+    assert errors == []
+
+
+def test_a_pan_at_one_zoom_still_holds_the_band(page: Page, base_url, dense_cities):
+    """A pan away and back at one zoom keeps the every-pano tier (#478).
+
+    That is the band's purpose, so holding it only while the zoom is unchanged
+    must not turn into never holding it: city.js handing the planner a zoom that
+    never repeats passes the round-trip test above and fails here.
+    """
+    errors = _capture_errors(page)
+    _open_census_city(page, base_url, dense_cities)
+
+    # Off to one side, few enough are left in the drawn area to earn the tier.
+    page.evaluate("void map.panBy([600, 0], {animate: false})")
+    s = _dense_state(page)
+    assert s["tier"] == "complete", s
+    assert s["paddedTotal"] <= 40_000, s
+
+    page.evaluate("void map.panBy([-600, 0], {animate: false})")
+    s = _dense_state(page)
+    assert (s["tier"], s["mode"]) == ("complete", "view"), s
+    assert s["onMap"] == s["paddedTotal"] == 45_000, s
     assert errors == []
 
 
@@ -3651,6 +3719,309 @@ def test_the_flat_toggle_acts_on_points_streamed_before_it(page: Page, base_url,
     assert page.evaluate("window.flatShownMidStream") == 999
     s = _dense_state(page)
     assert s["flatsOnMap"] == 0, s
+    assert errors == []
+
+
+# ── Panning onto another world copy (issue #478) ────────────────────────────
+
+# Leaflet repeats the basemap across world copies but draws an overlay on one
+# copy only, so city.js moves a view that ends more than half a world from the
+# city back by whole worlds (`returnToCityCopy`); without that a reader who pans
+# one world over at low zoom sees an empty map. One world is 2,048 px at zoom 3.
+_WORLD_PX_Z3 = 2048
+
+
+def _bare_map_point(page: Page) -> list:
+    """A point the map itself receives: a drag that starts on a control or a
+    popup does nothing, silently, and an open popup travels with the map."""
+    point = page.evaluate("""() => {
+      for (let y = 330; y < 700; y += 40) for (let x = 850; x >= 600; x -= 50) {
+        const el = document.elementFromPoint(x, y);
+        if (el.closest('#map') && !el.closest('.leaflet-control, .leaflet-popup')) return [x, y];
+      }
+      return null;
+    }""")
+    assert point, "no bare map to start a drag on"
+    return point
+
+
+def _drag_map_east(page: Page, px: int):
+    """Move the view ``px`` east (west if negative) with the real mouse, in drags
+    of up to 500 px. The pause before each release leaves no inertia."""
+    while px:
+        step = max(-500, min(500, px))
+        px -= step
+        x, y = _bare_map_point(page)
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x - step, y, steps=20)
+        page.wait_for_timeout(250)
+        page.mouse.up()
+        page.wait_for_timeout(100)
+
+
+def _center_lng(page: Page) -> float:
+    """The centre once drawn: Leaflet applies a mouse move on the next frame."""
+    return page.evaluate("""() => new Promise((done) => requestAnimationFrame(() =>
+      requestAnimationFrame(() => done(map.getCenter().lng))))""")
+
+
+def _log_plans(page: Page):
+    """Log each plan of the dots as whether it was made on the city's own copy."""
+    page.evaluate("""() => {
+      const plan = planMapView;
+      window.__planned = [];
+      window.planMapView = (s) => {
+        window.__planned.push(Math.abs(map.getCenter().lng - cityLng) <= 180);
+        return plan(s);
+      };
+    }""")
+
+
+def _open_alpha_at_z3(page: Page, base_url):
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
+    expect(page.locator("table.legend-stats")).to_be_visible()
+    page.wait_for_function("mapReady")
+    _expect_pane_ink(page, "streetCoverage", drawn=True)  # fetched after the dots
+    page.evaluate("void map.setZoom(3, {animate: false})")
+
+
+def test_a_drag_onto_another_world_copy_keeps_every_overlay(page: Page, base_url):
+    """Dragging one whole world over ends back on the copy that has the overlays.
+
+    Dots, streets, the change overlay and an open popup, each compared with its
+    own state before the drag: without `returnToCityCopy` the centre ends 360
+    degrees east, all three canvases are empty and the popup is a world away.
+    """
+    errors = _capture_errors(page)
+    _open_alpha_at_z3(page, base_url)
+    page.locator("#diff-overlay-btn").click()
+    _expect_pane_ink(page, "diffOverlay", drawn=True)
+    page.evaluate("void [...onMap][0].openPopup()")
+    popup = page.locator(".leaflet-popup")
+    expect(popup).to_be_visible()
+    page.wait_for_timeout(600)  # any auto-pan animates for 0.25 s
+
+    panes = ("overlay", "streetCoverage", "diffOverlay")
+
+    def ink():
+        return {p: page.evaluate("() => {" + _pane_ink_js(p) + "}") for p in panes}
+
+    lng, before, popup_x = _center_lng(page), ink(), popup.bounding_box()["x"]
+    # Not the streets: their segments are far under a pixel long at this zoom, and
+    # Linux Chromium draws none of them. They are checked zoomed back in, below.
+    assert before["overlay"] and before["diffOverlay"], before
+
+    _drag_map_east(page, _WORLD_PX_Z3)
+    assert _center_lng(page) == pytest.approx(lng, abs=0.5)
+    page.wait_for_timeout(200)  # the canvases repaint on an animation frame
+    assert ink() == before
+    expect(popup).to_be_visible()
+    assert popup.bounding_box()["x"] == pytest.approx(popup_x, abs=2)
+
+    # Not closer: half a pixel of rounding at zoom 3 is 256 px here, 2,048 at 15.
+    page.evaluate("void map.setZoom(12, {animate: false})")
+    for pane in panes:
+        _expect_pane_ink(page, pane, drawn=True)
+    assert errors == []
+
+
+@pytest.mark.parametrize("key, presses", [("ArrowRight", 26), ("ArrowLeft", 5)])
+def test_arrow_keys_onto_another_world_copy_keep_the_dots(page: Page, base_url, key, presses):
+    """By keyboard, then a drag: neither ends on an empty copy.
+
+    80 px a press, so 26 to the right are 2,080 px, just over one world. Five to
+    the left pass the antimeridian with the city still in view, where Leaflet's
+    own `worldCopyJump` wrapped the view away from it (review 1 of PR #514).
+    """
+    errors = _capture_errors(page)
+    _open_alpha_at_z3(page, base_url)
+    page.evaluate("window.__pans = 0; void map.on('moveend', () => { window.__pans += 1; })")
+    page.locator("#map").focus()
+
+    # Leaflet ignores a press while the last one still animates, hence the wait.
+    for _ in range(presses):
+        n = page.evaluate("window.__pans")
+        page.keyboard.press(key)
+        page.wait_for_function("(n) => window.__pans > n", arg=n)
+
+    city = page.evaluate("cityLng")
+    lng = _center_lng(page)
+    moved = {"ArrowRight": 80 * 26 - _WORLD_PX_Z3, "ArrowLeft": -80 * 5}[key]
+    assert lng == pytest.approx(city + moved * 360 / _WORLD_PX_Z3, abs=0.5)
+    _expect_pane_ink(page, "overlay", drawn=True)
+    assert page.evaluate("document.activeElement.id") == "map"
+
+    _drag_map_east(page, 300)
+    assert _center_lng(page) == pytest.approx(lng + 300 * 360 / _WORLD_PX_Z3, abs=0.5)
+    _expect_pane_ink(page, "overlay", drawn=True)
+    assert errors == []
+
+
+@pytest.mark.parametrize("zoom, pan_px", [(3, -400), (1, 200)])
+def test_a_wheel_zoom_on_the_city_lands_on_its_dots(page: Page, base_url, zoom, pan_px):
+    """Zooming in with the pointer on the city ends at the city, whichever copy
+    of it the pointer was on, and with each zoom animated.
+
+    400 px west at zoom 3 the view is centred past the antimeridian and still
+    shows the city; `worldCopyJump` wrapped it onto a copy with no overlays, and
+    the zoom then landed on an empty city (review 1, finding 2). At zoom 1 the
+    pointer is on the next copy, one world (512 px) east of the city.
+    """
+    errors = _capture_errors(page)
+    _open_alpha_at_z3(page, base_url)
+    page.evaluate(f"void map.setZoom({zoom}, {{animate: false}})")
+    _drag_map_east(page, pan_px)
+    x, y = page.evaluate("""() => {
+      const p = map.latLngToContainerPoint([...onMap][0].getLatLng());
+      return [p.x, p.y];
+    }""")
+    # The copy that is on screen, so a wrapped view fails below and not by timeout.
+    x = x + 512 if zoom == 1 else x % _WORLD_PX_Z3
+    page.mouse.move(x, y)
+    # To a zoom, not a number of ticks: Leaflet zooms further per tick on Linux
+    # than on macOS, and the pointer's sub-pixel aim is lost if it goes too deep.
+    while (z := page.evaluate("map.getZoom()")) < 9:
+        page.mouse.wheel(0, -300)
+        page.wait_for_function("(z) => map.getZoom() > z && !map._animatingZoom", arg=z)
+    assert _center_lng(page) == pytest.approx(page.evaluate("cityLng"), abs=5)
+    assert page.evaluate("[...onMap].every((m) => map.getBounds().contains(m.getLatLng()))")
+    _expect_pane_ink(page, "overlay", drawn=True)
+    assert errors == []
+
+
+def test_grabbing_a_map_coasting_onto_another_copy_does_not_jump(page: Page, base_url):
+    """A drag that stops a coasting map keeps the view under the pointer (#478).
+
+    Leaflet records where a drag starts, then ends the coast, which fires
+    moveend. Moving the view back a world there would shift the map under the
+    drag by an arbitrary amount, so it waits for the drag's own end.
+    """
+    errors = _capture_errors(page)
+    _open_alpha_at_z3(page, base_url)
+    x, y = _bare_map_point(page)
+    page.mouse.move(x, y)
+    # A slow coast that crosses half a world from the city, as a fling's does.
+    page.evaluate("""() => {
+      map.panBy([1000, 0], {animate: false});
+      map.panBy([400, 0], {animate: true, duration: 20, easeLinearity: 1});
+    }""")
+    page.wait_for_function("map.getCenter().lng > cityLng + 190")
+    coasting = _center_lng(page)
+    page.mouse.down()
+    page.mouse.move(x - 10, y)  # past the click tolerance: the drag starts
+    lng = _center_lng(page)
+    # The coast runs at 20 px (3.5 degrees) a second until the grab.
+    assert coasting - 0.5 < lng < coasting + 20, "the view jumped as the drag began"
+    page.mouse.move(x - 110, y, steps=5)
+    assert _center_lng(page) == pytest.approx(lng + 100 * 360 / _WORLD_PX_Z3, abs=0.5)
+
+    page.wait_for_timeout(250)
+    page.mouse.up()
+    assert _center_lng(page) == pytest.approx(lng + 100 * 360 / _WORLD_PX_Z3 - 360, abs=0.5)
+    assert errors == []
+
+
+def test_the_dense_city_is_planned_once_on_its_own_copy(page: Page, base_url, dense_cities):
+    """Coming back from another copy re-plans the dots once, from the final view.
+
+    Planned on the empty copy first, the dense city would earn "complete" from a
+    count of 0 and announce it. An open popup stays open, and a popup's auto-pan
+    (`autopanstart`) still freezes the tier when its move is the one that comes
+    back: a view 900 px east of the city's holds no pano, so only a frozen plan
+    stays sampled there.
+    """
+    errors = _capture_errors(page)
+    _open_census_city(page, base_url, dense_cities)
+    page.evaluate("void map.setZoom(3, {animate: false})")
+    page.evaluate("void [...onMap][0].openPopup()")
+    page.wait_for_timeout(600)
+    _log_plans(page)
+
+    page.evaluate(f"void map.panBy([{_WORLD_PX_Z3}, 0], {{animate: false}})")
+    assert page.evaluate("window.__planned") == [True]
+    s = _dense_state(page)
+    assert (s["tier"], s["onMap"], s["inViewTotal"]) == ("sampled", 40_000, 45_000), s
+    assert s["status"] == ""
+    expect(page.locator(".leaflet-popup-content")).to_be_visible()
+    assert page.evaluate("pinnedMarker.isPopupOpen() && onMap.has(pinnedMarker)")
+
+    page.evaluate("map.fire('autopanstart')")
+    page.evaluate(f"void map.panBy([{_WORLD_PX_Z3} + 900, 0], {{animate: false}})")
+    s = _dense_state(page)
+    assert (s["tier"], s["paddedTotal"]) == ("sampled", 0), s
+    # The freeze was for that one move.
+    page.evaluate("void map.panBy([10, 0], {animate: false})")
+    assert _dense_state(page)["tier"] == "complete"
+    assert errors == []
+
+
+def test_a_press_held_while_a_coast_ends_plans_nothing_on_the_empty_copy(
+    page: Page, base_url, dense_cities
+):
+    """A coast that ends on another copy under a still press comes back at release.
+
+    No drag began, so no moveend follows the release and the click has to bring
+    the view back. Left on the empty copy, the dense city reads "Showing all
+    0 panoramas" and announces that every one is drawn (review 2 of PR #514).
+    """
+    errors = _capture_errors(page)
+    _open_census_city(page, base_url, dense_cities)
+    page.evaluate("void map.setZoom(3, {animate: false})")
+    _log_plans(page)
+    x, y = _bare_map_point(page)
+    page.mouse.move(x, y)
+
+    def press_through_a_coast(px):
+        page.evaluate(f"void map.panBy([{px}, 0], {{animate: true, duration: 1.5}})")
+        page.mouse.down()
+        page.wait_for_function("!map._panAnim._inProgress")
+        assert _center_lng(page) > page.evaluate("cityLng") + 190  # held: not moved back
+        assert page.evaluate("window.__planned") == []
+        page.mouse.up()
+        assert abs(_center_lng(page) - page.evaluate("cityLng")) <= 180
+        assert page.evaluate("window.__planned.splice(0)") == [True]
+        return _dense_state(page)
+
+    s = press_through_a_coast(1700)
+    assert (s["tier"], s["onMap"], s["inViewTotal"]) == ("sampled", 40_000, 45_000), s
+    assert s["status"] == ""
+
+    # A popup's auto-pan that ended under the press does not leave its freeze
+    # behind: this view comes back 948 px west of the city, where only a frozen
+    # plan stays sampled.
+    page.evaluate("void map.setView([map.getCenter().lat, cityLng], 3, {animate: false})")
+    page.evaluate("window.__planned = []; void map.fire('autopanstart')")
+    s = press_through_a_coast(1100)
+    assert (s["tier"], s["paddedTotal"]) == ("complete", 0), s
+    assert errors == []
+
+
+@pytest.mark.parametrize("zoom", [0, 1])
+def test_a_view_exactly_half_a_world_away_comes_to_rest(page: Page, base_url, zoom):
+    """The move back fires moveend, which must not send the view back again.
+
+    With the city's longitude on the pixel grid, half a world is as far one way
+    as the other, and at these zooms the return bounced between the two until the
+    stack overflowed (review 2 of PR #514).
+    """
+    errors = _capture_errors(page)
+    _open_alpha_at_z3(page, base_url)
+    away = page.evaluate(
+        """(zoom) => {
+          map.setZoom(zoom, {animate: false});
+          map.panBy([10, 0], {animate: false});
+          cityLng = map.getCenter().lng;
+          return [1, -1].map((way) => {
+            map.setView([0, cityLng], zoom, {animate: false});
+            map.panBy([way * 128 * 2 ** zoom, 0], {animate: false});
+            return Math.abs(map.getCenter().lng - cityLng);
+          });
+        }""",
+        zoom,
+    )
+    assert away == pytest.approx([180, 180], abs=1.5)  # a pixel at zoom 0 is 1.4 degrees
     assert errors == []
 
 
