@@ -28,7 +28,7 @@ Centres are where the view ended.
 | Drag 400 px west, then wheel-zoom on the city | −121, zoom 13, drawn | **239, zoom 13, empty** | −121, zoom 13, drawn |
 | Wheel-zoom from zoom 1, pointer on the next copy | 238.2, empty | **238.2, empty** | −121.8, drawn |
 | 35 fast flings, at rest after each | 34 on another copy | **32 on another copy** | 0 |
-| 5 chains of 7 flings without a pause, at rest | 5 on another copy (9 or more worlds off) | **4 on another copy** | 0 |
+| 5 chains of 7 flings without a pause, at rest | 5 on another copy (10 or more worlds off) | **4 on another copy** | 0 |
 
 A fling here is 500 px in about 40 ms and coasts for up to about 4 s; "another copy" means more than half a world from the city.
 Where one lands depends on timing, so the first two columns are rates, not counts to reproduce.
@@ -42,7 +42,7 @@ The option keeps the view's centre within ±180° **of longitude 0**, whatever t
   The closest such zoom is 3 for 976 of them, 4 for 126, 5 for 15, 6 for 6, and 7 for Hamilton and Auckland, New Zealand.
   The other 19 are near enough to longitude 0 that whenever the map is wide enough to show them from ±180° it shows them from the other side too.
 - **What the reader then sees is the city's region with no overlay**, and zooming in on it lands on an empty city.
-  From −121 that takes a 336 px drag; on main it takes most of a world.
+  From −121 that takes a 336 px drag; on main the reader has to go about 1,330 px, to where the next copy of the city comes into view.
 - **It goes stale.**
   Leaflet recomputes the drag's wrap only on a zoom, so after the arrow keys have wrapped, a drag wraps at the wrong place, which is the fifth row above.
 
@@ -72,7 +72,7 @@ An earlier version of this record compared only the option on and off, and read 
 ## Decision
 
 Ship `returnToCityCopy` and not the option.
-It covers every route measured, never moves a view that shows the city, and costs a fifth of a second at worst on a half-million-pano city.
+It covers every route measured, never moves the city out of a view that shows it, and costs a fifth of a second at worst on a half-million-pano city.
 
 ## Replicate
 
