@@ -694,6 +694,75 @@ def test_city_page_folds_street_coverage_into_the_legend_and_layer_control(page:
     assert errors == []
 
 
+# A client point on a street that the pano dots' canvas covers, and what is under
+# the pointer there: the longest drawn street's midpoint, over bare map.
+_STREET_POINT_JS = """() => {
+  let best = null;
+  streetController.layer.eachLayer((l) => {
+    const [a, b] = l.getLatLngs().flat(Infinity);
+    const length = a.distanceTo(b);
+    if (!best || length > best.length) best = { a, b, length, highway: l.feature.properties.highway };
+  });
+  const mid = L.latLng((best.a.lat + best.b.lat) / 2, (best.a.lng + best.b.lng) / 2);
+  const p = map.latLngToContainerPoint(mid);
+  const box = map.getContainer().getBoundingClientRect();
+  const x = box.left + p.x, y = box.top + p.y;
+  const pane = document.elementFromPoint(x, y).closest(".leaflet-pane")?.className ?? "none";
+  return { x, y, pane, highway: best.highway };
+}"""
+
+
+def test_hovering_a_street_opens_its_tooltip_under_the_dots(page: Page, base_url):
+    """A street says its type and coverage on hover, though the dots' canvas is on top.
+
+    The canvas of the pano dots (and, while it is shown, the one of the change
+    dots) lies over the street pane and takes every pointer event, so the
+    tooltip bound to each street never opened.
+    """
+    errors = _capture_errors(page)
+    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
+    expect(page.locator("#street-legend-section")).to_be_visible()
+    page.wait_for_function("streetController !== null")
+    _expect_street_ink(page, drawn=True)
+    tooltip = page.locator(".leaflet-tooltip")
+
+    def hover(pane):
+        at = page.evaluate(_STREET_POINT_JS)
+        assert f"leaflet-{pane}-pane" in at["pane"], at  # precondition: another canvas on top
+        page.mouse.move(at["x"] - 1, at["y"])
+        page.mouse.move(at["x"], at["y"])
+        expect(tooltip).to_have_text(re.compile(rf"^{at['highway']} · covered \d+%"))
+
+    hover("overlay")
+
+    # Under the legend, a street is not under the pointer.
+    legend = page.locator(".legend").bounding_box()
+    x, y = legend["x"] + 20, legend["y"] + 20
+    at = page.evaluate(_STREET_POINT_JS)
+    page.evaluate(f"void map.panBy([{at['x'] - x}, {at['y'] - y}], {{animate: false}})")
+    page.mouse.move(x - 1, y)
+    page.mouse.move(x, y)
+    page.wait_for_timeout(100)
+    expect(tooltip).to_have_count(0)
+    page.evaluate(f"void map.panBy([{x - at['x']}, {y - at['y']}], {{animate: false}})")
+
+    page.locator("#diff-overlay-btn").click()
+    _expect_pane_ink(page, "diffOverlay", drawn=True)
+    hover("diffOverlay")
+
+    # Off the map altogether.
+    page.mouse.move(5, 5)
+    expect(tooltip).to_have_count(0)
+
+    # With the layer off there is nothing to name.
+    page.get_by_label("Streets", exact=True).uncheck()
+    at = page.evaluate(_STREET_POINT_JS)
+    page.mouse.move(at["x"], at["y"])
+    page.wait_for_timeout(100)
+    expect(tooltip).to_have_count(0)
+    assert errors == []
+
+
 def test_city_page_street_section_names_the_broad_network(page: Page, base_url):
     """
     ``?network=all_public`` draws the broad walk, and the legend header says

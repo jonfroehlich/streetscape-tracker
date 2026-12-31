@@ -296,6 +296,11 @@ The pano dots are reconciled individually (`reconcile()`), not held in a LayerGr
 So `panoVisibilityLayer(setVisible)` is an empty `L.layerGroup()` whose `add`/`remove` events drive `panoDotsHidden` through `applyDesired()`; re-showing respects the mode, year, date and the view (see the next section).
 Hiding the dots never hides the flat-only points: those have their own legend toggle.
 
+**Hovering a street names it, though the dots' canvas is on top.**
+Every canvas pane covers the whole map, so the topmost one takes each pointer event and Leaflet hit-tests only what that canvas draws: the tooltip bound to each street (its type, coverage and date) never opened until this was fixed in #77's wide-view PR.
+`relayHoverToStreets` (`street-coverage.js`) hands each `mousemove` over a map canvas to the street canvas's own hover code, and treats the legend, a control or a popup as leaving the map.
+It listens on the DOM, not on the Leaflet map, because that hover code fires the map's own `mousemove` and would call itself; it uses two methods private to Leaflet 1.9.4, which has no public hit test.
+
 ## The best area on streets.html and city.html (issue #493)
 
 Written after the split.
@@ -335,7 +340,7 @@ The chassis hook is `offeredFor(values, visibleKeys)` on a range filter, applied
 **`city.html`.**
 The square is a white, long-dashed, unfilled rectangle in the street pane, on by default, with its own entry in the one layer control.
 The dash tells it apart without colour: the bounds polygon is solid and an uncovered street's dash is much shorter.
-It has no tooltip, because the pano dots' canvas lies over the street pane and takes every pointer event; the legend line carries the figures instead.
+It has no tooltip, because the pointer over it is asking about a street; the legend line carries the figures instead.
 The two refusals get the legend line without a swatch, since there is no outline to key.
 
 ## Every pano in view is drawn on a city over the render cap (issue #77)

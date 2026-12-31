@@ -408,6 +408,7 @@ function stubRenderEnv(fetchImpl) {
         setStyle: (fn) => {
           captured.styleFn = fn;
         },
+        getLayers: () => [{}],
       };
       captured.layer = layer;
       return layer;
@@ -446,6 +447,8 @@ function stubRenderEnv(fetchImpl) {
   captured.map = {
     getPane: (n) => panes[n],
     createPane: (n) => (panes[n] = { style: {} }),
+    getContainer: () => ({ addEventListener() {} }),
+    getRenderer: () => ({}),
   };
   return captured;
 }

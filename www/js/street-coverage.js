@@ -532,9 +532,8 @@ function bestAreaLegendHtml(state) {
 
 /**
  * The best-area square as an unfilled Leaflet rectangle, or null when the walk
- * has none to draw. No tooltip: the pano dots' canvas lies over this pane and
- * takes every pointer event, so one would never open. The legend line carries
- * the figures.
+ * has none to draw. No tooltip: the pointer over it is asking about a street,
+ * and the legend line carries the figures.
  *
  * @param {?Object} block - The artifact's `best_area`; `bounds` is
  *   [west, south, east, north].
@@ -645,6 +644,35 @@ function panoVisibilityLayer(setVisible) {
 }
 
 /**
+ * Let the streets answer the pointer from under the canvases above them.
+ *
+ * Every canvas pane covers the whole map, so the topmost one (the pano dots', or
+ * the change dots') takes each mouse event and Leaflet hit-tests only what that
+ * canvas draws: a street's tooltip never opened. This hands the same event to
+ * the street canvas, whose own hover code then opens and closes the tooltips.
+ * Dots keep theirs too: a dot sits on its street, so both are under the pointer.
+ *
+ * Listens on the DOM, not on the map: that hover code fires the map's own
+ * `mousemove`, which would come straight back here. `_onMouseMove` and
+ * `_handleMouseOut` are private to Leaflet (1.9.4); there is no public hit test.
+ *
+ * @param {L.Map} map
+ * @param {L.Canvas} renderer - The street pane's canvas renderer.
+ */
+function relayHoverToStreets(map, renderer) {
+  const container = map.getContainer();
+  const mapPane = map.getPane("mapPane");
+  container.addEventListener("mousemove", (e) => {
+    if (e.target === renderer._container) return; // on top: Leaflet has it already
+    const onMap = e.target === container
+      || (e.target.tagName === "CANVAS" && mapPane.contains(e.target));
+    if (onMap) renderer._onMouseMove(e);
+    else renderer._handleMouseOut(e); // over the legend, a control or a popup
+  });
+  container.addEventListener("mouseleave", (e) => renderer._handleMouseOut(e));
+}
+
+/**
  * What `renderStreetCoverage` resolves to once the overlay exists: the handle
  * city.js drives from the legend's controls.
  *
@@ -734,6 +762,7 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
       lyr.bindTooltip(`${p.highway} · ${status}`, { sticky: true });
     },
   }).addTo(map);
+  relayHoverToStreets(map, map.getRenderer(layer.getLayers()[0]));
 
   // ── Layer control (top-left) ─────────────────────────────────
   // Expanded, never collapsed: Leaflet's collapsed control expands on hover,
