@@ -1708,6 +1708,13 @@ def test_a_best_area_filter_never_narrows_rows_while_it_is_out_of_sight(page: Pa
     page.locator('[data-column="bestAreaKm_gsv"]').uncheck()
     expect(rows).to_have_count(3)
     assert _shown_histograms(page) == ["cov", "km"]
+    # Back again, the slider and its box say what the rows say: no bound.
+    page.locator('[data-column="bestAreaKm_gsv"]').check()
+    fresh = page.locator('[data-histogram="bfresh"]')
+    expect(fresh).to_be_visible()
+    expect(fresh.locator('[data-bound="min"]')).to_have_value("")
+    assert fresh.locator(".hist-lo").evaluate("el => el.value === el.min")
+    expect(rows).to_have_count(3)
     page.locator(".col-reset").click()
     expect(rows).to_have_count(3)
     assert errors == []
