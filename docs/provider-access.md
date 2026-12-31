@@ -882,7 +882,7 @@ It was rejected for two reasons.
 As proposed, the clause had no floor: an excluded night still counted toward the 15, so 5 design nights plus 10 excluded ones would have passed at 5 of 5.
 And it rested on reading the scheduler log by hand, since the report does not classify deferrals.
 A second opinion from Gemini 4 Neon raised the floor problem.
-If the pool carry-over ever stalls a later gate, the fix is at the source, #497's Step B (a late pass over the night's pool deferrals), never in the gate.
+If the pool carry-over ever stalls a later gate, the fix is at the source, #497's late pool pass (merged off; enabling it is a step of its own, below), never in the gate.
 **Timing:** deploy as soon as that read passes (it did on 2026-12-30), with no hold for another Fri/Sat pair, because the revert rule below already covers the uncertainty about run positions 5 and 6.
 
 **Why this step, and why now.**
@@ -907,8 +907,8 @@ Room reopened from about 13:39 UTC, and the Mapillary cities left in the slate a
 12-05 then started with that spend still inside its window.
 So a night whose Mapillary spend runs late leaves the next one short, at any pool size.
 At this step the design point becomes 1,125 (75% of 1,500), and a short night after a late one is expected and is not evidence about the CDN.
-Fixing the carry-over is a scheduler change, out of scope for this step.
-Until it is fixed, the criterion still counts such a night as off the design point, so expect step 2's gate to slip by the short nights a late night causes.
+Fixing the carry-over is a scheduler change, out of scope for this step: the late pool pass (#497, "The late pool pass adds presence, not volume" below) is merged but unset on production, and enabling it is a step of its own.
+Until it is enabled, the criterion still counts such a night as off the design point, so expect step 2's gate to slip by the short nights a late night causes.
 
 **Documentation and forum, re-read 2026-12-30** through a web fetcher, never from a collecting host, public pages only.
 Nothing found argues against the step.
@@ -1000,6 +1000,31 @@ Run positions are derived from the calendar and the report's columns: every Mond
 | 12-25 / 12-26 | Mon 12-21..Thu 12-24 (1,200 each), then 12-25 sent no tile request | none, and 1 | 0 / 1,200 | `n/a (0/0)` / all 200, 0 refusals | **No**: 12-25 resets the count, so 12-26 is run position 1, and `n/a` cannot complete a pair |
 
 12-18/12-19 followed two nights under the design point (12-16 and 12-17); the definition counts no Monday–Thursday volume, so it is a pair, and the volume is printed so a reader can weigh it.
+
+## The late pool pass adds presence, not volume (issue #497, 2026-12-22)
+
+The pass ([`docs/scheduler.md`](scheduler.md)) offers a night's pool-deferred Mapillary launches once more, after at most one bounded wait.
+**It is merged off**: `late_pass_max_wait_minutes` is unset on production, so nothing about how Mapillary is called has changed.
+
+What enabling it would change, and what it would not:
+
+- **Unchanged:** the rolling-24h pool and its soft ceiling, 40/min at CV 0.6, one talker, the Sunday rest, the 36 h cooldown, and never asking a host that has refused.
+- **Changed: presence.** An idle gap and a second burst inside the same night.
+  The closest precedent is the daytime catch-up this file rejected as "a second presence window per day", and #444's H1 (presence is what gets us refused) is inferred, not measured.
+  Over the nine replayed nights that gain anything, the pass adds a median of 58 minutes and at most 114 (`docs/experiments/pool-carryover.md`).
+- **So enabling it is a step of its own under #444's schedule**, with its own 15-active-night clock, never inside another step's gate window; a tile-CDN `refused` row reverts it first, as the newest step.
+  This, the slate order inside the pass and the fill's later start were provisional recommendations in #497's plan that the maintainer let stand.
+
+**Read before opening the PR, 2026-12-22, through a fetcher that summarizes the page, never from a collecting host:**
+
+- [Mapillary's API documentation](https://www.mapillary.com/developer/api-documentation), rate limits: unchanged from 2026-12-08.
+  Tiles "are limited to 50,000 per day (not per minute)", and exceeding it returns "status code 4xx".
+  Nothing on IP addresses, 429, `Retry-After` or pacing.
+- [Thread 10644](https://forum.mapillary.com/t/50-000-requests-day-rate-limit-scope/10644): three posts, the last still this project's of 2026-08-28, with no reply.
+- The forum's latest topics, first page only (30 topics, activity 2026-12-07 to 12-22): none concerns tile limits, IP blocks, 429/403 or login redirects.
+  One reports `thumb_*_url` fields missing from the Graph API for new apps, which is not the tile CDN.
+
+Both pages must be read again before the enabling config is deployed.
 
 ## Per-IP hosts and the cross-process host lock (issue #208)
 

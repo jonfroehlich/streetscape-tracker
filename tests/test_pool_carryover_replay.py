@@ -1328,3 +1328,141 @@ def test_a_small_non_resumable_entry_launches_on_a_wake_under_the_floor():
         deadline_at=utc("2026-12-04 22:00:00"),
     )
     assert (result.served, result.wake_at) == (3, utc("2026-12-04 10:30:01"))
+
+
+def test_derived_metrics_keep_the_totals_and_spread_only_the_totalled_nights():
+    """Four nights: two gain (10 and 30), one gains nothing, one is a rest night
+    whose 999 must reach no spread. The ledger keeps 12-02's rows only."""
+
+    def night(day, served, waited, rows=()):
+        bound = {"served": served, "waited_min": waited, "extra_presence_min": served / 10}
+        return {
+            "date": day,
+            "pool_deferrals": [{}, {}],
+            "loop_end": {"upper_bound_at": f"{day}T16:00:00+00:00"},
+            "ledger_rows": list(rows),
+            "replay": {"120": {"at_lower_bound": bound, "at_upper_bound": bound}},
+        }
+
+    report = {
+        "generated_at": "g",
+        "since": "2026-12-01",
+        "until": "2026-12-04",
+        "log_tz": "UTC",
+        "host": "mapillary_tiles",
+        "waits_min": [120],
+        "launch_floor": 5,
+        "pace_per_min": 40,
+        "max_batch_hours": 12,
+        "bounds_note": "b",
+        "independence_note": "i",
+        "cap_note": "c",
+        "summary": {
+            "nights_left_out": {},
+            "nights_latched": [],
+            "nights_held": ["2026-12-04"],
+            "nights_ended_on_cap_dates": [],
+        },
+        "nights": [
+            night("2026-12-01", 10, 20.0),
+            night(
+                "2026-12-02",
+                30,
+                None,
+                [
+                    ["2026-12-01T17:00:00.5+00:00", 7, "mapillary"],
+                    ["2026-12-02T13:39:32.8+00:00", 14, "mapillary"],
+                ],
+            ),
+            night("2026-12-03", 0, None),
+            night("2026-12-04", 999, 1.0),
+        ],
+    }
+    out = replay.derive_metrics([("raw.json", report)], ledger_date="2026-12-02")
+    assert out["ledger"] == {
+        "date": "2026-12-02",
+        "rows_utc_time_and_requests": [["13:39:32", 14]],
+    }
+    (read,) = out["reads"]
+    assert read["source"] == "raw.json" and read["summary"] is report["summary"]
+    assert [n["totalled"] for n in read["nights"]] == [True, True, True, False]
+    spread = read["spreads"]["120"]["at_upper_bound"]
+    every = {"n": 3, "min": 0, "p25": 5.0, "median": 10.0, "p75": 20.0, "max": 30}
+    assert spread["served_per_active_night"] == every
+    gained = {"n": 2, "min": 10, "p25": 15.0, "median": 20.0, "p75": 25.0, "max": 30}
+    assert spread["served_per_night_that_gains"] == gained
+    # A night served without waiting waited 0, it is not missing.
+    assert spread["waited_min_per_night_that_gains"]["min"] == 0.0
+    with pytest.raises(ValueError, match="2026-11-01"):
+        replay.derive_metrics([("raw.json", report)], ledger_date="2026-11-01")
+
+
+def test_derived_metrics_do_not_depend_on_the_order_the_reports_are_named():
+    """Mutation: write them as given, or sort on `since` alone, which leaves two
+    reads of one start as given; the committed file then depends on argv."""
+
+    def report(since, until="2026-12-21"):
+        keys = "generated_at log_tz host launch_floor pace_per_min max_batch_hours"
+        keys += " bounds_note independence_note cap_note"
+        apart = ("nights_left_out", "nights_latched", "nights_held", "nights_ended_on_cap_dates")
+        night = {
+            "date": since,
+            "pool_deferrals": [],
+            "loop_end": {"upper_bound_at": None},
+            "ledger_rows": [],
+            "replay": None,
+        }
+        return {
+            **dict.fromkeys(keys.split(), "x"),
+            "since": since,
+            "until": until,
+            "waits_min": [],
+            "summary": {k: [] for k in apart},
+            "nights": [night],
+        }
+
+    raws = [("late.json", report("2026-12-01")), ("early.json", report("2026-11-23"))]
+    out = replay.derive_metrics(raws, ledger_date="2026-12-01")
+    assert [read["source"] for read in out["reads"]] == ["early.json", "late.json"]
+    assert out == replay.derive_metrics(raws[::-1], ledger_date="2026-12-01")
+
+    same_start = [
+        ("a.json", report("2026-12-01")),
+        ("c.json", report("2026-12-01")),
+        ("b.json", report("2026-12-01", until="2026-12-10")),
+    ]
+    out = replay.derive_metrics(same_start, ledger_date="2026-12-01")
+    assert [read["source"] for read in out["reads"]] == ["b.json", "a.json", "c.json"]
+    assert out == replay.derive_metrics(same_start[::-1], ledger_date="2026-12-01")
+
+
+def test_the_committed_metrics_are_what_the_derivation_names():
+    """The figures the writeup, the config comment and the loader's refusal of 0 rest on."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    path = os.path.join(root, "docs", "experiments", "pool-carryover_metrics.json")
+    with open(path, encoding="utf-8") as fh:
+        metrics = json.load(fh)
+    assert metrics["generated_by"].startswith("scripts/pool_carryover_replay.py")
+    summary = metrics["reads"][0]["summary"]
+    assert summary["pool_summed_over_active_nights_not_cap_ended"] == 27_600
+    ends = {
+        w: (row["served_at_lower_bound"], row["served_at_upper_bound"])
+        for w, row in summary["waits"].items()
+    }
+    assert ends == {
+        "0": (0, 315),
+        "60": (2_328, 2_372),
+        "120": (2_800, 2_800),
+        "240": (2_800, 2_800),
+    }
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [[], ["--from-json", "raw.json"], ["--config", "c", "--from-json", "r", "--metrics", "m"]],
+    ids=["neither", "no-metrics", "both"],
+)
+def test_the_two_modes_are_not_mixed(argv, capsys):
+    with pytest.raises(SystemExit) as exc:
+        replay.main(argv)
+    assert exc.value.code == 2

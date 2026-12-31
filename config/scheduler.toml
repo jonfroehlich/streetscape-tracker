@@ -668,7 +668,7 @@ jitter = 0.6
 spacing_m = 15
 network_type = "drive"
 
-# Per-IP host settings ([hosts.<token>], issues #385, #444, #464) are not set in
+# Per-IP host settings ([hosts.<token>], issues #385, #444, #464, #497) are not set in
 # this repo default; see config/scheduler.makelab1.toml and docs/scheduler.md.
 # One example, the KartaView night allowance (issue #464): the minutes of
 # KartaView launches, both channels together, one run-due charges before FRESH
@@ -681,6 +681,14 @@ network_type = "drive"
 # Choosing a value needs two production reads first (docs/scheduler.md).
 # [hosts.kartaview]
 # max_night_minutes = 480
+# Another, the late pool pass (issue #497): the launches the host's rolling-24h
+# budget deferred tonight are offered once more at the end of the due phase,
+# with at most one wait of this many minutes for older spend to leave the
+# window. Unset (the default) means no pass. Accepted on [hosts.mapillary_tiles]
+# only, beside its rolling_24h_request_budget, in (0, 1440].
+# [hosts.mapillary_tiles]
+# rolling_24h_request_budget = 1200
+# late_pass_max_wait_minutes = 120
 
 [download]
 # Conservative defaults; see cli.py docstring for tuning guidance.
