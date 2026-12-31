@@ -1,0 +1,650 @@
+{
+ "_about": {
+  "experiment": "grid-density",
+  "writeup": "docs/experiments/grid-density.md",
+  "issue": 223,
+  "generated_by": "scripts/grid_density_attribute.py --docs-dir docs/experiments",
+  "populations": "nearest official pano under 5 m (sub5), or 9 to under 11 m (band_9_11)",
+  "thresholds": {
+   "off_network_m": 25.0,
+   "far_off_network_m": 50.0,
+   "near_node_m": 15.0,
+   "opposite_sides_over_deg": 150.0,
+   "tile_border_m": 60.0
+  }
+ },
+ "areas": {
+  "adrian": {
+   "network": {
+    "file": "adrian--oregon--united-states_streets_network.graphml",
+    "created_date": "2026-07-08 15:32:19",
+    "sha256": "be5afc1205934a91aaa8a6efa145bc86895d7be9619ed2d2f1e7f028f1f4fa5b"
+   },
+   "n_panos": 469,
+   "n_undated": 0,
+   "sub5": {
+    "n": 2,
+    "pct": 0.4,
+    "edge_distance_p50_m": 0.9,
+    "off_network_25m": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "off_network_50m": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "in_modal_month": {
+     "n": 1,
+     "pct": 50.0
+    },
+    "neighbour_other_month": {
+     "n": 2,
+     "pct": 100.0
+    },
+    "neighbour_month_unknown": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "opposite_sides": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "opposite_sides_both_under_5m": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "on_network": {
+     "n": 2,
+     "neighbour_other_month": {
+      "n": 2,
+      "pct": 100.0
+     },
+     "neighbour_month_unknown": {
+      "n": 0,
+      "pct": 0.0
+     },
+     "oneway_false": {
+      "n": 2,
+      "pct": 100.0
+     },
+     "bridge": {
+      "n": 0,
+      "pct": 0.0
+     },
+     "tunnel": {
+      "n": 0,
+      "pct": 0.0
+     },
+     "within_15m_of_3way_node": {
+      "n": 0,
+      "pct": 0.0
+     },
+     "neighbour_over_30deg_off_edge": {
+      "n": 2,
+      "pct": 100.0
+     },
+     "neighbour_over_45deg_off_edge": {
+      "n": 0,
+      "pct": 0.0
+     }
+    }
+   },
+   "band_9_11": {
+    "n": 434,
+    "pct": 92.5,
+    "edge_distance_p50_m": 1.1,
+    "off_network_25m": {
+     "n": 28,
+     "pct": 6.5
+    },
+    "off_network_50m": {
+     "n": 12,
+     "pct": 2.8
+    },
+    "in_modal_month": {
+     "n": 25,
+     "pct": 5.8
+    },
+    "neighbour_other_month": {
+     "n": 5,
+     "pct": 1.2
+    },
+    "neighbour_month_unknown": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "opposite_sides": {
+     "n": 395,
+     "pct": 91.0
+    },
+    "opposite_sides_both_under_5m": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "on_network": {
+     "n": 406,
+     "neighbour_other_month": {
+      "n": 5,
+      "pct": 1.2
+     },
+     "neighbour_month_unknown": {
+      "n": 0,
+      "pct": 0.0
+     },
+     "oneway_false": {
+      "n": 406,
+      "pct": 100.0
+     },
+     "bridge": {
+      "n": 0,
+      "pct": 0.0
+     },
+     "tunnel": {
+      "n": 0,
+      "pct": 0.0
+     },
+     "within_15m_of_3way_node": {
+      "n": 69,
+      "pct": 17.0
+     },
+     "neighbour_over_30deg_off_edge": {
+      "n": 21,
+      "pct": 5.2
+     },
+     "neighbour_over_45deg_off_edge": {
+      "n": 18,
+      "pct": 4.4
+     }
+    }
+   },
+   "modal_month": {
+    "month": "2007-09",
+    "n_panos": 31,
+    "off_network_25m": {
+     "n": 8,
+     "pct": 25.8
+    },
+    "edge_distance_min_m": 0.0,
+    "edge_distance_max_m": 71.4,
+    "sub5_opposite_sides": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "sub5_opposite_sides_both_under_5m": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "two_sided_gap_m": {
+     "n": 19,
+     "p10": 10.0,
+     "p25": 10.0,
+     "p50": 10.2,
+     "p75": 10.4,
+     "p90": 16.9
+    }
+   },
+   "without_modal_month": {
+    "n_panos": 438,
+    "sub5": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "band_9_11": {
+     "n": 411,
+     "pct": 93.8
+    }
+   }
+  },
+  "corvallis": {
+   "network": {
+    "file": "corvallis--oregon--united-states_streets_network.graphml",
+    "created_date": "2026-07-08 15:25:53",
+    "sha256": "aa651d56175888c47321fc9c32a31397f11784b21371606e9cecb531756010d8"
+   },
+   "n_panos": 5644,
+   "n_undated": 0,
+   "sub5": {
+    "n": 40,
+    "pct": 0.7,
+    "edge_distance_p50_m": 0.4,
+    "off_network_25m": {
+     "n": 3,
+     "pct": 7.5
+    },
+    "off_network_50m": {
+     "n": 1,
+     "pct": 2.5
+    },
+    "in_modal_month": {
+     "n": 20,
+     "pct": 50.0
+    },
+    "neighbour_other_month": {
+     "n": 26,
+     "pct": 65.0
+    },
+    "neighbour_month_unknown": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "opposite_sides": {
+     "n": 21,
+     "pct": 52.5
+    },
+    "opposite_sides_both_under_5m": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "on_network": {
+     "n": 37,
+     "neighbour_other_month": {
+      "n": 26,
+      "pct": 70.3
+     },
+     "neighbour_month_unknown": {
+      "n": 0,
+      "pct": 0.0
+     },
+     "oneway_false": {
+      "n": 31,
+      "pct": 83.8
+     },
+     "bridge": {
+      "n": 2,
+      "pct": 5.4
+     },
+     "tunnel": {
+      "n": 0,
+      "pct": 0.0
+     },
+     "within_15m_of_3way_node": {
+      "n": 14,
+      "pct": 37.8
+     },
+     "neighbour_over_30deg_off_edge": {
+      "n": 4,
+      "pct": 10.8
+     },
+     "neighbour_over_45deg_off_edge": {
+      "n": 4,
+      "pct": 10.8
+     }
+    }
+   },
+   "band_9_11": {
+    "n": 4489,
+    "pct": 79.5,
+    "edge_distance_p50_m": 0.6,
+    "off_network_25m": {
+     "n": 554,
+     "pct": 12.3
+    },
+    "off_network_50m": {
+     "n": 134,
+     "pct": 3.0
+    },
+    "in_modal_month": {
+     "n": 2011,
+     "pct": 44.8
+    },
+    "neighbour_other_month": {
+     "n": 243,
+     "pct": 5.4
+    },
+    "neighbour_month_unknown": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "opposite_sides": {
+     "n": 3985,
+     "pct": 88.8
+    },
+    "opposite_sides_both_under_5m": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "on_network": {
+     "n": 3935,
+     "neighbour_other_month": {
+      "n": 236,
+      "pct": 6.0
+     },
+     "neighbour_month_unknown": {
+      "n": 0,
+      "pct": 0.0
+     },
+     "oneway_false": {
+      "n": 2761,
+      "pct": 70.2
+     },
+     "bridge": {
+      "n": 248,
+      "pct": 6.3
+     },
+     "tunnel": {
+      "n": 0,
+      "pct": 0.0
+     },
+     "within_15m_of_3way_node": {
+      "n": 669,
+      "pct": 17.0
+     },
+     "neighbour_over_30deg_off_edge": {
+      "n": 413,
+      "pct": 10.5
+     },
+     "neighbour_over_45deg_off_edge": {
+      "n": 368,
+      "pct": 9.4
+     }
+    }
+   },
+   "modal_month": {
+    "month": "2024-04",
+    "n_panos": 2278,
+    "off_network_25m": {
+     "n": 8,
+     "pct": 0.4
+    },
+    "edge_distance_min_m": 0.0,
+    "edge_distance_max_m": 51.0,
+    "sub5_opposite_sides": {
+     "n": 18,
+     "pct": 90.0
+    },
+    "sub5_opposite_sides_both_under_5m": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "two_sided_gap_m": {
+     "n": 1985,
+     "p10": 9.7,
+     "p25": 9.9,
+     "p50": 10.1,
+     "p75": 10.4,
+     "p90": 11.2
+    }
+   },
+   "without_modal_month": {
+    "n_panos": 3366,
+    "sub5": {
+     "n": 10,
+     "pct": 0.3
+    },
+    "band_9_11": {
+     "n": 2486,
+     "pct": 73.9
+    }
+   }
+  },
+  "seattle": {
+   "network": {
+    "file": "seattle--washington--united-states_streets_network.graphml",
+    "created_date": "2026-07-16 13:55:44",
+    "sha256": "ff32d0b71474ca6040c5ffabf78505f4a8c5f24a3d568bc7f7f8fab50357e9aa"
+   },
+   "n_panos": 8531,
+   "n_undated": 49,
+   "sub5": {
+    "n": 973,
+    "pct": 11.4,
+    "edge_distance_p50_m": 135.5,
+    "off_network_25m": {
+     "n": 809,
+     "pct": 83.1
+    },
+    "off_network_50m": {
+     "n": 791,
+     "pct": 81.3
+    },
+    "in_modal_month": {
+     "n": 781,
+     "pct": 80.3
+    },
+    "neighbour_other_month": {
+     "n": 80,
+     "pct": 8.2
+    },
+    "neighbour_month_unknown": {
+     "n": 28,
+     "pct": 2.9
+    },
+    "opposite_sides": {
+     "n": 850,
+     "pct": 87.4
+    },
+    "opposite_sides_both_under_5m": {
+     "n": 780,
+     "pct": 80.2
+    },
+    "on_network": {
+     "n": 164,
+     "neighbour_other_month": {
+      "n": 70,
+      "pct": 42.7
+     },
+     "neighbour_month_unknown": {
+      "n": 28,
+      "pct": 17.1
+     },
+     "oneway_false": {
+      "n": 44,
+      "pct": 26.8
+     },
+     "bridge": {
+      "n": 18,
+      "pct": 11.0
+     },
+     "tunnel": {
+      "n": 30,
+      "pct": 18.3
+     },
+     "within_15m_of_3way_node": {
+      "n": 39,
+      "pct": 23.8
+     },
+     "neighbour_over_30deg_off_edge": {
+      "n": 59,
+      "pct": 36.0
+     },
+     "neighbour_over_45deg_off_edge": {
+      "n": 43,
+      "pct": 26.2
+     }
+    }
+   },
+   "band_9_11": {
+    "n": 4883,
+    "pct": 57.2,
+    "edge_distance_p50_m": 1.3,
+    "off_network_25m": {
+     "n": 565,
+     "pct": 11.6
+    },
+    "off_network_50m": {
+     "n": 17,
+     "pct": 0.3
+    },
+    "in_modal_month": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "neighbour_other_month": {
+     "n": 553,
+     "pct": 11.3
+    },
+    "neighbour_month_unknown": {
+     "n": 10,
+     "pct": 0.2
+    },
+    "opposite_sides": {
+     "n": 4082,
+     "pct": 83.6
+    },
+    "opposite_sides_both_under_5m": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "on_network": {
+     "n": 4318,
+     "neighbour_other_month": {
+      "n": 527,
+      "pct": 12.2
+     },
+     "neighbour_month_unknown": {
+      "n": 8,
+      "pct": 0.2
+     },
+     "oneway_false": {
+      "n": 1350,
+      "pct": 31.3
+     },
+     "bridge": {
+      "n": 297,
+      "pct": 6.9
+     },
+     "tunnel": {
+      "n": 370,
+      "pct": 8.6
+     },
+     "within_15m_of_3way_node": {
+      "n": 735,
+      "pct": 17.0
+     },
+     "neighbour_over_30deg_off_edge": {
+      "n": 858,
+      "pct": 19.9
+     },
+     "neighbour_over_45deg_off_edge": {
+      "n": 795,
+      "pct": 18.4
+     }
+    }
+   },
+   "modal_month": {
+    "month": "2016-04",
+    "n_panos": 998,
+    "off_network_25m": {
+     "n": 998,
+     "pct": 100.0
+    },
+    "edge_distance_min_m": 51.1,
+    "edge_distance_max_m": 430.5,
+    "sub5_opposite_sides": {
+     "n": 769,
+     "pct": 98.5
+    },
+    "sub5_opposite_sides_both_under_5m": {
+     "n": 762,
+     "pct": 97.6
+    },
+    "two_sided_gap_m": {
+     "n": 981,
+     "p10": 2.5,
+     "p25": 2.6,
+     "p50": 2.9,
+     "p75": 3.9,
+     "p90": 7.6
+    }
+   },
+   "without_modal_month": {
+    "n_panos": 7533,
+    "sub5": {
+     "n": 192,
+     "pct": 2.5
+    },
+    "band_9_11": {
+     "n": 4883,
+     "pct": 64.8
+    }
+   }
+  }
+ },
+ "tiles": {
+  "amsterdam--north-holland--netherlands": {
+   "n_panos": 1639,
+   "modal_month": "2017-07",
+   "sub5": {
+    "n": 521,
+    "pct": 31.8,
+    "in_modal_month": {
+     "n": 500,
+     "pct": 96.0
+    },
+    "opposite_sides": {
+     "n": 468,
+     "pct": 89.8
+    }
+   },
+   "band_9_11": {
+    "n": 630,
+    "pct": 38.4,
+    "in_modal_month": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "opposite_sides": {
+     "n": 550,
+     "pct": 87.3
+    }
+   }
+  },
+  "sydney--new-south-wales--australia": {
+   "n_panos": 915,
+   "modal_month": "2016-07",
+   "sub5": {
+    "n": 541,
+    "pct": 59.1,
+    "in_modal_month": {
+     "n": 523,
+     "pct": 96.7
+    },
+    "opposite_sides": {
+     "n": 440,
+     "pct": 81.3
+    }
+   },
+   "band_9_11": {
+    "n": 178,
+    "pct": 19.5,
+    "in_modal_month": {
+     "n": 68,
+     "pct": 38.2
+    },
+    "opposite_sides": {
+     "n": 172,
+     "pct": 96.6
+    }
+   }
+  },
+  "zurich--zurich--switzerland": {
+   "n_panos": 742,
+   "modal_month": "2014-08",
+   "sub5": {
+    "n": 152,
+    "pct": 20.5,
+    "in_modal_month": {
+     "n": 144,
+     "pct": 94.7
+    },
+    "opposite_sides": {
+     "n": 134,
+     "pct": 88.2
+    }
+   },
+   "band_9_11": {
+    "n": 488,
+    "pct": 65.8,
+    "in_modal_month": {
+     "n": 0,
+     "pct": 0.0
+    },
+    "opposite_sides": {
+     "n": 412,
+     "pct": 84.4
+    }
+   }
+  }
+ }
+}
