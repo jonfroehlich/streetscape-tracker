@@ -1,0 +1,862 @@
+{
+  "_about": {
+    "experiment": "capped-grid-centers",
+    "writeup": "docs/experiments/capped-grid-centers.md",
+    "generated_by": "python scripts/capped_center_offset_analyze.py",
+    "cities_csv_built_by": "python scripts/capped_center_offset_analyze.py build --aggregate experiments/site-finder-2026-12-21/cities.json.gz --geocoder-cache audit/nominatim_boundary_cache.jsonl",
+    "aggregate_generated_at": [
+      "2026-12-21T16:49:10.299180+00:00"
+    ]
+  },
+  "population": {
+    "capped": 45,
+    "over_cap": 9,
+    "centered_on_geonames_by_construction": [
+      "dar-es-salaam--tanzania",
+      "melbourne--victoria--australia"
+    ],
+    "measurable": 43,
+    "matched_by_rule": 37,
+    "matched_by_rule_pct": 86.0,
+    "matched_how": {
+      "geonameid": 12,
+      "name+country+admin1": 25
+    },
+    "unmatched_by_rule": {
+      "gurgaon--haryana--india": "no-name",
+      "liberia--liberia--costa-rica": "admin1-mismatch",
+      "new-york--new-york--united-states": "no-name",
+      "singapore--singapore": "admin1-mismatch",
+      "tainan--taiwan": "admin1-mismatch",
+      "town-of-east-hampton--new-york--united-states": "no-name"
+    }
+  },
+  "verdict": {
+    "result": "GENERAL",
+    "by_bad_margin_km": {
+      "0": "GENERAL",
+      "2": "GENERAL",
+      "5": "GENERAL",
+      "10": "GENERAL"
+    },
+    "without_cities_outside_by_under_1_km": {
+      "n": 36,
+      "outside": 5,
+      "outside_pct": 13.9,
+      "outside_or_within_5_km": 7,
+      "outside_or_within_5_km_pct": 19.4,
+      "result": "GENERAL"
+    }
+  },
+  "matched_by_rule": {
+    "n": 37,
+    "outside": 6,
+    "outside_pct": 16.2,
+    "outside_or_within_5_km": 8,
+    "outside_or_within_5_km_pct": 21.6,
+    "offset_km": {
+      "n": 37,
+      "min": 0.9,
+      "p10": 2.3,
+      "p25": 4.6,
+      "p50": 7.9,
+      "p75": 15.2,
+      "p90": 28.5,
+      "max": 42.6
+    },
+    "margin_km": {
+      "n": 37,
+      "min": -17.5,
+      "p10": -8.4,
+      "p25": 5.1,
+      "p50": 13.0,
+      "p75": 16.2,
+      "p90": 17.2,
+      "max": 18.9
+    },
+    "within_0.1_km_of_the_5_km_line": [
+      "phoenix--arizona--united-states",
+      "são-paulo--são-paulo--brazil"
+    ]
+  },
+  "with_hand_matches": {
+    "n": 42,
+    "outside": 6,
+    "outside_pct": 14.3,
+    "outside_or_within_5_km": 9,
+    "outside_or_within_5_km_pct": 21.4,
+    "offset_km": {
+      "n": 42,
+      "min": 0.9,
+      "p10": 2.2,
+      "p25": 3.8,
+      "p50": 7.3,
+      "p75": 14.7,
+      "p90": 26.9,
+      "max": 42.6
+    },
+    "margin_km": {
+      "n": 42,
+      "min": -17.5,
+      "p10": -6.5,
+      "p25": 5.4,
+      "p50": 13.2,
+      "p75": 16.2,
+      "p90": 17.7,
+      "max": 18.9
+    }
+  },
+  "worldwide_frame": {
+    "n": 12,
+    "outside": 5,
+    "outside_pct": 41.7,
+    "outside_or_within_5_km": 6,
+    "outside_or_within_5_km_pct": 50.0
+  },
+  "other_capped": {
+    "n": 25,
+    "outside": 1,
+    "outside_pct": 4.0,
+    "outside_or_within_5_km": 2,
+    "outside_or_within_5_km_pct": 8.0
+  },
+  "sampled_extent": {
+    "note": "the aggregate's bounds, computed from the points a run queried",
+    "max_edge_gap_deg": 0.0012,
+    "outside": [
+      "sydney--new-south-wales--australia",
+      "curico--maule-region--chile",
+      "cairo--egypt",
+      "manavgat--antalya--turkey",
+      "rio-de-janeiro--rio-de-janeiro--brazil",
+      "kangding--sichuan--china"
+    ]
+  },
+  "dated_runs_per_series": {
+    "gsv": {
+      "1": 2,
+      "2": 43
+    },
+    "mapillary": {
+      "1": 15,
+      "2": 30
+    },
+    "kartaview": {
+      "0": 43,
+      "1": 2
+    },
+    "panoramax": {
+      "0": 7,
+      "1": 35,
+      "2": 3
+    }
+  },
+  "geocoder_comparison": {
+    "cached": 32,
+    "not_cached": [
+      "cairo--egypt",
+      "curico--maule-region--chile",
+      "dar-es-salaam--tanzania",
+      "kangding--sichuan--china",
+      "kontagora--niger-state--nigeria",
+      "kyiv--ukraine",
+      "london--england--united-kingdom",
+      "manavgat--antalya--turkey",
+      "melbourne--victoria--australia",
+      "mexico-city--mexico",
+      "moscow--russia",
+      "shanghai--china",
+      "sydney--new-south-wales--australia"
+    ],
+    "cache_fetched_on": [
+      "2026-07-06"
+    ],
+    "geocoder_to_geonames_km": {
+      "n": 31,
+      "min": 0.0,
+      "p10": 0.0,
+      "p25": 0.2,
+      "p50": 0.4,
+      "p75": 0.8,
+      "p90": 4.4,
+      "max": 6.0
+    },
+    "bbox_over_cap": 27,
+    "margin_by_center_rule": {
+      "bbox_midpoint": {
+        "n": 27,
+        "outside": 1,
+        "outside_pct": 3.7,
+        "outside_or_within_5_km": 6,
+        "outside_or_within_5_km_pct": 22.2,
+        "margin_km": {
+          "n": 27,
+          "min": -7.2,
+          "p10": 2.0,
+          "p25": 5.7,
+          "p50": 11.6,
+          "p75": 15.9,
+          "p90": 17.5,
+          "max": 18.2
+        }
+      },
+      "geocoder_both_axes": {
+        "n": 27,
+        "outside": 0,
+        "outside_pct": 0.0,
+        "outside_or_within_5_km": 0,
+        "outside_or_within_5_km_pct": 0.0,
+        "margin_km": {
+          "n": 27,
+          "min": 9.5,
+          "p10": 13.5,
+          "p25": 16.8,
+          "p50": 18.7,
+          "p75": 19.7,
+          "p90": 19.8,
+          "max": 20.0
+        }
+      },
+      "geocoder_clamped_axes": {
+        "n": 27,
+        "outside": 0,
+        "outside_pct": 0.0,
+        "outside_or_within_5_km": 0,
+        "outside_or_within_5_km_pct": 0.0,
+        "margin_km": {
+          "n": 27,
+          "min": 6.4,
+          "p10": 10.7,
+          "p25": 13.6,
+          "p50": 15.9,
+          "p75": 19.2,
+          "p90": 19.7,
+          "max": 20.0
+        }
+      }
+    }
+  },
+  "over_cap": {
+    "n": 7,
+    "outside": 0,
+    "outside_pct": 0.0,
+    "outside_or_within_5_km": 0,
+    "outside_or_within_5_km_pct": 0.0,
+    "offset_km": {
+      "n": 7,
+      "min": 2.2,
+      "p10": 2.7,
+      "p25": 3.8,
+      "p50": 4.8,
+      "p75": 6.2,
+      "p90": 6.7,
+      "max": 7.0
+    },
+    "margin_km": {
+      "n": 7,
+      "min": 7.9,
+      "p10": 8.5,
+      "p25": 9.6,
+      "p50": 15.4,
+      "p75": 16.1,
+      "p90": 17.1,
+      "max": 17.5
+    },
+    "unmatched_by_rule": {
+      "boone-county--kentucky--united-states": "no-name",
+      "california-city--california--united-states": "no-name"
+    },
+    "cities": [
+      {
+        "city_id": "bogota--colombia",
+        "match": "geonameid",
+        "geonameid": "3688689",
+        "geonames_name": "Bogota",
+        "offset_km": 5.9,
+        "east_km": 3.9,
+        "north_km": -4.4,
+        "half_width_share": 0.33,
+        "margin_km": 7.94,
+        "sampled_margin_km": 7.93
+      },
+      {
+        "city_id": "caracas--distrito-federal--venezuela",
+        "match": "geonameid",
+        "geonameid": "3646738",
+        "geonames_name": "Caracas",
+        "offset_km": 6.5,
+        "east_km": 5.3,
+        "north_km": 3.8,
+        "half_width_share": 0.3,
+        "margin_km": 8.81,
+        "sampled_margin_km": 8.8
+      },
+      {
+        "city_id": "chicago--illinois--united-states",
+        "match": "name+country+admin1",
+        "geonameid": "4887398",
+        "geonames_name": "Chicago",
+        "offset_km": 7.0,
+        "east_km": 6.8,
+        "north_km": 1.8,
+        "half_width_share": 0.39,
+        "margin_km": 10.46,
+        "sampled_margin_km": 10.48
+      },
+      {
+        "city_id": "charlotte--north-carolina--united-states",
+        "match": "name+country+admin1",
+        "geonameid": "4460243",
+        "geonames_name": "Charlotte",
+        "offset_km": 3.0,
+        "east_km": -1.8,
+        "north_km": 2.4,
+        "half_width_share": 0.11,
+        "margin_km": 15.36,
+        "sampled_margin_km": 15.38
+      },
+      {
+        "city_id": "cardenas--matanzas-province--cuba",
+        "match": "geonameid",
+        "geonameid": "3565432",
+        "geonames_name": "Cardenas",
+        "offset_km": 4.8,
+        "east_km": 4.4,
+        "north_km": 1.8,
+        "half_width_share": 0.22,
+        "margin_km": 15.37,
+        "sampled_margin_km": 15.39
+      },
+      {
+        "city_id": "berlin--state-of-berlin--germany",
+        "match": "geonameid",
+        "geonameid": "2950159",
+        "geonames_name": "Berlin",
+        "offset_km": 2.2,
+        "east_km": -1.0,
+        "north_km": 2.0,
+        "half_width_share": 0.1,
+        "margin_km": 16.81,
+        "sampled_margin_km": 16.7
+      },
+      {
+        "city_id": "austin--texas--united-states",
+        "match": "name+country+admin1",
+        "geonameid": "4671654",
+        "geonames_name": "Austin",
+        "offset_km": 4.5,
+        "east_km": 0.5,
+        "north_km": -4.5,
+        "half_width_share": 0.19,
+        "margin_km": 17.55,
+        "sampled_margin_km": 17.57
+      }
+    ]
+  },
+  "capped_cities": [
+    {
+      "city_id": "sydney--new-south-wales--australia",
+      "match": "geonameid",
+      "geonameid": "2147714",
+      "geonames_name": "Sydney",
+      "offset_km": 37.9,
+      "east_km": 37.5,
+      "north_km": -6.2,
+      "half_width_share": 1.87,
+      "margin_km": -17.46,
+      "sampled_margin_km": -17.43
+    },
+    {
+      "city_id": "curico--maule-region--chile",
+      "match": "geonameid",
+      "geonameid": "3892870",
+      "geonames_name": "Curico",
+      "offset_km": 42.6,
+      "east_km": -33.1,
+      "north_km": 26.7,
+      "half_width_share": 1.65,
+      "margin_km": -13.07,
+      "sampled_margin_km": -13.05
+    },
+    {
+      "city_id": "cairo--egypt",
+      "match": "geonameid",
+      "geonameid": "360630",
+      "geonames_name": "Cairo",
+      "offset_km": 30.5,
+      "east_km": -30.3,
+      "north_km": 3.1,
+      "half_width_share": 1.52,
+      "margin_km": -10.34,
+      "sampled_margin_km": -10.32
+    },
+    {
+      "city_id": "manavgat--antalya--turkey",
+      "match": "geonameid",
+      "geonameid": "304854",
+      "geonames_name": "Manavgat",
+      "offset_km": 30.6,
+      "east_km": 3.8,
+      "north_km": -30.2,
+      "half_width_share": 1.51,
+      "margin_km": -10.19,
+      "sampled_margin_km": -10.25
+    },
+    {
+      "city_id": "rio-de-janeiro--rio-de-janeiro--brazil",
+      "match": "name+country+admin1",
+      "geonameid": "3451190",
+      "geonames_name": "Rio de Janeiro",
+      "offset_km": 27.2,
+      "east_km": 27.2,
+      "north_km": 0.9,
+      "half_width_share": 1.36,
+      "margin_km": -7.22,
+      "sampled_margin_km": -7.2
+    },
+    {
+      "city_id": "kangding--sichuan--china",
+      "match": "geonameid",
+      "geonameid": "1802171",
+      "geonames_name": "Kangding",
+      "offset_km": 20.8,
+      "east_km": 20.1,
+      "north_km": 5.5,
+      "half_width_share": 1.0,
+      "margin_km": -0.07,
+      "sampled_margin_km": -0.05
+    },
+    {
+      "city_id": "moscow--russia",
+      "match": "geonameid",
+      "geonameid": "524901",
+      "geonames_name": "Moscow",
+      "offset_km": 23.9,
+      "east_km": 14.6,
+      "north_km": 18.8,
+      "half_width_share": 0.94,
+      "margin_km": 1.16,
+      "sampled_margin_km": 1.03
+    },
+    {
+      "city_id": "goodyear--arizona--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "5296266",
+      "geonames_name": "Goodyear",
+      "offset_km": 19.0,
+      "east_km": -0.8,
+      "north_km": 18.8,
+      "half_width_share": 0.94,
+      "margin_km": 1.16,
+      "sampled_margin_km": 1.1
+    },
+    {
+      "city_id": "tainan--taiwan",
+      "match": "hand",
+      "geonameid": "1668355",
+      "geonames_name": "Tainan",
+      "offset_km": 22.3,
+      "east_km": -13.5,
+      "north_km": -17.7,
+      "half_width_share": 0.88,
+      "margin_km": 2.34,
+      "sampled_margin_km": 2.31
+    },
+    {
+      "city_id": "são-paulo--são-paulo--brazil",
+      "match": "name+country+admin1",
+      "geonameid": "3448439",
+      "geonames_name": "Sao Paulo",
+      "offset_km": 15.6,
+      "east_km": -4.1,
+      "north_km": 15.0,
+      "half_width_share": 0.75,
+      "margin_km": 5.05,
+      "sampled_margin_km": 5.02
+    },
+    {
+      "city_id": "phoenix--arizona--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "5308655",
+      "geonames_name": "Phoenix",
+      "offset_km": 15.2,
+      "east_km": 2.1,
+      "north_km": -14.9,
+      "half_width_share": 0.75,
+      "margin_km": 5.05,
+      "sampled_margin_km": 5.0
+    },
+    {
+      "city_id": "columbia--south-carolina--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "4575352",
+      "geonames_name": "Columbia",
+      "offset_km": 9.9,
+      "east_km": -9.0,
+      "north_km": -4.1,
+      "half_width_share": 0.45,
+      "margin_km": 6.39,
+      "sampled_margin_km": 6.37
+    },
+    {
+      "city_id": "san-diego--california--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "5391811",
+      "geonames_name": "San Diego",
+      "offset_km": 13.2,
+      "east_km": -5.3,
+      "north_km": -12.0,
+      "half_width_share": 0.6,
+      "margin_km": 7.98,
+      "sampled_margin_km": 7.93
+    },
+    {
+      "city_id": "mexico-city--mexico",
+      "match": "geonameid",
+      "geonameid": "3530597",
+      "geonames_name": "Mexico City",
+      "offset_km": 12.3,
+      "east_km": 2.6,
+      "north_km": 11.9,
+      "half_width_share": 0.6,
+      "margin_km": 8.09,
+      "sampled_margin_km": 8.06
+    },
+    {
+      "city_id": "gurgaon--haryana--india",
+      "match": "hand",
+      "geonameid": "1270642",
+      "geonames_name": "Gurugram",
+      "offset_km": 12.7,
+      "east_km": 7.8,
+      "north_km": 9.9,
+      "half_width_share": 0.52,
+      "margin_km": 8.96,
+      "sampled_margin_km": 8.91
+    },
+    {
+      "city_id": "new-orleans--louisiana--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "4335045",
+      "geonames_name": "New Orleans",
+      "offset_km": 11.4,
+      "east_km": -9.0,
+      "north_km": -7.0,
+      "half_width_share": 0.45,
+      "margin_km": 11.04,
+      "sampled_margin_km": 11.06
+    },
+    {
+      "city_id": "huntsville--alabama--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "4068590",
+      "geonames_name": "Huntsville",
+      "offset_km": 9.1,
+      "east_km": 8.4,
+      "north_km": 3.4,
+      "half_width_share": 0.42,
+      "margin_km": 11.57,
+      "sampled_margin_km": 11.59
+    },
+    {
+      "city_id": "los-angeles--california--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "5368361",
+      "geonames_name": "Los Angeles",
+      "offset_km": 9.3,
+      "east_km": 7.7,
+      "north_km": 5.2,
+      "half_width_share": 0.38,
+      "margin_km": 12.32,
+      "sampled_margin_km": 12.34
+    },
+    {
+      "city_id": "nairobi--nairobi-county--kenya",
+      "match": "name+country+admin1",
+      "geonameid": "184745",
+      "geonames_name": "Nairobi",
+      "offset_km": 7.9,
+      "east_km": -7.6,
+      "north_km": 2.2,
+      "half_width_share": 0.38,
+      "margin_km": 12.42,
+      "sampled_margin_km": 12.42
+    },
+    {
+      "city_id": "omaha--nebraska--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "5074472",
+      "geonames_name": "Omaha",
+      "offset_km": 5.3,
+      "east_km": 5.1,
+      "north_km": -1.4,
+      "half_width_share": 0.26,
+      "margin_km": 12.71,
+      "sampled_margin_km": 12.66
+    },
+    {
+      "city_id": "virginia-beach--virginia--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "4791259",
+      "geonames_name": "Virginia Beach",
+      "offset_km": 8.4,
+      "east_km": 4.6,
+      "north_km": 6.9,
+      "half_width_share": 0.35,
+      "margin_km": 13.05,
+      "sampled_margin_km": 13.0
+    },
+    {
+      "city_id": "columbus--georgia--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "4188985",
+      "geonames_name": "Columbus",
+      "offset_km": 5.7,
+      "east_km": -5.4,
+      "north_km": -1.7,
+      "half_width_share": 0.27,
+      "margin_km": 13.32,
+      "sampled_margin_km": 13.28
+    },
+    {
+      "city_id": "louisville--kentucky--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "4299276",
+      "geonames_name": "Louisville",
+      "offset_km": 8.7,
+      "east_km": -6.1,
+      "north_km": 6.1,
+      "half_width_share": 0.31,
+      "margin_km": 13.86,
+      "sampled_margin_km": 13.82
+    },
+    {
+      "city_id": "toronto--ontario--canada",
+      "match": "geonameid",
+      "geonameid": "6167865",
+      "geonames_name": "Toronto",
+      "offset_km": 2.2,
+      "east_km": -1.8,
+      "north_km": -1.2,
+      "half_width_share": 0.09,
+      "margin_km": 14.11,
+      "sampled_margin_km": 14.05
+    },
+    {
+      "city_id": "kyiv--ukraine",
+      "match": "geonameid",
+      "geonameid": "703448",
+      "geonames_name": "Kyiv",
+      "offset_km": 5.9,
+      "east_km": -0.5,
+      "north_km": 5.8,
+      "half_width_share": 0.29,
+      "margin_km": 14.17,
+      "sampled_margin_km": 14.06
+    },
+    {
+      "city_id": "jacksonville--florida--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "4160021",
+      "geonames_name": "Jacksonville",
+      "offset_km": 6.7,
+      "east_km": -5.7,
+      "north_km": 3.5,
+      "half_width_share": 0.29,
+      "margin_km": 14.28,
+      "sampled_margin_km": 14.3
+    },
+    {
+      "city_id": "denver--colorado--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "5419384",
+      "geonames_name": "Denver",
+      "offset_km": 6.0,
+      "east_km": -5.7,
+      "north_km": -1.7,
+      "half_width_share": 0.29,
+      "margin_km": 14.3,
+      "sampled_margin_km": 14.32
+    },
+    {
+      "city_id": "tulsa--oklahoma--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "4553433",
+      "geonames_name": "Tulsa",
+      "offset_km": 5.3,
+      "east_km": -5.3,
+      "north_km": 0.1,
+      "half_width_share": 0.26,
+      "margin_km": 14.72,
+      "sampled_margin_km": 14.74
+    },
+    {
+      "city_id": "kontagora--niger-state--nigeria",
+      "match": "geonameid",
+      "geonameid": "2334008",
+      "geonames_name": "Kontagora",
+      "offset_km": 5.6,
+      "east_km": 2.5,
+      "north_km": -5.0,
+      "half_width_share": 0.25,
+      "margin_km": 14.97,
+      "sampled_margin_km": 14.96
+    },
+    {
+      "city_id": "liberia--liberia--costa-rica",
+      "match": "hand",
+      "geonameid": "3623076",
+      "geonames_name": "Liberia",
+      "offset_km": 2.2,
+      "east_km": -0.0,
+      "north_km": 2.2,
+      "half_width_share": 0.11,
+      "margin_km": 15.86,
+      "sampled_margin_km": 15.86
+    },
+    {
+      "city_id": "san-jose--california--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "5392171",
+      "geonames_name": "San Jose",
+      "offset_km": 4.6,
+      "east_km": -3.8,
+      "north_km": 2.6,
+      "half_width_share": 0.19,
+      "margin_km": 16.21,
+      "sampled_margin_km": 16.23
+    },
+    {
+      "city_id": "kansas-city--missouri--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "4393217",
+      "geonames_name": "Kansas City",
+      "offset_km": 0.9,
+      "east_km": -0.2,
+      "north_km": 0.9,
+      "half_width_share": 0.04,
+      "margin_km": 16.22,
+      "sampled_margin_km": 16.23
+    },
+    {
+      "city_id": "tucson--arizona--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "5318313",
+      "geonames_name": "Tucson",
+      "offset_km": 3.7,
+      "east_km": 0.0,
+      "north_km": 3.7,
+      "half_width_share": 0.19,
+      "margin_km": 16.28,
+      "sampled_margin_km": 16.23
+    },
+    {
+      "city_id": "zaragoza--aragon--spain",
+      "match": "name+country+admin1",
+      "geonameid": "3104324",
+      "geonames_name": "Zaragoza",
+      "offset_km": 5.0,
+      "east_km": 3.4,
+      "north_km": -3.6,
+      "half_width_share": 0.18,
+      "margin_km": 16.38,
+      "sampled_margin_km": 16.31
+    },
+    {
+      "city_id": "oklahoma-city--oklahoma--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "4544349",
+      "geonames_name": "Oklahoma City",
+      "offset_km": 3.9,
+      "east_km": -3.5,
+      "north_km": -1.7,
+      "half_width_share": 0.17,
+      "margin_km": 16.5,
+      "sampled_margin_km": 16.52
+    },
+    {
+      "city_id": "las-vegas--nevada--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "5506956",
+      "geonames_name": "Las Vegas",
+      "offset_km": 3.0,
+      "east_km": 3.0,
+      "north_km": 0.2,
+      "half_width_share": 0.15,
+      "margin_km": 17.02,
+      "sampled_margin_km": 17.04
+    },
+    {
+      "city_id": "london--england--united-kingdom",
+      "match": "geonameid",
+      "geonameid": "2643743",
+      "geonames_name": "London",
+      "offset_km": 3.4,
+      "east_km": -2.6,
+      "north_km": 2.1,
+      "half_width_share": 0.13,
+      "margin_km": 17.4,
+      "sampled_margin_km": 17.43
+    },
+    {
+      "city_id": "nashville--tennessee--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "4644585",
+      "geonames_name": "Nashville",
+      "offset_km": 2.3,
+      "east_km": 0.1,
+      "north_km": -2.3,
+      "half_width_share": 0.11,
+      "margin_km": 17.71,
+      "sampled_margin_km": 17.65
+    },
+    {
+      "city_id": "new-york--new-york--united-states",
+      "match": "hand",
+      "geonameid": "5128581",
+      "geonames_name": "New York City",
+      "offset_km": 2.9,
+      "east_km": -2.2,
+      "north_km": 1.9,
+      "half_width_share": 0.11,
+      "margin_km": 17.77,
+      "sampled_margin_km": 17.79
+    },
+    {
+      "city_id": "singapore--singapore",
+      "match": "hand",
+      "geonameid": "1880252",
+      "geonames_name": "Singapore",
+      "offset_km": 2.0,
+      "east_km": 0.4,
+      "north_km": -1.9,
+      "half_width_share": 0.1,
+      "margin_km": 17.94,
+      "sampled_margin_km": 17.93
+    },
+    {
+      "city_id": "houston--texas--united-states",
+      "match": "name+country+admin1",
+      "geonameid": "4699066",
+      "geonames_name": "Houston",
+      "offset_km": 1.8,
+      "east_km": 1.7,
+      "north_km": 0.5,
+      "half_width_share": 0.09,
+      "margin_km": 18.26,
+      "sampled_margin_km": 18.28
+    },
+    {
+      "city_id": "shanghai--china",
+      "match": "geonameid",
+      "geonameid": "1796236",
+      "geonames_name": "Shanghai",
+      "offset_km": 1.5,
+      "east_km": -1.1,
+      "north_km": -1.1,
+      "half_width_share": 0.06,
+      "margin_km": 18.89,
+      "sampled_margin_km": 18.84
+    }
+  ]
+}
