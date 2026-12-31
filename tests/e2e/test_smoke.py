@@ -3659,6 +3659,7 @@ def test_the_flat_toggle_acts_on_points_streamed_before_it(page: Page, base_url,
 # Alpha City is 0.003 degrees tall with a 6x6 raster: 49 CSS px at zoom 14 (over
 # the 40 px a swap needs), 24 at 13 (under the 30 it is kept to), and 19 px a
 # raster cell at 15 (over the 16 a cell may be). So 14 is its one shape zoom.
+# Core City beside it is 33 px tall at 14, too small for a shape or a request.
 _SHAPE_ZOOM = 14
 
 

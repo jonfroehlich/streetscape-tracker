@@ -100,6 +100,8 @@ const SILHOUETTE_VIEW_PAD = 0.25;
  */
 const silhouetteCache = new Map();
 const silhouettesInFlight = new Set();
+// Watches the legend panel and its shape section; made by initSilhouettes.
+let silhouetteLegendFit;
 
 /**
  * The ONE place a city rectangle is restyled.
@@ -277,7 +279,7 @@ function updateSilhouetteLegend() {
  * them, so there it simply ends the list. Runs whenever the panel or the
  * section changes size (window, chart drawer, text size) or the section goes.
  */
-const silhouetteLegendFit = new ResizeObserver(() => {
+function fitSilhouetteLegend() {
   const legend = document.getElementById("legend");
   const section = document.getElementById("silhouette-legend");
   const height = section?.offsetHeight ?? 0;
@@ -286,12 +288,13 @@ const silhouetteLegendFit = new ResizeObserver(() => {
   // Without this the browser scrolls a row that takes keyboard focus to a spot
   // underneath the stuck section.
   legend.style.scrollPaddingBottom = pinned ? `${height}px` : "";
-});
+}
 
 /** Create the pane the shapes live in (over the tiles, under the rectangles). */
 function initSilhouettes() {
   map.createPane("silhouettes").style.zIndex = 350;
   map.on("moveend", updateSilhouettes);
+  silhouetteLegendFit = new ResizeObserver(fitSilhouetteLegend);
 }
 
 // ── Popup histogram ───────────────────────────────────────────
