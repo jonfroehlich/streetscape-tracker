@@ -35,7 +35,18 @@
 // preferCanvas: pano markers render on a shared <canvas> instead of one
 // SVG DOM node each — the difference between usable and frozen for large
 // cities (10⁵+ markers).
-const map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([0, 0], 13);
+// worldCopyJump: Leaflet repeats the basemap across world copies but draws an
+// overlay on one copy only, so a reader who panned one world over saw an empty
+// map. This wraps a mouse or touch drag and the arrow keys back onto the copy
+// that has the overlays (issue #478). It does NOT wrap a wheel-zoom over another
+// copy or a coasting fling; the next drag or arrow key does. Its seam is the
+// antimeridian, where a view centred past it loses what lies on the other side:
+// docs/frontend.md, "Panning onto another world copy".
+const map = L.map("map", {
+  zoomControl: false,
+  preferCanvas: true,
+  worldCopyJump: true,
+}).setView([0, 0], 13);
 L.control.zoom({ position: "bottomleft" }).addTo(map);
 
 addBasemapLayer(map);
