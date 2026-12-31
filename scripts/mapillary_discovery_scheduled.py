@@ -109,20 +109,20 @@ def kept_lists(state: Path, frame: str) -> list[Path]:
 
 def tile_refusal(work: Path) -> dict | None:
     """
-    The stopped fetch's last tile entry if the host refused us, else None. A
-    429, a 5xx or no answer is inconclusive, never a refusal (#444), whatever
-    its body. No entry at all means nothing was asked, as when another process
-    holds the tile-host lock.
+    The stopped fetch's last request if the host refused it, else None. A 429,
+    a 5xx or no answer is inconclusive, never a refusal (#444), whatever its
+    body. No entry means nothing was asked, as when another process holds the
+    tile-host lock. Name lookups cannot be read here: they come after the fetch,
+    and each scan starts with an empty log.
     """
     log = work / "request_log.jsonl"
-    entries = [json.loads(s) for s in log.read_text().splitlines()] if log.exists() else []
-    tiles = [e for e in entries if e["host"] == "tiles"]
-    if not tiles:
+    if not log.exists():
         return None
-    status, ctype = tiles[-1]["status"], tiles[-1].get("ctype", "")
+    last = json.loads(log.read_text().splitlines()[-1])
+    status, ctype = last["status"], last.get("ctype", "")
     if status is None or status == 429 or status >= 500:
         return None
-    return tiles[-1] if status not in (200, 204) or "html" in ctype or "json" in ctype else None
+    return last if status not in (200, 204) or "html" in ctype or "json" in ctype else None
 
 
 def stop(state: Path, reason: str) -> int:
@@ -269,7 +269,7 @@ def run_frame(state: Path, frame: str, today: date) -> int:
     page = state / "reports" / f"{today}-{frame}.html"
     page.parent.mkdir(exist_ok=True)
     page.write_text(report_html(frame, today, got, lists, requested), encoding="utf-8")
-    found = f"{frame} scan: {(got.status == 'new').sum()} new places of {len(got)} listed"
+    found = f"{frame} scan: {len(got)} places listed, {(got.status == 'new').sum()} of them new"
     say(f"{found}; {page}")
     run(("osascript", "-e", f'display notification "{found}" with title "Mapillary discovery"'))
     return int(run(("open", page)) != 0)

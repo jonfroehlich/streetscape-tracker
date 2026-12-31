@@ -79,7 +79,8 @@ class Steps:
         self.tiles_at_fetch = sorted(p.name for p in out.glob("tiles/*"))
         (out / "tiles").mkdir(exist_ok=True)
         (out / "tiles" / "6_1_1.mvt").write_bytes(b"new")
-        self.log(out, self.fetch_log)
+        if self.fetch_log:
+            self.log(out, self.fetch_log)
         return self.fetch_rc
 
     @staticmethod
