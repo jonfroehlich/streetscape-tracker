@@ -309,13 +309,21 @@ Rules that must survive without a read:
 - **The first plan runs after `fitBounds`** (non-animated) on the fitted view, so a dense city is never counted at Leaflet's default view and re-tiered a frame later.
 - **"Render all" stays** as the opt-in override (its label back is "Limit to view"), and the diff overlay is untouched: it still stride-samples at `RENDER_CAP / 4` at every zoom.
 
-**Panning onto another world copy.**
-Leaflet repeats the basemap across world copies but draws an overlay on one copy only, so a view one world over is empty and the dot tier truthfully counts 0 panoramas in it.
-`worldCopyJump: true` on the map (issue #478) wraps a drag and the arrow keys back onto the copy that has the overlays, with the dots, streets, change overlay and an open popup intact.
-**It does not keep the view on that copy**: a wheel-zoom with the pointer over another copy, and a coasting fling (about half of fast flings at zoom 3), still land on one, and the next drag or arrow key repairs it.
-**It brings a seam at the antimeridian**: the option bounds the view's centre, so a view centred past ±180° that would still show the city is wrapped away from it, and the city vanishes until the view is dragged back.
-That needs a map wide enough to show the city from there, which on a 1,440 px map is zoom 3 or below for 995 of 1,144 cities and at most 7 (Hamilton and Auckland, New Zealand); the numbers are in [`docs/experiments/city-map-world-copy-jump.md`](experiments/city-map-world-copy-jump.md).
-A fit that lands on zoom 13, the zoom the map is created at, fires no `zoomend`, so Leaflet measures the seam from the city rather than from longitude 0 until the first zoom; at that zoom it is 180° of dragging away.
+**A view on another copy of the world comes back to the city's (issue #478).**
+Leaflet repeats the basemap across world copies but draws an overlay on one copy only, so a view one world over showed an empty map, and the dot tier truthfully counted 0 panoramas in it.
+`returnToCityCopy` (`city.js`) runs first in the `moveend` handler: a view that ended more than half a world from the fitted one moves by whole worlds to the same place on the city's copy, whichever way it got there (a drag, the arrow keys, a wheel-zoom, a fling).
+Three rules in it:
+
+- **Before anything is planned**, and before the popup's freeze flag is consumed: the move back fires `moveend` again, and that is the one plan the reader gets.
+  Planned first, a dense city would earn "complete" from a count of 0 on the empty copy and announce it.
+- **Measured from the city, not from longitude 0.**
+  Leaflet's own `worldCopyJump` keeps the centre within ±180°, so it wraps a view that still shows the city onto a copy with no overlays, and leaves its drag wrap stale after the arrow keys; it was tried and dropped ([`docs/experiments/city-map-world-copy-jump.md`](experiments/city-map-world-copy-jump.md)).
+- **Never while a drag has hold of the map** (`L.Draggable._dragging`, private to Leaflet, and read as "no drag" if it ever goes away).
+  Grabbing a coasting map ends the coast after Leaflet has recorded where the drag started, so moving the view there makes it jump; the drag's own `moveend` brings it back.
+  What this leaves: a press that ends without moving, during which a coast or a zoom onto another copy finished, leaves the view there until the next move.
+
+While a drag is still held the other copy shows no overlays; they appear when it ends.
+Each return reprojects every drawn dot, as a zoom does: about 0.2 s at the 40,000-dot cap on a real 501,479-pano run, once per crossing.
 
 **The index is the slippy-map pyramid, not an extent grid.**
 Each pano's cell is its Web Mercator tile at the index level (`mercatorCell`, a floor of Leaflet's own projection), Morton-coded so a cell is one contiguous id range after a sort.

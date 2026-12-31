@@ -58,9 +58,11 @@ It is a one-off protocol, so it cannot catch a later regression; the e2e tests a
 
 ### `city-map-world-copy-jump.md`
 
-Issue #478 — what Leaflet's `worldCopyJump` does to the city map, off and on: which routes onto another world copy (where no overlay is drawn) it repairs, and what it costs.
-It repairs a drag and the arrow keys exactly, and leaves a wheel-zoom over another copy and a coasting fling (16 of 35 at zoom 3) to the next drag or key; without it the reader has to pan back a whole world.
-The finding that generalizes: **the option moves the seam rather than removing it**, because it bounds the view's centre and not what the view shows, so at world zoom every city, not only those near the antimeridian, vanishes from a view centred past ±180° that would still have shown it (zoom 3 or below for 995 of 1,144 cities, 7 at most).
+Issue #478 — what to do with a city-map view that ends on another copy of the world, where Leaflet draws no overlay: nothing, Leaflet's `worldCopyJump`, or our own return to the city's copy.
+Only the last ended every route (drag, arrow keys, wheel-zoom, flings) on the city's copy, at about 0.2 s per crossing on a real 501,479-pano run.
+Two things generalize.
+**(1) A library's wrap is relative to the library's origin, not to your subject**: the option bounds the centre around longitude 0, so for 1,125 of 1,144 cities there is a zoom (3 for most, 7 at most) at which it wraps a view that still shows the city onto an empty copy.
+**(2) Read a moving thing at rest**: the first pass read flings while the map still coasted, and reported a rate for the wrong moment.
 
 ### `csv-float-parse.md`
 
