@@ -3879,10 +3879,12 @@ def test_grabbing_a_map_coasting_onto_another_copy_does_not_jump(page: Page, bas
       map.panBy([400, 0], {animate: true, duration: 20, easeLinearity: 1});
     }""")
     page.wait_for_function("map.getCenter().lng > cityLng + 190")
+    coasting = _center_lng(page)
     page.mouse.down()
     page.mouse.move(x - 10, y)  # past the click tolerance: the drag starts
     lng = _center_lng(page)
-    assert page.evaluate("map.getCenter().lng > cityLng + 180"), "precondition: still over there"
+    # The coast runs at 20 px (3.5 degrees) a second until the grab.
+    assert coasting < lng < coasting + 20, "the view jumped as the drag began"
     page.mouse.move(x - 110, y, steps=5)
     assert _center_lng(page) == pytest.approx(lng + 100 * 360 / _WORLD_PX_Z3, abs=0.5)
 
