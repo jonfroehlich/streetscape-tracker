@@ -477,6 +477,262 @@ def test_dry_run_notes_a_batch_row_that_could_take_a_catalog_reuse(
     assert f"Aville, Testland -> reused existing {existing_id}" not in executed
 
 
+# --- issue #467: rows that resolve by NAME, previewed and never double-counted --
+#
+# Each case runs the dry run and then --execute on the same manifest and
+# compares outcomes and counts, never distances: the dry run measures between
+# manifest points, --execute to frozen centers. Latitude 11 is 111 km from
+# frame_row's latitude 10, so far outside every reach used here.
+
+_TESTVILLE = frame_row()
+_TESTVILLE_FAR = frame_row(lat="11.0", geonameid="43")  # same query, 111 km off
+# Same city/admin/country (so the same city_id) under another query, 111 km off.
+_TESTVILLE_CITY_FAR = frame_row(query_string="Testville City, Testland", lat="11.0", geonameid="43")
+_MERGED_BY_NAME = "Merged by name:"
+
+
+def _run_mode(tmp_path, catalog, capsys, rows, *flags, rc=0):
+    manifest = tmp_path / "frame.csv"
+    write_manifest(manifest, rows)
+    assert rf.main(["--manifest", str(manifest), "--db-path", catalog, *flags]) == rc
+    return capsys.readouterr().out
+
+
+def _row_line(out, i):
+    """The outcome line of manifest row ``i`` (1-based)."""
+    (line,) = [ln for ln in out.splitlines() if ln.startswith(f"[{i}/")]
+    return line
+
+
+def _counts(out):
+    (line,) = [ln for ln in out.splitlines() if ln.startswith("Done")]
+    return line.partition(" already-registered=")[2]
+
+
+def _catalog_state(catalog):
+    """(sorted city_ids, {alias_slug: city_id}) of the real catalog."""
+    conn = db.connect(catalog)
+    try:
+        cities = [c.city_id for c in db.get_all_cities(conn)]
+        aliases = dict(tuple(r) for r in conn.execute("SELECT * FROM city_aliases"))
+        return cities, aliases
+    finally:
+        conn.close()
+
+
+def _both_modes(tmp_path, catalog, capsys, fake_geocode, rows, *flags):
+    """
+    (dry-run output, --execute output), each row geocoding at its own manifest
+    point. Asserts on the way that the dry run left the catalog as it found it
+    and geocoded nothing.
+    """
+    for r in rows:
+        point = (float(r["lat"]), float(r["lon"]))
+        fake_geocode["center_by_query"].setdefault(r["query_string"], point)
+    before, calls = _catalog_state(catalog), fake_geocode["calls"]
+    dry = _run_mode(tmp_path, catalog, capsys, rows, *flags)
+    assert _catalog_state(catalog) == before
+    assert fake_geocode["calls"] == calls
+    return dry, _run_mode(tmp_path, catalog, capsys, rows, *flags, "--execute")
+
+
+def test_same_query_far_apart_is_one_city_in_both_modes(tmp_path, catalog, fake_geocode, capsys):
+    rows = [_TESTVILLE, _TESTVILLE_FAR]
+    for out in _both_modes(tmp_path, catalog, capsys, fake_geocode, rows):
+        assert "already registered as testville--testland" in _row_line(out, 2)
+        assert "via row [1] Testville, Testland" in _row_line(out, 2)
+        assert _counts(out) == "1 reused-existing=0 newly-registered=1 failed=0"
+        assert f"{_MERGED_BY_NAME} 1 row(s)" in out
+    assert _catalog_state(catalog) == (["testville--testland"], {})
+
+
+def test_same_identity_other_query_is_one_city_in_both_modes(
+    tmp_path, catalog, fake_geocode, capsys
+):
+    """The row used to geocode, have its insert dropped, print "registered",
+    count as new AND alias its query onto a city 111 km away."""
+    rows = [_TESTVILLE, _TESTVILLE_CITY_FAR]
+    dry, executed = _both_modes(tmp_path, catalog, capsys, fake_geocode, rows)
+    for out in (dry, executed):
+        assert "already registered as testville--testland" in _row_line(out, 2)
+        assert "same city/admin/country" in _row_line(out, 2)
+        assert _counts(out) == "1 reused-existing=0 newly-registered=1 failed=0"
+        assert f"{_MERGED_BY_NAME} 1 row(s)" in out
+    assert "by manifest points" in _row_line(dry, 2)
+    assert "by manifest points" not in _row_line(executed, 2)
+    # No alias for row 2's query: at 111 km it may be another place, and an
+    # alias would outlive the manifest fix.
+    assert _catalog_state(catalog) == (["testville--testland"], {})
+    assert fake_geocode["calls"] == 1  # row 1's only
+
+    again = _run_mode(tmp_path, catalog, capsys, rows, "--execute")
+    assert _row_line(again, 2) == _row_line(executed, 2)
+    assert _counts(again) == "2 reused-existing=0 newly-registered=0 failed=0"
+    assert fake_geocode["calls"] == 1
+
+
+@pytest.mark.parametrize("geocoder", ["fails", "trips the center guard"])
+def test_a_cataloged_identity_is_never_geocoded(tmp_path, catalog, fake_geocode, capsys, geocoder):
+    """Its geometry would be discarded, so a geocode that fails (or lands
+    outside --max-center-km) must not send the row to manual review forever."""
+    existing_id = _register_existing(catalog, city_name="Testville", center=(10.0, 20.0))
+    queries = {"Testville City, Testland", "Testville, Testland"}
+    if geocoder == "fails":
+        fake_geocode["fail"] = queries
+    else:
+        fake_geocode["center_by_query"] = dict.fromkeys(queries, (40.0, 20.0))
+
+    for out in _both_modes(tmp_path, catalog, capsys, fake_geocode, [_TESTVILLE_CITY_FAR]):
+        assert f"already registered as {existing_id}" in _row_line(out, 1)
+        assert _counts(out) == "1 reused-existing=0 newly-registered=0 failed=0"
+        # The target is a cataloged city, so both modes measure to its center.
+        assert "by manifest points" not in _row_line(out, 1)
+    assert fake_geocode["calls"] == 0
+    assert _catalog_state(catalog) == ([existing_id], {})
+
+
+def test_distance_outranks_identity_in_both_modes(tmp_path, catalog, fake_geocode, capsys):
+    """Regression pin. Row 3 shares row 1's identity but sits 1.1 km from row
+    2: it is row 2's city, and its query must say so."""
+    near = frame_row(query_string="Nearville, Testland", city="Nearville", lat="11.01")
+    rows = [_TESTVILLE, near, _TESTVILLE_CITY_FAR]
+    dry, executed = _both_modes(tmp_path, catalog, capsys, fake_geocode, rows, "--overlap-km", "5")
+    assert "REUSE IN-BATCH [2] Nearville, Testland" in _row_line(dry, 3)
+    assert "unless that row's geocoded center" in _row_line(dry, 3)
+    assert "reused existing nearville--testland" in _row_line(executed, 3)
+    for out in (dry, executed):
+        assert _counts(out) == "0 reused-existing=1 newly-registered=2 failed=0"
+    assert _catalog_state(catalog)[1]["testville-city--testland"] == "nearville--testland"
+
+
+def test_an_aliased_identity_is_not_a_registered_city(tmp_path, catalog, fake_geocode, capsys):
+    """Regression pin. Reusing row 1 onto Oldtown aliases Testville's identity
+    slug there; row 2, 111 km off, is still a city of its own."""
+    existing_id = _register_existing(catalog)
+    rows = [_TESTVILLE, _TESTVILLE_CITY_FAR]
+    dry, executed = _both_modes(tmp_path, catalog, capsys, fake_geocode, rows)
+    assert "-> NEW" in _row_line(dry, 2)
+    for out in (dry, executed):
+        assert _counts(out) == "0 reused-existing=1 newly-registered=1 failed=0"
+    assert _catalog_state(catalog)[0] == [existing_id, "testville--testland"]
+
+
+def test_a_query_aliased_by_a_catalog_reuse_resolves_later_rows(
+    tmp_path, catalog, fake_geocode, capsys
+):
+    existing_id = _register_existing(catalog)
+    for out in _both_modes(tmp_path, catalog, capsys, fake_geocode, [_TESTVILLE, _TESTVILLE_FAR]):
+        assert f"already registered as {existing_id}" in _row_line(out, 2)
+        assert "via row [1] Testville, Testland" in _row_line(out, 2)
+        assert "by manifest points" not in _row_line(out, 2)
+        assert _counts(out) == "1 reused-existing=1 newly-registered=0 failed=0"
+
+
+def test_a_query_aliased_by_an_in_batch_reuse_resolves_later_rows(
+    tmp_path, catalog, fake_geocode, capsys
+):
+    rows = [frame_row(**_ROW_A), frame_row(**_ROW_B), frame_row(**_ROW_B, lat="11.0")]
+    for out in _both_modes(tmp_path, catalog, capsys, fake_geocode, rows):
+        assert "already registered as aville--testland" in _row_line(out, 3)
+        assert "via row [2] Bville, Testland" in _row_line(out, 3)
+        assert _counts(out) == "1 reused-existing=1 newly-registered=1 failed=0"
+
+
+def test_no_merge_notice_without_a_merge(tmp_path, catalog, fake_geocode, capsys):
+    """Regression pin. A clean manifest prints no notice, and neither does its
+    re-run, although the city's geocoded center sits 6.7 km from its manifest
+    point, farther than --overlap-km (the tranche 3 settings)."""
+    flags = ("--overlap-km", "4", "--max-center-km", "10")
+    fake_geocode["center_by_query"] = {"Testville, Testland": (10.06, 20.0)}
+    for _ in range(2):
+        for out in _both_modes(tmp_path, catalog, capsys, fake_geocode, [_TESTVILLE], *flags):
+            assert _MERGED_BY_NAME not in out
+    assert _row_line(out, 1).endswith("-> already registered as testville--testland")
+
+
+def test_same_query_nearby_counts_as_already_registered_in_both_modes(
+    tmp_path, catalog, fake_geocode, capsys
+):
+    """The dry run used to print REUSE IN-BATCH and count it as reused."""
+    rows = [_TESTVILLE, frame_row(lon="20.05")]
+    for out in _both_modes(tmp_path, catalog, capsys, fake_geocode, rows):
+        assert "already registered as testville--testland" in _row_line(out, 2)
+        assert _counts(out) == "1 reused-existing=0 newly-registered=1 failed=0"
+
+
+def test_via_never_names_a_row_whose_alias_is_shadowed(tmp_path, catalog, fake_geocode, capsys):
+    """Row 1 aliases testville--testland onto Oldtown, but the catalog holds a
+    real Testville and a cities row outranks an alias, so row 2 did not resolve
+    through row 1."""
+    old = _register_existing(catalog)
+    real = _register_existing(catalog, city_name="Testville", center=(12.0, 20.0))
+    rows = [
+        frame_row(query_string="Testville City, Testland"),
+        frame_row(lat="11.0"),
+    ]
+    dry, executed = _both_modes(tmp_path, catalog, capsys, fake_geocode, rows)
+    for out in (dry, executed):
+        assert _row_line(out, 2).endswith(f"-> already registered as {real}")
+        assert _MERGED_BY_NAME not in out
+    assert _catalog_state(catalog)[1]["testville--testland"] == old
+
+
+def test_via_never_names_a_row_whose_alias_was_already_there(
+    tmp_path, catalog, fake_geocode, capsys
+):
+    """The same rule for an alias an earlier run wrote: row 1 finds it in
+    place, so row 2 is an ordinary re-run hit."""
+    old = _register_existing(catalog)
+    conn = db.connect(catalog)
+    db.add_alias(conn, "testville--testland", old)
+    conn.close()
+    rows = [frame_row(query_string="Testville City, Testland"), _TESTVILLE]
+    for out in _both_modes(tmp_path, catalog, capsys, fake_geocode, rows):
+        assert _row_line(out, 2).endswith(f"-> already registered as {old}")
+        assert _MERGED_BY_NAME not in out
+
+
+def test_a_row_merged_by_identity_never_warns_later_rows(tmp_path, catalog, fake_geocode, capsys):
+    """Row 2 never becomes a city, so row 3, 11 km from it (reach 15 km),
+    cannot be captured by it."""
+    rows = [_TESTVILLE, _TESTVILLE_CITY_FAR, frame_row(**_ROW_A, lat="11.1")]
+    flags = ("--overlap-km", "5", "--max-center-km", "10")
+    dry, executed = _both_modes(tmp_path, catalog, capsys, fake_geocode, rows, *flags)
+    assert "already registered" in _row_line(dry, 2)
+    assert "WARNING" not in dry and "NOTE" not in dry
+    for out in (dry, executed):
+        assert _counts(out) == "1 reused-existing=0 newly-registered=2 failed=0"
+
+
+def test_a_row_merged_by_identity_is_still_warned_about_a_drift(
+    tmp_path, catalog, fake_geocode, capsys
+):
+    """Distance runs before identity under --execute, so an earlier row whose
+    geocoded center drifts onto this one takes it from its identity."""
+    rows = [_TESTVILLE, frame_row(**_ROW_A, lat="11.1"), _TESTVILLE_CITY_FAR]
+    flags = ("--overlap-km", "5", "--max-center-km", "10")
+    fake_geocode["center_by_query"] = {"Aville, Testland": (11.04, 20.0)}  # 6.7 km toward row 3
+    dry, executed = _both_modes(tmp_path, catalog, capsys, fake_geocode, rows, *flags)
+    assert "already registered" in _row_line(dry, 3)
+    assert "WARNING: 11.1 km from [2] Aville, Testland" in dry
+    assert "reused existing aville--testland" in _row_line(executed, 3)
+
+
+def test_in_batch_reuse_of_the_same_identity_does_not_hinge_on_drift(
+    tmp_path, catalog, fake_geocode, capsys
+):
+    """Row 2 shares row 1's identity: if row 1 geocodes away, the identity
+    step merges them anyway, so "unless ... lands more than" would be false."""
+    rows = [_TESTVILLE, frame_row(query_string="Testville City, Testland", lon="20.05")]
+    flags = ("--overlap-km", "6", "--max-center-km", "10")
+    fake_geocode["center_by_query"] = {"Testville, Testland": (10.0, 19.95)}  # 11 km from row 2
+    dry, executed = _both_modes(tmp_path, catalog, capsys, fake_geocode, rows, *flags)
+    assert "REUSE IN-BATCH [1] Testville, Testland" in _row_line(dry, 2)
+    assert "unless" not in _row_line(dry, 2)
+    assert "already registered as testville--testland" in _row_line(executed, 2)
+    assert _catalog_state(catalog)[0] == ["testville--testland"]
+
+
 def test_in_batch_neighbour_reach_is_inclusive_like_find_overlap():
     exact_km = rf._haversine_km(10.0, 20.0, 10.0, 20.05)
     earlier = [("[1] A", 10.0, 20.0)]
