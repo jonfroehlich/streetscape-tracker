@@ -506,6 +506,19 @@
   transition: none;
 }
 
+/* The best-area outline (#493), as it looks on the dark map: a white dashed
+   square. The dark fill is what makes white readable on the light legend. */
+.legend .street-chip i.best-area {
+  background: #1b1f24;
+  border: 2px dashed #fff;
+  outline: 1px solid rgba(0, 0, 0, 0.55);
+}
+
+.legend .street-best-area {
+  margin: 8px 0 0;
+  color: #333;
+}
+
 /* Non-motorized ways are drawn a step thinner on the map (styleStreetByType). */
 .legend .street-chip i.thin {
   height: 5px;

@@ -73,6 +73,16 @@ ZERO_CITY = "zero-city--zerostate--testland_width_100_height_100_step_20_2026-04
 # The published diff detail between Alpha City's two runs (real compute_run_diff
 # output: one pano_added row), fetched by the city page's change overlay.
 ALPHA_DIFF = "alpha-city--alphastate--testland_diff_2026-01-15_to_2026-04-15.csv.gz"
+# Core City, the one fixture city dense enough for a best area (#493): its GSV
+# walk has a square and its Mapillary walk, on the same streets, has none.
+CORE_LATEST = "core-city--corestate--testland_width_2550_height_2550_step_20_2026-04-15.csv.gz"
+CORE_MAPILLARY_LATEST = (
+    "core-city--corestate--testland_width_2550_height_2550_step_20_mapillary_2026-04-15.csv.gz"
+)
+CORE_COVERAGE = (
+    "core-city--corestate--testland_width_2550_height_2550_step_20"
+    "_streetwalk_sp85_2026-04-15_coverage.json.gz"
+)
 # Alpha City's harvested capture-history summary (#109), which the aggregate
 # names on Alpha's GSV block only.
 ALPHA_HISTORY_JSON = (
@@ -698,6 +708,122 @@ def test_city_page_street_section_names_the_broad_network(page: Page, base_url):
     expect(section.locator(".street-headline")).to_contain_text("85.1%")
     _expect_street_ink(page, drawn=True)
 
+    assert errors == []
+
+
+def _serve_without_best_area(page: Page) -> None:
+    """Serve the fixture's walks as they were before #510: with no ``best_area``
+    block in the manifest or in any coverage artifact. This is what production
+    publishes until that is deployed and backfilled."""
+
+    def handler(route):
+        filename = route.request.url.split("/data/")[-1].split("?")[0]
+        with gzip.open(os.path.join(FIXTURE_DIR, filename), "rt", encoding="utf-8") as f:
+            payload = json.load(f)
+        if "walks" in payload:
+            removed = [walk.pop("best_area", None) for walk in payload["walks"]]
+        else:
+            removed = [payload["properties"]["metadata"].pop("best_area", None)]
+        assert any(removed), f"{filename} carried no best_area, so nothing was taken away"
+        route.fulfill(
+            status=200,
+            body=gzip.compress(json.dumps(payload).encode()),
+            headers={"Access-Control-Allow-Origin": "*"},
+        )
+
+    page.route("**/streetscape-tracker/data/streetwalks.json.gz", handler)
+    page.route("**/streetscape-tracker/data/*_coverage.json.gz", handler)
+
+
+# The best-area outlines on the map, as [[south, west], [north, east]] pairs.
+# `map` is city.js's top-level const, so it is in scope for page.evaluate.
+_BEST_AREA_RECTS_JS = """() => {
+  const found = [];
+  map.eachLayer((l) => {
+    if (l instanceof L.Rectangle && l.options.pane === "streetCoverage") {
+      const b = l.getBounds();
+      found.push([[b.getSouth(), b.getWest()], [b.getNorth(), b.getEast()]]);
+    }
+  });
+  return found;
+}"""
+
+
+def test_city_page_outlines_the_best_area_and_toggles_it(page: Page, base_url):
+    """#493: the walk's largest well-covered square is drawn where the artifact
+    says it is, from one checkbox in the one layer control, and the one legend
+    says in words what the outline shows."""
+    errors = _capture_errors(page)
+    page.goto(f"{base_url}/city.html?file={CORE_LATEST}")
+    section = page.locator(".legend #street-legend-section")
+    expect(section).to_be_visible()
+
+    with gzip.open(os.path.join(FIXTURE_DIR, CORE_COVERAGE), "rt", encoding="utf-8") as f:
+        west, south, east, north = json.load(f)["properties"]["metadata"]["best_area"]["bounds"]
+    assert page.evaluate(_BEST_AREA_RECTS_JS) == [[[south, west], [north, east]]]
+
+    line = section.locator(".street-best-area")
+    expect(line).to_contain_text("Best area: 2 km")
+    expect(line).to_contain_text("100.0% of 49.0 km of street covered")
+    expect(line).to_contain_text("64.6% captured within 2 years")
+    expect(line.locator("i.best-area")).to_have_count(1)
+
+    ctl = page.locator(".leaflet-control-layers")
+    expect(ctl).to_have_count(1)
+    assert [t.strip() for t in ctl.locator("label").all_inner_texts()] == [
+        "Panoramas",
+        "Streets",
+        "Best area",
+    ]
+    # On by default, and toggled from the keyboard without touching the streets.
+    box = ctl.locator("label", has_text="Best area").locator("input")
+    expect(box).to_be_checked()
+    box.focus()
+    page.keyboard.press("Space")
+    expect(box).not_to_be_checked()
+    assert page.evaluate(_BEST_AREA_RECTS_JS) == []
+    _expect_street_ink(page, drawn=True)
+    page.keyboard.press("Space")
+    expect(box).to_be_checked()
+    assert len(page.evaluate(_BEST_AREA_RECTS_JS)) == 1
+
+    # The line is re-derived with the rest of the section on a legend rebuild.
+    page.locator('.street-mode-btn[data-mode="age"]').click()
+    expect(page.locator(".street-best-area")).to_contain_text("Best area: 2 km")
+
+    assert errors == []
+
+
+@pytest.mark.parametrize(
+    ("run", "words"),
+    [(CORE_MAPILLARY_LATEST, "none ≥ 90%"), (ALPHA_LATEST, "no urban area")],
+)
+def test_city_page_says_why_there_is_no_best_area(page: Page, base_url, run, words):
+    """A walk with no square gets the reason in the legend, and neither an
+    outline nor a checkbox that would toggle nothing."""
+    errors = _capture_errors(page)
+    page.goto(f"{base_url}/city.html?file={run}")
+    line = page.locator(".legend .street-best-area")
+    expect(line).to_contain_text(f"Best area: {words}")
+    expect(line.locator("i.best-area")).to_have_count(0)
+    assert page.evaluate(_BEST_AREA_RECTS_JS) == []
+    expect(page.locator(".leaflet-control-layers label")).to_have_count(2)
+    assert errors == []
+
+
+def test_city_page_without_a_best_area_block_renders_as_before(page: Page, base_url):
+    """An artifact written before #510: no line, no outline, no checkbox."""
+    _serve_without_best_area(page)
+    errors = _capture_errors(page)
+    page.goto(f"{base_url}/city.html?file={CORE_LATEST}")
+    section = page.locator(".legend #street-legend-section")
+    expect(section).to_be_visible()
+    expect(section.locator(".street-headline")).to_contain_text("80.6%")
+    expect(section).not_to_contain_text(re.compile("best area", re.I))
+    assert page.evaluate(_BEST_AREA_RECTS_JS) == []
+    assert [
+        t.strip() for t in page.locator(".leaflet-control-layers label").all_inner_texts()
+    ] == ["Panoramas", "Streets"]
     assert errors == []
 
 
@@ -1419,11 +1545,11 @@ def test_streets_provider_cells_open_that_providers_own_walk(page: Page, base_ur
 
     alpha = page.locator("#streets-tbody tr", has_text="Alpha City")
     links = alpha.locator("td a.provider-cell-link")
-    # 3 groups x 4 providers: coverage, Median age and Walked all survive at
-    # four providers now that the default names no Δ, so nothing is trimmed
+    # 4 groups x 4 providers: coverage, Walked, Median age and Best area (#493)
+    # all survive at four providers now that the default names no Δ, so nothing is trimmed
     # here. The href SET below is still the assertion that matters — a count
     # cannot say WHICH provider's series a cell opens.
-    expect(links).to_have_count(12)
+    expect(links).to_have_count(16)
     hrefs = links.evaluate_all("els => els.map(e => e.getAttribute('href'))")
     assert set(hrefs) == {
         f"city.html?file={ALPHA_LATEST}&network=drive",
@@ -1447,6 +1573,100 @@ def test_streets_provider_cells_open_that_providers_own_walk(page: Page, base_ur
         "href", f"city.html?file={ALPHA_LATEST}&network=all_public"
     )
 
+    assert errors == []
+
+
+def test_streets_page_shows_each_walks_best_area(page: Page, base_url):
+    """#493: the four readings are words, never a 0 and never told apart by
+    colour, and the preset's width stays inside the table's own scroller."""
+    errors = _capture_errors(page)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{base_url}/streets.html")
+
+    # In the default view, as one group with a leaf per walking provider.
+    expect(page.locator("thead th.th-group", has_text="Best area (km)")).to_have_count(1)
+    rows = page.locator("#streets-tbody tr")
+    expect(rows).to_have_count(3)
+
+    page.locator("#table-preset").select_option("bestarea")
+    groups = page.locator("thead th.th-group")
+    expect(groups).to_have_count(5)
+    # Leaf order is provider order: GSV, Mapillary, KartaView, Panoramax.
+    core = rows.filter(has_text="Core City").locator("td")
+    expect(core).to_have_count(20)
+    texts = [t.strip() for t in core.all_inner_texts()]
+    assert texts[:4] == ["2 km", "none ≥ 90%", "—", "—"], texts
+    assert [texts[i] for i in (4, 8, 12, 16)] == ["100.0%", "49.0 km", "0.9 yrs", "64.6%"], texts
+    alpha = rows.filter(has_text="Alpha City").locator("td")
+    assert [t.strip() for t in alpha.all_inner_texts()][:4] == ["no urban area"] * 4
+    expect(core.first).to_have_attribute("title", re.compile(r"100\.0% of 49\.0 km"))
+
+    # Found, then the two refusals, then not computed, both ways round.
+    header = page.locator('th[data-key="bestAreaSide_mapillary"] button')
+    for _ in range(2):
+        header.click()
+        expect(rows.first).to_contain_text("Core City")  # none ≥ 90%, over no urban area
+
+    assert _wrap_overflow(page) > 0, "nothing scrolls, so the next line proves nothing"
+    assert (
+        page.evaluate(
+            "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+        )
+        <= 0
+    )
+    # The help text comes with the columns it explains.
+    assert page.locator("#streets-best-area-help").evaluate("el => el.hidden") is False
+    assert errors == []
+
+
+def test_streets_best_area_filters_ask_about_one_square(page: Page, base_url):
+    """#493: a set filter drops the rows with no square, follows the "Collected
+    by" scope, round-trips the URL, and moves in whole kilometres."""
+    errors = _capture_errors(page)
+    page.goto(f"{base_url}/streets.html?bfresh=50~")
+    rows = page.locator("#streets-tbody tr")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("Core City")
+    legend = page.locator("#f-bfresh-legend")
+    expect(legend).to_have_text("Best area ≤ 2 yrs old % — any one provider")
+    side = page.locator('.control-histogram[data-histogram="bside"]')
+    expect(side.locator(".hist-lo")).to_have_attribute("step", "1")
+    # One square in the fixture, so one bar, and it counts squares.
+    expect(side.locator('.hist-bar[title*="1 square"]')).to_have_count(1)
+
+    # Core City's Mapillary walk has no square, so asked of Mapillary the
+    # filter's window is cleared and its rows come back.
+    page.locator('select[data-filter="provider"]').select_option("mapillary")
+    expect(legend).to_have_text("Best area ≤ 2 yrs old % — Mapillary")
+    assert "bfresh" not in page.url
+    page.goto(f"{base_url}/streets.html?provider=mapillary&bside=1~")
+    expect(rows).to_have_count(0)
+    assert errors == []
+
+
+def test_streets_page_without_best_area_blocks_renders_as_before(page: Page, base_url):
+    """The page production serves until #510 is deployed and backfilled: no
+    group, preset, filter or help text, and #438's fit at 1920px for EVERY
+    preset, the default included."""
+    _serve_without_best_area(page)
+    errors = _capture_errors(page)
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    page.goto(f"{base_url}/streets.html?preset=bestarea&bside=3~")
+
+    expect(page.locator("#streets-tbody tr")).to_have_count(3)
+    presets = page.locator("#table-preset option").evaluate_all("o => o.map(x => x.value)")
+    assert presets == ["overview", "kilometres", "change", "network"]
+    # A link into a preset and a filter that are not here opens the default.
+    expect(page.locator("#table-preset")).to_have_value("overview")
+    groups = [t.strip() for t in page.locator("thead th.th-group").all_inner_texts()]
+    assert groups == ["360° street-km (%)", "Walked", "Median age (yrs)"]
+    keys = page.locator("[data-histogram]").evaluate_all("e => e.map(x => x.dataset.histogram)")
+    assert keys == ["cov", "km"]
+    assert "best area" not in page.locator("body").inner_text().lower()
+    assert page.locator("#streets-best-area-help").evaluate("el => el.hidden") is True
+    for preset in presets:
+        page.select_option("#table-preset", preset)
+        assert _wrap_overflow(page) <= 0, preset
     assert errors == []
 
 
@@ -2631,14 +2851,26 @@ def test_the_collapsed_rail_counts_the_filters_it_hides(page: Page, base_url):
     assert errors == []
 
 
+# The streets presets that carry best-area columns (#493). At four providers
+# they are wider than a 1920px window, so they scroll inside the wrap; every
+# other preset still has to fit (#438). Named exactly, so a third preset
+# outgrowing the window fails, and so does one of these two losing its columns.
+_STREETS_PRESETS_THAT_SCROLL = {"overview", "bestarea"}
+
+
+def _presets_that_overflow(overflow: dict) -> set:
+    return {preset for preset, px in overflow.items() if px > 0}
+
+
 def test_collapsing_the_sidebar_fits_every_streets_preset_at_1600px(page: Page, base_url):
     """#438's laptop/scaled-monitor band: at a 1600px window every streets
-    preset must fit unscrolled once the sidebar is collapsed.
+    preset without best-area columns must fit unscrolled once the sidebar is
+    collapsed.
 
     A preset that ALSO fits with the sidebar open proves nothing about the
-    collapse, so each preset is measured both ways and the default — the
-    preset a reader lands on — is required to be one that only the collapse
-    makes fit. The others are still asserted to fit."""
+    collapse, so each preset is measured both ways and Kilometres is required
+    to be one that only the collapse makes fit. (It was the default until the
+    default gained the best-area group.) The others are still asserted to fit."""
     errors = _capture_errors(page)
     page.set_viewport_size({"width": 1600, "height": 900})
     page.goto(f"{base_url}/streets.html")
@@ -2648,20 +2880,21 @@ def test_collapsing_the_sidebar_fits_every_streets_preset_at_1600px(page: Page, 
     values = page.locator("#table-preset option").evaluate_all("opts => opts.map(o => o.value)")
     assert len(values) >= 2, f"expected several presets, got {values}"
     open_overflow = {}
+    collapsed_overflow = {}
     for value in values:
         # The preset picker lives in the panel, so switch while it is open,
         # then collapse it to measure.
         page.select_option("#table-preset", value)
         open_overflow[value] = _wrap_overflow(page)
         toggle.click()
-        overflow = _wrap_overflow(page)
-        assert overflow <= 0, (
-            f"preset {value!r} overflows by {overflow}px with the sidebar collapsed"
-        )
+        collapsed_overflow[value] = _wrap_overflow(page)
         toggle.click()
 
-    assert open_overflow[values[0]] > 0, (
-        f"the default fits at 1600px with the sidebar open, so the collapse is untested: {open_overflow}"
+    assert _presets_that_overflow(collapsed_overflow) == _STREETS_PRESETS_THAT_SCROLL, (
+        collapsed_overflow
+    )
+    assert open_overflow["kilometres"] > 0, (
+        f"Kilometres fits at 1600px with the sidebar open, so the collapse is untested: {open_overflow}"
     )
 
     assert errors == []
@@ -3015,7 +3248,8 @@ def test_driving_table_still_fits_its_container(page: Page, base_url):
 
 
 def test_every_streets_preset_fits_unscrolled_on_a_large_monitor(page: Page, base_url):
-    """At a 1920px window, no streets.html preset scrolls sideways (#438).
+    """At a 1920px window, no streets.html preset scrolls sideways (#438),
+    except the two that carry best-area columns (#493).
 
     Until #438 the page was capped at 1500px, so the wrap was 1160px however
     wide the window was and the four-provider default scrolled on a 27"
@@ -3024,7 +3258,7 @@ def test_every_streets_preset_fits_unscrolled_on_a_large_monitor(page: Page, bas
     would pass a default-only check.
 
     A preset that also fits at 1440px is no evidence about the wide layout, so
-    each is measured at both widths, and the default is required to be one
+    each is measured at both widths, and Kilometres is required to be one
     that overflows at 1440px — otherwise the fixture is too narrow to tell the
     old capped layout from this one.
     """
@@ -3039,15 +3273,16 @@ def test_every_streets_preset_fits_unscrolled_on_a_large_monitor(page: Page, bas
     for value in values:
         page.select_option("#table-preset", value)
         narrow_overflow[value] = _wrap_overflow(page)
-    assert narrow_overflow[values[0]] > 0, (
-        f"the default fits at 1440px, so this fixture cannot tell the layouts apart: {narrow_overflow}"
+    assert narrow_overflow["kilometres"] > 0, (
+        f"Kilometres fits at 1440px, so this fixture cannot tell the layouts apart: {narrow_overflow}"
     )
 
     page.set_viewport_size({"width": 1920, "height": 1080})
+    wide_overflow = {}
     for value in values:
         page.select_option("#table-preset", value)
-        overflow = _wrap_overflow(page)
-        assert overflow <= 0, f"preset {value!r} overflows its wrap by {overflow}px at 1920px wide"
+        wide_overflow[value] = _wrap_overflow(page)
+    assert _presets_that_overflow(wide_overflow) == _STREETS_PRESETS_THAT_SCROLL, wide_overflow
 
     assert errors == []
 

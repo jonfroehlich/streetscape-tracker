@@ -170,6 +170,71 @@ function isFilterUnset(filter, value) {
 }
 
 /**
+ * Is a value inside a `{min, max}` window? A missing value never is.
+ *
+ * @param {?number} v
+ * @param {{min: ?number, max: ?number}} value
+ * @returns {boolean}
+ */
+function isInWindow(v, value) {
+  if (v == null) return false;
+  if (value.min != null && v < value.min) return false;
+  if (value.max != null && v > value.max) return false;
+  return true;
+}
+
+// ── Joint filters (issue #493) ────────────────────────────────
+//
+// A row may hold several READINGS of one thing, each a tuple of numbers: a
+// city's best area has a size, a coverage and an age once per provider. Range
+// filters over such a tuple have to be answered by ONE reading. Reading each
+// filter's best value independently pairs one provider's size with another's
+// freshness and lists a city whose squares do not match.
+//
+// Such filters share a `joint` name and resolve `fieldsFor(values)` to
+// parallel lists of row keys: position i is the same reading in every one.
+
+/** The set filters among these that share a joint name with `filter`. */
+function activeSiblings(filter, { filters, values }) {
+  return filters.filter((f) => f.joint === filter.joint && !isFilterUnset(f, values[f.key]));
+}
+
+/** Which readings (positions in `fields`) of a row meet every one of `siblings`? */
+function admittedReadings(row, filter, siblings, values) {
+  return filter.fields.filter((_, i) =>
+    siblings.every((f) => isInWindow(row[f.fields[i]], values[f.key]))
+  );
+}
+
+/**
+ * The numbers one range filter's histogram draws, over the rows every OTHER
+ * control has selected.
+ *
+ * One number per row, except for a joint filter: each reading its siblings
+ * admit counts once, so the bars never show a square another filter refused.
+ *
+ * @param {Object[]} rows - All row models.
+ * @param {Object} cfg - Same shape applyFilters takes, filters resolved.
+ * @param {Object} filter - The resolved filter being drawn.
+ * @returns {Array<?number>}
+ */
+function filterReadings(rows, cfg, filter) {
+  const others = rowsExceptFilter(rows, cfg, filter.key);
+  if (!filter.joint) return others.map((row) => row[filter.field]);
+  const siblings = activeSiblings(filter, cfg).filter((f) => f.key !== filter.key);
+  return others.flatMap((row) =>
+    admittedReadings(row, filter, siblings, cfg.values)
+      .map((field) => row[field])
+      .filter((v) => v != null)
+  );
+}
+
+/** Every row key a range filter reads: several for a joint one. */
+function rangeFields(filter) {
+  return filter.joint ? filter.fields : [filter.field];
+}
+
+/**
  * Apply one filter descriptor to a row.
  *
  * Range filters EXCLUDE rows whose value is null. A numeric window is a
@@ -185,13 +250,7 @@ function isFilterUnset(filter, value) {
  */
 function rowPassesFilter(filter, row, value) {
   if (isFilterUnset(filter, value)) return true;
-  if (isRangeType(filter)) {
-    const v = row[filter.field];
-    if (v == null) return false;
-    if (value.min != null && v < value.min) return false;
-    if (value.max != null && v > value.max) return false;
-    return true;
-  }
+  if (isRangeType(filter)) return isInWindow(row[filter.field], value);
   if (filter.type === "boolean") return filter.test(row);
   // select
   return filter.test ? filter.test(row, value) : row[filter.field] === value;
@@ -216,10 +275,22 @@ function rowPassesFilter(filter, row, value) {
  */
 function applyFilters(rows, { filters, values, query, searchFields }) {
   const terms = foldSearchTerms(query ?? "");
+  const plain = filters.filter((filter) => !filter.joint);
+  // One entry per joint name with anything set: any member stands for the
+  // group, since admittedReadings asks all of its set siblings.
+  const joints = new Map();
+  for (const filter of filters) {
+    if (filter.joint && !isFilterUnset(filter, values[filter.key])) {
+      joints.set(filter.joint, [filter, activeSiblings(filter, { filters, values })]);
+    }
+  }
   return rows.filter(
     (row) =>
       matchesSearchTerms(row, searchFields, terms) &&
-      filters.every((filter) => rowPassesFilter(filter, row, values[filter.key]))
+      plain.every((filter) => rowPassesFilter(filter, row, values[filter.key])) &&
+      [...joints.values()].every(
+        ([filter, siblings]) => admittedReadings(row, filter, siblings, values).length > 0
+      )
   );
 }
 
@@ -237,7 +308,8 @@ function applyFilters(rows, { filters, values, query, searchFields }) {
  * the honest answer was zero rows.
  *
  * A descriptor opts in with `fieldFor(values)` / `labelFor(values)` /
- * `testFor(values)`; everything else passes through untouched, which is what
+ * `testFor(values)` (or `fieldsFor(values)` for a joint filter, above);
+ * everything else passes through untouched, which is what
  * keeps the unpivoted page (driving.html, whose rows are places rather than
  * cities-with-a-column-per-provider) unaware of any of this. The result is a
  * SHALLOW COPY, so the originals stay the page's static descriptors and
@@ -249,9 +321,10 @@ function applyFilters(rows, { filters, values, query, searchFields }) {
  */
 function resolveFilters(filters, values) {
   return filters.map((filter) => {
-    if (!filter.fieldFor && !filter.labelFor && !filter.testFor) return filter;
+    if (!filter.fieldFor && !filter.labelFor && !filter.testFor && !filter.fieldsFor) return filter;
     return {
       ...filter,
+      ...(filter.fieldsFor && { fields: filter.fieldsFor(values) }),
       field: filter.fieldFor ? filter.fieldFor(values) : filter.field,
       label: filter.labelFor ? filter.labelFor(values) : filter.label,
       test: filter.testFor ? filter.testFor(values) : filter.test,
@@ -1049,11 +1122,13 @@ function createTableControls({
   function syncHistogramDomains(clearOnChange = true, { force = false } = {}) {
     for (const entry of histograms.values()) {
       const filter = filterFor(entry.key);
-      if (!force && entry.field === filter.field) continue;
+      const fields = rangeFields(filter);
+      const field = fields.join(",");
+      if (!force && entry.field === field) continue;
       const changed = entry.field !== null;
-      entry.field = filter.field;
+      entry.field = field;
       const raw = histogramAxisDomain(
-        allRows.map((row) => row[filter.field]),
+        allRows.flatMap((row) => fields.map((f) => row[f])),
         filter
       );
       if (changed && clearOnChange) {
@@ -1077,15 +1152,11 @@ function createTableControls({
    * driving.html's ~3,800.
    */
   function repaintHistograms() {
+    const cfg = { filters: resolved, values: state.values, query: state.query, searchFields };
     for (const [key, entry] of histograms) {
-      const rows = rowsExceptFilter(
-        allRows,
-        { filters: resolved, values: state.values, query: state.query, searchFields },
-        key
-      );
       entry.slider.setHistogram(
         histogramBuckets(
-          rows.map((row) => row[entry.field]),
+          filterReadings(allRows, cfg, filterFor(key)),
           HISTOGRAM_SLIDER_BUCKETS,
           entry.domain
         )
@@ -1410,6 +1481,7 @@ if (typeof module !== "undefined" && module.exports) {
     rowPassesFilter,
     applyFilters,
     rowsExceptFilter,
+    filterReadings,
     resolveVisibleColumns,
     resolveFilters,
     defaultFilterValues,

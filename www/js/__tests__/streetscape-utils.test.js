@@ -2360,3 +2360,39 @@ test("adaptCityRecord: passes observed_from through, null when absent", () => {
   assert.equal(m.runs[0].observed_from, "2026-12-16");
   assert.equal(adaptCityRecord(rec, "gsv").latest_observed_from, null);
 });
+
+// --- the best area (issue #493) ---------------------------------------------
+
+test("bestAreaText: the four readings, and an unknown status is not computed", () => {
+  const { bestAreaText } = require("../streetscape-utils.js");
+  assert.equal(bestAreaText({ status: "found", side_km: 2, capped: false }), "2 km");
+  assert.equal(bestAreaText({ status: "found", side_km: 6, capped: true }), "6+ km");
+  // `capped` decides, not the number: a ladder that grew past 6 would still
+  // publish an uncapped 6.
+  assert.equal(bestAreaText({ status: "found", side_km: 6, capped: false }), "6 km");
+  assert.equal(bestAreaText({ status: "below_threshold" }), "none ≥ 90%");
+  assert.equal(bestAreaText({ status: "no_urban_area" }), "no urban area");
+  for (const absent of [undefined, null, {}, { status: "someday" }]) {
+    assert.equal(bestAreaText(absent), null);
+  }
+});
+
+test("bestAreaSentence: the square's figures, or why there is none", () => {
+  const { bestAreaSentence } = require("../streetscape-utils.js");
+  const found = {
+    status: "found", side_km: 3, capped: false, coverage_pct: 99.6, length_km: 126.04,
+    median_age_years: 2.34, fresh_pct: 11.2, dated_pct: 100,
+  };
+  assert.equal(
+    bestAreaSentence(found),
+    "99.6% of 126.0 km of street covered; median age 2.3 yrs; 11.2% captured within 2 years of the walk"
+  );
+  // Undated coverage: no invented age, and no "null yrs".
+  assert.equal(
+    bestAreaSentence({ ...found, median_age_years: null, fresh_pct: null }),
+    "99.6% of 126.0 km of street covered; no dated imagery"
+  );
+  assert.match(bestAreaSentence({ status: "below_threshold" }), /2 km .* 90%/);
+  assert.match(bestAreaSentence({ status: "no_urban_area" }), /enough streets/);
+  assert.equal(bestAreaSentence(undefined), null);
+});

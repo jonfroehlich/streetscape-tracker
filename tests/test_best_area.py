@@ -25,6 +25,7 @@ from __future__ import annotations
 import gzip
 import json
 import math
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -947,3 +948,20 @@ def test_load_features_reads_a_missing_features_key_as_no_features(tmp_path):
     with gzip.open(path, "wt") as fh:
         json.dump({"type": "FeatureCollection"}, fh)
     assert ba.load_features(str(path)) == []
+
+
+def test_the_pages_state_the_definition_the_module_computes():
+    """The pages spell the threshold, the smallest side and the freshness window
+    in their wording ("none ≥ 90%"), and no published block carries them. A
+    changed definition must not leave the site describing the old one."""
+    js = Path(__file__).resolve().parent.parent / "www" / "js" / "streetscape-utils.js"
+    source = js.read_text(encoding="utf-8")
+    declared = re.search(r"const BEST_AREA = \{(.*?)\};", source, re.S)
+    assert declared, "streetscape-utils.js no longer declares BEST_AREA"
+    fields = {k: int(v) for k, v in re.findall(r"(\w+): (\d+)", declared.group(1))}
+    assert fields == {
+        "thresholdPct": ba.THRESHOLD_PCT,
+        "minSideKm": min(ba.SIDES_KM),
+        "maxSideKm": max(ba.SIDES_KM),
+        "freshYears": ba.FRESH_YEARS,
+    }
