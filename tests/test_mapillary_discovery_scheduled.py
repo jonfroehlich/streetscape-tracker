@@ -290,6 +290,22 @@ def test_a_day_that_ends_early_is_loud_if_any_frame_is_overdue(job, steps, monke
     assert scan(job) == 1
 
 
+def test_a_frame_kept_today_no_longer_makes_the_day_loud(job, steps, monkeypatch):
+    monkeypatch.setattr(sched, "FRAMES", {"us": ("hawaii",), "europe": ("europe",)})
+    keep_list(job, 40)
+    keep_list(job, 28, frame="europe")
+    fetch = steps.fetch
+
+    def europe_is_throttled(argv):
+        if "europe" in argv:
+            steps.fetch_rc, steps.fetch_log = 1, [THROTTLED]
+        return fetch(argv)
+
+    monkeypatch.setattr(steps, "fetch", europe_is_throttled)
+    assert scan(job) == 0
+    assert kept_dates(job)[-1] == "2027-01-20" and len(steps.named("fetch")) == 2
+
+
 def test_a_frame_with_no_history_is_scanned_and_each_frame_fetches_its_own_regions(
     job, steps, monkeypatch
 ):
@@ -311,6 +327,38 @@ def test_a_scan_that_cannot_be_scored_is_not_fetched_again_tomorrow(job, steps):
 # ── The bound on requests: at most three unfinished scans of a frame, whatever fails ──
 
 THROTTLED = {"host": "tiles", "status": 429, "ctype": "text/html"}
+
+
+def test_a_collector_killed_from_outside_is_run_again_but_not_after_a_refusal(
+    job, steps, monkeypatch, capsys
+):
+    keep_list(job, 28)
+    steps.fetch_rc = -9  # by a signal, as at a shutdown that reaches it before the job
+    assert run_days(job, monkeypatch, 2) == [0, 0]
+    assert not (job / "STOPPED").exists()
+    assert "STOPPED" not in capsys.readouterr().out
+    assert run_days(job, monkeypatch, 3, first=2) == [1, 1, 1]
+    assert len(steps.named("fetch")) == 3
+    assert "STOPPED is in place" in capsys.readouterr().out  # said the day it is written
+    (job / "STOPPED").unlink()
+    (job / "attempts-us").unlink()
+    steps.fetch_log = [OK_TILE, LOGIN_REDIRECT]
+    assert run_days(job, monkeypatch, 1, first=5) == [1]
+    assert "refused a request" in (job / "STOPPED").read_text()
+
+
+def test_an_attempt_is_on_the_disk_before_the_fetch(job, steps, monkeypatch):
+    keep_list(job, 28)
+    synced = []
+    monkeypatch.setattr(sched.os, "fsync", lambda fd: synced.append(os.fstat(fd).st_ino))
+    fetch = steps.fetch
+
+    def check(argv):
+        assert synced == [(job / "attempts-us").stat().st_ino]
+        return fetch(argv)
+
+    monkeypatch.setattr(steps, "fetch", check)
+    assert scan(job) == 0 and len(steps.named("fetch")) == 1
 
 
 def test_a_collector_that_dies_after_good_tiles_is_run_once(job, steps, monkeypatch):
@@ -684,6 +732,104 @@ def test_someone_elses_commit_is_merged_never_overwritten(job, steps, store, tmp
     assert theirs in git(bare, "rev-list", "main")
 
 
+def test_only_the_jobs_own_files_are_committed(job, steps, store):
+    clone, bare, _ = store
+    keep_list(job, 30)
+    folder = clone / "reports" / "mapillary-discovery"
+    folder.mkdir(parents=True)
+    for path in (clone / "draft.md", folder / "draft.md"):
+        path.write_text("someone's")
+        git(clone, "add", path)
+    (folder / "untracked.md").write_text("someone's")
+    assert scan(job) == 0
+    assert stored(bare) == {f"{ROUND}/{name}" for name in FILES} | {EARLIER}
+    assert git(clone, "diff", "--cached", "--name-only").split() == [
+        "draft.md",
+        "reports/mapillary-discovery/draft.md",
+    ]
+    assert scan(job) == 0 and len(git(bare, "rev-list", "main").split()) == 2  # nothing more to do
+
+
+def test_a_commit_the_job_did_not_make_is_never_pushed(job, steps, store, capsys):
+    clone, bare, asked = store
+    keep_list(job, 30)
+    (clone / "draft.md").write_text("someone's")
+    git(clone, "add", "draft.md")
+    git(clone, "commit", "-qm", "not ready")
+    assert scan(job) == 3
+    assert stored(bare) == set() and asked == []
+    assert "did not make" in capsys.readouterr().out
+    git(clone, "reset", "-q", "--hard", "HEAD~1")
+    assert scan(job) == 0
+    assert f"{ROUND}/report.md" in stored(bare)
+
+
+def edit_elsewhere(bare, folder, name, text):
+    if not folder.exists():
+        git(bare, "clone", "-q", str(bare), str(folder))
+    (folder / name).write_text(text)
+    git(folder, "add", name)
+    git(folder, "commit", "-qm", "an edit")
+    git(folder, "push", "-q")
+
+
+@pytest.mark.parametrize("where", ["clone", "repository"])
+def test_an_edited_copy_is_put_back(job, steps, store, tmp_path, where):
+    clone, bare, _ = store
+    keep_list(job, 30)
+    assert scan(job) == 0
+    kept = (job / "history/us/2027-01-20/report.md").read_text()
+    if where == "clone":
+        (clone / ROUND / "report.md").write_text("edited")
+    else:  # arrives with the next round's pull, and is put back in the same run
+        edit_elsewhere(bare, tmp_path / "other", f"{ROUND}/report.md", "edited")
+        keep_list(job, 40)
+    assert scan(job) == 0
+    assert git(bare, "show", f"main:{ROUND}/report.md") == kept
+    assert (clone / ROUND / "report.md").read_text() == kept
+
+
+def test_a_persons_merge_setting_does_not_stop_a_merge(job, steps, store, tmp_path):
+    clone, bare, _ = store
+    keep_list(job, 30)
+    git(clone, "config", "merge.ff", "only")
+    hook = executable(bare / "hooks" / "pre-receive", "exit 1\n")
+    assert scan(job) == 3
+    hook.unlink()
+    edit_elsewhere(bare, tmp_path / "other", "note.md", "theirs")
+    assert scan(job) == 0
+    assert {"note.md", f"{ROUND}/report.md"} <= stored(bare)
+
+
+def test_a_conflict_is_named_in_the_log(job, steps, store, tmp_path, capsys):
+    clone, bare, _ = store
+    keep_list(job, 30)
+    hook = executable(bare / "hooks" / "pre-receive", "exit 1\n")
+    assert scan(job) == 3
+    hook.unlink()
+    git(tmp_path, "clone", "-q", str(bare), str(tmp_path / "other"))
+    (tmp_path / "other" / ROUND).mkdir(parents=True)
+    edit_elsewhere(bare, tmp_path / "other", f"{ROUND}/report.md", "theirs")
+    assert scan(job) == 3
+    assert "CONFLICT" in capsys.readouterr().out
+
+
+def test_git_can_never_wait_for_an_answer(job, steps, store, monkeypatch):
+    keep_list(job, 30)
+    real, calls = subprocess.run, []
+
+    def run(argv, **kwargs):
+        calls.append(kwargs)
+        return real(argv, **kwargs)
+
+    monkeypatch.setattr(sched.subprocess, "run", run)
+    assert scan(job) == 0
+    assert calls
+    for kwargs in calls:
+        assert kwargs["env"]["GIT_TERMINAL_PROMPT"] == "0"
+        assert kwargs["stdin"] == subprocess.DEVNULL and kwargs["timeout"]
+
+
 def test_a_remote_not_known_to_be_private_gets_nothing(job, steps, store, monkeypatch, capsys):
     clone, bare, _ = store
     monkeypatch.setattr(sched, "is_private", lambda url: False)
@@ -758,6 +904,23 @@ def test_private_means_github_denies_it_exists_to_a_stranger(monkeypatch, url, s
         assert "Authorization" not in kwargs["headers"] and kwargs["timeout"]
 
 
+def test_the_privacy_question_carries_no_stored_login(monkeypatch, tmp_path):
+    # a private repository answers its owner with a 200
+    netrc = tmp_path / "netrc"
+    netrc.write_text("machine api.github.com login me password secret\n")
+    netrc.chmod(0o600)
+    monkeypatch.setenv("NETRC", str(netrc))
+
+    def send(session, request, **kwargs):
+        assert "Authorization" not in request.headers
+        response = requests.Response()
+        response.status_code = 404
+        return response
+
+    monkeypatch.setattr(requests.Session, "send", send)
+    assert sched.is_private("git@github.com:owner/name.git") is True
+
+
 def test_no_push_is_ever_forced():
     code = Path(sched.__file__).read_text(encoding="utf-8")
     assert "force" not in code[code.index("def git(") : code.index("def run_day(")]
@@ -784,7 +947,9 @@ PYTHON = "checkout/.venv/bin/python"
 def test_the_shell_wrapper_logs_the_scan_and_passes_its_status_on(installed, body, code):
     if body:
         executable(installed / PYTHON, body)
-    done = subprocess.run(["/bin/sh", installed / "scan.sh"], capture_output=True, text=True)
+    env = {"PATH": os.environ["PATH"]}  # without a lock directory of our own to pass on
+    argv = ["/bin/sh", installed / "scan.sh"]
+    done = subprocess.run(argv, env=env, capture_output=True, text=True)
     # a missing interpreter is 126 or 127, by shell
     assert done.returncode == code if code is not None else done.returncode > 0
     assert done.stdout == done.stderr == ""  # all of it is in the log
@@ -884,12 +1049,45 @@ def test_a_wsl_that_does_not_start_is_announced_and_nothing_is_run(
 
 
 @needs_pwsh
-def test_a_scan_that_runs_too_long_is_announced_and_left_to_finish(installed, windows):
-    executable(installed / PYTHON, "sleep 6\necho finished\n")
-    done, seen = windows(ScanMinutes=0.02)
+def test_a_scan_that_runs_too_long_is_announced_again_and_left_to_finish(installed, windows):
+    # at the default the second notice comes a day after the first; here, after 5 seconds
+    executable(installed / PYTHON, "sleep 9\necho finished\n")
+    done, seen = windows(ScanMinutes=0.01)
     assert done.returncode == 0, done.stderr
-    assert len(seen) == 1 and "Still running" in seen[0]
+    assert len(seen) == 2 and all("Still running since" in line for line in seen)
     assert "finished" in (installed / "scan.log").read_text()
+
+
+@needs_pwsh
+def test_a_notice_windows_refuses_becomes_a_box_that_closes_by_itself():
+    # there are no notifications here, so the real notice.ps1 takes its other branch
+    box = """
+function New-Object($ComObject) {
+    [pscustomobject] @{} | Add-Member -PassThru ScriptMethod Popup {
+        param($text, $seconds, $title) "box ${ComObject}: $text, $seconds, $title" | Out-Host
+    }
+}"""
+    done = powershell(WINDOWS / "notice.ps1", box, Text="it broke")
+    assert "it broke, 3600, Mapillary discovery scan" in done.stdout, done.stderr
+
+
+@needs_pwsh
+def test_the_first_path_to_the_state_that_resolves_is_used(installed, windows, tmp_path):
+    page = writes_a_page(installed, 0)
+    (installed / "history").rmdir()  # and a state directory with no history yet is not an error
+    done, seen = windows(Share=f"{tmp_path}/absent','{installed}")
+    assert done.returncode == 0, done.stderr
+    assert seen == [f"open: {page}"]
+
+
+@needs_pwsh
+def test_no_path_to_the_state_is_announced(installed, windows, tmp_path):
+    page = writes_a_page(installed, 0)
+    done, seen = windows(Share=f"{tmp_path}/absent','{tmp_path}/gone")
+    assert done.returncode == 1
+    (notice,) = seen
+    assert "Windows cannot see" in notice and f"{tmp_path}/gone" in notice
+    assert not page.exists()
 
 
 @needs_pwsh
