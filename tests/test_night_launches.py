@@ -1,0 +1,531 @@
+"""Where the night's hours go: launches, nights and the KartaView split (issues #464, #277, #375).
+
+Two scripts, one record. ``scripts/night_launches_extract.py`` runs on the
+catalog host over ssh stdin and emits raw facts; the ``--launches`` mode of
+``scripts/night_length_analyze.py`` turns them into every published figure.
+Each test names the mutation that kills it.
+"""
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from scripts import night_launches_extract as nle
+from scripts import night_length_analyze as nla
+
+_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _utc(text: str) -> datetime:
+    return datetime.fromisoformat(text).replace(tzinfo=UTC)
+
+
+def _launch(city, channel, date, start, end, *marks, **extra):
+    """One launch as the extractor emits it, as the LAST segment of its file."""
+    return {
+        "city": city,
+        "channel": channel,
+        "date": date,
+        "seg": 0,
+        "segs": 1,
+        "header": _utc(start).isoformat(),
+        "first": None,
+        "last": None,
+        "mtime": _utc(end).timestamp(),
+        "marks": sorted(marks),
+        **extra,
+    }
+
+
+# --- 1, 2: segments and their ends ------------------------------------------
+
+
+def _write_child(tmp_path, name, text, mtime):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+_PST_TWO = """
+===== 2026-12-01T10:05:00.123456+00:00 =====
+python streetscape_tracker.py Elko --provider kartaview
+
+2026-12-01 02:05:23 - root - INFO - Collecting elko
+2026-12-01 02:29:00 - root - INFO - last line of segment one
+
+===== 2026-12-01T18:00:00+00:00 =====
+python streetscape_tracker.py Elko --provider kartaview
+
+2026-12-01 10:00:02 - root - INFO - Collecting elko
+2026-12-01 10:10:00 - root - INFO - last line of segment two
+"""
+
+
+def test_a_two_header_file_is_two_launches_and_only_the_last_ends_at_the_mtime(tmp_path):
+    """Killed by using the mtime for every segment: launch one would run 8 h."""
+    mtime = _utc("2026-12-01T18:10:01").timestamp()
+    _write_child(tmp_path, "collect_elko--nevada_kartaview_2026-12-01.log", _PST_TWO, mtime)
+    launches = nle.read_launches(str(tmp_path), "2026-12-01")
+    assert [(x["city"], x["channel"], x["seg"], x["segs"]) for x in launches] == [
+        ("elko--nevada", "kartaview", 0, 2),
+        ("elko--nevada", "kartaview", 1, 2),
+    ]
+    assert nla.launch_interval(launches[0]) == (
+        datetime(2026, 12, 1, 10, 5, 0, 123456, tzinfo=UTC),
+        _utc("2026-12-01T10:29:00"),
+    )
+    assert nla.launch_interval(launches[1])[1] == _utc("2026-12-01T18:10:01")
+
+
+@pytest.mark.parametrize(
+    ("header", "first", "last", "end"),
+    [
+        # PDT, UTC-7: 22 s of startup before the first line.
+        (
+            "2026-09-23T09:05:00+00:00",
+            "2026-09-23 02:05:22",
+            "2026-09-23 02:29:00",
+            "2026-09-23T09:29:00",
+        ),
+        # PST, UTC-8.
+        (
+            "2026-12-01T10:05:00+00:00",
+            "2026-12-01 02:05:22",
+            "2026-12-01 02:29:00",
+            "2026-12-01T10:29:00",
+        ),
+    ],
+)
+def test_the_utc_offset_is_each_segments_own_and_a_whole_hour(header, first, last, end):
+    """Killed by a constant -8 (the PDT row) and by an unrounded offset (both rows, by 22 s)."""
+    launch = _launch("a", "gsv", header[:10], header[:19], end)
+    launch |= {"header": header, "first": first, "last": last, "mtime": None}
+    assert nla.launch_interval(launch)[1] == _utc(end)
+
+
+def test_a_channel_token_is_never_split_out_of_a_longer_one(tmp_path):
+    """``..._gsv_streets_DATE`` is the walk, not city ``..._gsv`` on channel ``streets``;
+    killed by listing the grid tokens before the walks in the name pattern."""
+    body = "\n===== 2026-12-01T10:05:00+00:00 =====\n"
+    for channel in nle.CHANNELS:
+        _write_child(tmp_path, f"collect_x--y_{channel}_2026-12-01.log", body, 1.0)
+    got = {(x["city"], x["channel"]) for x in nle.read_launches(str(tmp_path), "2026-12-01")}
+    assert got == {("x--y", c) for c in nle.CHANNELS}
+    assert set(nle.CHANNELS) == set(nla.HOST_GROUPS)
+
+
+# --- 3, 4, 5: which launches are the night, and where it ends -----------------
+
+
+def _log(*lines):
+    return "\n".join(lines) + "\n"
+
+
+def _start(ts, date, mark=""):
+    return (
+        f"{ts},000 - streetscape_scheduler - INFO - 300 cities due on {date}{mark}; processing "
+        "up to 80 within daily budgets of 1 gsv requests; max_concurrent_channels=2"
+    )
+
+
+def _done(ts, date, hours, mark="", tail=""):
+    return (
+        f"{ts},000 - streetscape_scheduler - INFO - Done: run-due {date}{mark}: 9/9 runs "
+        f"succeeded across 5 cities (5 due, 0 fill) in {hours} h{tail}"
+    )
+
+
+def test_neither_an_early_hand_run_nor_yesterday_afternoon_starts_the_night():
+    """A child log is dated in UTC, so a 16:00 PST launch on 11-30 is dated 12-01.
+    Killed by starting the night at the date's first launch."""
+    launches = [
+        _launch("afternoon", "gsv", "2026-12-01", "2026-12-01T00:19:00", "2026-12-01T00:40:00"),
+        _launch("early", "gsv", "2026-12-01", "2026-12-01T09:30:00", "2026-12-01T09:50:00"),
+        _launch("night", "gsv", "2026-12-01", "2026-12-01T10:03:00", "2026-12-01T11:03:00"),
+    ]
+    (night,) = nla.build_nights(launches, _log(_done("2026-12-01 03:10:00", "2026-12-01", "1.10")))
+    assert [x["city"] for x in night["launches"]] == ["night"]
+
+
+def test_the_night_starts_at_two_pacific_in_both_offsets():
+    """02:00 PDT is 09:00 UTC. Killed by a fixed 10:00 UTC bound."""
+    launches = [
+        _launch("pdt", "gsv", "2026-09-23", "2026-09-23T09:03:00", "2026-09-23T10:00:00"),
+        _launch("hand", "gsv", "2026-12-01", "2026-12-01T09:03:00", "2026-12-01T09:10:00"),
+        _launch("pst", "gsv", "2026-12-01", "2026-12-01T10:03:00", "2026-12-01T10:10:00"),
+    ]
+    nights = nla.build_nights(launches, "")
+    assert [[x["city"] for x in n["launches"]] for n in nights] == [["pdt"], ["pst"]]
+
+
+_CITY_MARK = " [--provider gsv_streets,panoramax_streets] [--city boom--belgium]"
+
+
+def test_the_night_ends_at_the_first_unfiltered_done_line():
+    """The 2026-12-01 shape: a filtered recovery run closes the same date later, and
+    here an unfiltered one after that. Killed by taking the last ``Done:``."""
+    log = _log(
+        _start("2026-12-01 02:01:21", "2026-12-01"),
+        _done("2026-12-01 07:21:01", "2026-12-01", "5.33"),
+        _start("2026-12-01 07:57:01", "2026-12-01", _CITY_MARK),
+        _done("2026-12-01 08:08:41", "2026-12-01", "0.19", _CITY_MARK),
+        _done("2026-12-01 12:00:00", "2026-12-01", "9.00"),
+    )
+    launches = [
+        _launch("n", "gsv", "2026-12-01", "2026-12-01T10:02:00", "2026-12-01T15:20:00"),
+        _launch("rec", "gsv_streets", "2026-12-01", "2026-12-01T15:57:10", "2026-12-01T16:08:00"),
+    ]
+    (night,) = nla.build_nights(launches, log)
+    assert (night["quality"], night["length_h"]) == ("done", 5.33)
+    assert night["end"] == _utc("2026-12-01T15:21:01")
+    assert [x["city"] for x in night["launches"]] == ["n"]
+
+
+def test_a_filtered_done_line_alone_never_ends_the_night():
+    """Killed by dropping the filter test when picking the ``Done:`` line. The filter is
+    the real two-bracket form, which the one-bracket pattern did not match at all."""
+    log = _log(_done("2026-12-01 04:00:00", "2026-12-01", "0.19", _CITY_MARK))
+    assert [n["population"] for n in nla.parse_log(log)] == ["filtered"]
+    launches = [_launch("n", "gsv", "2026-12-01", "2026-12-01T10:02:00", "2026-12-01T15:20:00")]
+    (night,) = nla.build_nights(launches, log)
+    assert night["quality"] == "gap"
+
+
+def test_a_night_that_started_and_never_logged_done_died():
+    """Killed by scoring it with the gap rule. 12-02 has no start line of its own, which is
+    'gap'; a start line BEFORE 02:00 (a dry run the evening before) is not a start."""
+    log = _log(
+        _start("2026-12-01 16:00:00", "2026-12-02"),
+        _start("2026-12-24 02:07:21", "2026-12-24"),
+    )
+    launches = [
+        _launch("a", "gsv", "2026-12-02", "2026-12-02T10:02:00", "2026-12-02T11:02:00"),
+        _launch("a", "gsv", "2026-12-24", "2026-12-24T10:08:00", "2026-12-24T15:58:00"),
+    ]
+    nights = nla.build_nights(launches, log)
+    assert [(n["date"], n["quality"]) for n in nights] == [
+        ("2026-12-02", "gap"),
+        ("2026-12-24", "died"),
+    ]
+    assert nights[1]["length_h"] is None
+    assert [n["date"] for n in nla.headline_nights(nights)] == []
+
+
+def test_the_gap_rule_ends_the_night_at_the_first_idle_hour():
+    """61 idle minutes end it, 59 do not. Killed by a 90 min threshold and by ending at
+    the last launch of the date."""
+    launches = [
+        _launch("a", "gsv", "2026-10-01", "2026-10-01T09:00:00", "2026-10-01T10:00:00"),
+        _launch("b", "gsv", "2026-10-01", "2026-10-01T10:59:00", "2026-10-01T12:00:00"),
+        _launch("hand", "gsv", "2026-10-01", "2026-10-01T13:01:00", "2026-10-01T14:00:00"),
+    ]
+    (night,) = nla.build_nights(launches, "")
+    assert (night["quality"], night["length_h"]) == ("gap", 3.0)
+    assert [x["city"] for x in night["launches"]] == ["a", "b"]
+
+
+# --- 6, 7: kind and outcome ---------------------------------------------------
+
+_HEAD = "===== 2026-12-01T10:05:00+00:00 =====\n"
+_RESUME = (
+    "2026-12-01 02:05:20 - streetscape_metadata_tracker.download_kartaview - INFO - Resuming a "
+    "KartaView sweep from /c/x: 29/56 root cells done at r=500 m, 12 census rows on disk, 37 "
+    "requests already spent\n"
+)
+_REUSE = (
+    "2026-12-01 02:05:20 - streetscape_metadata_tracker.download_kartaview - WARNING - REUSING "
+    "the KartaView census fetched by kartaview (crawl started 2026-12-01T10:00:00+00:00) for "
+    "Elko: 0 sweep requests\n"
+)
+_REUSE_MAPILLARY = _REUSE.replace("KartaView", "Mapillary")
+_GRID_PAUSE = (
+    "2026-12-01 02:29:20 - root - INFO - kartaview crawl paused at 33/56 root cells (stopped by "
+    "its request cap); re-run to resume from /c/x\n"
+    "PAUSED: kartaview checkpointed at 33/56 root cells. Re-run the same command to resume; "
+    "nothing was published.\n"
+)
+_WALK_PAUSE = (
+    "2026-12-01 02:29:20 - streetscape_street_analyzer.collect - INFO - kartaview crawl paused "
+    "at 33/56 root cells (stopped by its request cap); re-run to resume from /c/x\n"
+)
+
+
+def _one(text):
+    (segment,) = nle.parse_child_log((_HEAD + text).splitlines())
+    return segment
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [("", "fresh"), (_RESUME, "resume"), (_REUSE, "cached"), (_REUSE_MAPILLARY, "fresh")],
+)
+def test_the_kind_of_a_kartaview_launch_comes_from_its_own_line(text, kind):
+    """Killed by dropping the REUSING arm, and by dropping the Resuming one."""
+    assert nla.launch_kind(_one(text)) == kind
+
+
+@pytest.mark.parametrize(
+    ("text", "outcome"),
+    [
+        (_GRID_PAUSE, "paused"),
+        (_WALK_PAUSE, "paused"),
+        ("\nDownload Summary for Elko, Nevada [kartaview]\n", "completed"),
+        (
+            "elko--nevada [streetwalk kartaview/drive 2026-12-01]: 90 samples over 12 edges x\n",
+            "completed",
+        ),
+        ("FAILED: kartaview (see log for details)\n", "failed"),
+        ("2026-12-01 02:29:20 - c - ERROR - Collection failed: boom\n", "failed"),
+        ("2026-12-01 02:29:20 - root - INFO - Collecting elko\n", "none"),
+    ],
+)
+def test_the_outcome_is_read_in_both_clis_wordings(text, outcome):
+    """The walk never prints ``PAUSED:``. Killed by matching ``PAUSED:`` only, and by
+    reading a launch with no terminal marker as completed."""
+    assert nla.launch_outcome(_one(text)) == outcome
+
+
+def test_a_paused_segment_carries_its_progress_and_its_whole_spend():
+    """The live-crawl remainder is priced from these; killed by dropping the prior spend."""
+    spent = (
+        "2026-12-01 02:29:19 - root - WARNING - Recorded 37 kartaview API requests spent by the "
+        "failed download\n"
+    )
+    segment = _one(_RESUME + spent + _GRID_PAUSE)
+    assert (segment["units_done"], segment["unit_count"]) == (33, 56)
+    assert (segment["prior_requests"], segment["requests"]) == (37, 37)
+
+
+# --- 8: host hours -------------------------------------------------------------
+
+
+def test_exclusive_hours_are_the_ones_no_other_child_shared():
+    """KartaView alone for 24 min, then 24 min under a GSV launch. Killed by returning a
+    host's hours as its exclusive hours."""
+    launches = [
+        _launch("a", "kartaview", "2026-12-01", "2026-12-01T10:00:00", "2026-12-01T10:24:00"),
+        _launch("b", "kartaview", "2026-12-01", "2026-12-01T11:00:00", "2026-12-01T11:24:00"),
+        _launch("b", "gsv", "2026-12-01", "2026-12-01T10:54:00", "2026-12-01T11:54:00"),
+    ]
+    (night,) = nla.build_nights(launches, "")
+    hours = nla.night_hours(night)
+    assert hours["hosts"]["kartaview"] == {"hours": 0.8, "exclusive_h": 0.4}
+    assert hours["hosts"]["gsv"] == {"hours": 1.0, "exclusive_h": 0.6}
+    # Summed 1.8 h, at least one child running for 1.4 h, 1.9 h from end to end.
+    assert (hours["summed_h"], hours["busy_h"], hours["overlap_h"]) == (1.8, 1.4, 0.4)
+    assert (hours["span_h"], hours["idle_h"]) == (1.9, 0.5)
+
+
+# --- 9: tile-CDN room ----------------------------------------------------------
+
+
+def test_only_a_night_the_clock_ended_can_have_lost_tile_room_to_it():
+    """300 of 1,200 spent inside the window and 700 just outside it, so the room is 900 on
+    BOTH nights. Killed by dropping the ended-by condition, and by dropping the window."""
+    end = _utc("2026-12-28T21:00:00")
+    ledger = [
+        (_utc("2026-12-27T20:59:59"), 700),
+        (_utc("2026-12-28T10:30:00"), 300),
+        (_utc("2026-12-28T21:00:01"), 50),
+    ]
+    assert nla.pool_room_at(ledger, end, 1200) == 900
+    assert nla.room_left_by_the_clock("deadline", 900) == 900
+    assert nla.room_left_by_the_clock("wind-down", 900) == 900
+    assert nla.room_left_by_the_clock("own slate", 900) == 0
+
+
+def test_room_is_unknown_when_the_ledger_starts_inside_the_window():
+    """``host_usage`` is pruned at 30 days. Killed by reading missing rows as unspent."""
+    end = _utc("2026-12-01T15:21:00")
+    assert nla.pool_room_at([(_utc("2026-12-01T07:21:12"), 5)], end, 1200) is None
+
+
+def test_what_ended_the_night_is_read_from_its_done_line():
+    """Killed by collapsing the stop reasons into one."""
+    deadline = "; stopped early (batch deadline reached (12 h); 422 due cities not attempted)"
+    assert nla.ended_by(deadline) == "deadline"
+    assert nla.ended_by("; quarantined: 1 (k 1); stopped early (received SIGTERM)") == "wind-down"
+    assert nla.ended_by("; ended by held: backlog (kartaview 7 due not attempted)") == "own slate"
+    assert nla.ended_by("; stopped early (max cities reached)") == "other"
+
+
+# --- 10, 11: the catalog --------------------------------------------------------
+
+
+def _catalog(path, *, version, hold=True):
+    with sqlite3.connect(path) as conn:
+        conn.executescript(
+            "CREATE TABLE cities (city_id TEXT, enabled INTEGER);"
+            "CREATE TABLE schedule_state (city_id TEXT, provider TEXT, last_success_at TEXT,"
+            f" member INTEGER, consecutive_failures INTEGER{', crawl_hold TEXT' if hold else ''});"
+            "CREATE TABLE runs (city_id TEXT, provider TEXT, run_date TEXT, api_requests INTEGER);"
+            "CREATE TABLE street_walks (city_id TEXT, provider TEXT, run_date TEXT,"
+            " api_requests INTEGER, network_type TEXT);"
+            "CREATE TABLE api_usage (usage_date TEXT, provider TEXT, requests INTEGER);"
+            "INSERT INTO cities VALUES ('a', 1);"
+            "INSERT INTO schedule_state (city_id, provider, member) VALUES ('a', 'kartaview', 1);"
+            f"PRAGMA user_version = {version};"
+        )
+    conn.close()
+
+
+def test_the_extractors_catalog_connection_refuses_a_write(tmp_path):
+    """Killed by dropping ``mode=ro``."""
+    path = tmp_path / "c.db"
+    _catalog(path, version=23)
+    conn = nle.open_catalog(str(path))
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            conn.execute("INSERT INTO cities VALUES ('b', 1)")
+    finally:
+        conn.close()
+
+
+def test_an_older_catalog_is_reported_not_migrated_and_not_refused(tmp_path):
+    """v22 has no ``crawl_hold``. Killed by selecting it unconditionally, by refusing the
+    version, and by ``db.connect`` (which would leave the file at the code's version)."""
+    path = tmp_path / "c.db"
+    _catalog(path, version=22, hold=False)
+    before = path.read_bytes()
+    conn = nle.open_catalog(str(path))
+    try:
+        got = nle.read_catalog(conn, "2026-09-01")
+    finally:
+        conn.close()
+    assert got["user_version"] == 22
+    assert got["schedule_state"]["columns"][-1] == "crawl_hold"
+    assert got["schedule_state"]["rows"] == [["a", "kartaview", 1, None, 1, None, None]]
+    assert path.read_bytes() == before
+
+
+def test_the_extractor_runs_from_stdin_with_no_repo_on_its_path(tmp_path):
+    """It is piped to a host over ssh. Killed by any import from this repo."""
+    path = tmp_path / "c.db"
+    _catalog(path, version=23)
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    _write_child(logs, "collect_a_gsv_2026-12-01.log", _HEAD, 5.0)
+    source = (_ROOT / "scripts" / "night_launches_extract.py").read_text(encoding="utf-8")
+    argv = ["-I", "-", "--logs-dir", str(logs), "--db-path", str(path), "--since", "2026-12-01"]
+    out = subprocess.run(
+        [sys.executable, *argv], input=source, capture_output=True, text=True, cwd=tmp_path
+    )
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout)
+    assert got["catalog"]["user_version"] == 23 and len(got["launches"]) == 1
+
+
+# --- 12: the allowance, first order ----------------------------------------------
+
+
+def test_fresh_minutes_after_the_allowance_count_neither_cached_nor_resumed():
+    """A = 60. Minutes in order: fresh 50, CACHED 20 (never charged, so the charge is still
+    50), fresh 30 (crosses to 80), resume 25, fresh 10. Only the last is held.
+    Killed by charging the cached launch (30 more) and by counting the resume (25 more)."""
+    minutes = [
+        ("a", "10:00", "10:50"),
+        ("b", "10:50", "11:10", "reuse_kartaview"),
+        ("c", "11:10", "11:40"),
+        ("d", "11:40", "12:05", "resume_kartaview"),
+        ("e", "12:05", "12:15"),
+    ]
+    launches = [
+        _launch(c, "kartaview", "2026-12-01", f"2026-12-01T{s}:00", f"2026-12-01T{e}:00", *m)
+        for c, s, e, *m in minutes
+    ]
+    assert nla.fresh_minutes_after(launches, 60) == 10.0
+
+
+def test_a_city_that_started_under_the_allowance_finishes_under_it():
+    """The hold is read once per city (docs/scheduler.md), so a fresh walk behind its own
+    grid is not held by the charge that grid made. Killed by reading the charge per launch."""
+    day = "2026-12-01"
+    launches = [
+        _launch("a", "kartaview", day, "2026-12-01T10:00:00", "2026-12-01T11:00:00"),
+        _launch("a", "kartaview_streets", day, "2026-12-01T11:00:00", "2026-12-01T11:15:00"),
+        _launch("b", "kartaview", day, "2026-12-01T11:15:00", "2026-12-01T11:35:00"),
+    ]
+    assert nla.fresh_minutes_after(launches, 60) == 20.0
+
+
+# --- the forward calendar and the deploy table -------------------------------------
+
+
+def test_a_pair_first_comes_due_84_dates_after_its_success():
+    """``get_due_cities`` compares a midnight against the success INSTANT, so day 83 is
+    still short by the time of day. Killed by adding 83."""
+    assert nla.due_date("2026-10-03T14:00:00+00:00") == "2026-12-26"
+    with sqlite3.connect(":memory:") as conn:
+        sql = "SELECT julianday(?) - julianday('2026-10-03T14:00:00+00:00') >= 83"
+        got = [conn.execute(sql, (d,)).fetchone()[0] for d in ("2026-12-25", "2026-12-26")]
+    assert got == [0, 1]
+
+
+@pytest.mark.parametrize(
+    ("deployed_at", "first_night"),
+    [
+        ("2026-09-21 16:14:25 -0700", "2026-09-22"),
+        # After that night had begun: the running night keeps the old code.
+        ("2026-09-26 06:07:38 -0700", "2026-09-27"),
+        ("2026-10-18 01:30:00 -0700", "2026-10-18"),
+    ],
+)
+def test_a_deploys_first_night_is_the_next_two_oclock(deployed_at, first_night):
+    """Killed by taking the deploy's own calendar date."""
+    assert nla.first_night(deployed_at) == first_night
+
+
+# --- Overpass -------------------------------------------------------------------
+
+
+def test_overpass_skips_are_walks_not_lines_and_name_who_met_the_refusal_first():
+    """Two skip lines for one walk are one walk; a skip outside the night is not counted; a
+    walk launched later that night is told apart. Killed by counting lines and by ignoring
+    the window."""
+    label = "the Overpass API (overpass-api.de)"
+
+    def skip(ts, city, channel="mapillary_streets"):
+        return (
+            f"2026-12-15 {ts},000 - streetscape_scheduler - INFO - {city} [{channel}]: "
+            f"skipping — {label} already refused this host."
+        )
+
+    exit_76 = (
+        "2026-12-15 05:13:21,930 - streetscape_scheduler - ERROR - cheongju-si--south-korea "
+        f"[gsv_streets]: exited 76 ({label} unavailable to this host); full output in /x.log"
+    )
+    log = _log(
+        exit_76,
+        exit_76.replace("05:13", "06:13").replace("gsv_streets", "mapillary_streets"),
+        skip("05:14:00", "a"),
+        skip("05:15:00", "a"),
+        skip("05:16:00", "b"),
+        skip("05:17:00", "c", "gsv_streets"),
+        skip("11:00:00", "later"),
+    )
+    launches = [
+        _launch(
+            "b", "mapillary_streets", "2026-12-15", "2026-12-15T14:00:00", "2026-12-15T14:05:00"
+        ),
+        _launch(
+            "a", "mapillary_streets", "2026-12-15", "2026-12-15T10:10:00", "2026-12-15T10:15:00"
+        ),
+    ]
+    night = {
+        "start": _utc("2026-12-15T10:03:00"),
+        "end": _utc("2026-12-15T17:28:00"),
+        "launches": launches,
+    }
+    assert nla.overpass_skips(log, night) == {
+        "first_refused_channel": "gsv_streets",
+        "first_refused_city": "cheongju-si--south-korea",
+        "walks_skipped": {"gsv_streets": 1, "mapillary_streets": 2},
+        "mapillary_walks_not_run_later": ["a"],
+    }
