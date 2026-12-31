@@ -263,6 +263,8 @@ def test_only_a_refused_tile_writes_the_stop_file(job, steps, monkeypatch, last,
         keep_list(job, 30, frame=frame)
     assert scan(job) == (1 if refused else 0)
     assert (job / "STOPPED").exists() is refused
+    if refused:  # what a person is told to do depends on the reason
+        assert "refused a request" in (job / "STOPPED").read_text()
     assert len(steps.named("fetch")) == 1  # any stop ends the day for every frame
     assert kept_dates(job) == ["2026-12-21"]
     assert not steps.named("resolve-creators") and not steps.named("open")
