@@ -1060,7 +1060,7 @@ test("best area: an absent or unknown block adds nothing to the map, control or 
   assert.equal(plain.env.rectangles, undefined);
   assert.deepEqual(Object.keys(plain.env.layersControl.overlays), ["Panoramas", "Streets"]);
   assert.doesNotMatch(plain.html, /best/i);
-  const unknown = await renderWithBestArea({ definition: 9, status: "someday" });
+  const unknown = await renderWithBestArea({ ...BEST_FOUND, definition: 9, status: "someday" });
   assert.equal(unknown.env.rectangles, undefined);
   assert.equal(unknown.html, plain.html);
 });
