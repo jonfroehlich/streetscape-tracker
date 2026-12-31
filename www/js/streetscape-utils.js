@@ -1324,6 +1324,8 @@ function adaptCityRecord(rec, provider = "gsv") {
       runs: rec.runs || [],
       change: rec.change || null,
       latest_run_date: rec.latest_run_date ?? null,
+      // A v1 record predates #508's census window and never carries it.
+      latest_observed_from: null,
       copyright_info_available: rec.copyright_info_available ?? true,
       // v1 is gsv-only; any-imagery coverage equals the 360° rate there.
       any_imagery_coverage_rate_percent: rec.coverage_rate_percent ?? null,
@@ -1420,6 +1422,10 @@ function adaptCityRecord(rec, provider = "gsv") {
     collection_info: latest.collection_info,
     histogram_of_capture_dates_by_year: histograms,
     latest_run_date: latest.run_date,
+    // Issue #508: the UTC date a long census crawl began, present only when
+    // it is earlier than the run date; null otherwise. Each runs[] entry
+    // carries its own `observed_from` the same way.
+    latest_observed_from: latest.observed_from ?? null,
     runs: block.runs || [],
     change: block.change || null,
     // False for archival GSV runs that never captured copyright_info
@@ -1740,6 +1746,30 @@ function fmtYears(v) {
 }
 
 /**
+ * The label of one run in the city page's snapshot selector.
+ *
+ * A census crawl that took longer than a day is dated by the day it
+ * completed, and since #508 that can be weeks after it began; the aggregate
+ * then carries `observed_from`, and the label says so rather than implying a
+ * one-day snapshot.
+ *
+ * @example
+ * runOptionLabel({ run_date: "2026-12-28", observed_from: "2026-12-16" });
+ * // => "2026-12-28 (observed from 2026-12-16)"
+ * runOptionLabel({ run_date: "2026-01-01", is_baseline: true });
+ * // => "2026-01-01 (baseline)"
+ *
+ * @param {{run_date: string, observed_from?: ?string, is_baseline?: boolean}} run
+ * @returns {string} Plain text; the caller escapes it for HTML.
+ */
+function runOptionLabel(run) {
+  let label = String(run.run_date);
+  if (run.observed_from) label += ` (observed from ${run.observed_from})`;
+  if (run.is_baseline) label += " (baseline)";
+  return label;
+}
+
+/**
  * Pre-format the display strings for a change_from_previous_run block so
  * index.js (overview popup) and city.js (legend) render identical numbers
  * and only differ in markup. Returns null when there is no change block.
@@ -1960,6 +1990,7 @@ if (typeof module !== "undefined" && module.exports) {
     withAlpha,
     fmtYears,
     formatChangeSummary,
+    runOptionLabel,
     spatialStrideSample,
     computeVisibilityDelta,
     markerDateStyle,

@@ -1,0 +1,126 @@
+{
+  "as_of": "2026-12-22",
+  "generated_by": "scripts/walk_pairing_report.py",
+  "pairs": {
+    "kartaview": {
+      "cities_with_both": 880,
+      "duplicate_price": {
+        "distribution": {
+          "max": 13.0,
+          "min": 3.0,
+          "n": 27,
+          "p25": 4.0,
+          "p50": 6.0,
+          "p75": 6.0,
+          "p90": 8.0,
+          "p95": 8.7
+        },
+        "mean": 5.777777777777778,
+        "median": 6.0,
+        "n": 27,
+        "p90": 8.0,
+        "priced_from_unmeasured": 0,
+        "total": 156,
+        "unpriced": 0
+      },
+      "gap_days": {
+        "1-6": 19,
+        "30-59": 0,
+        "7-29": 23,
+        ">=60": 4
+      },
+      "grid_newer": 8,
+      "grid_on_gsv_date": 28,
+      "schedule_state_check": {
+        "checked": 1760,
+        "disagree": 0
+      },
+      "unpaired": 46,
+      "unpaired_walk_not_member_now": 0,
+      "walk_channel": "kartaview_streets",
+      "walk_newer": 38,
+      "walk_on_gsv_streets_date": 44
+    },
+    "mapillary": {
+      "cities_with_both": 1335,
+      "duplicate_price": {
+        "distribution": {
+          "max": 575.0,
+          "min": 1.0,
+          "n": 247,
+          "p25": 4.0,
+          "p50": 18.0,
+          "p75": 63.5,
+          "p90": 180.8,
+          "p95": 272.1
+        },
+        "mean": 55.79352226720648,
+        "median": 18.0,
+        "n": 247,
+        "p90": 180.8,
+        "priced_from_unmeasured": 0,
+        "total": 13781,
+        "unpriced": 0
+      },
+      "gap_days": {
+        "1-6": 74,
+        "30-59": 106,
+        "7-29": 84,
+        ">=60": 57
+      },
+      "grid_newer": 188,
+      "grid_on_gsv_date": 169,
+      "schedule_state_check": {
+        "checked": 2670,
+        "disagree": 2
+      },
+      "unpaired": 321,
+      "unpaired_walk_not_member_now": 0,
+      "walk_channel": "mapillary_streets",
+      "walk_newer": 133,
+      "walk_on_gsv_streets_date": 62
+    },
+    "panoramax": {
+      "cities_with_both": 472,
+      "duplicate_price": {
+        "distribution": {
+          "max": 1505.0,
+          "min": 1505.0,
+          "n": 1,
+          "p25": 1505.0,
+          "p50": 1505.0,
+          "p75": 1505.0,
+          "p90": 1505.0,
+          "p95": 1505.0
+        },
+        "mean": 1505.0,
+        "median": 1505.0,
+        "n": 1,
+        "p90": 1505.0,
+        "priced_from_unmeasured": 0,
+        "total": 1505,
+        "unpriced": 0
+      },
+      "gap_days": {
+        "1-6": 117,
+        "30-59": 0,
+        "7-29": 0,
+        ">=60": 1
+      },
+      "grid_newer": 98,
+      "grid_on_gsv_date": 19,
+      "schedule_state_check": {
+        "checked": 944,
+        "disagree": 0
+      },
+      "unpaired": 118,
+      "unpaired_walk_not_member_now": 0,
+      "walk_channel": "panoramax_streets",
+      "walk_newer": 20,
+      "walk_on_gsv_streets_date": 22
+    }
+  },
+  "priced_min_gap_days": 7,
+  "schema_version": 23,
+  "walk_network_type": "drive"
+}

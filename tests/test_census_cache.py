@@ -193,13 +193,14 @@ def test_the_cache_is_never_under_data(monkeypatch):
     assert "/data/" not in cp.census_cache_dir() + "/"
 
 
-def test_the_reuse_window_is_the_checkpoint_window():
+def test_the_reuse_window_is_its_own_seven_day_constant():
     """
-    ONE constant, not two that happen to agree. Both answer "how far apart may
-    two halves of one dated observation be?", so splitting them would let the
-    justification drift from the number.
+    Issue #508 split the reuse window from the retired checkpoint age wall: it
+    bounds how long a paired consumer may lag the crawl that paid (aged from
+    `completed_at`), not how long a crawl may run. Absolute, so a change to it
+    is a deliberate edit here rather than a drift.
     """
-    assert cp.CENSUS_REUSE_MAX_AGE_S == cp.CHECKPOINT_MAX_AGE_S
+    assert cp.CENSUS_REUSE_MAX_AGE_S == 7 * 24 * 3600
 
 
 def test_every_census_provider_declares_its_store_format_in_one_place():
@@ -447,12 +448,12 @@ def test_a_marker_less_directory_is_deleted(tmp_path, caplog):
     [
         ({"format_version": 99}, "marker format v99"),
         (
-            {"crawl_started_at": (datetime.now(UTC) - timedelta(days=8)).isoformat()},
+            {"completed_at": (datetime.now(UTC) - timedelta(days=8)).isoformat()},
             "past the 7-day reuse window",
         ),
-        ({"crawl_started_at": "not a timestamp"}, "ValueError"),
-        # No first commit to date it by: nothing bounds how old its rows are.
-        ({"crawl_started_at": None}, "TypeError"),
+        ({"completed_at": "not a timestamp"}, "ValueError"),
+        # No completion to age it from (#508): the window cannot be applied.
+        ({"completed_at": None}, "TypeError"),
     ],
 )
 def test_an_unusable_marker_is_deleted_with_a_reason(tmp_path, caplog, overrides, expected):
@@ -472,19 +473,35 @@ def test_a_corrupt_marker_degrades_rather_than_raising(tmp_path):
     assert cp.load_census_cache_marker(cache_path) is None
 
 
-def test_the_window_is_measured_from_the_crawl_start_not_the_promotion(tmp_path):
+def test_a_long_crawls_cache_entry_is_reusable_from_its_completion(tmp_path, frozen_utc_clock):
     """
-    A multi-night crawl's LAST commit says nothing about how old its oldest rows
-    are, so ageing from `completed_at` would let a census whose first tiles were
-    fetched a fortnight ago be spliced into a snapshot dated today — the one way
-    this feature could produce a wrong artifact rather than wasted work.
+    Issue #508: a crawl may now span as many nights as it needs, so the reuse
+    window is aged from `completed_at`. Aged from `crawl_started_at` (the
+    pre-#508 rule), a twelve-night crawl's entry would be refused AND DELETED
+    by its first reader, and a tail crash after promotion would lose the whole
+    crawl. An entry that completed eight days ago is still a miss.
+
+    Kills: ageing from `crawl_started_at`.
     """
-    stale_crawl_fresh_promotion = _promoted(
+    now = datetime(2026, 12, 28, 9, 0, tzinfo=UTC)
+    frozen_utc_clock(now)
+    long_crawl = _promoted(
         tmp_path,
-        crawl_started_at=(datetime.now(UTC) - timedelta(days=10)).isoformat(),
-        completed_at=datetime.now(UTC).isoformat(),
+        city="long--crawl",
+        crawl_started_at=(now - timedelta(days=12)).isoformat(),
+        completed_at=(now - timedelta(hours=1)).isoformat(),
     )
-    assert cp.load_census_cache_marker(stale_crawl_fresh_promotion) is None
+    assert cp.load_census_cache_marker(long_crawl) is not None
+    assert os.path.isdir(long_crawl), "a hit is never deleted"
+    assert cp.census_cache_probe("mapillary", "long--crawl", BBOX) is not None
+
+    lagged = _promoted(
+        tmp_path,
+        city="lagged--crawl",
+        crawl_started_at=(now - timedelta(days=9)).isoformat(),
+        completed_at=(now - timedelta(days=8)).isoformat(),
+    )
+    assert cp.load_census_cache_marker(lagged) is None
 
 
 def test_an_entry_from_last_night_is_still_reusable(tmp_path):
@@ -767,6 +784,55 @@ def test_a_hit_yields_to_a_newer_checkpoint_of_this_channel(tmp_path, caplog):
     assert "newer observation" in caplog.text
 
 
+def test_a_checkpoint_started_during_the_cached_crawl_is_superseded(tmp_path):
+    """
+    Issue #508: a cached crawl may span many nights, so a consumer's own
+    checkpoint is the NEWER observation only if it started after the cached
+    crawl COMPLETED. A walk checkpoint started on night 3 of a twelve-night grid
+    crawl began after the crawl did, yet the complete census of the same
+    lattice covers it, so it is superseded (D9). One started after completion
+    is kept and resumed.
+
+    Kills: comparing against `crawl_started_at` (the inside-the-window start
+    would then read as newer and be resumed).
+    """
+    now = datetime.now(UTC)
+    marker_args = dict(
+        crawl_started_at=(now - timedelta(days=12)).isoformat(),
+        completed_at=(now - timedelta(hours=2)).isoformat(),
+    )
+    cache_path = _promoted(tmp_path, **marker_args)
+    inside = _committed_checkpoint(
+        tmp_path, "cp-inside", created_at=(now - timedelta(days=9)).isoformat()
+    )
+    assert (
+        cp.reconcile_cache_hit(
+            cp.load_census_cache_marker(cache_path),
+            cache_path=cache_path,
+            checkpoint_path=inside,
+            channel="mapillary_streets",
+            variant="drive",
+        )
+        is True
+    )
+    assert not os.path.exists(inside)
+
+    after = _committed_checkpoint(
+        tmp_path, "cp-after", created_at=(now - timedelta(hours=1)).isoformat()
+    )
+    assert (
+        cp.reconcile_cache_hit(
+            cp.load_census_cache_marker(cache_path),
+            cache_path=cache_path,
+            checkpoint_path=after,
+            channel="mapillary_streets",
+            variant="drive",
+        )
+        is False
+    )
+    assert os.path.exists(cp._state_path(after))
+
+
 def test_an_own_entry_with_failed_work_is_handed_back_for_re_probing(tmp_path, caplog):
     """
     The crawl's OWN channel coming back after its tail died is #239/#256's
@@ -868,9 +934,7 @@ def test_the_probe_deletes_nothing_it_refuses(tmp_path):
     consumers reading these entries. Deleting is the consumer's job, under the
     lock (`load_census_cache_marker`), and the tail prune's.
     """
-    expired = _promoted(
-        tmp_path, crawl_started_at=(datetime.now(UTC) - timedelta(days=9)).isoformat()
-    )
+    expired = _promoted(tmp_path, completed_at=(datetime.now(UTC) - timedelta(days=9)).isoformat())
     assert cp.census_cache_probe("mapillary", CITY, BBOX) is None
     assert os.path.isdir(expired), "the probe refused it; it must not have removed it"
 
@@ -928,7 +992,7 @@ def test_prune_removes_expired_entries_and_settled_debris_and_keeps_the_rest(tmp
     expired = _promoted(
         tmp_path,
         city="expired--city",
-        crawl_started_at=(datetime.now(UTC) - timedelta(days=9)).isoformat(),
+        completed_at=(datetime.now(UTC) - timedelta(days=9)).isoformat(),
     )
     provider_dir = os.path.join(cp.census_cache_dir(), "mapillary")
     settled_orphan = os.path.join(provider_dir, "orphan--city")
@@ -951,12 +1015,12 @@ def test_prune_removes_expired_entries_and_settled_debris_and_keeps_the_rest(tmp
 def test_prune_never_touches_the_checkpoint_directory(tmp_path, monkeypatch):
     """
     Different directories, different lifetimes: an in-flight checkpoint is a
-    night's paid-for progress and is NOT expired by this window (its own loader
-    ages it separately). Sweeping it here would delete work in flight.
+    night's paid-for progress and is NOT expired by this window (since #508
+    nothing ages a checkpoint at all). Sweeping it here would delete work in flight.
     """
     live_checkpoint = cp.checkpoint_path_for(CITY, BBOX, "mapillary")
     os.makedirs(live_checkpoint)
-    _promoted(tmp_path, crawl_started_at=(datetime.now(UTC) - timedelta(days=9)).isoformat())
+    _promoted(tmp_path, completed_at=(datetime.now(UTC) - timedelta(days=9)).isoformat())
 
     cp.prune_census_cache()
     assert os.path.isdir(live_checkpoint)
@@ -1022,3 +1086,248 @@ def test_the_suite_never_writes_into_the_working_tree(tmp_path):
     """
     assert cp.census_cache_dir().startswith(os.path.realpath(str(tmp_path)))
     shutil.rmtree(cp.census_cache_dir(), ignore_errors=True)
+
+
+# ── Required mode: reuse the census or ask the provider nothing (#496) ─────
+#
+# The scheduler pulls a not-due road walk into its grid run's night only when
+# the grid's census is cached, and prices it at 0 from the MARKER -- a strong
+# hint, not a promise. The provider's loader can still refuse the entry (a torn
+# part, a newer own checkpoint, a KartaView ipp/radius mismatch), and without
+# required mode the walk would then crawl up to the pool remainder on a channel
+# that was not due. These pin the child's half: through each provider's REAL
+# fetch, with only the in-memory request primitive substituted, a required
+# consumer either reuses the entry for zero requests or raises before its first
+# request and before its checkpoint directory exists.
+
+
+def _required_fetch(provider, monkeypatch, tmp_path, *, channel, cache, required, variant=None):
+    """One census fetch through ``provider``'s real entry point.
+
+    Returns ``(outcome, served)``: the fetch result or the exception it raised,
+    and the list of requests the in-memory primitive was asked for.
+    """
+    import asyncio
+
+    checkpoint = str(tmp_path / f"cp-{provider}-{channel}")
+    common = dict(
+        checkpoint_path=checkpoint,
+        checkpoint_channel=channel,
+        checkpoint_variant=variant,
+        census_cache=cp.CensusCache(cache, required=required),
+    )
+    if provider == "mapillary":
+        from streetscape_metadata_tracker import download_mapillary as dm
+        from tests.test_mapillary_resume import SEATTLE, _golden_tiles, _serve
+
+        fx, fy = dm.lonlat_to_tile_frac(SEATTLE[1], SEATTLE[0], 14)
+        lon, _ = dm.tile_frac_to_lonlat(int(fx), fy, 14)
+        _tiles, payloads = _golden_tiles(SEATTLE[0], lon)
+        served = _serve(monkeypatch, payloads)
+        coro = dm.fetch_city_images_async(
+            "Test City",
+            dm.grid_bbox(SEATTLE[0], lon, 200, 200, 20),
+            "MLY|test|token",
+            connection_limit=1,
+            **common,
+        )
+    elif provider == "panoramax":
+        from streetscape_metadata_tracker import download_panoramax as dp
+        from streetscape_metadata_tracker.download_common import (
+            lonlat_to_tile_frac,
+            tile_frac_to_lonlat,
+        )
+        from tests.test_panoramax_collector import SEATTLE, _payloads, _stub
+
+        fx, fy = lonlat_to_tile_frac(SEATTLE[1], SEATTLE[0], dp.TILE_ZOOM)
+        lon, _ = tile_frac_to_lonlat(int(fx), fy, dp.TILE_ZOOM)
+        served = []
+        _stub(monkeypatch, _payloads(SEATTLE[0], lon), record=served)
+        coro = dp.fetch_city_images_async(
+            "Test City", dp.grid_bbox(SEATTLE[0], lon, 100, 100, 20), connection_limit=1, **common
+        )
+    else:
+        assert provider == "kartaview"
+        from streetscape_metadata_tracker import download_kartaview as kv
+        from tests.test_kartaview_collector import BBOX as KV_BBOX
+        from tests.test_kartaview_collector import _install, _photos
+
+        served = _install(monkeypatch, _photos)
+        coro = kv.fetch_city_images_async(
+            "Testville",
+            KV_BBOX,
+            "tok",
+            max_requests_per_minute=0,
+            radius_m=1000,
+            retries=0,
+            **common,
+        )
+    try:
+        return asyncio.run(coro), served
+    except Exception as e:  # noqa: BLE001 - the test inspects which one
+        return e, served
+
+
+def _walk_of(provider):
+    return f"{provider}_streets"
+
+
+def test_a_required_cache_cannot_also_refetch(tmp_path):
+    """`--require-cached-census` with `--refetch-census` is a contradiction:
+    refused at construction rather than resolved silently either way."""
+    with pytest.raises(ValueError, match="required"):
+        cp.CensusCache(str(tmp_path / "entry"), reuse=False, required=True)
+    assert cp.CensusCache(str(tmp_path / "entry")).required is False
+
+
+def test_crawl_store_for_forwards_required():
+    city = SimpleNamespace(
+        city_id=CITY,
+        center_lat=44.05,
+        center_lon=-121.30,
+        grid_width_m=200,
+        grid_height_m=200,
+        step_m=20,
+    )
+    _cp, plain = cp.crawl_store_for("mapillary", city, "mapillary_streets", variant="drive")
+    _cp, asked = cp.crawl_store_for(
+        "mapillary", city, "mapillary_streets", variant="drive", required=True
+    )
+    assert plain.required is False
+    assert asked.required is True
+    assert cp.crawl_store_for("gsv", city, "gsv_streets", required=True) == (None, None)
+
+
+@pytest.mark.parametrize("provider", sorted(cp.CENSUS_PROVIDERS))
+def test_required_mode_with_no_entry_refuses_before_any_request(provider, monkeypatch, tmp_path):
+    """No entry at all: the error, zero requests, and no checkpoint directory
+    (the refusal sits BEFORE the checkpoint is opened, so a refused launch
+    leaves nothing a later night would mistake for progress). Kills deleting
+    any one provider's `refuse_uncached` call."""
+    from streetscape_metadata_tracker.download_common import CensusNotCachedError
+
+    cache = str(tmp_path / "cache" / provider)
+    outcome, served = _required_fetch(
+        provider,
+        monkeypatch,
+        tmp_path,
+        channel=_walk_of(provider),
+        variant="drive",
+        cache=cache,
+        required=True,
+    )
+
+    assert isinstance(outcome, CensusNotCachedError), outcome
+    assert served == []
+    assert not os.path.exists(tmp_path / f"cp-{provider}-{_walk_of(provider)}")
+
+
+@pytest.mark.parametrize("provider", sorted(cp.CENSUS_PROVIDERS))
+def test_required_mode_reuses_a_valid_entry_for_zero_requests(provider, monkeypatch, tmp_path):
+    """The positive control: the grid run promotes, the required walk reuses."""
+    cache = str(tmp_path / "cache" / provider)
+    grid, grid_served = _required_fetch(
+        provider, monkeypatch, tmp_path, channel=provider, cache=cache, required=False
+    )
+    assert not isinstance(grid, Exception), grid
+    assert grid_served, "the grid run must really crawl, or the reuse below proves nothing"
+    assert cp.load_census_cache_marker(cache) is not None
+
+    walk, served = _required_fetch(
+        provider,
+        monkeypatch,
+        tmp_path,
+        channel=_walk_of(provider),
+        variant="drive",
+        cache=cache,
+        required=True,
+    )
+
+    assert not isinstance(walk, Exception), walk
+    assert served == []
+    assert walk["api_requests"] == 0
+
+
+@pytest.mark.parametrize("provider", sorted(cp.CENSUS_PROVIDERS))
+def test_required_mode_refuses_a_marker_the_loader_refuses(provider, monkeypatch, tmp_path):
+    """A marker with no store behind it -- what the scheduler's probe accepts
+    and the provider's loader does not. Zero requests, no checkpoint."""
+    from streetscape_metadata_tracker.download_common import CensusNotCachedError
+
+    cache = str(tmp_path / "cache" / provider)
+    stamp_census_cache(cache, provider, fetched_by=provider)
+    outcome, served = _required_fetch(
+        provider,
+        monkeypatch,
+        tmp_path,
+        channel=_walk_of(provider),
+        variant="drive",
+        cache=cache,
+        required=True,
+    )
+
+    assert isinstance(outcome, CensusNotCachedError), outcome
+    assert served == []
+    assert not os.path.exists(tmp_path / f"cp-{provider}-{_walk_of(provider)}")
+
+
+@pytest.mark.parametrize("started", ["inside-the-window", "after-completion"])
+@pytest.mark.parametrize("provider", sorted(cp.CENSUS_PROVIDERS))
+def test_required_mode_reconciles_the_walks_own_checkpoint(
+    provider, started, monkeypatch, tmp_path
+):
+    """
+    A pulled walk (#496) with a partial checkpoint of its own, behind a grid
+    census that took twelve days to land (#508). Started inside the grid's
+    window it is superseded (D9): discarded, the census reused for 0 requests,
+    and the walk stamped with the crawl's START, so its row publishes the whole
+    window as `observed_from`. Started after the census completed it is the
+    newer observation: required mode may not resume it, so the walk is refused
+    with nothing asked and the checkpoint KEPT.
+
+    Kills: comparing the checkpoint against the crawl's start; opening the
+    checkpoint before `refuse_uncached`; carrying the completion as
+    `census_fetched_at`.
+    """
+    from streetscape_metadata_tracker.download_common import CensusNotCachedError
+    from streetscape_metadata_tracker.json_summarizer import observation_window_start
+
+    cache = str(tmp_path / "cache" / provider)
+    grid, _served = _required_fetch(
+        provider, monkeypatch, tmp_path, channel=provider, cache=cache, required=False
+    )
+    assert not isinstance(grid, Exception), grid
+    now = datetime.now(UTC)
+    crawl_start = (now - timedelta(days=12)).isoformat()
+    marker_path = os.path.join(cache, cp.CENSUS_CACHE_MARKER)
+    with open(marker_path, encoding="utf-8") as f:
+        marker = json.load(f)
+    marker["crawl_started_at"] = crawl_start
+    marker["completed_at"] = (now - timedelta(hours=2)).isoformat()
+    with open(marker_path, "w", encoding="utf-8") as f:
+        json.dump(marker, f)
+    age = timedelta(days=9) if started == "inside-the-window" else timedelta(hours=1)
+    own = _committed_checkpoint(
+        tmp_path, f"cp-{provider}-{_walk_of(provider)}", created_at=(now - age).isoformat()
+    )
+
+    walk, served = _required_fetch(
+        provider,
+        monkeypatch,
+        tmp_path,
+        channel=_walk_of(provider),
+        variant="drive",
+        cache=cache,
+        required=True,
+    )
+
+    assert served == []
+    if started == "after-completion":
+        assert isinstance(walk, CensusNotCachedError), walk
+        assert os.path.exists(cp._state_path(own))
+        return
+    assert not isinstance(walk, Exception), walk
+    assert not os.path.exists(own)
+    assert walk["api_requests"] == 0
+    assert walk["census_fetched_at"] == crawl_start
+    assert observation_window_start(walk["census_fetched_at"], now.date()) == crawl_start[:10]

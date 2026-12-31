@@ -1,0 +1,26 @@
+query_string,city,admin,iso2,country,continent,size_band,population,coverage_regime,geonameid,lat,lon
+"Mount Vernon, New York, United States",Mount Vernon,New York,US,United States,NA,,68628,,5127835,40.9126,-73.83708
+"Rancho Cordova, California, United States",Rancho Cordova,California,US,United States,NA,,71017,,5385941,38.58907,-121.30273
+"Altadena, California, United States",Altadena,California,US,United States,NA,,42777,,5323525,34.18973,-118.13118
+"Redwood City, California, United States",Redwood City,California,US,United States,NA,,85288,,5386834,37.48522,-122.23635
+"Galveston, Texas, United States",Galveston,Texas,US,United States,NA,,50180,,4692883,29.30135,-94.7977
+"Conway, Arkansas, United States",Conway,Arkansas,US,United States,NA,,64980,,4106458,35.0887,-92.4421
+"Albert Lea, Minnesota, United States",Albert Lea,Minnesota,US,United States,NA,,17674,,5016024,43.64801,-93.36827
+"Closter, New Jersey, United States",Closter,New Jersey,US,United States,NA,,8662,,5096742,40.97315,-73.96153
+"Lincoln, California, United States",Lincoln,California,US,United States,NA,,49757,,5366375,38.89156,-121.29301
+"Eldorado, Illinois, United States",Eldorado,Illinois,US,United States,NA,,4064,,4237767,37.81366,-88.4381
+"Jefferson City, Tennessee, United States",Jefferson City,Tennessee,US,United States,NA,,8504,,4632959,36.12231,-83.4924
+"Saint Johns, Michigan, United States",Saint Johns,Michigan,US,United States,NA,,7865,,5008278,43.00114,-84.55915
+"Concord, Massachusetts, United States",Concord,Massachusetts,US,United States,NA,,16810,,4933743,42.46037,-71.34895
+"Arcata, California, United States",Arcata,California,US,United States,NA,,17843,,5558953,40.86652,-124.08284
+"Mexia, Texas, United States",Mexia,Texas,US,United States,NA,,7406,,4710963,31.67989,-96.4822
+"Raanana, Central District, Israel",Raanana,Central District,IL,Israel,AS,,75421,,293807,32.1836,34.87386
+"Cambui, Minas Gerais, Brazil",Cambui,Minas Gerais,BR,Brazil,SA,,29536,,3467956,-22.61222,-46.0575
+"Palmeira das Missoes, Rio Grande do Sul, Brazil",Palmeira das Missoes,Rio Grande do Sul,BR,Brazil,SA,,33216,,3455416,-27.89944,-53.31361
+"Winkler, Manitoba, Canada",Winkler,Manitoba,CA,Canada,NA,,12660,,6183204,49.1817,-97.94104
+"New Glasgow, Nova Scotia, Canada",New Glasgow,Nova Scotia,CA,Canada,NA,,18665,,6087579,45.58344,-62.64863
+"Kafr Qara, Haifa, Israel",Kafr Qara,Haifa,IL,Israel,AS,,19018,,294605,32.50527,35.05215
+"Atarasquillo, Mexico, Mexico",Atarasquillo,Mexico,MX,Mexico,NA,,13769,,3517284,19.32831,-99.46899
+"Tupancireta, Rio Grande do Sul, Brazil",Tupancireta,Rio Grande do Sul,BR,Brazil,SA,,20005,,3445939,-29.08056,-53.83583
+"Anamizu, Ishikawa, Japan",Anamizu,Ishikawa,JP,Japan,AS,,17840,,1865312,37.23333,136.9
+"Centenario do Sul, Parana, Brazil",Centenario do Sul,Parana,BR,Brazil,SA,,10764,,3466470,-22.82111,-51.59528

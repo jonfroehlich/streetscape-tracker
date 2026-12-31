@@ -345,8 +345,8 @@ def test_a_blocked_nights_refused_requests_still_reach_the_crawl_total(
         (lambda s: s.update(channel="mapillary"), "another channel's ledger"),
         (lambda s: s.update(variant="all_public"), "another crawl of this channel"),
         (
-            lambda s: s.update(created_at=(datetime.now(UTC) - timedelta(days=30)).isoformat()),
-            "rows old enough to be spliced into a snapshot dated today",
+            lambda s: s.update(created_at="not a timestamp"),
+            "a first-commit stamp that cannot date the observation window",
         ),
         (lambda s: s.update(bbox=[0.0, 0.0, 1.0, 1.0]), "a different frame"),
     ],
@@ -390,6 +390,99 @@ def test_an_unusable_checkpoint_is_discarded_and_refetched_without_raising(
     assert result["api_requests_total"] == len(tiles), (
         "a discarded checkpoint's spend must not be carried into the new crawl"
     )
+
+
+@pytest.mark.parametrize("age_days", [8, 20, 60])
+def test_a_checkpoint_resumes_at_any_age(monkeypatch, tmp_path, straddling_city, age_days):
+    """
+    Issue #508: no checkpoint is discarded for its age. A crawl whose first
+    commit is 8, 20 or 60 days old resumes the tiles it holds, keeps its
+    `created_at` (the start of the run's observation window) and its parts.
+
+    Kills: restoring the loader's age arm.
+    """
+    lat, lon = straddling_city
+    tiles = _tiles(lat, lon)
+    checkpoint = str(tmp_path / "cp")
+
+    _stub(monkeypatch, _payloads(lat, lon), fail=set(tiles[1:]))
+    with pytest.raises(DownloadError):
+        _collect(tmp_path, lat, lon, checkpoint_path=checkpoint, checkpoint_channel="panoramax")
+    state_path = os.path.join(checkpoint, CHECKPOINT_STATE_FILENAME)
+    with open(state_path) as f:
+        state = json.load(f)
+    aged = (datetime.now(UTC) - timedelta(days=age_days)).isoformat()
+    state["created_at"] = aged
+    with open(state_path, "w") as f:
+        json.dump(state, f)
+    parts = sorted(p for p in os.listdir(checkpoint) if p != CHECKPOINT_STATE_FILENAME)
+
+    served = []
+    _stub(monkeypatch, _payloads(lat, lon), record=served)
+    result, _ = _collect(
+        tmp_path,
+        lat,
+        lon,
+        name="resumed",
+        checkpoint_path=checkpoint,
+        checkpoint_channel="panoramax",
+    )
+    assert len(served) == len(tiles) - len(state["done_tiles"]), "only the tiles still owed"
+    assert result["census_fetched_at"] == aged, "the window start survives the resume"
+    assert parts, "the first night committed parts"
+
+
+# The commit record exactly as `main` wrote it before #508 (#508 changed no
+# state shape, so in-flight checkpoints survive the deploy).
+PRE_508_PANORAMAX_KEYS = {
+    "api_requests_total",
+    "bbox",
+    "census_rows",
+    "channel",
+    "created_at",
+    "done_tiles",
+    "format_version",
+    "tile_count",
+    "updated_at",
+    "variant",
+    "zoom",
+}
+
+
+def test_a_pre_508_state_record_still_resumes(monkeypatch, tmp_path, straddling_city):
+    """
+    The record as `main` wrote it before #508 -- format v1, exactly these keys
+    -- aged 20 days, resumes. In-flight checkpoints must survive the deploy, so
+    neither a format bump nor a new required key is allowed.
+
+    Kills: a format-version bump or a new required key.
+    """
+    lat, lon = straddling_city
+    tiles = _tiles(lat, lon)
+    checkpoint = str(tmp_path / "cp")
+    _stub(monkeypatch, _payloads(lat, lon), fail=set(tiles[1:]))
+    with pytest.raises(DownloadError):
+        _collect(tmp_path, lat, lon, checkpoint_path=checkpoint, checkpoint_channel="panoramax")
+    state_path = os.path.join(checkpoint, CHECKPOINT_STATE_FILENAME)
+    with open(state_path) as f:
+        state = json.load(f)
+    assert state["format_version"] == 1
+    assert set(state) == PRE_508_PANORAMAX_KEYS, sorted(state)
+    state["created_at"] = (datetime.now(UTC) - timedelta(days=20)).isoformat()
+    with open(state_path, "w") as f:
+        json.dump(state, f)
+
+    served = []
+    _stub(monkeypatch, _payloads(lat, lon), record=served)
+    _collect(
+        tmp_path,
+        lat,
+        lon,
+        name="resumed",
+        checkpoint_path=checkpoint,
+        checkpoint_channel="panoramax",
+    )
+    assert len(served) == len(tiles) - len(state["done_tiles"])
 
 
 def test_no_checkpoint_path_is_the_pre_checkpoint_behaviour_exactly(

@@ -1759,6 +1759,40 @@ def test_the_runs_row_records_who_paid_for_the_census(monkeypatch, catalog):
     assert db.get_api_usage(conn, RUN_DATE, provider="mapillary") == 0
 
 
+@pytest.mark.parametrize(
+    "fetched_at, expected",
+    [("2026-06-18T09:00:00+00:00", "2026-06-18"), ("2026-07-01T00:01:00+00:00", None)],
+)
+def test_the_live_run_publishes_its_census_window_in_the_summary(
+    monkeypatch, catalog, fetched_at, expected
+):
+    """The collection path hands census_fetched_at to the per-run summary (#508).
+
+    A crawl that began on an earlier UTC date than its run date publishes
+    `run.observed_from`; one that began the same day publishes no key.
+    """
+    import gzip
+    import json
+
+    conn, city_id, data_dir = catalog
+    calls = []
+    gsv_configs(monkeypatch)
+    monkeypatch.setattr(
+        cli,
+        "download_mapillary_metadata_async",
+        _mapillary_downloader(calls, census_fetched_at=fetched_at),
+    )
+
+    assert run_cli(monkeypatch, city_id, data_dir, provider="mapillary") == 0
+
+    run = db.get_latest_run(conn, city_id, provider="mapillary")
+    with gzip.open(os.path.join(data_dir, run.json_filename), "rt") as f:
+        summary = json.load(f)
+    assert summary["run"]["run_date"] == RUN_DATE.isoformat()
+    assert summary["run"].get("observed_from") == expected
+    assert ("observed_from" in summary["run"]) is (expected is not None)
+
+
 def test_a_gsv_run_leaves_the_provenance_columns_null(monkeypatch, catalog):
     """NULL is the honest 'not measured', not a stand-in for 'itself'."""
     conn, city_id, data_dir = catalog

@@ -148,6 +148,7 @@ from streetscape_metadata_tracker.naming import network_cache_path  # noqa: E402
 from streetscape_metadata_tracker.scheduler import (  # noqa: E402
     CHANNEL_DEFAULT_MEMBERSHIP,
     DEFAULT_CONFIG_PATH,
+    STREET_CHANNELS,
     USAGE_EXIT_CODE,
     _collect_due,
     _opt_in_reservation,
@@ -377,7 +378,9 @@ def plan_prefreeze_all_enabled(conn, cfg) -> list[tuple[db.CityRow, str, list[st
     head of every pass forever (PR #382 review).
 
     Order: CLEAN networks first -- one where some member channel walking it has
-    ``consecutive_failures > 0`` goes behind every clean one, so a city that
+    ``consecutive_failures > 0``, or whose GRID sibling's crawl is held (issue
+    #508: the walk defers behind a held grid until an operator releases it),
+    goes behind every clean one, so a city that
     keeps failing, but is not yet quarantined, cannot hold the head of the
     queue while ``--limit 1`` passes re-ask it. Within each tier, staleness is
     the OLDEST ``last_success_at`` among the member channels walking it, and
@@ -389,6 +392,14 @@ def plan_prefreeze_all_enabled(conn, cfg) -> list[tuple[db.CityRow, str, list[st
         (row["city_id"], row["provider"])
         for row in conn.execute(
             "SELECT city_id, provider FROM schedule_state WHERE consecutive_failures > 0"
+        )
+    }
+    # A held crawl (issue #508) recorded no failure, but its walk will not run
+    # until the hold is released, so it is no more urgent to freeze for.
+    held = {
+        (row["city_id"], row["provider"])
+        for row in conn.execute(
+            "SELECT city_id, provider FROM schedule_state WHERE crawl_hold IS NOT NULL"
         )
     }
     entries: dict[tuple[str, str], tuple[db.CityRow, list[str], list[str | None], list[bool]]] = {}
@@ -409,7 +420,11 @@ def plan_prefreeze_all_enabled(conn, cfg) -> list[tuple[db.CityRow, str, list[st
                 entries[key] = (city, [], [], [])
             entries[key][1].append(channel)
             entries[key][2].append(last_success_at)
-            entries[key][3].append((city.city_id, channel) in failing)
+            entries[key][3].append(
+                (city.city_id, channel) in failing
+                or (city.city_id, channel) in held
+                or (city.city_id, STREET_CHANNELS[channel]) in held
+            )
 
     def staleness(item):
         (city_id, network_type), (_, _, successes, failures) = item

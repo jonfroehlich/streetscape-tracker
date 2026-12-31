@@ -13,6 +13,7 @@ An edit that changes a rule belongs in both files; anything written since the sp
 — viewer deep-links, attribution) and `adaptCityRecord(rec, provider)` which flattens v1/v2/v3 aggregate records and emits normalized `pano_count`/`pano_age_stats`/`capture_year_histogram` keys;
 `index.js` is the overview map with one radio per registered provider (persisted as `?provider=`, re-renders without refetching);
 `city.js` streams the run's csv.gz (provider derived from the filename token; GSV rows filtered to official `© Google`, Mapillary rows all kept) and has a snapshot `<select>` filtered to the active provider's runs.
+A snapshot whose census crawl began on an earlier UTC date than it completed reads `YYYY-MM-DD (observed from YYYY-MM-DD)` in that `<select>` (`runOptionLabel` in `streetscape-utils.js`, #508; `adaptCityRecord` also passes the latest run's as `latest_observed_from`), so a crawl that took weeks is never shown as a one-day snapshot.
 When the run has a street-coverage artifact, the legend gains a "Street coverage" section and a top-left layer control lists Panoramas and Streets (issue #104, below).
 Data is fetched from `https://makeabilitylab.cs.washington.edu/public/streetscape-tracker/data/`, populated by `sync_data_to_server.sh` (which publishes only `*.csv.gz`/`*.json.gz` — logs, the DB, and bare CSVs are excluded).
 Mapillary attribution is required by their ToS and rendered in the Leaflet attribution control.

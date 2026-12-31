@@ -1078,3 +1078,112 @@ def test_published_total_search_points_is_the_deduplicated_grid_size(conn, data_
     )
     summary = generate_aggregate_v2(conn, data_dir)
     assert summary["cities"][0]["providers"][provider]["latest"]["total_search_points"] == 5
+
+
+# ── observed_from: a long census crawl's window start (issue #508) ────────
+
+
+def test_observation_window_start_is_the_earlier_utc_date_or_none():
+    from streetscape_metadata_tracker.json_summarizer import observation_window_start
+
+    assert observation_window_start("2026-12-16T03:10:00+00:00", "2026-12-28") == "2026-12-16"
+    assert observation_window_start("2026-12-16T03:10:00+00:00", date(2026, 12, 28)) == "2026-12-16"
+    # Same UTC day: absent, not the date.
+    assert observation_window_start("2026-12-28T00:00:01+00:00", "2026-12-28") is None
+    # A local-offset stamp is converted to UTC before it is dated: 23:30 at
+    # -08:00 is 07:30 UTC the NEXT day, the run date itself.
+    assert observation_window_start("2026-12-27T23:30:00-08:00", "2026-12-28") is None
+    assert observation_window_start("2026-12-27T15:30:00-08:00", "2026-12-28") == "2026-12-27"
+    # No census (gsv) and an unreadable stamp: never a guess.
+    assert observation_window_start(None, "2026-12-28") is None
+    assert observation_window_start("", "2026-12-28") is None
+    assert observation_window_start("not-a-time", "2026-12-28") is None
+    # A stamp AFTER the run date (a clock fault) is not a window.
+    assert observation_window_start("2026-12-29T01:00:00+00:00", "2026-12-28") is None
+
+
+@pytest.mark.parametrize(
+    "fetched_at, expected",
+    [
+        (None, None),
+        ("2026-12-28T01:00:00+00:00", None),
+        ("2026-12-16T03:10:00+00:00", "2026-12-16"),
+    ],
+)
+def test_observed_from_is_published_only_when_the_window_spans_days(
+    conn, data_dir, fetched_at, expected
+):
+    """Summary `run`, aggregate `latest` and `runs[]`, and the manifest entry.
+
+    Absent (not null) unless the census began on an earlier UTC date than the
+    run date, so every other record stays byte-identical and no schema
+    version moves (v2, v4, v1).
+    """
+    from streetscape_metadata_tracker.analysis import calculate_run_stats
+    from streetscape_metadata_tracker.json_summarizer import (
+        generate_streetwalk_manifest,
+        regenerate_run_json,
+    )
+
+    city_id = db.register_city(
+        conn,
+        city_name="Mount Window",
+        state_name=None,
+        state_code=None,
+        country_name="Testland",
+        country_code=None,
+        center_lat=44.0,
+        center_lon=-121.0,
+        grid_width_m=100,
+        grid_height_m=100,
+        step_m=20,
+    )
+    run_date = date(2026, 12, 28)
+    name = f"{city_id}_width_100_height_100_step_20_mapillary_{run_date.isoformat()}.csv.gz"
+    csv_path = os.path.join(data_dir, name)
+    write_city_csv_gz(
+        make_mapillary_city_df([("m1", "2021-03-01")], run_date=run_date, n_empty=1), csv_path
+    )
+    df = load_city_csv_file(csv_path)
+    stats = calculate_run_stats(df, run_date, provider="mapillary")
+    run_id = db.register_run(
+        conn,
+        city_id=city_id,
+        run_date=run_date,
+        csv_filename=name,
+        provider="mapillary",
+        census_fetched_by="mapillary",
+        census_fetched_at=fetched_at,
+        **stats,
+    )
+    db.register_street_walk(
+        conn,
+        city_id=city_id,
+        provider="mapillary",
+        run_date=run_date,
+        csv_filename=f"{city_id}_streetwalk_mapillary_sp15_{run_date.isoformat()}.csv.gz",
+        coverage_filename=f"{city_id}_streetwalk_mapillary_sp15_{run_date.isoformat()}_coverage.json.gz",
+        spacing_m=15.0,
+        match_dist_m=25.0,
+        coverage_pct_by_length=50.0,
+        census_fetched_by="mapillary",
+        census_fetched_at=fetched_at,
+    )
+
+    # The per-run summary, through the catalog repair path every caller shares.
+    summary = strict_load(os.path.join(data_dir, regenerate_run_json(conn, run_id, data_dir)))
+    assert summary["schema_version"] == 2
+    assert summary["run"].get("observed_from") == expected
+    assert ("observed_from" in summary["run"]) is (expected is not None)
+
+    record = generate_aggregate_v2(conn, data_dir)["cities"][0]["providers"]["mapillary"]
+    assert record["latest"].get("observed_from") == expected
+    assert ("observed_from" in record["latest"]) is (expected is not None)
+    assert [r.get("observed_from") for r in record["runs"]] == [expected]
+    assert ("observed_from" in record["runs"][0]) is (expected is not None)
+
+    manifest = generate_streetwalk_manifest(conn, data_dir)
+    assert manifest["schema_version"] == 1
+    walk = manifest["walks"][0]
+    assert walk.get("observed_from") == expected
+    assert ("observed_from" in walk) is (expected is not None)

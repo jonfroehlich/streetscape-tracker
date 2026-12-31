@@ -51,9 +51,31 @@ REGIONS: dict[str, tuple[float, float, float, float]] = {
 # purpose: that dict is the pinned 97-tile frame the committed US/Canada numbers
 # trace to, and it is ``scan``'s default. Iceland, the Canaries, Cyprus and
 # everything east of 32 E are outside "europe" and left for a later pass.
+# The seven after it are #503's round 3 (2026-12-16), boxes drawn to the
+# populated land rather than whole countries; "japan" reaches 129 E, so it
+# also holds Busan and Korea's south-east coast.
 EXTRA_REGIONS: dict[str, tuple[float, float, float, float]] = {
     "europe": (-11.0, 34.5, 32.0, 71.5),
+    "japan": (129.0, 30.0, 146.0, 46.0),
+    "mexico": (-118.0, 14.0, -86.0, 33.0),
+    "new_zealand": (166.0, -47.5, 179.0, -34.0),
+    "se_australia": (138.0, -39.0, 154.0, -27.0),
+    "south_south_america": (-75.0, -42.0, -47.0, -22.0),
+    "taiwan": (119.5, 21.5, 122.5, 25.5),
+    "turkey": (25.0, 35.0, 45.0, 43.0),
 }
+# The round-3 regions, in one name so a fetch can ask for exactly them. Seven
+# literal names, never derived from EXTRA_REGIONS: a later round's region added
+# beside them must not join round 3.
+ROUND3_REGIONS = (
+    "japan",
+    "mexico",
+    "new_zealand",
+    "se_australia",
+    "south_south_america",
+    "taiwan",
+    "turkey",
+)
 ALL_REGIONS: dict[str, tuple[float, float, float, float]] = {**REGIONS, **EXTRA_REGIONS}
 
 # Pacing, as the production Mapillary channels run (#292): mean 40/min, gaps

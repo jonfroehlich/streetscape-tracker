@@ -41,6 +41,7 @@ const {
   withAlpha,
   fmtYears,
   formatChangeSummary,
+  runOptionLabel,
   RENDER_CAP,
   spatialStrideSample,
   computeVisibilityDelta,
@@ -2310,4 +2311,52 @@ test("index.js and city.js take their basemap only from addBasemapLayer", () => 
     );
     assert.ok(/addBasemapLayer\s*\(/.test(src), name + " never adds a basemap at all");
   }
+});
+
+// Issue #508: a census crawl longer than a day publishes `observed_from`.
+test("runOptionLabel: names the census window only when observed_from is present", () => {
+  assert.equal(runOptionLabel({ run_date: "2026-12-28" }), "2026-12-28");
+  assert.equal(
+    runOptionLabel({ run_date: "2026-12-28", observed_from: "2026-12-16" }),
+    "2026-12-28 (observed from 2026-12-16)",
+  );
+  assert.equal(
+    runOptionLabel({ run_date: "2026-12-28", observed_from: null }),
+    "2026-12-28",
+  );
+  assert.equal(
+    runOptionLabel({ run_date: "2026-01-01", is_baseline: true }),
+    "2026-01-01 (baseline)",
+  );
+});
+
+test("adaptCityRecord: passes observed_from through, null when absent", () => {
+  const block = (latestExtra) => ({
+    latest: {
+      run_date: "2026-12-28",
+      panorama_counts: { unique_panos: 10 },
+      histogram_of_capture_dates_by_year: {},
+      all_panos_age_stats: {},
+      coverage_rate_percent: 1,
+      search_area_km2: 1,
+      data_file: "a",
+      json_file: "b",
+      ...latestExtra,
+    },
+    runs: [{ run_date: "2026-12-28", ...latestExtra }],
+    change: null,
+  });
+  const rec = {
+    schema_version: 4,
+    city_id: "x--wa",
+    city: { name: "X", state: "WA", country: "USA" },
+    providers: {
+      mapillary: block({ observed_from: "2026-12-16" }),
+      gsv: block({}),
+    },
+  };
+  const m = adaptCityRecord(rec, "mapillary");
+  assert.equal(m.latest_observed_from, "2026-12-16");
+  assert.equal(m.runs[0].observed_from, "2026-12-16");
+  assert.equal(adaptCityRecord(rec, "gsv").latest_observed_from, null);
 });

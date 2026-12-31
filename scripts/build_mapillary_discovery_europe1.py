@@ -182,30 +182,47 @@ def out_of_sample_record():
     return t3["strict_hits"], t3["walked"]
 
 
-def manifest_row(geonameid, cities, admin, countries):
-    """One register_frame.py manifest row, joined from GeoNames by geonameid."""
+def manifest_row(
+    geonameid,
+    cities,
+    admin,
+    countries,
+    *,
+    name_departures=None,
+    admin_departures=None,
+    country_departures=None,
+    query_overrides=None,
+):
+    """
+    One register_frame.py manifest row, joined from GeoNames by geonameid.
+    The four tables default to this tranche's; a later tranche passes its own.
+    """
+    name_departures = NAME_DEPARTURES if name_departures is None else name_departures
+    admin_departures = ADMIN_DEPARTURES if admin_departures is None else admin_departures
+    country_departures = COUNTRY_DEPARTURES if country_departures is None else country_departures
+    query_overrides = QUERY_OVERRIDES if query_overrides is None else query_overrides
     city = cities[geonameid]
     name = city.name
-    if geonameid in NAME_DEPARTURES:
-        expected, name = NAME_DEPARTURES[geonameid]
+    if geonameid in name_departures:
+        expected, name = name_departures[geonameid]
         assert city.name == expected, geonameid  # else the departure is stale
     named = city._replace(name=name)
     country = countries[city.iso2]
     country_name = country.name
-    if city.iso2 in COUNTRY_DEPARTURES:
-        expected, country_name = COUNTRY_DEPARTURES[city.iso2]
+    if city.iso2 in country_departures:
+        expected, country_name = country_departures[city.iso2]
         assert country.name == expected, city.iso2
     admin_key = f"{city.iso2}.{city.admin1}"
     admin_name = admin.get(admin_key, "")
-    if geonameid in ADMIN_DEPARTURES:
-        expected, admin_name = ADMIN_DEPARTURES[geonameid]
+    if geonameid in admin_departures:
+        expected, admin_name = admin_departures[geonameid]
         assert admin.get(admin_key) == expected, geonameid
     generated = query_string(
         SimpleNamespace(city=named, iso2=city.iso2, country=country_name),
         {**admin, admin_key: admin_name},
     )
     return {
-        "query_string": QUERY_OVERRIDES.get(geonameid, generated),
+        "query_string": query_overrides.get(geonameid, generated),
         "city": name,
         "admin": admin_name,
         "iso2": city.iso2,

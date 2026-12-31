@@ -1221,6 +1221,7 @@ async def _collect_one_run(conn, args, city_row, run_date, provider, config, vis
         run_date=run_date,
         change_from_previous_run=change_block,
         provider=provider,
+        census_fetched_at=dict_results.get("census_fetched_at"),
     )
     db.update_run_json_filename(conn, run_id, os.path.basename(json_path))
 

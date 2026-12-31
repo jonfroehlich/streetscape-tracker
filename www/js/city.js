@@ -737,7 +737,7 @@ function updateLegend(years) {
       .reverse() // newest first
       .map((r) => {
         const selected = r.data_file === currentFileGlobal ? " selected" : "";
-        return `<option value="${escapeHtml(r.data_file)}"${selected}>${escapeHtml(r.run_date)}${r.is_baseline ? " (baseline)" : ""}</option>`;
+        return `<option value="${escapeHtml(r.data_file)}"${selected}>${escapeHtml(runOptionLabel(r))}</option>`;
       })
       .join("");
     html += `

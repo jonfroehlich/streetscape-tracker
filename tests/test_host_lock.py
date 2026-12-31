@@ -387,6 +387,40 @@ def test_the_endpoint_moved_family_collides_with_no_other_exit_code():
     assert not set(HOST_ENDPOINT_MOVED_EXIT_CODES.values()) & others
 
 
+def test_the_census_not_cached_code_collides_with_no_other_exit_code():
+    """Issue #496's 91: a walk launched with --require-cached-census found no
+    usable census and asked the provider nothing. The scheduler reads it as
+    "not taken" -- no attempt, no failure, no host reaction -- so it must share
+    a number with no host family, with 83, argparse's 2, the scheduler's own
+    usage code 64, or the #442 harvester's 86 and 88. Kills: a number reused
+    from any of them, or the constant drifting from the documented 91."""
+    from streetscape_metadata_tracker.download_common import (
+        ARGV_REJECTED_EXIT_CODE,
+        CENSUS_NOT_CACHED_EXIT_CODE,
+        HOST_ENDPOINT_MOVED_EXIT_CODES,
+        HOST_THROTTLED_EXIT_CODES,
+        SWEEP_INCOMPLETE_EXIT_CODE,
+        CensusNotCachedError,
+        DownloadError,
+        HostUnavailableError,
+    )
+    from streetscape_metadata_tracker.scheduler import USAGE_EXIT_CODE
+
+    assert CENSUS_NOT_CACHED_EXIT_CODE == 91
+    others = (
+        set(HOST_EXIT_CODES.values())
+        | set(HOST_BUSY_EXIT_CODES.values())
+        | set(HOST_THROTTLED_EXIT_CODES.values())
+        | set(HOST_ENDPOINT_MOVED_EXIT_CODES.values())
+        | {SWEEP_INCOMPLETE_EXIT_CODE, ARGV_REJECTED_EXIT_CODE, USAGE_EXIT_CODE, 0, 1, 86, 88}
+    )
+    assert CENSUS_NOT_CACHED_EXIT_CODE not in others
+    # A DownloadError, so every generic handler that already catches the family
+    # still catches it -- but never a host error, which would trip a breaker.
+    assert issubclass(CensusNotCachedError, DownloadError)
+    assert not issubclass(CensusNotCachedError, HostUnavailableError)
+
+
 def test_host_exit_code_maps_a_moved_endpoint():
     """Kills: the missing isinstance branch, which falls through to 81 -- and
     the scheduler then writes a host_refusals row for a route that is simply

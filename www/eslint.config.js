@@ -74,6 +74,7 @@ const sharedGlobals = {
   withAlpha: "readonly",
   fmtYears: "readonly",
   formatChangeSummary: "readonly",
+  runOptionLabel: "readonly",
   spatialStrideSample: "readonly",
   computeVisibilityDelta: "readonly",
   markerDateStyle: "readonly",

@@ -387,7 +387,7 @@ Three rules for manual work:
    A completed Mapillary or KartaView census is promoted out of `checkpoints/` into it so the paired road walk reads it for zero requests.
    It lives under the project root, which `ReadWritePaths` already covers; `STREETSCAPE_CENSUS_CACHE_DIR` is not set in the unit, deliberately, so both the scheduler and a manual run derive the same default.
    Do not move it under `data/` — that directory is rsynced to the public web server.
-   The nightly tail prunes entries past the 7-day reuse window; if you ever need to clear it by hand, deleting the whole directory costs nothing but a re-fetch.
+   The nightly tail prunes entries past the 7-day reuse window (aged from the crawl's completion since #508); if you ever need to clear it by hand, deleting the whole directory costs nothing but a re-fetch.
 
 Exit codes a collection child uses to report a host-level condition. The
 blocked/busy split matters: the two have opposite lifetimes, and `run-due`

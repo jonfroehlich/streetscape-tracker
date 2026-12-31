@@ -802,6 +802,12 @@ def _killed_by_the_stop():
             ),
             id="endpoint-moved",
         ),
+        # Issue #496: a required-cache walk that found no usable census asked
+        # the provider nothing. Keyed on the code, like the families above.
+        pytest.param(
+            CollectionOutcome(False, "not cached", exit_code=91),
+            id="census-not-cached",
+        ),
         # The #206 wind-down: the child fails BECAUSE the stop's SIGTERM reached
         # its cgroup, so the stop is credited rather than the city. A callable,
         # because the signal has to arrive while the child is in flight.
@@ -1036,12 +1042,13 @@ def test_the_quarantine_clauses_hold_no_semicolon_past_their_leading_separator(
     parenthetical, and in a failed check's exception text, which is not ours.
     """
     rows = [
-        {"city_id": "a", "provider": "kartaview"},
-        {"city_id": "b", "provider": "kartaview"},
-        {"city_id": "c", "provider": "panoramax"},
+        {"city_id": "a", "provider": "kartaview", "crawl_hold": "stalled"},
+        {"city_id": "b", "provider": "kartaview", "crawl_hold": None},
+        {"city_id": "c", "provider": "panoramax", "crawl_hold": None},
     ]
     note = sched._quarantine_summary_note(rows, rows[:alerted])
     assert note.startswith("; quarantined: 3 (")
+    assert "1 held" in note, note
     assert note.count(";") == 1, note
 
     def boom(cfg, c):

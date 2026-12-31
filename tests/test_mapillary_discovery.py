@@ -734,6 +734,46 @@ def test_europe_is_an_extra_region_and_never_part_of_the_default_frame():
         mdcol.parse_args(["fetch", "--out-dir", "x"])  # fetch has no default region
 
 
+def test_round3_regions_are_extra_and_priced_in_z6_tiles():
+    """#503's seven regions: outside the pinned frame, each at its priced tile count."""
+    expected = {
+        "japan": 20,
+        "mexico": 30,
+        "new_zealand": 12,
+        "se_australia": 16,
+        "south_south_america": 30,
+        "taiwan": 2,
+        "turkey": 15,
+    }
+    assert mdc.ROUND3_REGIONS == tuple(sorted(expected))
+    # pinned as seven literal names, never derived from EXTRA_REGIONS, so a later
+    # region cannot join round 3 by being added beside it
+    import ast
+    import inspect
+
+    tree = ast.parse(inspect.getsource(mdc))
+    (node,) = [
+        n
+        for n in tree.body
+        if (
+            isinstance(n, ast.Assign)
+            and [getattr(t, "id", None) for t in n.targets] == ["ROUND3_REGIONS"]
+        )
+        or (isinstance(n, ast.AnnAssign) and getattr(n.target, "id", None) == "ROUND3_REGIONS")
+    ]
+    assert isinstance(node.value, ast.Tuple)
+    assert [e.value for e in node.value.elts] == sorted(expected)
+    for name, n in expected.items():
+        assert name in mdc.EXTRA_REGIONS and name not in mdc.REGIONS, name
+        assert len(mdc.region_tiles([name])) == n, name
+    # no tile is shared between two round-3 regions, so the round's total is the sum
+    assert len(mdc.region_tiles(list(mdc.ROUND3_REGIONS))) == sum(expected.values()) == 125
+    # only Turkey's west (Istanbul, Izmir) re-reads tiles the 2026-11-25 Europe scan held
+    europe = set(mdc.region_tiles(["europe"]))
+    shared = {n: len(set(mdc.region_tiles([n])) & europe) for n in mdc.ROUND3_REGIONS}
+    assert {n: k for n, k in shared.items() if k} == {"turkey": 6}
+
+
 @pytest.mark.parametrize(
     ("env", "file_lines", "expected"),
     [

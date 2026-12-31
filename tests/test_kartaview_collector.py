@@ -2133,19 +2133,16 @@ def test_finalizing_from_a_complete_checkpoint_says_so_at_warning(monkeypatch, t
     assert any("COMPLETE" in m and "discard_checkpoint" in m for m in warnings), warnings
 
 
-def test_a_stale_checkpoint_is_discarded_rather_than_spliced_into_todays_snapshot(
-    monkeypatch, tmp_path
-):
+@pytest.mark.parametrize("age_days", [8, 20, 60])
+def test_a_checkpoint_resumes_at_any_age(monkeypatch, tmp_path, age_days):
     """
-    The one way a checkpoint could produce a WRONG artifact rather than wasted
-    work, which is the line the whole design is drawn against.
+    Issue #508: no checkpoint is discarded for its age. Mount Vernon, OH sat at
+    25/42 root cells when the 7-day wall threw it away and re-swept it from
+    zero; a sweep whose first commit is 8, 20 or 60 days old now resumes from
+    its committed roots, keeps its parts and its `created_at` (the run's
+    window start), and finishes to the same census as one uninterrupted pass.
 
-    Frozen grid geometry never changes, so bbox, ipp, radius and root_count all
-    still match months later -- every other validation passes. A city that was
-    interrupted and then sat out a long gap (a channel switched off after a
-    per-IP block, `consecutive_failures` quarantining it for a 90-day cycle)
-    would otherwise resume and splice last quarter's rows into a snapshot dated
-    today, published as one observation of one day.
+    Kills: restoring the loader's age arm.
     """
     ckpt = tmp_path / "sweep"
     error, night_one = _failed_sweep_ckpt(monkeypatch, _photos, ckpt, max_requests=2)
@@ -2153,28 +2150,63 @@ def test_a_stale_checkpoint_is_discarded_rather_than_spliced_into_todays_snapsho
     assert night_one, "night one must have paid for something worth resuming"
 
     state = _state(ckpt)
-    aged = datetime.now(UTC) - timedelta(seconds=kv.CHECKPOINT_MAX_AGE_S + 60)
-    # created_at, not updated_at: the cap is measured from the FIRST commit
-    # (issue #272), so ageing the last write alone must NOT be what expires it.
-    state["created_at"] = aged.isoformat()
+    aged = (datetime.now(UTC) - timedelta(days=age_days)).isoformat()
+    state["created_at"] = aged
     (ckpt / kv.CHECKPOINT_STATE_FILENAME).write_text(json.dumps(state))
+    parts = sorted(p.name for p in ckpt.iterdir() if p.name != kv.CHECKPOINT_STATE_FILENAME)
+    assert parts, "night one committed parts"
 
     whole, whole_calls = _sweep(monkeypatch, _photos)
     result, calls = _sweep_ckpt(monkeypatch, _photos, ckpt)
-    assert len(calls) == len(whole_calls), "a stale checkpoint must be re-swept, not resumed"
-    assert result["api_requests_total"] == result["api_requests"], (
-        "a discarded checkpoint must not carry its spend forward either"
-    )
+    assert len(calls) < len(whole_calls), "an aged checkpoint must resume, not re-sweep"
+    assert result["census_fetched_at"] == aged, "the window start survives the resume"
     pd.testing.assert_frame_equal(result["census"], whole["census"])
+
+
+# The commit record exactly as `main` wrote it before #508 (#508 changed no
+# state shape, so in-flight checkpoints survive the deploy).
+PRE_508_KARTAVIEW_KEYS = {
+    "api_requests_total",
+    "bbox",
+    "cells_visited",
+    "census_rows",
+    "channel",
+    "created_at",
+    "failed_cells",
+    "format_version",
+    "ipp",
+    "parts",
+    "radius_m",
+    "raw_photo_count",
+    "root_count",
+    "roots_done",
+    "updated_at",
+    "variant",
+}
+
+
+def test_a_pre_508_state_record_still_resumes(monkeypatch, tmp_path):
+    """
+    A record of the pre-#508 shape (format v2, exactly these keys), aged 20
+    days, resumes. Kills: a format-version bump or a new required key.
+    """
+    ckpt = tmp_path / "sweep"
+    _failed_sweep_ckpt(monkeypatch, _photos, ckpt, max_requests=2)
+    state = _state(ckpt)
+    assert state["format_version"] == 2
+    assert set(state) == PRE_508_KARTAVIEW_KEYS, sorted(state)
+    state["created_at"] = (datetime.now(UTC) - timedelta(days=20)).isoformat()
+    (ckpt / kv.CHECKPOINT_STATE_FILENAME).write_text(json.dumps(state))
+
+    whole, whole_calls = _sweep(monkeypatch, _photos)
+    _result, calls = _sweep_ckpt(monkeypatch, _photos, ckpt)
+    assert len(calls) < len(whole_calls)
 
 
 def test_a_checkpoint_from_last_night_still_resumes(monkeypatch, tmp_path):
     """
-    The bound's other side: this is a staleness guard, not an expiry clock. The
-    age here is ABSOLUTE (18 h -- last night's interrupted sweep, picked up by
-    tonight's batch) rather than derived from CHECKPOINT_MAX_AGE_S, or shrinking
-    the constant would move the fixture with it and the test would keep passing
-    on a guard tight enough to defeat the whole feature.
+    The everyday resume: last night's interrupted sweep (18 h old), picked up
+    by tonight's batch. Kept beside the any-age test as the common case.
     """
     ckpt = tmp_path / "sweep"
     _failed_sweep_ckpt(monkeypatch, _photos, ckpt, max_requests=2)
@@ -2187,35 +2219,6 @@ def test_a_checkpoint_from_last_night_still_resumes(monkeypatch, tmp_path):
     result, calls = _sweep_ckpt(monkeypatch, _photos, ckpt)
     assert len(calls) < len(whole_calls), "last night's checkpoint must resume"
     pd.testing.assert_frame_equal(result["census"], whole["census"])
-
-
-def test_the_checkpoint_age_limit_is_sized_between_a_long_sweep_and_the_cadence():
-    """
-    The constant is a measurement sandwich, so pin both walls rather than the
-    number. Below: Singapore, the catalog's worst city, is ~9,974 requests at
-    AUTH_SWEEP_REQUESTS_PER_MINUTE (the pace the wall was sized at, and the
-    default until #452) -- a legitimate multi-night sweep must fit with room to
-    spare. Above: `min_days_since_last_run` is 80, so the guard has to be well
-    under that or it would start catching ordinary re-collections instead of
-    stale ones.
-    """
-    singapore_hours = 9_974 / kv.AUTH_SWEEP_REQUESTS_PER_MINUTE / 60
-    assert singapore_hours < 11, "re-measure this test's premise, not just the constant"
-    assert kv.CHECKPOINT_MAX_AGE_S > 3 * singapore_hours * 3600
-    assert kv.CHECKPOINT_MAX_AGE_S < 80 * 24 * 3600 / 4
-
-
-def test_the_anonymous_pace_does_not_fit_a_metro_inside_the_checkpoint_wall():
-    """The caveat docs/census.md and docs/provider-access.md carry since #452:
-    at the anonymous pace a Singapore-class sweep (~111 h of pacing, ~3x that
-    in wall clock across nights) cannot finish inside the 7-day wall, so the
-    scheduler skips it at its first launch under the per-city ceiling rather
-    than start it (#456 review). Kills:
-    silently changing the wall or the default without touching those docs."""
-    paced_s = 9_974 / kv.DEFAULT_SWEEP_REQUESTS_PER_MINUTE * 60
-    assert paced_s * 3 > kv.CHECKPOINT_MAX_AGE_S, (
-        "the gap closed: delete the metro caveat in docs/census.md and docs/provider-access.md"
-    )
 
 
 def test_the_progress_bar_resumes_at_the_committed_root_count(monkeypatch, tmp_path):
@@ -3049,6 +3052,44 @@ def test_the_walk_reads_the_grid_runs_sweep_for_zero_requests(monkeypatch, tmp_p
     pd.testing.assert_frame_equal(walk["census"], grid["census"])
     assert "REUSING the KartaView census fetched by kartaview" in caplog.text
     assert walk["api_requests"] == 0
+
+
+def test_the_window_start_survives_the_cache_to_the_paired_walk(monkeypatch, tmp_path):
+    """
+    Issue #508: a grid sweep whose first commit was 12 days ago completes and
+    promotes; the paired walk reuses it for 0 requests and inherits the grid's
+    `created_at` as its `census_fetched_at`, the start of the walk's recorded
+    observation window.
+
+    Fails on the pre-#508 code: the loader discarded the 12-day checkpoint and
+    the cache aged the entry from its start. Kills: stamping completion time
+    for a reuser, or ageing the entry from `crawl_started_at`.
+    """
+    cache = _cache(tmp_path)
+    grid_cp = tmp_path / "cp-grid"
+    error, _ = _failed_sweep(
+        monkeypatch,
+        _photos,
+        checkpoint_path=str(grid_cp),
+        checkpoint_channel="kartaview",
+        census_cache=CensusCache(cache),
+        max_requests=2,
+    )
+    assert isinstance(error, kv.SweepIncompleteError)
+    state = _state(grid_cp)
+    aged = (datetime.now(UTC) - timedelta(days=12)).isoformat()
+    state["created_at"] = aged
+    (grid_cp / kv.CHECKPOINT_STATE_FILENAME).write_text(json.dumps(state))
+
+    grid, grid_calls = _sweep_cached(monkeypatch, _photos, cache, channel="kartaview", path=grid_cp)
+    assert grid_calls, "the grid resumed and finished"
+    assert grid["census_fetched_at"] == aged
+
+    walk, walk_calls = _sweep_cached(
+        monkeypatch, _photos, cache, channel="kartaview_streets", path=tmp_path / "cp-walk"
+    )
+    assert walk_calls == [], "the walk reused the long crawl's census"
+    assert walk["census_fetched_at"] == aged, "the reuser inherits the window start"
 
 
 def test_a_reuse_restores_the_census_counters_from_the_record(monkeypatch, tmp_path):
