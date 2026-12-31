@@ -18,9 +18,9 @@ therefore measure *how many people drove this road* and return a spuriously smal
 number that reads as "Mapillary samples finer than GSV".
 
 #106 measured exactly this failure on GSV, where it is far milder: Seattle's
-official panos show a second mode at ~2.6 m carrying 11.4% of panos, which is a
-neighbour on a *different roadway*, not the along-track capture interval (see
-docs/experiments/grid-density.md, and issue #223 for which roadway).
+official panos show a second mode at ~2.6 m carrying 11.4% of panos, which is
+mostly one capture month's track away from the streets, not the interval at which
+GSV samples a street (see docs/experiments/grid-density.md and issue #223).
 
 Mapillary publishes `sequence_id` — one capture drive — so the correction is
 available here. GSV publishes no run identifier at all, so it is not available

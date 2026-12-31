@@ -70,6 +70,8 @@ is the number to cite when asked how finely GSV samples:
 
 ![official pano spacing distribution](figures/grid-density-pano_spacing.png)
 
+The figure's "neighbour on another roadway" label predates #223 and is wrong for Seattle: see below.
+
 **The distribution is bimodal, and the percentiles hide it.** The share landing in a ±1 m
 band around 10 m is **92.5% (Adrian) / 79.5% (Corvallis) / 57.2% (Seattle)** — that band
 share, not the median, is the evidence the interval is machine-regulated, since a bimodal
@@ -79,36 +81,66 @@ respectively, and only Seattle's is a real second mode: it peaks in the 2.50–2
 40 panos spread across 0–5 m with no peak (0.18% in 2–4 m). The figure reads the mode's
 position from the histogram (`spacing_shares`) rather than asserting it.
 
-That sub-5 m mode is where the statistic stops answering the question. Nearest-neighbour is
-a *point-set* measure, not an along-track capture interval: wherever two roadways run close
-together in plan view, a pano's nearest neighbour is on the *other* roadway rather than
-ahead of or behind it on its own. So Seattle's 11.4% is not evidence of finer sampling
-downtown, and it is why Seattle's p25 (7.9 m) drops below the regulated interval while its
-p75 (10.1 m) does not. **Quote the 9–11 m band share, not the median, when the question is
-how finely GSV samples.**
+**Seattle's sub-5 m mode is one capture month's imagery, away from the drive network, taken about 3 m apart along a single track.**
+It is not a second roadway beside the first, which is what this writeup used to say, and it fits none of the three mechanisms it listed (an adjacent pass, a bridge or tunnel, an intersection).
+The sub-5 m panos beside the ordinary ones, in Seattle's 2×2 km tile ([#223](https://github.com/jonfroehlich/streetscape-tracker/issues/223), `grid-density_attribution.json`):
 
-**Which roadways produce it is an open question — the candidate mechanisms are not
-distinguished here.** At least three would produce sub-5 m neighbours, and they predict
-different things:
+| Seattle | under 5 m (n = 973) | 9–11 m (n = 4,883) |
+|---|---|---|
+| More than 25 m from every drive edge | 809 (83.1%) | 565 (11.6%) |
+| More than 50 m from every drive edge | 791 (81.3%) | 17 (0.3%) |
+| Captured 2016-04 | 781 (80.3%) | 0 (0.0%) |
+| Two nearest same-month panos on opposite sides | 850 (87.4%) | 4,082 (83.6%) |
+| … and both under 5 m away | 780 (80.2%) | 0 (0.0%) |
+| Median distance to the nearest drive edge | 135.5 m | 1.3 m |
 
-| mechanism | predicts |
-|---|---|
-| a second pass on the same roadway (opposite direction, or an adjacent lane) | mass at roughly lane-width scale, concentrated on `oneway=False` edges |
-| **bridges, overpasses and interchanges** | near-**zero** planar separation, since projecting to 2D collapses the vertical gap between a deck and the road beneath it; concentrated on `bridge`/`tunnel` edges |
-| intersections | concentrated near nodes with `street_count` >= 3 |
+All 998 panos dated 2016-04 are off the network, between 51.1 m and 430.5 m from the nearest drive edge.
+For 98.5% of the 781 of them that are under 5 m from a neighbour, the two nearest panos of that month lie on opposite sides (over 150° apart): one ahead and one behind.
+Two passes side by side would put the nearest neighbour abreast instead.
+The interval is short but not constant: the mean distance to the pano ahead and the one behind is p50 2.9, p75 3.9, p90 7.6 m.
+Without that month, Seattle's sub-5 m share falls from 11.4% to 2.5% (192 of 7,533), inside the ordinary range of the 20 tiles in [`pano-spacing-cities.md`](pano-spacing-cities.md) (IQR 1.08–2.97%), and its 9–11 m share rises from 57.2% to 64.8%.
+The track is a set of long smooth curves south-west of the waterfront streets, which fits capture from a boat; that is an inference, and no coastline was checked.
 
-The one discriminator the distance data alone supplies argues **against** vertical stacking
-being the main driver: it would put mass at near-zero, and there is almost none. Seattle
-has **0.19%** under 1 m, while **10.05%** sits in 2–4 m in a tight peak centred ≈2.6 m —
-roughly a lane width, not a deck-over-road coincidence. That is suggestive, not a test:
-roadways crossing at an angle still separate by a few metres in projection, so the
-mechanisms are not cleanly separable by distance alone.
+**The three dense tiles of `pano-spacing-cities.md` show the same pattern**, from that study's committed pano table and with its 60 m border left out:
 
-Testing it needs no new collection, and is tracked in
-[#223](https://github.com/jonfroehlich/streetscape-tracker/issues/223): the cached GraphML
-for these areas already retains `bridge`, `tunnel`, `junction`, `lanes`, `oneway` and node
-`street_count`, so tagging each sub-5 m pano by what it sits on is an offline join against
-artifacts already on disk. Until that runs, treat the mechanism as unattributed.
+| Tile | Panos under 5 m | Of those, from their most common month | Of the 9–11 m panos, from that month | Under 5 m, on opposite sides | 9–11 m, on opposite sides |
+|---|---|---|---|---|---|
+| Amsterdam | 521 | 500 (96.0%), 2017-07 | 0 (0.0%) | 468 (89.8%) | 550 (87.3%) |
+| Sydney | 541 | 523 (96.7%), 2016-07 | 68 (38.2%) | 440 (81.3%) | 172 (96.6%) |
+| Zurich | 152 | 144 (94.7%), 2014-08 | 0 (0.0%) | 134 (88.2%) | 412 (84.4%) |
+
+Whether those tracks are off the drive network is untested: none of those networks is on disk.
+
+**The few sub-5 m panos on the network are a different, mixed population.**
+Within 25 m of a drive edge:
+
+| | Seattle, under 5 m (n = 164) | Seattle, 9–11 m (n = 4,318) | Corvallis, under 5 m (n = 37) | Corvallis, 9–11 m (n = 3,935) |
+|---|---|---|---|---|
+| Neighbour from another capture month | 70 (42.7%) | 527 (12.2%) | 26 (70.3%) | 236 (6.0%) |
+| Neighbour's month or its own unknown | 28 (17.1%) | 8 (0.2%) | 0 (0.0%) | 0 (0.0%) |
+| Nearest edge `oneway=False` | 44 (26.8%) | 1,350 (31.3%) | 31 (83.8%) | 2,761 (70.2%) |
+| Nearest edge a `bridge` | 18 (11.0%) | 297 (6.9%) | 2 (5.4%) | 248 (6.3%) |
+| Nearest edge a `tunnel` | 30 (18.3%) | 370 (8.6%) | 0 (0.0%) | 0 (0.0%) |
+| Within 15 m of a node with `street_count` ≥ 3 | 39 (23.8%) | 735 (17.0%) | 14 (37.8%) | 669 (17.0%) |
+| Neighbour over 30° off the edge | 59 (36.0%) | 858 (19.9%) | 4 (10.8%) | 413 (10.5%) |
+| Neighbour over 45° off the edge | 43 (26.2%) | 795 (18.4%) | 4 (10.8%) | 368 (9.4%) |
+
+A neighbour from another capture month is far more common than among ordinary panos in both areas, which fits separate drives meeting, but in Seattle it is under half of them, and the rest are unassigned.
+Panos near a junction are more common in both areas too.
+Bridge and tunnel tags and off-edge bearings are more common in Seattle only, and `oneway=False` runs in opposite directions in the two areas.
+Adrian has two sub-5 m panos and supports nothing.
+
+What this does not show:
+
+- It is one tile and one capture month, so nothing here says how often this occurs; the three tiles only show that it is not unique.
+- The analysis was designed after looking at these sweeps. It is a description, not a pre-registered test.
+- "Off the drive network" is a location, not a mechanism, and the drive network omits service roads and footways, so 11.6% of Seattle's ordinary panos are off it too. The single-track geometry is the evidence; location and month support it.
+- Nearest-edge tags are unreliable beside parallel roads and at nodes, and a 3 m pair and a 10 m pair are not equally likely to straddle a node, so the on-network tag rows are weak evidence in both directions.
+- Capture dates have month precision: the same month does not prove the same drive.
+- The 5 m lattice may have missed panos on a track this dense; it had not converged in the three tiles.
+
+So a nearest-neighbour median mixes capture programs.
+**Quote the 9–11 m band share, not the median, when the question is how finely GSV samples a street.**
 
 GSV exposes no run/sequence identifier, so none of this can be corrected for at the pano
 level; Mapillary's `sequence_id` makes the same correction trivial, which is the sharpest
@@ -181,7 +213,7 @@ construction and coverage is fractional per edge.
   against their production runs.
 
 - Nearest-neighbour spacing is measured over *unique* official panos, so it understates the
-  along-track capture interval wherever passes overlap (see finding 1). It is also only
+  along-track capture interval wherever passes overlap. It is also only
   as complete as the 5 m lattice: the API returns one nearest pano per query, so the pano
   set is the image of the lattice under a nearest-neighbour map. Saturation at 10→5 m
   (finding 1) is the evidence that the residual thinning is small, not a proof of census.
@@ -196,6 +228,7 @@ python scripts/grid_density_collect.py --area all              # ~348k queries o
 python scripts/grid_density_analyze.py --area all              # derives variants, writes report
 python scripts/grid_density_analyze.py --area all --docs-dir docs/experiments   # rewrite the committed record
 python scripts/grid_density_analyze.py --figures-from-metrics docs/experiments/grid-density_metrics.json
+python scripts/grid_density_attribute.py --docs-dir docs/experiments   # the sub-5 m panos (#223)
 ```
 
 Derived results are committed beside this writeup and do not require re-collection:
@@ -210,6 +243,9 @@ cannot leave new numbers committed beside stale PNGs), and
 every `offsets` percentile falls in the histogram bin its cumulative share implies, and
 every share quoted above recomputes from the committed bins. The raw 5 m collection CSVs
 stay in the gitignored `/experiments/grid-density/`.
+
+`grid-density_attribution.json` is separate, written only by `scripts/grid_density_attribute.py`, which reads the raw sweeps and the frozen drive networks (their dates and sha256 are in the file), opens no catalog and refuses a missing network rather than fetching it.
+Its three-tile block re-derives from git in `tests/test_grid_density_attribution.py`; the rest needs the raw sweeps.
 
 Collection needs `GMAPS_STREETS_API_KEY`; analysis is offline given the snapshots and the
 cached OSM networks. Without `--docs-dir`, both scripts write only to

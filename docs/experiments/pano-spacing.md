@@ -33,8 +33,9 @@ so the distance to the adjacent capture point can be taken along that drive alon
 methodological finding.** GSV looks like the rigorous source and Mapillary like the messy
 crowd one. But **GSV publishes no drive or run identifier at all**, so the same correction
 is impossible there and its number is stuck with whatever contamination it carries — which
-#106 measured as a second mode at ≈2.6 m holding 11.4% of Seattle's panos (mechanism still
-unattributed; [#223](https://github.com/jonfroehlich/streetscape-tracker/issues/223)).
+#106 measured as a second mode at ≈2.6 m holding 11.4% of Seattle's panos (mostly one capture
+month's finer track away from the streets, found only by joining positions and months;
+[#223](https://github.com/jonfroehlich/streetscape-tracker/issues/223)).
 Mapillary's number can be corrected. Mapillary's is the better-founded figure.
 
 We compute both and publish both, the pooled one **not as a metric but as the measured size
@@ -185,7 +186,8 @@ than just confirming the number:
   and a large Mapillary census. The provider gap is large (1.4–3.5×) relative to the
   city-to-city variation within each provider, but a matched-city comparison would be
   stronger.
-- The GSV arm carries #106's own caveats, including the unattributed sub-5 m mode (#223).
+- The GSV arm carries #106's own caveats, including the sub-5 m mode, which is one off-street
+  capture month rather than street sampling (#223).
 
 ## Replicating
 

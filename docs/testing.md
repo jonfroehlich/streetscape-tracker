@@ -1860,6 +1860,17 @@ Each test was checked by mutating the code it names and watching it fail.
 - The GSV record: `derive_panos` publishes no `pano_id`, drops third-party panos and flags the 10 m sub-lattice (a node needs both indices even); the committed pano table has no id column; and `--gsv-only` re-derives every committed GSV figure, the sweep accounting and the sub-lattice check from the committed tables alone.
   `--gsv-only` refuses `--docs-dir` and writes nothing, and creates a working `--in-dir` that does not exist yet rather than raising; `lattice_index` rounds a point a millimetre either side of a node, in both axes, to that node; `sweep_record` counts a rejected tile, reports the sweep's total requests and its span in minutes, and lists failed points per tile as a share of its lattice.
 
+### What the sub-5 m GSV panos are (issue #223)
+
+`tests/test_grid_density_attribution.py` pins `scripts/grid_density_attribute.py` on synthetic panos and one synthetic street; the raw sweeps are gitignored, so only the three-tile block re-derives from git.
+Each test was checked by mutating the code it names and watching it fail.
+
+- A pano 100 m from the only edge counts as off the network and reaches no tag share, and a neighbour's bearing is measured from the edge's tangent.
+- Opposite sides is high on one track at 3 m, zero on two parallel tracks 3 m apart, and reads only panos of the pano's own month.
+- An undated pano is "unknown", never "another month"; the two populations' edges are the half-open bins `spacing_shares` sums; dropping the modal month measures neighbours again.
+- A missing GraphML is refused with every osmnx and `fetch_graph` entry point patched to raise, and nothing is written.
+- The committed record: its counts equal `grid-density_metrics.json`'s, the three tiles re-derive from #500's committed pano table and match its published shares, and the writeup's table rows are the record's, with no number in its text the record does not hold.
+
 ## Frontend node tests
 
 Frontend node tests cover the streetwalk render seam (manifest lookup + fetch-failure fallback, artifact-URL selection, key normalization, the fractional ramp, and initial view mode) by stubbing Leaflet, `L.control.layers` and the chart's DOM, and `panoDateOrNull`'s reduced-precision shapes (issue #226), asserted on the LOCAL getters rather than `toISOString()`

@@ -191,3 +191,89 @@ def test_committed_tiles_rederive_from_the_committed_panos(record):
         # The border mask is that study's, so its counts and shares are too.
         assert tile["n_panos"] == published[city_id]["n_panos_measured"]
         assert tile["sub5"]["pct"] == published[city_id]["pooled_shares"]["sub_5_pct"]
+
+
+def _section():
+    """Everything the writeup says about the sub-5 m panos: from the claim to finding 1b."""
+    with open(os.path.join(DOCS, "grid-density.md"), encoding="utf-8") as f:
+        text = f.read()
+    start = text.index("**Seattle's sub-5 m mode is one capture month's imagery")
+    return text[start : text.index("GSV exposes no run/sequence identifier")]
+
+
+def _leaves(node):
+    if isinstance(node, dict):
+        for v in node.values():
+            yield from _leaves(v)
+    elif isinstance(node, (int, float)):
+        yield round(float(node), 1)
+
+
+def _cell(s):
+    return f"{s['n']:,} ({s['pct']}%)"
+
+
+def test_writeup_quotes_only_what_the_record_holds(record):
+    text = _section()
+    areas = record["areas"]
+    seattle, corvallis = areas["seattle"], areas["corvallis"]
+
+    # The tables, whole rows, so a figure cannot sit in another row's or population's cell.
+    for label, key in (
+        ("More than 25 m from every drive edge", "off_network_25m"),
+        ("More than 50 m from every drive edge", "off_network_50m"),
+        ("Captured 2016-04", "in_modal_month"),
+        ("Two nearest same-month panos on opposite sides", "opposite_sides"),
+        ("… and both under 5 m away", "opposite_sides_both_under_5m"),
+    ):
+        assert (
+            f"| {label} | {_cell(seattle['sub5'][key])} | {_cell(seattle['band_9_11'][key])} |"
+            in text
+        )
+    for label, key in (
+        ("Neighbour from another capture month", "neighbour_other_month"),
+        ("Neighbour's month or its own unknown", "neighbour_month_unknown"),
+        ("Nearest edge `oneway=False`", "oneway_false"),
+        ("Nearest edge a `bridge`", "bridge"),
+        ("Nearest edge a `tunnel`", "tunnel"),
+        ("Within 15 m of a node with `street_count` ≥ 3", "within_15m_of_3way_node"),
+        ("Neighbour over 30° off the edge", "neighbour_over_30deg_off_edge"),
+        ("Neighbour over 45° off the edge", "neighbour_over_45deg_off_edge"),
+    ):
+        cells = [
+            _cell(a[pop]["on_network"][key])
+            for a in (seattle, corvallis)
+            for pop in ("sub5", "band_9_11")
+        ]
+        assert f"| {label} | {' | '.join(cells)} |" in text
+    for name, city_id in zip(("Amsterdam", "Sydney", "Zurich"), att.TILES, strict=True):
+        t = record["tiles"][city_id]
+        s, b = t["sub5"], t["band_9_11"]
+        assert (
+            f"| {name} | {s['n']} | {_cell(s['in_modal_month'])}, {t['modal_month']} "
+            f"| {_cell(b['in_modal_month'])} | {_cell(s['opposite_sides'])} "
+            f"| {_cell(b['opposite_sides'])} |"
+        ) in text
+
+    m, w, gap = (
+        seattle["modal_month"],
+        seattle["without_modal_month"],
+        seattle["modal_month"]["two_sided_gap_m"],
+    )
+    for quote in (
+        f"All {m['n_panos']} panos dated {m['month']} are off the network",
+        f"between {m['edge_distance_min_m']} m and {m['edge_distance_max_m']} m from",
+        f"For {m['sub5_opposite_sides']['pct']}% of the {seattle['sub5']['in_modal_month']['n']} ",
+        f"p50 {gap['p50']}, p75 {gap['p75']}, p90 {gap['p90']} m",
+        f"from {seattle['sub5']['pct']}% to {w['sub5']['pct']}% ({w['sub5']['n']} of {w['n_panos']:,})",
+        f"from {seattle['band_9_11']['pct']}% to {w['band_9_11']['pct']}%",
+    ):
+        assert quote in text, quote
+    assert m["n_panos"] == m["off_network_25m"]["n"]
+
+    # And the other direction: no number in the prose that the record does not hold.
+    prose = re.sub(r"\]\([^)]*\)|#\d+|\b\d{4}-\d{2}\b|\bp\d\d\b", "", text)
+    held = set(_leaves(record))
+    not_measured = {5.0, 9.0, 11.0, 30.0, 45.0, 10.0, 3.0, 1.0, 1.08, 2.97}
+    quoted = {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", prose)}
+    assert not {q for q in quoted if round(q, 1) not in held} - not_measured

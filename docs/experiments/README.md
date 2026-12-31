@@ -74,6 +74,7 @@ Before the regeneration the same rebuild found the two stale capture-history fil
 ### `grid-density.md`
 
 Issue #106 — why production stays on the 20 m grid; below ~10 m you buy redundancy, not information, since official panos sit ~10 m apart.
+Issue #223 — Seattle's sub-5 m mode is one capture month's track, off the drive network and about 3 m apart, not a second roadway: **a nearest-neighbour median mixes capture programs, so check month and position before reading a second mode as geometry**.
 
 ### `gsv-history-pilot.md`
 
@@ -202,7 +203,7 @@ GSV is about 10 m in 18 of 20 tiles (median tile 9.86 m); Mapillary is 3.5–5 m
 Three things generalize.
 **(1) Pooled spacing is a real quantity, and it needs its own unit.** Per pano it is size-biased toward re-driven cities; per city it is not; passes per location (75.4% of imaged 10 m cells saw one pass) answers "how many independent views", which neither distance does.
 **(2) A grid run cannot measure what it samples, and a sweep has to show it converged.** GSV spacing needed its own 5 m sweep, on tiles drawn at random where both providers have imagery, never the densest block; checked against its own 10 m sub-lattice, it is a census at 10 m spacing but not in the three 3 m tiles.
-**(3) GSV's sub-5 m mode (#223) is official, local and not drive overlap**: three tiles carry it (Sydney 59%, a lower bound), and restricting to one capture month does not remove it.
+**(3) GSV's sub-5 m mode (#223) is official, local and not drive overlap**: three tiles carry it (Sydney 59%, a lower bound), and it is one capture month's track in each, so restricting to one month does not remove it.
 The sweep cannot be repeated, so its reduction (positions, capture months and per-tile accounting, no pano ids) is committed, and the GSV half re-runs from git alone with `--gsv-only`.
 
 ### `pano-spacing.md`
