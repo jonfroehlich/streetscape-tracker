@@ -262,9 +262,22 @@ def _one(text):
     return segment
 
 
+_COMPLETE = (
+    "2026-12-01 02:05:20 - streetscape_metadata_tracker.download_kartaview - WARNING - The "
+    "KartaView checkpoint at /c/x is COMPLETE (56 root cells, first committed 1.0 h ago): "
+    "finalizing from disk. This is the recovery path\n"
+)
+
+
 @pytest.mark.parametrize(
     ("text", "kind"),
-    [("", "fresh"), (_RESUME, "resume"), (_REUSE, "cached"), (_REUSE_MAPILLARY, "fresh")],
+    [
+        ("", "fresh"),
+        (_RESUME, "resume"),
+        (_REUSE, "cached"),
+        (_REUSE_MAPILLARY, "fresh"),
+        (_COMPLETE, "finalize"),
+    ],
 )
 def test_the_kind_of_a_kartaview_launch_comes_from_its_own_line(text, kind):
     """Killed by dropping the REUSING arm, and by dropping the Resuming one."""
@@ -529,3 +542,119 @@ def test_overpass_skips_are_walks_not_lines_and_name_who_met_the_refusal_first()
         "walks_skipped": {"gsv_streets": 1, "mapillary_streets": 2},
         "mapillary_walks_not_run_later": ["a"],
     }
+
+
+# --- the need, the causes, and the copies of code-side constants --------------------
+
+
+def _table(columns, *rows):
+    return {"columns": columns, "rows": [list(r) for r in rows]}
+
+
+def _need_catalog():
+    state = ["city_id", "provider", "member", "last_success_at", "enabled"]
+    state += ["consecutive_failures", "crawl_hold"]
+    old, new = "2026-10-06T12:00:00+00:00", "2026-12-20T12:00:00+00:00"
+    kv = "kartaview"
+    return {
+        "schedule_state": _table(
+            state,
+            ("a", kv, 1, old, 1, 0, None),
+            ("b", kv, 1, new, 1, 0, None),
+            ("held", kv, 1, old, 1, 0, "stalled"),
+            # NULL means the channel default, which for KartaView is NOT a member.
+            ("default", kv, None, old, 1, 0, None),
+            ("disabled", kv, 1, old, 0, 0, None),
+        ),
+        "runs": _table(
+            ["city_id", "provider", "run_date", "api_requests"],
+            ("a", kv, "2026-08-28", 9000),
+            ("a", kv, "2026-10-06", 830),
+            ("b", kv, "2026-12-20", 83),
+            ("held", kv, "2026-10-06", 83),
+            ("default", kv, "2026-10-06", 5000),
+            ("disabled", kv, "2026-10-06", 5000),
+        ),
+        "street_walks": _table(["city_id", "provider", "run_date", "api_requests", "network_type"]),
+    }
+
+
+def test_the_steady_state_need_is_each_members_latest_sweep_over_the_wall():
+    """(830 + 83 + 83) / 83 = 12. Killed by reading every run (120.4), by a NULL member
+    counting as one, by counting a disabled city, and by dropping the held one, which is
+    still enrolled."""
+    need = nla.kartaview_need(_need_catalog(), [])
+    assert (need["members"], need["S_requests_per_night"]) == (3, 12.0)
+
+
+def test_a_live_crawl_is_a_newest_launch_that_paused_and_is_not_held():
+    """``b`` paused and then completed. Killed by reading any paused launch, and by dropping
+    the hold. ``a``'s own remainder: 37 spent on 10 of 40 roots, 830 last time."""
+    day = "2026-12-29"
+
+    def crawl(city, hour, *marks, **extra):
+        times = (f"{day}T{hour}:00:00", f"{day}T{hour}:24:00")
+        base = {"prior_requests": None, "requests": 37, "units_done": 10, "unit_count": 40}
+        return _launch(city, "kartaview", day, *times, *marks, **(base | extra))
+
+    launches = [
+        crawl("b", 12, "completed", "resume_kartaview"),
+        crawl("b", 11, "paused"),
+        crawl("a", 13, "paused"),
+        crawl("held", 14, "paused"),
+    ]
+    need = nla.kartaview_need(_need_catalog(), launches)
+    assert need["live_crawls"] == [
+        {
+            "city": "a",
+            "spent": 37,
+            "units": "10/40",
+            "remainder_by_roots": 111,
+            "remainder_by_last_sweep": 793,
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("city", "prev", "cause"),
+    [
+        ("big", "2026-08-28", "unfinishable before #509"),
+        ("x", None, "never completed"),
+        ("x", "2026-09-28", "echo of late September"),
+        ("x", "2026-10-03", "echo of October"),
+        ("x", "2026-11-12", "other"),
+    ],
+)
+def test_the_three_causes_are_told_apart(city, prev, cause):
+    """Killed by testing the date before the scheduler's own list, and by a missing arm."""
+    row = {"run_date": prev} if prev else None
+    assert nla.kartaview_cause(row, city, {"big"}) == cause
+
+
+def test_the_studys_constants_are_production_s():
+    """Copies, so the analyzer needs no package import. Killed by editing either side."""
+    import tomllib
+
+    from streetscape_metadata_tracker import scheduler
+
+    assert nla.DEFAULT_MEMBER == scheduler.CHANNEL_DEFAULT_MEMBERSHIP
+    assert set(nla.HOST_GROUPS) == set(scheduler.CHANNEL_HOSTS)
+    cfg = tomllib.loads((_ROOT / "config/scheduler.makelab1.toml").read_text(encoding="utf-8"))
+    wall = cfg["schedule"]["cycle_days"] - cfg["schedule"]["grace_days"]
+    assert nla.DUE_WALL_DAYS == wall
+    assert nla.MAX_FAILURES == cfg["schedule"]["max_consecutive_failures"]
+
+
+def test_every_regime_that_names_a_deploy_starts_on_its_first_night():
+    """The regimes are read off the committed deploy table. Killed by moving either date."""
+    import csv
+
+    path = _ROOT / "docs" / "experiments" / nla.DOCS_DEPLOYS_NAME
+    with open(path, encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    assert all(nla.first_night(r["deployed_at"]) == r["first_night"] for r in rows)
+    starts = {r["regime_starts"]: r["first_night"] for r in rows if r["regime_starts"]}
+    named = {name: first for first, name in nla.REGIMES if name in starts}
+    assert named == {k: v for k, v in starts.items() if k != "after this study (#499)"}
+    assert len(named) == 5
+    assert starts["after this study (#499)"] > nla.STUDY_END
