@@ -6730,26 +6730,28 @@ def test_reconcile_orphaned_walk_tolerates_an_artifact_without_lengths(conn, dat
     assert row["median_covered_age_years"] is None
 
 
+_ORPHAN_BEST_AREA = {
+    "definition": 1,
+    "status": "found",
+    "side_km": 6,
+    "capped": True,
+    "coverage_pct": 97.4,
+    "length_km": 118.25,
+    "center_lat": 44.05,
+    "center_lon": -121.3,
+    "median_age_years": None,
+    "fresh_pct": 0.0,
+    "dated_pct": 0.0,
+}
+
+
 def test_reconcile_orphaned_walk_carries_the_best_area_block(conn, data_dir, monkeypatch):
     """A salvaged walk keeps the figure the collector already computed (#493).
     Mutation: not passing the block to register_street_walk."""
     from streetscape_metadata_tracker import scheduler as sched
 
     monkeypatch.setattr(sched, "generate_streetwalk_manifest", lambda c, d: {"walks": []})
-    block = {
-        "definition": 1,
-        "status": "found",
-        "side_km": 6,
-        "capped": True,
-        "coverage_pct": 97.4,
-        "length_km": 118.25,
-        "center_lat": 44.05,
-        "center_lon": -121.3,
-        "median_age_years": None,
-        "fresh_pct": 0.0,
-        "dated_pct": 0.0,
-    }
-    city, _, _ = _orphan_walk(conn, data_dir, best_area=block)
+    city, _, _ = _orphan_walk(conn, data_dir, best_area=_ORPHAN_BEST_AREA)
     cfg = _street_cfg(data_dir=data_dir)
     assert _reconcile_orphaned_walk(conn, cfg, city, "gsv_streets", WALK_DATE) is True
     row = _walk_row(conn, city.city_id)
@@ -6767,7 +6769,7 @@ def test_reconcile_orphaned_walk_carries_the_best_area_block(conn, data_dir, mon
         {"status": "nonsense"},
         "found",
         {"status": "found"},
-        {"status": "found", "capped": [1]},
+        _ORPHAN_BEST_AREA | {"capped": [1]},
     ],
 )
 def test_reconcile_orphaned_walk_tolerates_an_unusable_best_area_block(

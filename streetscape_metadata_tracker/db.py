@@ -2212,7 +2212,10 @@ def _is_best_area_figure(column: str, value: Any) -> bool:
         return column in _BEST_AREA_NULLABLE
     if column == "best_area_capped":
         return isinstance(value, bool)
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if isinstance(value, int):
+        # SQLite's integer range, and math.isfinite overflows on a far larger one.
+        return not isinstance(value, bool) and -(2**63) <= value < 2**63
+    return isinstance(value, float) and math.isfinite(value)
 
 
 def best_area_columns(block: dict | None) -> dict[str, Any]:

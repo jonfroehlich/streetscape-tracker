@@ -661,27 +661,29 @@ cd ~/streetscape-tracker
 .venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
     --data-dir /projects/makeabilitylab/streetscape-tracker/data --limit 20
 nohup nice ionice -c3 .venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
-    --data-dir /projects/makeabilitylab/streetscape-tracker/data >> logs/backfill_493_dry.log 2>&1 &
+    --data-dir /projects/makeabilitylab/streetscape-tracker/data >> logs/backfill_493_dry.log 2>&1 </dev/null &
 ```
 
-Wait until `pgrep -f backfill_streetwalk_best_area` prints nothing and `tail logs/backfill_493_dry.log` ends in `Dry run complete`, then read the refusals.
+Wait until `pgrep -af '[b]ackfill_streetwalk_best_area'` prints nothing and `tail ~/streetscape-tracker/logs/backfill_493_dry.log` ends in `Dry run complete`, then read the refusals.
 
 ```bash
+cd ~/streetscape-tracker
 # 2. How much a publish will have to send: every filled walk's artifact is rewritten.
 find /projects/makeabilitylab/streetscape-tracker/data -maxdepth 1 -name '*_coverage.json.gz' -print0 \
     | du -ch --files0-from=- | tail -1
 # 3. Apply, in the daytime. Safe to stop and re-run: it resumes with the walks still NULL.
 nohup nice ionice -c3 .venv-makelab2/bin/python scripts/backfill_streetwalk_best_area.py \
     --data-dir /projects/makeabilitylab/streetscape-tracker/data \
-    --execute >> logs/backfill_493.log 2>&1 &
+    --execute >> logs/backfill_493.log 2>&1 </dev/null &
 ```
 
 **Do not go on to step 4 while it runs**: a publish started now sends only what has been rewritten so far, and leaves the rest and the manifest to the nightly.
-Wait until `pgrep -f backfill_streetwalk_best_area` prints nothing and `tail logs/backfill_493.log` shows `Regenerated streetwalk manifest`.
+Wait until `pgrep -af '[b]ackfill_streetwalk_best_area'` prints nothing and `tail ~/streetscape-tracker/logs/backfill_493.log` shows `Regenerated streetwalk manifest`.
 Read the tail rather than searching the log, which a re-run appends to.
 If the tail shows `STOPPED` (a night began), run step 3 again once that night has finished; if it shows a traceback, find the cause first.
 
 ```bash
+cd ~/streetscape-tracker
 # 4. Push the artifacts by hand, outside the batch window (preview with --dry-run first).
 #    This is the config's own publish_script, and it publishes the data/ beside it.
 bash /projects/makeabilitylab/streetscape-tracker/sync_data_to_server.sh --local >> logs/publish_493.log 2>&1

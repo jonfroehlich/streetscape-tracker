@@ -1462,6 +1462,7 @@ def test_a_migrated_catalog_declares_the_same_best_area_columns_as_a_fresh_one(t
     [
         _FOUND_BLOCK,
         _FOUND_BLOCK | {"side_km": 6, "capped": True, "median_age_years": None, "dated_pct": 0.0},
+        _FOUND_BLOCK | {"median_age_years": None, "fresh_pct": None, "dated_pct": None},
         {"definition": 1, "status": "below_threshold"},
         {"definition": 1, "status": "no_urban_area"},
         None,
@@ -1472,7 +1473,8 @@ def test_a_best_area_block_round_trips_through_the_row(conn, block):
     row does not hold ``definition`` or ``bounds`` (both stay in the artifact).
     A non-found status leaves every figure NULL, never 0. Mutations: a swapped
     column pair, ``capped`` read back as an int, a figure stored for a
-    non-found status."""
+    non-found status, or refusing one of the three age figures as null (the
+    collector may write them so, and a refusal there would sink a paid crawl)."""
     cid = _best_area_city(conn)
     db.register_street_walk(
         conn, city_id=cid, run_date=date(2026, 5, 1), csv_filename="w.csv.gz", best_area=block
@@ -1524,6 +1526,8 @@ def test_a_best_area_block_with_an_unknown_status_is_refused():
         (_FOUND_BLOCK | {"center_lon": float("nan")}, "center_lon"),
         (_FOUND_BLOCK | {"capped": [1]}, "capped"),
         (_FOUND_BLOCK | {"side_km": True}, "side_km"),
+        (_FOUND_BLOCK | {"side_km": 2**63}, "side_km"),  # sqlite3 cannot bind it
+        (_FOUND_BLOCK | {"length_km": int("9" * 310)}, "length_km"),  # no float holds it
         (_FOUND_BLOCK | {"fresh_pct": {"pct": 11.0}}, "fresh_pct"),
         (_FOUND_BLOCK | {"median_age_years": "4.25"}, "median_age_years"),
         ({"status": "no_urban_area", "side_km": 3}, "side_km"),
@@ -1534,7 +1538,7 @@ def test_a_malformed_best_area_figure_is_a_value_error_naming_it(block, column):
     """The salvage and the import catch ValueError alone, and a ``found`` row
     with NULL figures is a state the schema says cannot exist. Mutations:
     checking the status only; int() on ``capped`` before checking it; not
-    refusing a figure beside a status that has no square."""
+    refusing a figure beside a status that has no square; no integer bound."""
     with pytest.raises(ValueError, match=rf"bad best_area_{column}\)"):
         db.best_area_columns(block)
 
