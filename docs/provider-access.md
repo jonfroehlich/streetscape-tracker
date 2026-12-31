@@ -816,7 +816,7 @@ No forum thread between 10-27 and 11-26 is about tile limits, IP blocks or login
 **Revert triggers:** the first two above are unchanged; the third is spent by this step, and the falsifier below replaces it.
 A tile-CDN `refused` row puts `rest_weekdays` back to `["Wed", "Sun"]` in the next PR, and six-night runs become the recorded ceiling, **while this is the newest step**.
 While volume step 1 is deployed, a refusal at run position 1–4 reverts that step alone, and one at run position 5 or 6 reverts both that step and this one and records the refused COMBINATION (pool 1,500 with runs of the length refused) as the ceiling, not either level alone, until two clean Fri+Sat pairs at the design volume meet the sunset in "Volume step 1", "Revert triggers" below, which also defines run position, design point and pairs (decided 2026-12-17).
-After a run-position 1–4 revert of volume step 1 alone, this step is the newest again and the plain rule governs: a later refusal reverts this step alone and records six-night runs at the 1,200 pool as the ceiling.
+After a run-position 1–4 revert of volume step 1 alone, this step is the newest again and the plain rule governs: a later refusal reverts this step alone and records six-night runs (the length step 3 introduced, whatever the length refused) at the 1,200 pool as the ceiling.
 Volume steps 1 and 2 stay where they were: step 1 needs the criterion (at least 15 active nights, at least 4 of every 5 at the design point) over the nights after this step, and step 2 the same after step 1 plus step 1's two-pair sunset (confirmed 2026-12-21), and they never share a step with it.
 **Falsifier for this step:** if the weekly mean of the per-night pool deferrals keeps rising across three weeks at six nights, the extra night was not enough, and the next move is step 1.
 Compare weekly means, not first and last nights: dropping the Wednesday rest removes one post-rest night a week, the highest-deferral kind (11-26 read 273), so a single night can fall mechanically.
@@ -959,6 +959,7 @@ Three terms are defined here once; the staged schedule's first trigger, "Step 3 
   So does a rest night, or a night the refusal cooldown (or any other host hold) held: a run that restarts on a Tuesday after a held Monday counts that Tuesday as run position 1, and its Saturday as run position 5.
   This is NOT the night report's "active" (`served > 0`), which drops a night refused on its first tile.
   Count the position from the calendar, each night's `Done:` line, and the report's hold/refusal column beside it (`REFUSED`, `THROTTLED`, or `held:` with the host), never from the report's active-night count; a night with `served` 0, no `REFUSED` or `THROTTLED`, and `n/a (0/0)` in the tiles column launched no Mapillary crawl and sent no tile request.
+  Nor did a night whose crawls all reused the census cache: `served` 0 with status lines that sum to 0 (`0/0/0/0`), which also resets the count.
 - **Design point**: 75% of the pool in force that night, as a number: 900 at the 1,200 pool and 1,125 at 1,500.
   `scripts/mapillary_night_report.py` judges every night against the ONE pool in the config it is given, so read each Fri+Sat pair with `--since` and `--until` bounded to nights under a single pool, with a config that holds that pool.
   The pre-deploy verdicts at the 1,200 pool, through 12-26, are recorded below from the 2026-12-30 read, run on prod with the config as it stood then, so no later 1,200-pool read is needed for them.
@@ -968,7 +969,7 @@ Three terms are defined here once; the staged schedule's first trigger, "Step 3 
   A night the report prints as `n/a` in its tiles column is unknown, never clean, so it cannot complete a pair (as "Missing evidence is unknown, never clean" above).
   A pair counts no Monday–Thursday volume, deliberately: the clause it lifts is about run positions 5 and 6, and the gate's criterion judges the other nights (the Maintainer's definition).
   Pairs at either pool size count, pre-deploy pairs at 1,200 included (12-18/12-19).
-  Pairs accumulate across weeks and across reverts, a double revert included, and a refusal voids only its own pair, never one recorded before it.
+  Pairs accumulate across weeks and across reverts, a double revert included (what a re-applied step 3's pairs unlock is undecided, below), and a refusal voids only its own pair, never one recorded before it.
 
 The triggers:
 
@@ -976,7 +977,7 @@ The triggers:
   - **run position 1–4** → revert this step alone (pool 1,200, fill ceiling 600, `[providers.mapillary]` 1,500), and record 1,500 here as the ceiling; step 3's rest schedule stays;
   - **run position 5 or 6** → revert this step AND step 3 together (the three values above, and `rest_weekdays` back to `["Wed", "Sun"]`), and record the refused **combination** as the ceiling, with the run length actually refused: pool 1,500 with six-night runs for a refusal in a Monday-start run, and pool 1,500 with five-night runs for a refusal at a Tuesday-start run's Saturday (run position 5).
     Never record either axis alone from such a refusal, so it locks out neither 1,500 under the Wednesday rest (runs of at most three nights) nor six-night runs at 1,200;
-  - **after a run-position 1–4 revert of this step alone**, step 3 is the newest step again and the plain rule governs: a later refusal reverts step 3 alone and records six-night runs at the 1,200 pool as the ceiling ("Step 3 first", "Revert triggers");
+  - **after a run-position 1–4 revert of this step alone**, step 3 is the newest step again and the plain rule governs: a later refusal reverts step 3 alone and records six-night runs (the length step 3 introduced, whatever the length refused) at the 1,200 pool as the ceiling ("Step 3 first", "Revert triggers");
   - **every refusal records** its run position and the served volume (`mapillary_night_report.py`'s served column) of each earlier night in that run, because a Fri/Sat refusal after a short Wed/Thu is not a design-volume streak;
   - **the sunset:** the run-position-5/6 clause applies only until six-night runs have completed **two clean Fri+Sat pairs at the design volume** (sunset pairs, defined above).
     Record each pair here when it completes, with the nights, the pool and the served counts.
