@@ -970,6 +970,8 @@ The rule that replaces the old comment: stub the clock only with a work-advanced
 Three of the nine guard the negative controls specifically, and both hazards they cover are false readings of a **stop-the-line** signal rather than parse errors: two `run-due` invocations on one date are two observations of elapsed hours but only ONE day of `api_usage` (that table is keyed by (date, provider) and already holds the whole day), so counting the row twice inflates the lane side of the exact comparison the script exists to make;
 and `hosts_unavailable` is anchored to the blocked-host note's own `; `-delimited segment rather than searched for anywhere in the summary tail, because that tail also carries the stop reason and the driving-plan error — a plan fetch failing `503 Service Unavailable` would otherwise report a per-IP refusal that never happened.
 
+**`test_refresh_cycle_analyze.py`** pins the script behind `docs/experiments/refresh-cycle-180.md`: the first due date against `db.get_due_cities` on both edges, which paused pairs count (between the two walls, resumable, not held, newest launch), the model's floor, Sunday rest and fill ceiling on three hand-priced cities, and the writeup's decision figures against its committed JSON.
+
 **`test_night_launches.py`** pins the launch reader behind `docs/experiments/night-length.md` (#464, #277, #375): `scripts/night_launches_extract.py`, which runs on the catalog host from stdin, and the `--launches` mode of `scripts/night_length_analyze.py`.
 Its log lines are written in the collectors' own formats, and every "Killed by" in a docstring was run.
 What each group holds:
@@ -982,8 +984,6 @@ What each group holds:
 - **The record**: one eight-night fixture through `main`, asserted on the written files, for the KartaView windows, the regimes, the drain, the forward calendar and the Mapillary columns.
 - **Copies**: the channel tables against `scheduler.CHANNEL_DEFAULT_MEMBERSHIP` and `scheduler.CHANNEL_HOSTS`, and the regime dates against the committed deploy table.
 - **Settings of the study**: the wall, the failure cap, KartaView's pace and the tile pool as literals, the values in force on 2026-12-30, deliberately not read from `config/scheduler.makelab1.toml`: the study is finished, and a later config change must neither fail its test nor move its figures.
-
-**`test_refresh_cycle_analyze.py`** pins the script behind `docs/experiments/refresh-cycle-180.md`: the first due date against `db.get_due_cities` on both edges, which paused pairs count (between the two walls, resumable, not held, newest launch), the model's floor, Sunday rest and fill ceiling on three hand-priced cities, and the writeup's decision figures against its committed JSON.
 
 ## Street coverage and road walks
 
