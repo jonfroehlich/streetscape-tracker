@@ -568,7 +568,11 @@ def git(where, *args):
 def store(job, tmp_path, monkeypatch):
     """A clone the job is set to use, its bare remote, and the remotes it asked about."""
     for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
-        monkeypatch.setenv(name, os.devnull)  # the job's commit must not need a person's config
+        monkeypatch.setenv(name, os.devnull)
+    # the job's commit must not need a person's config, nor a name guessed from the machine
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.useConfigOnly")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "true")
     bare, clone = tmp_path / "private.git", tmp_path / "private clone"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(bare))
     git(tmp_path, "clone", "-q", str(bare), str(clone))
@@ -701,21 +705,26 @@ def test_every_address_a_push_would_go_to_is_checked(job, steps, store, tmp_path
     assert stored(bare) == stored(public) == set()
 
 
-def test_a_stopped_job_still_sends_what_it_kept(job, steps, store):
+def test_a_stopped_job_still_sends_what_it_kept(job, steps, store, monkeypatch):
     clone, bare, _ = store
     keep_list(job, 30)
     (job / "STOPPED").write_text("refused")
     assert scan(job) == 1  # the scan's own code wins over the push's
     assert stored(bare) == {EARLIER}
     assert steps.calls == []
+    keep_list(job, 40)
+    monkeypatch.setattr(sched, "is_private", lambda url: False)
+    assert scan(job) == 1
 
 
-@pytest.mark.parametrize("setting", ["", "/nowhere/at/all"])
+@pytest.mark.parametrize("setting", ["", "/nowhere/at/all", "{clone}/inside"])
 def test_a_setting_that_names_no_clone_is_a_failure(job, steps, store, setting):
-    (job / "reports-clone").write_text(setting)
+    clone, bare, _ = store
+    (clone / "inside").mkdir()  # git would find the clone from here, and store in the wrong place
+    (job / "reports-clone").write_text(setting.format(clone=clone))
     keep_list(job, 30)
     assert scan(job) == 3
-    assert "Laurens" in report(job)
+    assert "Laurens" in report(job) and stored(bare) == set()
 
 
 @pytest.mark.parametrize(
