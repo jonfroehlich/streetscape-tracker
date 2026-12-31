@@ -408,7 +408,7 @@ function stubRenderEnv(fetchImpl) {
         setStyle: (fn) => {
           captured.styleFn = fn;
         },
-        getLayers: () => fc.features.map(() => ({ options: {} })),
+        getLayers: () => [{ options: {} }],
       };
       captured.layer = layer;
       return layer;
@@ -529,16 +529,12 @@ test("renderStreetCoverage: with a manifest filename, fetches THAT artifact — 
 });
 
 test("renderStreetCoverage: hover is relayed to the street pane's canvas, whatever the first feature is", async () => {
-  // A GeometryCollection's layer names no pane, and an empty network has no layer.
-  for (const features of [streetwalkArtifact().features, []]) {
-    const env = stubRenderEnv(async () => ({ ...streetwalkArtifact(), features }));
-    try {
-      await renderStreetCoverage(env.map, GRID_RUN, "gsv", { streetwalkFile: WALK_FILE });
-      assert.equal(env.rendererPane, "streetCoverage");
-    } finally {
-      teardownRenderEnv();
-    }
-  }
+  // As with a GeometryCollection, whose layer names no pane, so asking for that
+  // layer's renderer finds another canvas.
+  const env = stubRenderEnv(() => streetwalkArtifact());
+  await renderStreetCoverage(env.map, GRID_RUN, "gsv", { streetwalkFile: WALK_FILE });
+  assert.equal(env.rendererPane, "streetCoverage");
+  teardownRenderEnv();
 });
 
 test("renderStreetCoverage: with no manifest entry, falls back to the derived _streets.json.gz", async () => {

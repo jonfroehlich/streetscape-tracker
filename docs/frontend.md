@@ -301,7 +301,7 @@ Hiding the dots never hides the flat-only points: those have their own legend to
 Every canvas pane covers the whole map, so the topmost one takes each pointer event and Leaflet hit-tests only what that canvas draws: the tooltip bound to each street (its type, coverage and date) never opened until this was fixed in #77's wide-view PR.
 `relayHoverToStreets` (`street-coverage.js`) hands each `mousemove` over a map canvas to the street canvas's own hover code, and treats the legend, a control or a popup as leaving the map.
 At street level a dot sits on its street, so the tooltip shows on dots too; it takes no clicks, so a dot under it still opens its popup.
-The hit test runs on every such `mousemove`: a median 4.9 ms against 1.3 ms before, on Seattle at zoom 15.
+The price is a hit test over the streets in view on every such `mousemove`.
 It listens on the DOM, not on the Leaflet map, because that hover code fires the map's own `mousemove` and would call itself; it uses two methods private to Leaflet 1.9.4, which has no public hit test.
 
 ## The best area on streets.html and city.html (issue #493)
@@ -355,7 +355,8 @@ What such a city draws is now **view-dependent**: a dot per panorama close in, a
 - **complete** — the map's area padded 10% each side (`DRAWN_AREA_PAD`) holds at most `RENDER_CAP` in-mode panoramas, so every one of them is drawn, and the legend says "Showing all N panoramas in view." with N counted over the visible map, not the padded area.
   Under a year filter it says "Showing all N panoramas of this year in view.", because N then counts only that year's panoramas and the bare form would read as every panorama there (review 2 of the PR).
 - **overview** — more than that, so the squares are drawn and no dot, and the legend says "Showing all N dated panoramas as squares colored by their median capture year. Zoom in to see each one."
-  Under a year filter N is that year's count, it says "of this year", and it drops the colour clause, since every square is then one colour.
+  Under a year filter N is that year's count, it says "of this year", and it drops the colour clause, since every square is then that year's colour (but for those of a selected date in another year).
+  With a date selected it adds "The brighter squares hold the selected date."
   It quotes **no threshold**: the tier is counted over the padded area (1.44 × the visible one) with hysteresis, so "every pano once 40,000 or fewer are in view" was false for any view holding about 28,000 to 40,000 that still shows squares (review 1 of #470).
 - A city at or under the cap is never view-dependent (`isViewDependent`): it draws everything, never counts a view and never builds the index, exactly as before.
 
