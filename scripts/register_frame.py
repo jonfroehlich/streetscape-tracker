@@ -34,15 +34,20 @@ reused-existing, as --execute counts it), and one within --overlap-km
 catalog city gets a WARNING line, since the center guard lets a geocoded
 center sit that far from its manifest point (issue #460).
 
-It compares distance only, never identity. Two rows that share a query, or a
-city/admin/country under different queries, are NOT flagged when they sit
-farther apart than that, although --execute makes one city of them (issue
-#467). Two rows that share a query and sit within --overlap-km print REUSE
-IN-BATCH and count as reused-existing here, where --execute counts the second
-as already-registered: the same city either way, in a different summary
-bucket. It is a preview, not a proof: it assumes every earlier row registers,
-and a row that fails to geocode under --execute changes the outcome
-for its neighbours.
+Rows that resolve by NAME are previewed by the code --execute runs, against an
+in-memory copy of the catalog that takes the writes --execute would make
+(issue #467). Both modes ask the same questions of each row, in this order:
+its query (already registered), distance (reused), its city/admin/country
+(already registered, since that is what the city_id is derived from), and only
+then register it. A row that matches on city/admin/country alone sits farther
+than --overlap-km from that city, so it may be a different place: it is not
+geocoded, its query is NOT aliased, and the summary says to check it. If it is
+another place, change the manifest's city column.
+
+It is a preview, not a proof: distances assume manifest points and that every
+earlier row registers, so a row that fails to geocode under --execute, or
+geocodes away from its manifest point, changes the outcome for its neighbours,
+by name as well as by distance.
 
 Safety rails (issue #110):
   * **Overlap reuse.** A frame city whose GeoNames coordinates fall within
@@ -73,6 +78,7 @@ import csv
 import logging
 import math
 import os
+import sqlite3
 import sys
 from typing import NamedTuple
 
@@ -86,6 +92,9 @@ from streetscape_metadata_tracker import (  # noqa: E402
 )
 from streetscape_metadata_tracker.city_registration import (  # noqa: E402
     cap_dimensions as _cap_dimensions,
+)
+from streetscape_metadata_tracker.city_registration import (  # noqa: E402
+    registered_city_for_identity,
 )
 from streetscape_metadata_tracker.city_registration import (  # noqa: E402
     resolve_center as _resolve_center,
@@ -277,6 +286,18 @@ def resolve_frame_geometry(row, use_geonames_center, max_center_km):
     )
 
 
+def alias_query(conn, row, city_id):
+    """
+    Alias a registered row's query slug to its canonical id so
+    `streetscape_tracker.py "<query>"` resolves without geocoding (usually
+    identical, since query_string is built from the same GeoNames ASCII names,
+    but admin punctuation can differ).
+    """
+    query_slug = sanitize_city_query_str(row["query_string"])
+    if query_slug != city_id:
+        db.add_alias(conn, query_slug, city_id)
+
+
 def register_frame_city(conn, row, step, use_geonames_center, max_center_km, notes_label):
     """
     Register one manifest city with GeoNames ASCII identity + geocoded geometry.
@@ -291,7 +312,6 @@ def register_frame_city(conn, row, step, use_geonames_center, max_center_km, not
     The geometry is ``resolve_frame_geometry``'s, which raises ValueError when
     nothing geocodes or every geocode fails the center guard.
     """
-    query = row["query_string"]
     geometry = resolve_frame_geometry(row, use_geonames_center, max_center_km)
     center_lat, center_lon = geometry.center_lat, geometry.center_lon
     grid_width, grid_height = geometry.width_m, geometry.height_m
@@ -312,14 +332,106 @@ def register_frame_city(conn, row, step, use_geonames_center, max_center_km, not
         enabled=False,
         notes=f"{notes_label} (geonameid {row['geonameid']}); pending boundary vetting",
     )
-    # Alias the query slug to the canonical id so `streetscape_tracker.py
-    # "<query>"` resolves without geocoding (usually identical, since
-    # query_string is built from the same GeoNames ASCII names, but admin
-    # punctuation can differ).
-    query_slug = sanitize_city_query_str(query)
-    if query_slug != city_id:
-        db.add_alias(conn, query_slug, city_id)
+    alias_query(conn, row, city_id)
     return db.resolve_city(conn, city_id)
+
+
+def preview_copy(conn):
+    """
+    An in-memory copy of the catalog, closing ``conn``.
+
+    The dry run resolves names with the same ``db`` calls ``--execute`` uses,
+    and those depend on the rows and aliases earlier manifest rows wrote (alias
+    precedence, first alias wins, the display_name match). Writing them here
+    keeps that logic in ``db`` and leaves the caller no handle on the real
+    catalog, so a preview cannot write to it (issue #467).
+    """
+    try:
+        copy = sqlite3.connect(":memory:")
+        conn.backup(copy)
+    finally:
+        conn.close()
+    copy.row_factory = sqlite3.Row
+    copy.execute("PRAGMA foreign_keys=ON")
+    return copy
+
+
+def preview_registration(conn, row, step):
+    """
+    What ``register_frame_city`` would write, made on the preview copy at the
+    row's manifest point with no geocode. Returns the city_id.
+    """
+    city_name, state_name, country_name = frame_identity(row)
+    city_id = db.register_city(
+        conn,
+        city_name=city_name,
+        state_name=state_name,
+        state_code=None,
+        country_name=country_name,
+        country_code=(row["iso2"] or None),
+        center_lat=float(row["lat"]),
+        center_lon=float(row["lon"]),
+        grid_width_m=0,  # never read: the preview resolves names, not grids
+        grid_height_m=0,
+        step_m=step,
+        enabled=False,
+    )
+    alias_query(conn, row, city_id)
+    return city_id
+
+
+class NameWrites:
+    """
+    The slugs this run's rows made resolvable, so a later row that resolves
+    through one can name the row responsible (issue #467).
+
+    Keyed on (slug, city_id), not slug: a cities row outranks an alias, so a
+    slug this run aliased can still resolve to a city this run never touched.
+    """
+
+    def __init__(self, conn):
+        self._conn = conn
+        self._label_by_write = {}
+
+    def alias(self, label, slugs, city_id):
+        """Alias ``slugs`` to ``city_id``, recording those not already taken."""
+        for slug in sorted(set(slugs) - {city_id}):
+            before = self._conn.total_changes
+            db.add_alias(self._conn, slug, city_id)
+            if self._conn.total_changes > before:
+                self._label_by_write[(slug, city_id)] = label
+
+    def registered(self, label, row, city_id):
+        """Record a newly registered city: its own id and its query's alias."""
+        for slug in (city_id, sanitize_city_query_str(row["query_string"])):
+            self._label_by_write[(slug, city_id)] = label
+
+    def label_for(self, query, city_id):
+        """The row whose write made ``query`` resolve to ``city_id``, or None."""
+        return self._label_by_write.get((sanitize_city_query_str(query), city_id))
+
+
+def frame_slugs(row):
+    """The slugs a reused row is aliased under: its query's and its identity's."""
+    return {
+        sanitize_city_query_str(row["query_string"]),
+        db.derive_city_id(*frame_identity(row)),
+    }
+
+
+def city_for_identity(conn, row):
+    """
+    The registered city holding this row's city/admin/country, or None.
+
+    Reads ``cities`` only: an identity slug that is merely an ALIAS (a row
+    reused onto a neighbour) is not a city, and ``--execute`` registers one.
+    """
+    city_name, state_name, country_name = frame_identity(row)
+    _, city_row = registered_city_for_identity(
+        conn,
+        {"city_name": city_name, "state_name": state_name, "country_name": country_name},
+    )
+    return city_row
 
 
 def parse_args(argv=None):
@@ -391,6 +503,8 @@ def main(argv=None):
 
     db_path = args.db_path or db.get_default_db_path(get_default_data_dir())
     conn = db.connect(db_path)
+    if not args.execute:
+        conn = preview_copy(conn)
 
     already = reused = new = failed = 0
     needs_review = []
@@ -402,15 +516,33 @@ def main(argv=None):
     # IN-BATCH rows included; warnings are checked against all of them.
     in_batch_candidates = []
     in_batch_reuse = in_batch_at_risk = in_batch_notes = 0
+    # Dry run only: the preview city_id each NEW row's label stands for.
+    preview_ids = {}
+    names = NameWrites(conn)
+    merged_by_name = 0
+
+    def km_to(row, city):
+        """How far ``row``'s manifest point is from ``city``, saying from what:
+        a city only previewed has no geocoded center yet."""
+        km = _haversine_km(float(row["lat"]), float(row["lon"]), city.center_lat, city.center_lon)
+        basis = " by manifest points" if city.city_id in preview_ids.values() else ""
+        return f"{km:.0f} km away{basis}"
+
     try:
         existing_cities = db.get_all_cities(conn)
         for i, row in enumerate(frame, 1):
             query = row["query_string"]
             prefix = f"[{i}/{len(frame)}] {query}"
+            label = f"[{i}] {query}"
 
             existing = db.resolve_city(conn, query)
             if existing is not None:
-                print(f"{prefix} -> already registered as {existing.city_id}")
+                source = names.label_for(query, existing.city_id)
+                via = ""
+                if source is not None:
+                    via = f" (via row {source}; {km_to(row, existing)})"
+                    merged_by_name += 1
+                print(f"{prefix} -> already registered as {existing.city_id}{via}")
                 already += 1
                 continue
 
@@ -421,13 +553,8 @@ def main(argv=None):
                 km = _haversine_km(
                     float(row["lat"]), float(row["lon"]), overlap.center_lat, overlap.center_lon
                 )
+                names.alias(label, frame_slugs(row), overlap.city_id)
                 if args.execute:
-                    frame_slugs = {
-                        sanitize_city_query_str(query),
-                        db.derive_city_id(*frame_identity(row)),
-                    }
-                    for slug in sorted(frame_slugs - {overlap.city_id}):
-                        db.add_alias(conn, slug, overlap.city_id)
                     print(f"{prefix} -> reused existing {overlap.city_id} ({km:.0f} km; aliased)")
                 else:
                     print(
@@ -452,25 +579,48 @@ def main(argv=None):
                 reused += 1
                 continue
 
+            # Distance first, identity second, in both modes: a row this close to
+            # another city is that city, whatever it is called. The dry run has
+            # its in-batch distance check still to come.
+            same_identity = city_for_identity(conn, row)
+            if same_identity is not None:
+                same_identity_line = (
+                    f"{prefix} -> already registered as {same_identity.city_id} (same "
+                    f"city/admin/country; {km_to(row, same_identity)}; query not aliased)"
+                )
+
             if not args.execute:
                 lat, lon = float(row["lat"]), float(row["lon"])
-                label = f"[{i}] {query}"
                 reach_km = args.overlap_km + args.max_center_km
                 nominal = in_batch_neighbour(would_be_new, lat, lon, args.overlap_km)
                 if nominal is not None:
-                    # --execute aliases this row unless the earlier one geocodes
-                    # farther away than its manifest point.
+                    target_id = preview_ids[nominal[0]]
+                    if same_identity is not None and same_identity.city_id == target_id:
+                        outcome = "same city/admin/country, so one city wherever that row geocodes"
+                    else:
+                        # --execute aliases this row unless the earlier one
+                        # geocodes farther away than its manifest point.
+                        outcome = (
+                            f"--execute would alias unless that row's geocoded "
+                            f"center lands more than {args.overlap_km:g} km away"
+                        )
                     print(
                         f"{prefix} -> REUSE IN-BATCH {nominal[0]} ({nominal[1]:.1f} km between "
-                        f"manifest points; --execute would alias unless that row's geocoded "
-                        f"center lands more than {args.overlap_km:g} km away)"
+                        f"manifest points; {outcome})"
                     )
+                    names.alias(label, frame_slugs(row), target_id)
                     in_batch_reuse += 1
                     # Counted where --execute counts it, so the two summary
                     # lines agree and the dry run's counts add up to the rows.
                     reused += 1
+                elif same_identity is not None:
+                    print(same_identity_line)
+                    already += 1
+                    merged_by_name += 1
                 else:
                     print(f"{prefix} -> NEW (would geocode + register disabled)")
+                    preview_ids[label] = preview_registration(conn, row, args.step)
+                    names.registered(label, row, preview_ids[label])
                     would_be_new.append((label, lat, lon))
                     new += 1
                 # Warn against EVERY earlier candidate, a REUSE IN-BATCH row
@@ -490,7 +640,15 @@ def main(argv=None):
                         f"onto it."
                     )
                     in_batch_at_risk += 1
-                in_batch_candidates.append((label, lat, lon))
+                # A row merged by identity never becomes a city, so it cannot
+                # capture a later one.
+                if nominal is not None or same_identity is None:
+                    in_batch_candidates.append((label, lat, lon))
+                continue
+            if same_identity is not None:
+                print(same_identity_line)
+                already += 1
+                merged_by_name += 1
                 continue
             try:
                 city_row = register_frame_city(
@@ -508,6 +666,7 @@ def main(argv=None):
                 )
                 new += 1
                 existing_cities.append(city_row)
+                names.registered(label, row, city_row.city_id)
             except Exception as e:
                 logger.warning(f"{prefix} -> {e}; skipped")
                 needs_review.append(query)
@@ -530,6 +689,14 @@ def main(argv=None):
             f"and assume every earlier row registers. Before --execute, lower --overlap-km, "
             f"or get each row's geocoded center from scripts/vet_manifest_geometry.py and "
             f"measure these pairs yourself (it prints centers, not pairwise distances)."
+        )
+    if merged_by_name:
+        print(
+            f"Merged by name: {merged_by_name} row(s) counted in already-registered resolved "
+            f"to a city through an earlier row's name ('via row') or through their own "
+            f"city/admin/country, not through distance. Each is ONE catalog city: check that "
+            f"it is the same place. If it is not, change the row's city column, and its "
+            f"query_string too when it shares that with the earlier row."
         )
     if needs_review:
         print("Needs manual review (not registered):")
