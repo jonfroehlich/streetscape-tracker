@@ -1,0 +1,703 @@
+{
+ "generated_by": "python scripts/measure_world_copy_jump.py --work-dir <outside-repo> --catalog <outside-repo> --repeats 5 --out docs/experiments/city-map-world-copy-jump_metrics.json",
+ "commit": "056dd546182243551a0178912992b9f909af5c99",
+ "www_tree": "9a257f72b6e10a185f417833a4badbe4ab37f813",
+ "www_dirty": false,
+ "platform": "Darwin 24.5.0 arm64",
+ "viewport": {
+  "width": 1440,
+  "height": 900
+ },
+ "low_zoom": 3,
+ "world_px": 2048,
+ "arrow_presses": 26,
+ "flings_per_run": 7,
+ "west_px": 400,
+ "dense_panos": 45000,
+ "variants": {
+  "off": {
+   "option_on": false,
+   "drag_one_world": {
+    "before": {
+     "lng": -121,
+     "zoom": 3,
+     "dots_drawn_in_view": 3,
+     "ink": {
+      "dots": 36,
+      "streets": 14,
+      "changes": 70
+     },
+     "popup_x": 618,
+     "notice": null
+    },
+    "after": {
+     "lng": 239.063,
+     "zoom": 3,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 0,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": -1430,
+     "notice": null
+    },
+    "after_zooming_in": {
+     "lng": 239.063,
+     "zoom": 15,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 0,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": -8389444,
+     "notice": null
+    },
+    "url_unchanged": true
+   },
+   "arrow_keys": {
+    "lngs": [
+     -121.0,
+     -106.9,
+     -92.8,
+     -78.8,
+     -64.7,
+     -50.6,
+     -36.6,
+     -22.5,
+     -8.4,
+     5.6,
+     19.7,
+     33.8,
+     47.8,
+     61.9,
+     75.9,
+     90,
+     104.1,
+     118.1,
+     132.2,
+     146.3,
+     160.3,
+     174.4,
+     188.4,
+     202.5,
+     216.6,
+     230.6,
+     244.7
+    ],
+    "after": {
+     "lng": 244.688,
+     "zoom": 3,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 0,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    },
+    "focus_stays_on_map": true
+   },
+   "dense_drag_one_world": {
+    "before": {
+     "lng": -120.967,
+     "zoom": 3,
+     "dots_drawn_in_view": 40000,
+     "ink": {
+      "dots": 42,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": "Showing a spatial sample: 40,000 of 45,000 panoramas. Zoom in to see every panorama."
+    },
+    "after": {
+     "lng": 239.063,
+     "zoom": 3,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 0,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": "Showing all 0 panoramas in view."
+    },
+    "after_zooming_in": {
+     "lng": 239.063,
+     "zoom": 16,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 0,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": "Showing all 0 panoramas in view."
+    }
+   },
+   "wheel_zoom_over_next_copy": {
+    "after": {
+     "lng": 238.359,
+     "zoom": 9,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 0,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    },
+    "after_a_20_px_drag": {
+     "lng": 238.414,
+     "zoom": 9,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 0,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    }
+   },
+   "flings": {
+    "runs": [
+     {
+      "lng_after_each": [
+       135.7,
+       392.3,
+       480.2,
+       685.4,
+       963.1,
+       1051,
+       1402.4
+      ],
+      "lng_after_a_20_px_drag": 1406.079
+     },
+     {
+      "lng_after_each": [
+       -33,
+       184,
+       271.9,
+       359.8,
+       447.7,
+       535.6,
+       700
+      ],
+      "lng_after_a_20_px_drag": 703.477
+     },
+     {
+      "lng_after_each": [
+       168.9,
+       446.6,
+       724.4,
+       1014.2,
+       1365.5,
+       1622.3,
+       1973.5
+      ],
+      "lng_after_a_20_px_drag": 1977.063
+     },
+     {
+      "lng_after_each": [
+       135.7,
+       402.5,
+       669.4,
+       947.1,
+       1224.8,
+       1491.7,
+       1579.6
+      ],
+      "lng_after_a_20_px_drag": 1583.08
+     },
+     {
+      "lng_after_each": [
+       73.8,
+       351.5,
+       641.4,
+       908.3,
+       1175.1,
+       1360.7,
+       1627.6
+      ],
+      "lng_after_a_20_px_drag": 1631.068
+     }
+    ],
+    "lng_after_a_fling": {
+     "n": 35,
+     "min": -33,
+     "p25": 376.1,
+     "p50": 685.4,
+     "p75": 1199.9,
+     "p90": 1544.4,
+     "p95": 1623.9,
+     "max": 1973.5
+    },
+    "outside_180": 30,
+    "runs_with_one_outside_180": 5,
+    "outside_180_after_the_drag": 5
+   },
+   "set_view_plus_360": {
+    "after": {
+     "lng": 239,
+     "zoom": 3,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 0,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    },
+    "after_an_arrow_key": {
+     "lng": 253.125,
+     "zoom": 3,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 0,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    }
+   },
+   "antimeridian_marker": {
+    "before": {
+     "lng": 179.995,
+     "zoom": 14,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 618,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    },
+    "after_200_px": {
+     "lng": 180.012,
+     "zoom": 14,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 618,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    }
+   },
+   "low_zoom_drag_west": {
+    "before": {
+     "lng": -121,
+     "zoom": 3,
+     "dots_drawn_in_view": 3,
+     "ink": {
+      "dots": 36,
+      "streets": 14,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    },
+    "after": {
+     "lng": -191.25,
+     "zoom": 3,
+     "dots_drawn_in_view": 3,
+     "ink": {
+      "dots": 36,
+      "streets": 14,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    },
+    "after_dragging_back": {
+     "lng": -121,
+     "zoom": 3,
+     "dots_drawn_in_view": 3,
+     "ink": {
+      "dots": 36,
+      "streets": 14,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    }
+   },
+   "page_errors": []
+  },
+  "on": {
+   "option_on": true,
+   "drag_one_world": {
+    "before": {
+     "lng": -121,
+     "zoom": 3,
+     "dots_drawn_in_view": 3,
+     "ink": {
+      "dots": 36,
+      "streets": 14,
+      "changes": 70
+     },
+     "popup_x": 618,
+     "notice": null
+    },
+    "after": {
+     "lng": -121,
+     "zoom": 3,
+     "dots_drawn_in_view": 3,
+     "ink": {
+      "dots": 36,
+      "streets": 14,
+      "changes": 70
+     },
+     "popup_x": 618,
+     "notice": null
+    },
+    "after_zooming_in": {
+     "lng": -121,
+     "zoom": 15,
+     "dots_drawn_in_view": 3,
+     "ink": {
+      "dots": 270,
+      "streets": 338,
+      "changes": 70
+     },
+     "popup_x": 618,
+     "notice": null
+    },
+    "url_unchanged": true
+   },
+   "arrow_keys": {
+    "lngs": [
+     -121.0,
+     -106.9,
+     -92.8,
+     -78.8,
+     -64.7,
+     -50.6,
+     -36.6,
+     -22.5,
+     -8.4,
+     5.6,
+     19.7,
+     33.8,
+     47.8,
+     61.9,
+     75.9,
+     90,
+     104.1,
+     118.1,
+     132.2,
+     146.3,
+     160.3,
+     174.4,
+     -171.6,
+     -157.5,
+     -143.4,
+     -129.4,
+     -115.3
+    ],
+    "after": {
+     "lng": -115.313,
+     "zoom": 3,
+     "dots_drawn_in_view": 3,
+     "ink": {
+      "dots": 36,
+      "streets": 14,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    },
+    "focus_stays_on_map": true
+   },
+   "dense_drag_one_world": {
+    "before": {
+     "lng": -120.967,
+     "zoom": 3,
+     "dots_drawn_in_view": 40000,
+     "ink": {
+      "dots": 42,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": "Showing a spatial sample: 40,000 of 45,000 panoramas. Zoom in to see every panorama."
+    },
+    "after": {
+     "lng": -120.967,
+     "zoom": 3,
+     "dots_drawn_in_view": 45000,
+     "ink": {
+      "dots": 42,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": "Showing all 45,000 panoramas in view."
+    },
+    "after_zooming_in": {
+     "lng": -120.967,
+     "zoom": 16,
+     "dots_drawn_in_view": 7056,
+     "ink": {
+      "dots": 370644,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": "Showing all 7,056 panoramas in view."
+    }
+   },
+   "wheel_zoom_over_next_copy": {
+    "after": {
+     "lng": 238.359,
+     "zoom": 9,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 0,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    },
+    "after_a_20_px_drag": {
+     "lng": -121.586,
+     "zoom": 9,
+     "dots_drawn_in_view": 3,
+     "ink": {
+      "dots": 42,
+      "streets": 18,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    }
+   },
+   "flings": {
+    "runs": [
+     {
+      "lng_after_each": [
+       168.9,
+       86.6,
+       317.8,
+       401.5,
+       212.3,
+       -59.8,
+       230.1
+      ],
+      "lng_after_a_20_px_drag": -126.424
+     },
+     {
+      "lng_after_each": [
+       73.8,
+       340.7,
+       283.6,
+       213.5,
+       120.4,
+       77.9,
+       325.4
+      ],
+      "lng_after_a_20_px_drag": -31.114
+     },
+     {
+      "lng_after_each": [
+       145.9,
+       178.3,
+       135.9,
+       53.6,
+       141.5,
+       48.3,
+       226.1
+      ],
+      "lng_after_a_20_px_drag": -130.43
+     },
+     {
+      "lng_after_each": [
+       156.8,
+       74.5,
+       341.4,
+       248.2,
+       191.2,
+       182.5,
+       100.2
+      ],
+      "lng_after_a_20_px_drag": 103.692
+     },
+     {
+      "lng_after_each": [
+       156.8,
+       189.2,
+       96.1,
+       3,
+       280.7,
+       238.2,
+       48.9
+      ],
+      "lng_after_a_20_px_drag": 52.383
+     }
+    ],
+    "lng_after_a_fling": {
+     "n": 35,
+     "min": -59.8,
+     "p25": 91.3,
+     "p50": 168.9,
+     "p75": 234.1,
+     "p90": 322.4,
+     "p95": 340.9,
+     "max": 401.5
+    },
+    "outside_180": 16,
+    "runs_with_one_outside_180": 5,
+    "outside_180_after_the_drag": 0
+   },
+   "set_view_plus_360": {
+    "after": {
+     "lng": 239,
+     "zoom": 3,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 0,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    },
+    "after_an_arrow_key": {
+     "lng": -106.937,
+     "zoom": 3,
+     "dots_drawn_in_view": 3,
+     "ink": {
+      "dots": 36,
+      "streets": 14,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    }
+   },
+   "antimeridian_marker": {
+    "before": {
+     "lng": 179.995,
+     "zoom": 14,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 618,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    },
+    "after_200_px": {
+     "lng": -179.988,
+     "zoom": 14,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 0,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    }
+   },
+   "low_zoom_drag_west": {
+    "before": {
+     "lng": -121,
+     "zoom": 3,
+     "dots_drawn_in_view": 3,
+     "ink": {
+      "dots": 36,
+      "streets": 14,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    },
+    "after": {
+     "lng": 168.75,
+     "zoom": 3,
+     "dots_drawn_in_view": 0,
+     "ink": {
+      "dots": 0,
+      "streets": 0,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    },
+    "after_dragging_back": {
+     "lng": -121,
+     "zoom": 3,
+     "dots_drawn_in_view": 3,
+     "ink": {
+      "dots": 36,
+      "streets": 14,
+      "changes": 0
+     },
+     "popup_x": null,
+     "notice": null
+    }
+   },
+   "page_errors": []
+  }
+ },
+ "chromium": "149.0.7827.55",
+ "catalog_cities": {
+  "catalog": "local dev copy, not production",
+  "cities": 1144,
+  "straddling": 0,
+  "max_zoom_the_seam_can_show": {
+   "n": 1144,
+   "min": 2,
+   "p25": 3.0,
+   "p50": 3.0,
+   "p75": 3.0,
+   "p90": 4.0,
+   "p95": 4.0,
+   "max": 7
+  },
+  "cities_by_that_zoom": {
+   "2": 19,
+   "3": 976,
+   "4": 126,
+   "5": 15,
+   "6": 6,
+   "7": 2
+  },
+  "city_width_px_there": {
+   "n": 1144,
+   "min": 0.0,
+   "p25": 0.1,
+   "p50": 0.3,
+   "p75": 0.8,
+   "p90": 1.5,
+   "p95": 2.4,
+   "max": 44.7
+  },
+  "nearest": [
+   {
+    "city_id": "hamilton-city--waikato--new-zealand",
+    "gap_degrees": 4.64,
+    "max_zoom_the_seam_can_show": 7,
+    "city_width_px_there": 14.6
+   },
+   {
+    "city_id": "auckland--auckland--new-zealand",
+    "gap_degrees": 5.08,
+    "max_zoom_the_seam_can_show": 7,
+    "city_width_px_there": 29.2
+   }
+  ]
+ }
+}

@@ -56,6 +56,12 @@ At street level on a 1,000,000-pano city, 288 of 7,195 panoramas in view were dr
 The finding that generalizes: **the change fixes what a street-level view shows and leaves load and memory as they were** (load +5% at 1,000,000, +9% in a first run, the index 0.1 s of it), because both are dominated by building one Leaflet marker per pano during streaming — so the next step on #77 is lazy markers, not a faster index.
 It is a one-off protocol, so it cannot catch a later regression; the e2e tests are what guard the behaviour.
 
+### `city-map-world-copy-jump.md`
+
+Issue #478 — what Leaflet's `worldCopyJump` does to the city map, off and on: which routes onto another world copy (where no overlay is drawn) it repairs, and what it costs.
+It repairs a drag and the arrow keys exactly, and leaves a wheel-zoom over another copy and a coasting fling (16 of 35 at zoom 3) to the next drag or key; without it the reader has to pan back a whole world.
+The finding that generalizes: **the option moves the seam rather than removing it**, because it bounds the view's centre and not what the view shows, so at world zoom every city, not only those near the antimeridian, vanishes from a view centred past ±180° that would still have shown it (zoom 3 or below for 995 of 1,144 cities, 7 at most).
+
 ### `csv-float-parse.md`
 
 Issue #425 — how often pandas' default C float parser misreads a run CSV's coordinates (one ULP, ~5 % of latitudes and ~37 % of longitudes on the dev catalog), and what that cost the road-walk scorer's 9-decimal key join (Seattle: 5 of 247,292 samples scored uncovered, +0.075 km once fixed).

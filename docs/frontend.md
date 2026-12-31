@@ -309,6 +309,14 @@ Rules that must survive without a read:
 - **The first plan runs after `fitBounds`** (non-animated) on the fitted view, so a dense city is never counted at Leaflet's default view and re-tiered a frame later.
 - **"Render all" stays** as the opt-in override (its label back is "Limit to view"), and the diff overlay is untouched: it still stride-samples at `RENDER_CAP / 4` at every zoom.
 
+**Panning onto another world copy.**
+Leaflet repeats the basemap across world copies but draws an overlay on one copy only, so a view one world over is empty and the dot tier truthfully counts 0 panoramas in it.
+`worldCopyJump: true` on the map (issue #478) wraps a drag and the arrow keys back onto the copy that has the overlays, with the dots, streets, change overlay and an open popup intact.
+**It does not keep the view on that copy**: a wheel-zoom with the pointer over another copy, and a coasting fling (about half of fast flings at zoom 3), still land on one, and the next drag or arrow key repairs it.
+**It brings a seam at the antimeridian**: the option bounds the view's centre, so a view centred past ±180° that would still show the city is wrapped away from it, and the city vanishes until the view is dragged back.
+That needs a map wide enough to show the city from there, which on a 1,440 px map is zoom 3 or below for 995 of 1,144 cities and at most 7 (Hamilton and Auckland, New Zealand); the numbers are in [`docs/experiments/city-map-world-copy-jump.md`](experiments/city-map-world-copy-jump.md).
+A fit that lands on zoom 13, the zoom the map is created at, fires no `zoomend`, so Leaflet measures the seam from the city rather than from longitude 0 until the first zoom; at that zoom it is 180° of dragging away.
+
 **The index is the slippy-map pyramid, not an extent grid.**
 Each pano's cell is its Web Mercator tile at the index level (`mercatorCell`, a floor of Leaflet's own projection), Morton-coded so a cell is one contiguous id range after a sort.
 The level is 16 up to 2^20 panos, 15 up to 2^22, 14 above (`indexLayout`), so the cell count stays small while the sort key packs Morton code and id into one Float64 (`SORT_KEY_BITS` 52); past 2^24 panos it falls back to a comparator sort at level 14.
