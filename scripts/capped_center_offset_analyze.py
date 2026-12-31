@@ -479,8 +479,8 @@ def derive(cities_csv: Path, root: Path) -> dict:
     for result in matched + hand:
         result["in_worldwide_frame"] = result["geonameid"] in frame
 
-    everyone = split["by_construction"] + matched + hand
-    places = {r["city_id"]: gazetteer.by_id[r["geonameid"]] for r in everyone}
+    # Without the by-construction cities, which would flatter the frozen window.
+    places = {r["city_id"]: gazetteer.by_id[r["geonameid"]] for r in matched + hand}
     window_gap = [
         abs(a - b)
         for c in cities

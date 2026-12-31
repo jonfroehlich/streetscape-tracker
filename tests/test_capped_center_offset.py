@@ -8,6 +8,7 @@ nearest candidate, a city registered ON its GeoNames point is not counted as a
 well-placed one, and the verdict's thresholds are the ones written down first.
 """
 
+import csv
 import json
 import math
 from pathlib import Path
@@ -158,12 +159,12 @@ def test_the_frozen_window_is_scored_apart_from_the_cached_box_midpoint():
     """
     The cached box is not always the one a grid was frozen from, so its
     midpoint is a counterfactual and not the window as it is. Here the frozen
-    center is on the point and the box's midpoint is 11 km north of it.
-    Killed by: scoring ``frozen_window`` on the midpoint.
+    center is on the point, the geocoder's is 5 km north of it and the box's
+    midpoint 11 km. Killed by: scoring ``frozen_window`` on either of those.
     """
     city = _city(
         geocoder_fetched_at="2026-07-06",
-        geocoder_lat=37.2,
+        geocoder_lat=37.2 + 5 / 110.54,
         geocoder_lon=-93.3,
         geocoder_bbox_south=37.0,
         geocoder_bbox_north=37.6,
@@ -175,9 +176,44 @@ def test_the_frozen_window_is_scored_apart_from_the_cached_box_midpoint():
     assert {rule: row["margin_km"]["p50"] for rule, row in rules.items()} == {
         "frozen_window": 20.0,
         "bbox_midpoint": 8.9,
-        "geocoder_both_axes": 20.0,
-        "geocoder_clamped_axes": 20.0,
+        "geocoder_both_axes": 15.0,
+        "geocoder_clamped_axes": 15.0,
     }
+
+
+# --- the summary, over a few of the committed rows ---------------------------
+
+
+def _derive_subset(tmp_path, *city_ids, cached_as_houston=()):
+    """``derive`` over the named rows, some given Houston's cached geocode."""
+    with open(DOCS / cco.CITIES_CSV, encoding="utf-8", newline="") as f:
+        rows = {r["city_id"].split("--")[0]: r for r in csv.DictReader(f)}
+    for name in cached_as_houston:
+        rows[name].update({k: v for k, v in rows["houston"].items() if k.startswith("geocoder_")})
+    path = tmp_path / "cities.csv"
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, cco.CSV_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows[name] for name in city_ids)
+    return cco.derive(path, REPO_ROOT)
+
+
+def test_dropping_the_edge_city_drops_it_from_the_population_too(tmp_path):
+    """
+    Six capped cities: one unmatched, and Kangding dropped, leave 4 matched of
+    5. Killed by: keeping the full population, where 4 of 6 is INCONCLUSIVE.
+    """
+    capped = ("houston", "kangding", "nashville", "town-of-east-hampton", "tucson", "tulsa")
+    metrics = _derive_subset(tmp_path, "austin", *capped)
+    assert metrics["verdict"]["without_cities_outside_by_under_1_km"]["result"] == "CLOSE"
+
+
+def test_a_city_centered_on_its_point_stays_out_of_the_geocoder_comparison(tmp_path):
+    """Killed by: giving ``compare_centers`` the by-construction cities."""
+    names = ("austin", "houston", "kangding", "melbourne")
+    metrics = _derive_subset(tmp_path, *names, cached_as_houston=["melbourne"])
+    comparison = metrics["geocoder_comparison"]
+    assert (comparison["cached"], comparison["bbox_over_cap"]) == (2, 1)
 
 
 # --- the hand table and the committed record ---------------------------------
