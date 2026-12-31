@@ -958,7 +958,8 @@ network_type = "drive"
 # `fill_host_ceilings.mapillary_tiles` to 600 and
 # [providers.mapillary].daily_request_budget to 1,500 (the suite passes a
 # pool-only revert, so nothing else catches a partial one). Any 429/5xx in a
-# week holds step 2 (1,875) a further 15 nights.
+# week holds step 2 (1,875) a further 15 nights, and step 2 also waits for
+# those two clean pairs (confirmed 2026-12-21).
 [hosts.mapillary_tiles]
 rolling_24h_request_budget = 1500
 rest_weekdays = ["Sun"]

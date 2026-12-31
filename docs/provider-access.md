@@ -817,7 +817,7 @@ No forum thread between 10-27 and 11-26 is about tile limits, IP blocks or login
 A tile-CDN `refused` row puts `rest_weekdays` back to `["Wed", "Sun"]` in the next PR, and six-night runs become the recorded ceiling, **while this is the newest step**.
 While volume step 1 is deployed, a refusal at run position 1–4 reverts that step alone, and one at run position 5 or 6 reverts both that step and this one and records the refused COMBINATION (pool 1,500 with runs of the length refused) as the ceiling, not either level alone, until two clean Fri+Sat pairs at the design volume meet the sunset in "Volume step 1", "Revert triggers" below, which also defines run position, design point and pairs (decided 2026-12-17).
 After a run-position 1–4 revert of volume step 1 alone, this step is the newest again and the plain rule governs: a later refusal reverts this step alone and records six-night runs at the 1,200 pool as the ceiling.
-Volume steps 1 and 2 stay where they were: step 1 needs the criterion (at least 15 active nights, at least 4 of every 5 at the design point) over the nights after this step, and step 2 the same after step 1, and they never share a step with it.
+Volume steps 1 and 2 stay where they were: step 1 needs the criterion (at least 15 active nights, at least 4 of every 5 at the design point) over the nights after this step, and step 2 the same after step 1 plus step 1's two-pair sunset (confirmed 2026-12-21), and they never share a step with it.
 **Falsifier for this step:** if the weekly mean of the per-night pool deferrals keeps rising across three weeks at six nights, the extra night was not enough, and the next move is step 1.
 Compare weekly means, not first and last nights: dropping the Wednesday rest removes one post-rest night a week, the highest-deferral kind (11-26 read 273), so a single night can fall mechanically.
 Enrolments will not stand still in that window either: Duluth and the 25-place European tranche are registered disabled and are expected to be enabled night by night.
@@ -868,8 +868,7 @@ Four things were done in PR #495, which takes this step, before it merged, so th
   The 11-19 read-out places that re-read at deploy time, so if the merge and deploy slip to a later day, it is done again.
 - **The clean pre-deploy Fri+Sat pairs are recorded under "Revert triggers" below**, from the same 2026-12-30 read, against the 1,200 pool's design point of 900: one, 12-18/12-19.
   They count toward the sunset there, so a pair left unrecorded would make the run-position-5/6 clause outlive the evidence.
-- **The two PROVISIONAL items under "Revert triggers" below are settled by the Maintainer**: whether step 2 waits for this step's sunset, and what pairs from a re-applied step 3 unlock after a double revert (and whether 1,500 may be retried).
-  TODO before merge: the Maintainer's answer to each, or each kept PROVISIONAL by the Maintainer's choice.
+- **The two items left open under "Revert triggers" below were answered by the Maintainer on 2026-12-21**: step 2 does wait for this step's sunset, and what follows a double revert stays undecided, by choice.
 
 **Which rule governs this gate: the mechanical criterion, short nights included, with no night set aside by hand (the Maintainer, 2026-12-17).**
 "Step 3 first" says that if step 3's first nights serve below the design volume, the choice reverts to the Maintainer, and 12-04 and 12-05 did.
@@ -939,7 +938,7 @@ Nothing found argues against the step.
 As with step 3, fast-forward prod only after that day's `run-due` has finished, never mid-night, so no night runs under two pools, then run `run-due --dry-run` and check that it prints `mapillary_tiles rolling 24 h: <used> / 1,500`.
 
 **Reading the step.**
-Record step 1's first night here when it is deployed, and read step 2's gate (at least 15 active nights, at least 4 of every 5 at the design point) with `--since` that date.
+Record step 1's first night here when it is deployed, and read step 2's gate (at least 15 active nights, at least 4 of every 5 at the design point) with `--since` that date; step 2 waits for the sunset below as well.
 The script takes the pool from the config it is given, so a window that spans the deploy would judge nights served under 1,200 against a 1,125 design point.
 
 **What the short nights mean for a refusal after this step, and the rule decided for it (2026-12-17).**
@@ -982,14 +981,13 @@ The triggers:
   - **the sunset:** the run-position-5/6 clause applies only until six-night runs have completed **two clean Fri+Sat pairs at the design volume** (sunset pairs, defined above).
     Record each pair here when it completes, with the nights, the pool and the served counts.
     After a double revert the Wednesday rest is back, so six-night runs, and with them new pairs, no longer exist until step 3 is re-applied in its own PR; the pairs recorded before the double revert are kept.
-    **PROVISIONAL, the Maintainer's to decide:** what pairs from a re-applied step 3 (at the 1,200 pool) unlock, and whether pool 1,500 may ever be retried after a double revert, are undecided.
-    TODO before merge: the Maintainer decides both, or confirms they stay undecided, and this marker is updated.
+    **Undecided, by the Maintainer's choice (2026-12-21):** what pairs from a re-applied step 3 (at the 1,200 pool) unlock, and whether pool 1,500 may ever be retried after a double revert.
+    Neither has a rule until a double revert happens; the PR that re-applies step 3, or proposes 1,500 again, has to ask.
     After the second pair, a refusal reverts the newest step alone, the staged schedule's plain rule;
 - any 429 or 5xx in a week's summed tile statuses → hold step 2 a further 15 nights.
 
 Step 2 (pool 1,875, fill ceiling 940) needs the same criterion over the nights since this step's first, and it moves both channel budgets, since 1,875 exceeds the walk channel's 1,750.
-**PROVISIONAL, the Maintainer's to confirm:** step 2 is not taken before this step's sunset is met, so "the newest step" in the staged schedule's first trigger and "this step" in the triggers above never name different steps (raised by a second opinion from Gemini 4 Neon).
-TODO before merge: the Maintainer confirms or changes this, and the marker is dropped.
+**Step 2 also waits for this step's sunset** (the two clean Fri+Sat pairs; confirmed by the Maintainer, 2026-12-21), so "the newest step" in the staged schedule's first trigger and "this step" in the triggers above never name different steps (raised by a second opinion from Gemini 4 Neon).
 
 **Sunset pairs recorded so far: one of the two, 12-18/12-19 at the 1,200 pool** (read on prod 2026-12-30, design point 900).
 Run positions are derived from the calendar and the report's columns: every Monday to Saturday in the first two runs sent at least one tile request, and each Sunday before them was a rest night.
