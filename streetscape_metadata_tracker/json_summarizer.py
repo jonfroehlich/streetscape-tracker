@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from . import db, driving_plan, mapillary_quality, panoramax_screen, plan_match
+from . import db, driving_plan, mapillary_quality, panoramax_screen, plan_match, silhouette
 from .analysis import (
     GSV_QUERY_RADIUS_M,
     PRESENT_STATUSES,
@@ -469,6 +469,34 @@ def _foot_codes(on_foot: pd.Series) -> np.ndarray:
     return codes
 
 
+def silhouette_block(df: pd.DataFrame, csv_path: str, provider: str) -> dict[str, Any] | None:
+    """
+    The ``silhouette`` block for one run (issue #139), or None when it cannot be built.
+
+    The geometry is read from the run's OWN filename, never the city's current
+    frozen grid. Never raises: a raster is an optional picture, so any failure is
+    logged and the key omitted rather than costing the run its summary. The block
+    is built from the same frame as the statistics beside it, so a rebuilt JSON
+    can never carry a raster older than its numbers.
+    """
+    try:
+        parsed = parse_filename(csv_path)
+        return silhouette.build_silhouette(
+            df,
+            width_m=parsed.width_meters,
+            height_m=parsed.height_meters,
+            step_m=parsed.step_meters,
+            provider=provider,
+        )
+    except Exception:
+        logger.warning(
+            f"No coverage silhouette for {os.path.basename(csv_path)}; "
+            "the summary is written without it",
+            exc_info=True,
+        )
+        return None
+
+
 def generate_city_metadata_summary_as_json(
     csv_gz_path: str,
     df: pd.DataFrame,
@@ -669,6 +697,10 @@ def generate_city_metadata_summary_as_json(
         mapillary_meta = compute_mapillary_meta(df)
         if mapillary_meta is not None:
             metadata["mapillary_meta"] = mapillary_meta
+    # Issue #139. Additive and optional, so the schema stays 2.
+    silhouette_raster = silhouette_block(df, csv_gz_path, provider)
+    if silhouette_raster is not None:
+        metadata["silhouette"] = silhouette_raster
 
     # Save compressed JSON (atomic; sanitized — NaN is not valid JSON)
     _write_json_gz_atomic(json_filename_with_path, metadata)
@@ -1111,6 +1143,11 @@ def _build_provider_summary(
     mapillary_meta = latest_json.get("mapillary_meta")
     if mapillary_meta:
         latest_block["mapillary_meta"] = mapillary_meta
+    # Issue #139: the raster itself stays in the per-run JSON (it would add about
+    # 0.9 MB to a file every visitor fetches); this only says one is there, so
+    # the overview requests no JSON that has none. Absent otherwise, never false.
+    if latest_json.get("silhouette"):
+        latest_block["has_silhouette"] = True
 
     # Change summary vs the previous run (None for the first run)
     change = None

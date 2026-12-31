@@ -3,8 +3,9 @@
  * Overview-map logic for Streetscape City Explorer.
  *
  * Depends on globals from streetscape-utils.js (PROVIDERS, METRICS, getColor,
- * fetchGzippedJson, adaptCitiesPayload, STREETSCAPE_DATA_BASE_URL) and the
- * Leaflet / Chart.js libraries.
+ * fetchGzippedJson, adaptCitiesPayload, STREETSCAPE_DATA_BASE_URL), from
+ * silhouette.js (the coverage shapes, issue #139), and the Leaflet / Chart.js
+ * libraries.
  *
  * View state, all persisted in the URL:
  *   ?provider= — which imagery provider's data to show (gsv / mapillary)
@@ -80,6 +81,221 @@ function baseFillOpacity(city) {
 }
 
 addBasemapLayer(map);
+
+// ── Coverage shapes (issue #139) ──────────────────────────────
+//
+// A city big enough on screen swaps its flat fill for the shape of its
+// coverage: a small raster in its latest run's JSON, painted on a canvas under
+// the rectangle, which keeps its outline, hover, popup and click. The rules are
+// in silhouette.js; this section fetches, caches and places.
+
+/** How far beyond the view shapes are prepared, as a share of its size. */
+const SILHOUETTE_VIEW_PAD = 0.25;
+
+/**
+ * Per-run JSONs already asked for, by filename: {raster, noAnswerPct}, with a
+ * null raster for a file that failed or could not be read (not retried this
+ * session). A filename names one run of one provider, so a response that lands
+ * after a provider switch is kept here and drawn only if that provider returns.
+ */
+const silhouetteCache = new Map();
+const silhouettesInFlight = new Set();
+// Watches the legend panel and its shape section; made by initSilhouettes.
+let silhouetteLegendFit;
+
+/**
+ * The ONE place a city rectangle is restyled.
+ *
+ * A swapped city's fill is its shape: the opacity goes to the canvas and the
+ * rectangle's own fill goes to zero (still hoverable, since SVG hit-tests a
+ * painted fill whatever its opacity). A caller that set the fill directly would
+ * paint a flat rectangle back over the shape on the first hover.
+ *
+ * @param {L.Rectangle} rect - One of mapRectangles.
+ * @param {Object} style - Leaflet path options; `fillOpacity` is what the city
+ *   should have whether or not it is swapped.
+ */
+function styleCityRectangle(rect, style) {
+  if (style.fillOpacity != null) rect.cityFillOpacity = style.fillOpacity;
+  if (!rect.silhouette) {
+    rect.setStyle({ ...style, fillOpacity: rect.cityFillOpacity });
+    return;
+  }
+  rect.silhouette.setOpacity(rect.cityFillOpacity);
+  rect.setStyle({ ...style, fillOpacity: 0 });
+}
+
+/** @returns {L.LatLngBounds} for a {min_lat, max_lat, min_lon, max_lon} record. */
+function toLatLngBounds(b) {
+  return L.latLngBounds([b.min_lat, b.min_lon], [b.max_lat, b.max_lon]);
+}
+
+/** On-screen width and height of some bounds at the current zoom, in CSS px. */
+function sizeOnScreen(bounds) {
+  const nw = map.project(bounds.getNorthWest());
+  const se = map.project(bounds.getSouthEast());
+  return { width: se.x - nw.x, height: se.y - nw.y };
+}
+
+/** Swap one rectangle's fill for its shape. No-op when already swapped. */
+function showSilhouette(rect, raster) {
+  if (rect.silhouette) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = raster.width * SILHOUETTE_PAINT_PX;
+  canvas.height = raster.height * SILHOUETTE_PAINT_PX;
+  canvas.setAttribute("aria-hidden", "true");
+  paintSilhouette(canvas.getContext("2d"), raster, currentMetric, rect.options.color);
+  // The raster's pixels cover a little more than the sampled points, so the
+  // outline moves to the same bounds as the image.
+  const bounds = toLatLngBounds(raster.bounds);
+  rect.setBounds(bounds);
+  // svgOverlay is Leaflet's overlay for an element you already have; nothing in
+  // it is specific to SVG, and it saves encoding the canvas to a data URL.
+  rect.silhouette = L.svgOverlay(canvas, bounds, { pane: "silhouettes" }).addTo(map);
+  styleCityRectangle(rect, {});
+}
+
+/** Return one rectangle to its flat fill. No-op when it is not swapped. */
+function hideSilhouette(rect) {
+  if (!rect.silhouette) return;
+  rect.silhouette.remove();
+  rect.silhouette = null;
+  rect.setBounds(toLatLngBounds(rect.city.bounds));
+  styleCityRectangle(rect, {});
+}
+
+/**
+ * Re-decide every city for the current view, metric and provider, and fetch
+ * what is missing. Runs on every move, render and arriving file.
+ *
+ * There is no queue to maintain: what to fetch is recomputed each time, so a
+ * city that left the view is simply not asked for, and nothing is aborted.
+ */
+function updateSilhouettes() {
+  // A browser can hold an old cached index.html, which loads no silhouette.js,
+  // beside this file: every city then keeps its rectangle.
+  if (typeof planSilhouette === "undefined") return;
+  const view = map.getBounds().pad(SILHOUETTE_VIEW_PAD);
+  const wanted = [];
+  for (const rect of mapRectangles) {
+    const { city } = rect;
+    const available = city.has_silhouette && Boolean(city.json_file);
+    const inView = available && view.intersects(toLatLngBounds(city.bounds));
+    if (!inView) {
+      hideSilhouette(rect);
+      continue;
+    }
+    const raster = silhouetteCache.get(city.json_file)?.raster;
+    const size = sizeOnScreen(toLatLngBounds(city.bounds));
+    const pixels = raster && sizeOnScreen(toLatLngBounds(raster.bounds));
+    const plan = planSilhouette({
+      available,
+      inView,
+      sizePx: Math.max(size.width, size.height),
+      isShape: Boolean(rect.silhouette),
+      metric: currentMetric,
+      value: METRICS[currentMetric].valueOf(city),
+      raster,
+      cellPx: raster
+        ? Math.max(pixels.width / raster.width, pixels.height / raster.height)
+        : undefined,
+    });
+    if (plan === "shape") showSilhouette(rect, raster);
+    else hideSilhouette(rect);
+    if (plan === "fetch") wanted.push(city.json_file);
+  }
+  for (const file of wanted) {
+    if (silhouettesInFlight.size >= SILHOUETTE_MAX_IN_FLIGHT) break;
+    if (!silhouettesInFlight.has(file)) fetchSilhouette(file);
+  }
+  updateSilhouetteLegend();
+}
+
+/**
+ * Fetch one per-run JSON, cache what the map needs of it, and re-plan. Never
+ * rejects: a city whose file fails keeps the rectangle it already has.
+ *
+ * @param {string} file - `latest.json_file` of some city.
+ */
+async function fetchSilhouette(file) {
+  silhouettesInFlight.add(file);
+  const entry = { raster: null, noAnswerPct: null };
+  try {
+    const run = await fetchGzippedJson(STREETSCAPE_DATA_BASE_URL + encodeURIComponent(file));
+    entry.raster = decodeSilhouette(run.silhouette);
+    const failed = run.coverage?.num_points_with_errors;
+    const total = run.search_grid?.total_search_points;
+    if (failed > 0 && total > 0) entry.noAnswerPct = (100 * failed) / total;
+  } catch (e) {
+    console.info(`No coverage shape for ${file}:`, e.message);
+  }
+  silhouettesInFlight.delete(file);
+  silhouetteCache.set(file, entry);
+  // A popup opened by the search box is on screen before its file arrives.
+  document.querySelectorAll("[data-no-answer-for]").forEach((line) => {
+    if (line.dataset.noAnswerFor !== file || entry.noAnswerPct == null) return;
+    line.textContent = noAnswerText(entry.noAnswerPct);
+    line.hidden = false;
+  });
+  updateSilhouettes();
+}
+
+/** The popup's words for a run's unanswered share, which is over zero. */
+function noAnswerText(pct) {
+  return `No answer: ${pct < 0.1 ? "under 0.1" : pct.toFixed(1)}% of search points (requests failed)`;
+}
+
+/** Show the legend's shape section while a shape is drawn, and only then. */
+function updateSilhouetteLegend() {
+  const legend = document.getElementById("legend");
+  const drawn = mapRectangles.filter((rect) => rect.silhouette);
+  let section = document.getElementById("silhouette-legend");
+  if (drawn.length === 0) {
+    section?.remove();
+    return;
+  }
+  const rasterOf = (rect) => silhouetteCache.get(rect.city.json_file).raster;
+  const html = silhouetteLegendHtml({
+    color: drawn[0].options.color,
+    queryRadiusM: rasterOf(drawn[0]).queryRadiusM,
+    metric: currentMetric,
+    hatched: drawn.some((rect) =>
+      silhouetteCells(rasterOf(rect), currentMetric).includes(SILHOUETTE_CELL.NO_ANSWER)),
+  });
+  if (!section) {
+    section = document.createElement("div");
+    section.id = "silhouette-legend";
+    legend.appendChild(section);
+    silhouetteLegendFit.disconnect();
+    silhouetteLegendFit.observe(legend);
+    silhouetteLegendFit.observe(section);
+  }
+  section.innerHTML = html;
+}
+
+/**
+ * Stick the shape section to the legend panel's end only where that leaves the
+ * rows at least as much room as it takes; in a shorter panel it would cover
+ * them, so there it simply ends the list. Runs whenever the panel or the
+ * section changes size (window, chart drawer, text size) or the section goes.
+ */
+function fitSilhouetteLegend() {
+  const legend = document.getElementById("legend");
+  const section = document.getElementById("silhouette-legend");
+  const height = section?.offsetHeight ?? 0;
+  const pinned = height > 0 && legend.clientHeight >= 2 * height;
+  section?.classList.toggle("pinned", pinned);
+  // Without this the browser scrolls a row that takes keyboard focus to a spot
+  // underneath the stuck section.
+  legend.style.scrollPaddingBottom = pinned ? `${height}px` : "";
+}
+
+/** Create the pane the shapes live in (over the tiles, under the rectangles). */
+function initSilhouettes() {
+  map.createPane("silhouettes").style.zIndex = 350;
+  map.on("moveend", updateSilhouettes);
+  silhouetteLegendFit = new ResizeObserver(fitSilhouetteLegend);
+}
 
 // ── Popup histogram ───────────────────────────────────────────
 
@@ -198,6 +414,15 @@ function createTooltip(city) {
         <span style="color:#666">(road-walk, ${spacing}${escapeHtml(walk.run_date ?? "")})</span></li>`;
   }
 
+  // Unanswered requests (issue #139), known only once the run's own JSON is
+  // here; until then a hidden line that fetchSilhouette fills in. Opening the
+  // popup asks for the file, so the line never depends on zoom or metric.
+  let noAnswerHtml = "";
+  if (city.has_silhouette) {
+    const pct = silhouetteCache.get(city.json_file)?.noAnswerPct;
+    noAnswerHtml = `<li data-no-answer-for="${escapeHtml(city.json_file)}"${pct == null ? " hidden" : ""}>${pct == null ? "" : noAnswerText(pct)}</li>`;
+  }
+
   // Snapshot history line (schema v2): "3 snapshots since 2025-01-17"
   let snapshotsHtml = "";
   if (city.runs && city.runs.length > 0) {
@@ -233,6 +458,7 @@ function createTooltip(city) {
         ? `${city.coverage_rate_percent.toFixed(1)}% of search points${PROVIDERS[city.provider]?.hasFlatImagery ? " (360°)" : ""}`
         : "No data"}</li>
       ${anyImageryHtml}
+      ${noAnswerHtml}
       ${streetCoverageHtml}
       ${panoLinesHtml}
     </ul>
@@ -569,7 +795,7 @@ function applyFilterStyles() {
   mapRectangles.forEach((rect) => {
     if (inRange(rect.city)) {
       // Selected state
-      rect.setStyle({
+      styleCityRectangle(rect, {
         fillOpacity: 0.8,
         weight: 2,
         opacity: 1
@@ -577,7 +803,7 @@ function applyFilterStyles() {
       rect.bringToFront();
     } else {
       // Unselected state: significantly more "faded"
-      rect.setStyle({
+      styleCityRectangle(rect, {
         fillOpacity: 0.1, // Very faint fill
         weight: 0.1,       // Thin borders
         opacity: 0.2       // Faded borders
@@ -617,7 +843,7 @@ function highlightCity(city) {
   });
 
   mapRectangles.forEach((rect) => {
-    rect.setStyle(rect.city === city
+    styleCityRectangle(rect, rect.city === city
       ? { fillOpacity: 0.8, weight: 2 }
       : { fillOpacity: 0.2, weight: 1 });
   });
@@ -637,7 +863,7 @@ function applyDefaultStyles() {
   });
 
   mapRectangles.forEach((rect) => {
-    rect.setStyle({ fillOpacity: baseFillOpacity(rect.city), weight: 1 });
+    styleCityRectangle(rect, { fillOpacity: baseFillOpacity(rect.city), weight: 1 });
   });
 }
 
@@ -1059,7 +1285,10 @@ function renderProvider(fitMap = false) {
 
   // Clear previous provider's view
   map.closePopup();
-  mapRectangles.forEach((rect) => rect.remove());
+  mapRectangles.forEach((rect) => {
+    rect.silhouette?.remove();
+    rect.remove();
+  });
   mapRectangles.length = 0;
   [charts.pano, charts.area].forEach((chart) => chart?.destroy());
   charts.pano = charts.area = null;
@@ -1129,11 +1358,11 @@ function renderProvider(fitMap = false) {
     const value = metric.valueOf(city);
     const rect = L.rectangle(bounds, {
       color: value != null ? metric.color(value, currentProvider) : NO_DATA_COLOR,
-      weight: 1,
-      fillOpacity: baseFillOpacity(city),
     }).addTo(map);
 
     rect.city = city;
+    rect.silhouette = null;
+    styleCityRectangle(rect, { fillOpacity: baseFillOpacity(city), weight: 1 });
     // Content function: the popup DOM (including its Chart.js histogram)
     // is built on OPEN, not eagerly for all ~1,100 cities at render time —
     // and rebuilt each open, so a provider toggle can't leak stale charts.
@@ -1152,6 +1381,14 @@ function renderProvider(fitMap = false) {
     });
     mapRectangles.push(rect);
 
+    rect.on("popupopen", () => {
+      // The same old-page check as updateSilhouettes.
+      if (typeof decodeSilhouette === "undefined") return;
+      const file = city.has_silhouette && city.json_file;
+      if (file && !silhouetteCache.has(file) && !silhouettesInFlight.has(file)) {
+        fetchSilhouette(file);
+      }
+    });
     rect.on("mouseover", () => highlightCity(city));
     rect.on("mouseout", () => resetHighlights());
   });
@@ -1174,6 +1411,7 @@ function renderProvider(fitMap = false) {
     [c.bounds.max_lat, c.bounds.max_lon],
   ]);
   if (fitMap) map.fitBounds(allCityBounds);
+  updateSilhouettes();
 }
 
 /**
@@ -1333,6 +1571,7 @@ async function loadData() {
   initMetricToggle();
   initChartDrawer();
   initChartZoomReset();
+  initSilhouettes();
   try {
     // The manifest is small (a few hundred bytes) and optional — fetch it
     // alongside the aggregate rather than serially, and let its own error

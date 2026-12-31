@@ -259,6 +259,18 @@ It pins no frozen geometry, because nothing was registered when it was written.
 It also joins tranche 1 (`mapillary_discovery_cities.csv`, registered from a cities500 download and never joined back before) on geonameid against cities15000 plus the supplement, on name, coordinates and population; the two Hawaiian names whose ʻokina the tranche-1 generator dropped (`Waipi'o Acres`, `'Ewa Gentry` in GeoNames' ASCII) are named departures, since the registered manifest is not edited.
 That manifest landed with PR #419; the join skips only on a checkout without it, and its ten cities500-only rows are pinned as literals that are joined to the supplement unconditionally and, with the file present, must equal its cities500-only rows exactly.
 
+
+`tests/test_capped_center_offset.py` pins `scripts/capped_center_offset_analyze.py` (#185, `docs/experiments/capped-grid-centers.md`), whose failure mode is a flattering answer.
+It requires `capped-grid-centers_metrics.json` to equal what the script derives from the committed per-city CSV and `data_sources/`; the `build` step that writes that CSV has no test, since its inputs are not committed.
+Matching: a name in the wrong admin1 is refused, two candidates in one admin1 are refused even when one is 1 km from the center (taking the nearest would bias the offset toward zero), and a manifest's `geonameid` outranks the name.
+The margin is measured on a 40 x 20 km window, so swapped width and height cannot pass, and it is negative outside the window.
+A city centered on its GeoNames point leaves the denominator and the geocoder comparison, because its offset is zero by construction.
+The verdict has a case on each side of its thresholds, a point exactly on the edge or on the 5 km line is not counted, and leaving out the city on the edge (Kangding) takes it out of the population too.
+The frozen window is scored on its own center, with the cached box's midpoint and the geocoder's point both placed elsewhere.
+Every hand-table entry must name a real vendored row, for a capped city the rule cannot match.
+Worldwide-frame membership is by `geonameid`, pinned on Sao Paulo, whose manifest row derives another slug.
+Each was checked by mutation.
+
 `tests/test_vet_manifest_geometry.py` pins `scripts/vet_manifest_geometry.py` through register_frame's own geocoding seam, patched exactly as `test_register_frame.py` patches it: the preview goes through `register_frame.resolve_frame_geometry`, the function `register_frame_city` freezes from, so a preview that drifted from the registration would have to edit that one function.
 Prices are asserted EQUAL to `scheduler.estimate_requests` on the stored (integer) geometry, so the table quotes what the scheduler will budget rather than a formula of its own; `--step` and `--flag-offset-km` are pinned by mutating them, and `--max-center-km` and `--center-from-geonames` through `main` itself (an 11 km geocode that fails the default guard and passes a 50 km one, or is recentered);
 the tile prices are taken at the geocoded center, at a center whose Mapillary and Panoramax tile counts are asserted to differ from the GeoNames point's; the offset reported under `--center-from-geonames` is the geocode's, not the 0.0 of the GeoNames center that replaced it; a guard failure is a FAILED row, not a crash; and the script refuses a `makelab*` host before any geocode and never opens a catalog.
@@ -1902,6 +1914,19 @@ Each test was checked by mutating the code it names and watching it fail.
 - The GSV record: `derive_panos` publishes no `pano_id`, drops third-party panos and flags the 10 m sub-lattice (a node needs both indices even); the committed pano table has no id column; and `--gsv-only` re-derives every committed GSV figure, the sweep accounting and the sub-lattice check from the committed tables alone.
   `--gsv-only` refuses `--docs-dir` and writes nothing, and creates a working `--in-dir` that does not exist yet rather than raising; `lattice_index` rounds a point a millimetre either side of a node, in both axes, to that node; `sweep_record` counts a rejected tile, reports the sweep's total requests and its span in minutes, and lists failed points per tile as a share of its lattice.
 
+### What the sub-5 m GSV panos are (issue #223)
+
+`tests/test_grid_density_attribution.py` pins `scripts/grid_density_attribute.py` on synthetic panos and one synthetic street; the raw sweeps are gitignored, so only the three-tile block re-derives from git.
+Each test was checked by mutating the code it names and watching it fail.
+
+- A pano 100 m from the only edge counts as off the network and reaches no tag share, and a neighbour's bearing is measured from the edge's tangent.
+- One two-month street with an off-network track at uneven gaps pins every figure of `describe_area` against hand-counted values: the 25 m and 50 m lines, the on-network subset, the 15 m junction rule, the modal month's own block and the two-sided gap.
+- Opposite sides is high on one track at 3 m, zero on two parallel tracks 3 m apart, and reads only panos of the pano's own month.
+- An undated pano is "unknown", never "another month"; the two populations' edges are the half-open bins `spacing_shares` sums; dropping the modal month measures neighbours again.
+- A missing GraphML is refused with every osmnx and `fetch_graph` entry point patched to raise, and nothing is written.
+- The committed record: its counts equal `grid-density_metrics.json`'s, the three tiles re-derive from #500's committed pano table and match its published shares, and the writeup's tables and figures are the record's: every quoted figure is pinned in its sentence or row, and any other number must be on a short list of definitions.
+  The figures quoted in `pano-spacing-cities.md` and `README.md`, and the spacing figure's label, are pinned too.
+
 ## Frontend node tests
 
 Frontend node tests cover the streetwalk render seam (manifest lookup + fetch-failure fallback, artifact-URL selection, key normalization, the fractional ramp, and initial view mode) by stubbing Leaflet, `L.control.layers` and the chart's DOM, and `panoDateOrNull`'s reduced-precision shapes (issue #226), asserted on the LOCAL getters rather than `toISOString()`
@@ -2089,6 +2114,46 @@ It fails when the per-cell counts are keyed on the mode only (a z16 view where t
 Since the fourth review it also requires the year filter's own announcement to say "of this year", which pins `city.js` passing `yearFiltered` to the planner.
 `test_the_flat_toggle_acts_on_points_streamed_before_it` (third review) holds the CSV, wraps `buildFlatOnlyPopupHtml` so the stream itself toggles flat-only on at the 700th flat point and off at the 1,400th, and requires 999 flat points on the map at the 1,000th and none after the load; the second review's `city.js` fails it (300 at the 1,000th, since the toggle did nothing to the points already streamed).
 `test_the_dense_city_is_named_by_the_generator_and_holds_what_it_says` (fast suite, `tests/test_e2e_fixture.py`) fails on a hand-built filename and on a city with no contributor district.
+
+## The coverage silhouettes (issue #139)
+
+Every mutation named here was applied and watched to fail its test.
+
+`tests/test_silhouette.py` pins the raster in the per-run JSON, the aggregate's flag and the backfill.
+
+- **Counts**: a census point with three rows counts once, a `NO_DATE`-only point counts, and the totals equal `calculate_coverage_stats` (count rows; treat `OK` alone as present; keep the first row instead of the best, checked in both row orders).
+  A failed request is `no_answer` and `ZERO_RESULTS` is not; a real answer at the same point wins; `FLAT_ONLY` stays out of `pano`.
+- **Levels**: 1, 5, 63 and 64 points of 64 and an empty pixel give `1`, `2`, `e`, `f` and `.`.
+  The 5 is what separates rounding up from rounding to nearest and from flooring, since the clip hides both at the ends.
+- **Geometry**: one covered corner lands at its index on a 5×3 grid (flip an axis; transpose); the dimensions at 1, 24, 64, 65, 128, 129 and 5,279 points; a real lattice from `generate_grid_arrays` at high latitude loses almost no pixel (floor the index); the bounds cover the whole last pixel (take them from the query points); one point is one pixel with real bounds, with numpy errors raised, because a 0/0 cast to an integer happens to be 0 on some CPUs (drop the zero-span guard).
+- **The golden block** `www/js/__tests__/silhouette-golden.json` is what the builder writes, and the node suite spells out its levels by hand: row order and the alphabet are pinned across the two languages there.
+- **Summarizer and aggregate**: a pano 80 m from its point lights nothing, through the real loader; the geometry is the filename's; a census has no radius; a builder that raises costs the block and nothing else; the flag is present or absent, never false.
+- **Backfill**: the dry run writes nothing, `--execute` splices the latest runs and changes no other key, a second pass splices nothing, an in-flight `run-due` or another schema version refuses it, and one unreadable run does not stop the rest.
+  A run with no rows or no CSV is skipped and the pass still exits 0, `--no-publish-json` leaves the aggregate alone, and the narrow read equals the loader's own columns in value and dtype, on a longitude pandas' default parser misreads before 3.1 (from 3.1 on, dropping the exact-float option no longer fails it).
+
+`www/js/__tests__/silhouette.test.js` pins the browser's pure half.
+
+- **Decode**: a wrong length, an unknown character or missing bounds is null, never a wrong shape.
+- **Planner**: enter at 40, leave below 30, 35 keeps its state, flat over 16 px a pixel; each of no flag, out of view, Street coverage and a null value is flat **and asks for nothing** (each gate removed in turn); a value of 0 is a value; a raster that lights nothing under the metric stays flat.
+- **Painter**: every nonzero level at one opacity, the empty footprint, the sentinel transparent, the hatch as lines over the footprint, rows down the canvas.
+- **Legend**: the lit cell's meaning follows the raster's radius, and the hatch has a row only while something is hatched.
+
+`adaptCityRecord` makes `has_silhouette` a boolean on every record version (`streetscape-utils.test.js`).
+
+The browser half is in `tests/e2e/test_smoke.py`, on Alpha City, whose one shape zoom is 14.
+
+- `test_zooming_in_swaps_a_city_for_its_shape_and_back`: nothing is requested before it is big enough, one request in all, the outline moves to the raster's bounds and back, the legend section comes and goes, and only the raster's west column has ink.
+- `test_hover_filter_and_click_act_on_a_swapped_city` uses a real mouse, since the rectangle's own fill is fully transparent by then; each restyling path that bypasses `styleCityRectangle` fails it.
+- `test_a_metric_switch_repaints_from_the_cache`, `test_a_provider_switch_mid_fetch_never_draws_the_old_providers_shape` and `test_leaving_and_returning_mid_fetch_asks_once_and_draws_once` hold the per-run file to order the events.
+- `test_a_city_without_a_shape_keeps_its_rectangle`: no flag means no request, and a file that fails is asked for once, with the popup opened too (drop the flag from the popup's check).
+- `test_an_unanswered_share_is_hatched_and_named_in_the_popup` opens the popup before the file arrives, as the search box does, and requires one request (drop the in-flight check from the popup's); `test_the_popup_names_the_unanswered_share_at_any_zoom_and_metric` opens it where no shape is drawn, with a failed request (line) and without (none), and requires one request.
+- `test_at_most_six_run_files_are_fetched_at_once` serves nine copies of the city, because one city can never reach the bound.
+- `test_a_shape_is_painted_in_the_citys_colour_under_the_metric` compares the canvas's opaque pixels with the rectangle's colour under two metrics.
+- `test_a_city_just_outside_the_view_is_fetched_before_it_is_panned_to` pins the padding.
+- `test_a_focused_legend_row_is_never_under_the_shape_section` tabs both ways through the legend at five window sizes with the charts open and closed (drop the `scroll-padding-bottom`; stick the section always; never stick it; stop observing the panel, or the section).
+- `test_an_old_page_without_the_silhouette_script_still_works` serves an empty `silhouette.js`, a cached page's state, and requires no error and no request (drop either `typeof` guard).
+
+`tests/test_overview_silhouette_analyze.py` pins the sizing study: the request load counts the padded view and the 40 px rule and drops over-coarse rasters from what is drawn, one synthetic run is measured end to end, and every table row of the writeup equals the committed metrics.
 
 ## Generated maps carry the CARTO key
 
@@ -2435,6 +2500,17 @@ The same file pins the tranche's outcome (`scripts/mapillary_discovery_tranche3_
 The arm split is read from the metrics' `rows` and refuses a manifest those rows do not cover exactly — a row missing, an extra metrics row, a `geonameid` listed twice in the rows, a manifest that lists one id twice and omits another at the same count, or one whose ids are all unique and equal in count but not the same set (`[A, B, D]` against `{A, B, C}`) — so a place outside the predicted arm can never be scored into it.
 `main --tranche europe1`, re-run over walks rebuilt from the committed outcome's own towns with its own recorded argv, must reproduce that outcome exactly, so the large arm's `outside_arm` keeps no verdict or floor through `main`, not only in the committed file.
 The default `--tranche` stays `tranche3`, because the committed tranche-3 outcome's `generated_by` names none: re-run without the flag over that outcome's own walks, `main` must reproduce 20 of 25, `held`, and write no `outside_arm`.
+
+`tests/test_mapillary_discovery_yield.py` holds the yield record and table (`--yield-record`, #441).
+A tranche with no prediction gets no verdict and no floor, and its unwalked town is not a miss;
+the catalog comparison leaves out discovery towns and calls a city re-walked when its `run_date` moved, even if the result did not;
+V4 at a GeoNames point is the best of the three discs, and a place missing from the features file is refused;
+the committed record agrees with the re-score's earlier pooled count of tranches 1 and 2 (39, 28, 25);
+the writeup's table is parsed and compared cell for cell with the three committed records, and the counts it quotes from the yield record, with the uploader split joined from the tranche-2 record, are held to them, as are the memo's growth rate, its 70 places drawn and its 103 still waiting (its pool percentages and scan costs are not, nor the table's "Selected" dates);
+`yield_record` itself runs over synthetic walks and features: a town from every manifest, round 3 included, stays out of the catalog tally, and V4 counts from exactly 0.7;
+a snapshot in which a tranche 1, 2 or 4 town is unwalked, or walked the day before or after its tranche's recorded first-walk dates, is refused;
+the committed point tallies are recounted from the committed towns;
+and every root `mapillary_discovery_cities*.csv` is a `TRANCHES` row or in `UNWALKED_MANIFESTS`, since a manifest in neither would have its towns counted as catalog cities.
 
 ## The Mapillary candidate probe (#406)
 
