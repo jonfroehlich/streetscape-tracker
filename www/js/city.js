@@ -478,11 +478,12 @@ function setSquares(filter) {
 function createSquaresLayer() {
   const pane = map.createPane("panoSquares");
   pane.style.zIndex = 240;
-  pane.style.pointerEvents = "none";
+  pane.style.pointerEvents = "none"; // as Leaflet's CSS has it for tiles; said here too
   const box = indexBounds(ensurePanoIndex()); // both imagery modes' panos
   return new PanoSquaresLayer({
     pane: "panoSquares",
     className: "pano-squares",
+    // These two only spare Leaflet asking for tiles that would be empty.
     bounds: [[box.south, box.west], [box.north, box.east]],
     noWrap: true,
     updateWhenZooming: false,

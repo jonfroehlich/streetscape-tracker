@@ -340,6 +340,8 @@ test("squareLevel: 2 px squares, floored in ground metres at the city's latitude
   assert.equal(squareLevel(16, 43.3, "gsv"), 20);
   assert.equal(squareLevel(16, 61.2, "gsv"), 20);
   assert.equal(squareLevel(17, 42.35, "mapillary"), 23);
+  // Past the floor's own level a square is a whole tile, never more than one.
+  assert.equal(squareLevel(22, 40.44, "gsv"), 22);
   assert.throws(() => squareLevel(12, 40, "nobody"), RangeError);
 });
 

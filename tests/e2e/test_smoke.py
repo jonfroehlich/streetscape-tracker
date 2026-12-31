@@ -3746,6 +3746,14 @@ def test_zooming_into_a_dense_city_draws_every_pano_in_view(page: Page, base_url
     for district in ((0, 0), (0, 1), (1, 0), (3, 3)):
         _assert_square(page, _district(*district), _FULL)
     _assert_square(page, _district(*bf.DENSE_EMPTY_DISTRICT), 0)
+    # Sized for the city's own latitude: at 44°N a GSV square steps up to 28 m, so
+    # a tile has half as many a side as it would on the equator.
+    side, want, equator = page.evaluate("""() => {
+      const z = map.getZoom();
+      return [document.querySelector(".pano-squares canvas").width,
+              ...[44, 0].map((lat) => 2 ** (squareLevel(z, lat, "gsv") - z))];
+    }""")
+    assert side == want != equator
     # Nothing for a screen reader to walk through: the words above say it.
     assert s["squareTiles"] > 0
     expect(page.locator(".pano-squares canvas:not([aria-hidden=true])")).to_have_count(0)

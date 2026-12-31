@@ -2110,6 +2110,7 @@ The Python half of that last pin is `test_a_history_artifact_is_not_a_run_file_i
 
 - **The squares.** The binning tests sit under the wide view's functions, each named for what it holds.
   "squareLevel" sweeps every registered provider and a 60°N city (no floor, a floor by zoom only, or a provider with no value fails it).
+  The fitted-view browser test holds a tile's canvas to the size for 44°N, so `city.js` handing over any other latitude's fails it.
   Counts over all tiles sum to the population with points exactly on tile edges (an edge pano dropped or counted twice fails it), each pano lands in the cell the repo's tile math names (swapped axes, a flipped latitude), the median is the lower middle year (newest, mean, upper), and only cells holding the selected date are full strength.
   "among squares the only dot is an open popup's pano" gives the planner item thunks that throw, so asking for the population, the view or the date's panos fails it.
   "indexBounds holds every pano" fails when the box comes from one cell.
