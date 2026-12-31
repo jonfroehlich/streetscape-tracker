@@ -74,7 +74,9 @@ V4_MIN = 0.7  # the threshold tranche 3 and every later round select on
 # An arm is read from the metrics' ``rows`` (``arm`` by ``geonameid``), never
 # re-derived, so a place outside the predicted arm can never be scored into it.
 # A tranche with no prediction has a ``first_walk_basis`` instead: why its latest
-# walk is taken to be its first, since nobody counted its walks on the host.
+# walk is taken to be its first, since nobody counted its walks on the host. That
+# holds only for walks dated inside ``first_walked`` (first and last day), so
+# ``--yield-record`` refuses a snapshot holding any other.
 TRANCHES: dict[str, dict] = {
     "tranche3": {
         "manifest": MANIFEST,
@@ -90,16 +92,19 @@ TRANCHES: dict[str, dict] = {
     },
     "tranche1": {
         "manifest": REPO_ROOT / "mapillary_discovery_cities.csv",
+        "first_walked": ("2026-10-03", "2026-10-03"),
         "first_walk_basis": "inferred from dates, not counted: absent from the 2026-10-02 snapshot, "
         "walked 2026-10-03, and the same walk in the 11-05, 11-25 and 12-16 snapshots",
     },
     "tranche2": {
         "manifest": REPO_ROOT / "mapillary_discovery_cities_tranche2.csv",
+        "first_walked": ("2026-10-08", "2026-10-09"),
         "first_walk_basis": "inferred from dates, not counted: absent from the 2026-10-02 snapshot, "
         "walked 2026-10-08 or 10-09, and the same walk in the 11-05, 11-25 and 12-16 snapshots",
     },
     "tranche4": {
         "manifest": REPO_ROOT / "mapillary_discovery_cities_tranche4.csv",
+        "first_walked": ("2026-11-27", "2026-11-30"),
         "first_walk_basis": "inferred from dates, not counted: no walk in the 2026-11-25 snapshot, "
         "walked 2026-11-27 to 11-30; only the 12-16 snapshot holds the walk",
     },
@@ -136,6 +141,11 @@ def predicted_rows(manifest_rows: list[dict], metrics: dict, arm: str | None) ->
     return [r for r in manifest_rows if arms[r["geonameid"]] == arm]
 
 
+def meets_bars(coverage, age_yr):
+    """(coverage bar met, age bar met), both inclusive; strict is both. Floats or Series."""
+    return coverage >= STRICT_COVERAGE_PCT, age_yr <= STRICT_AGE_YR
+
+
 def outcome(
     manifest_rows: list[dict], walks: pd.DataFrame, falsified_below: int | None = None
 ) -> dict:
@@ -153,6 +163,7 @@ def outcome(
             continue
         w = by_city.loc[city_id]
         coverage, age = float(w.coverage_pct_by_length), float(w.median_covered_age_years)
+        meets_coverage, meets_age = meets_bars(coverage, age)
         towns.append(
             {
                 "city_id": city_id,
@@ -161,9 +172,9 @@ def outcome(
                 "coverage_pct_by_length": round(coverage, 2),
                 "median_covered_age_years": round(age, 3),
                 "length_km": round(float(w.length_km), 1),
-                "meets_coverage": coverage >= STRICT_COVERAGE_PCT,
-                "meets_age": age <= STRICT_AGE_YR,
-                "strict": coverage >= STRICT_COVERAGE_PCT and age <= STRICT_AGE_YR,
+                "meets_coverage": meets_coverage,
+                "meets_age": meets_age,
+                "strict": meets_coverage and meets_age,
             }
         )
     walked = [t for t in towns if t["walked"]]
@@ -190,7 +201,7 @@ def outcome(
 
 
 def read_manifest(path: Path) -> list[dict]:
-    with path.open(newline="") as f:
+    with path.open(newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
 
@@ -203,9 +214,8 @@ def catalog_tally(earlier: pd.DataFrame, later: pd.DataFrame, exclude: set[str])
 
     def bars(walks: pd.DataFrame) -> pd.DataFrame:
         w = walks[~walks.city_id.isin(exclude)].set_index("city_id")
-        half = w.coverage_pct_by_length >= STRICT_COVERAGE_PCT
-        strict = half & (w.median_covered_age_years <= STRICT_AGE_YR)
-        return pd.DataFrame({"run_date": w.run_date, "half": half, "strict": strict})
+        half, recent = meets_bars(w.coverage_pct_by_length, w.median_covered_age_years)
+        return pd.DataFrame({"run_date": w.run_date, "half": half, "strict": half & recent})
 
     def stock(b: pd.DataFrame) -> dict:
         return {
@@ -308,6 +318,16 @@ def yield_record(earlier: pd.DataFrame, walks: pd.DataFrame, features: pd.DataFr
         for name, spec in TRANCHES.items()
         if "prediction_key" not in spec
     }
+    for name, tally in tranches.items():
+        first, last = TRANCHES[name]["first_walked"]
+        off_basis = [
+            t["city_id"] for t in tally["towns"] if not first <= t.get("run_date", "") <= last
+        ]
+        if off_basis:
+            raise SystemExit(
+                f"{name}: no walk dated {first} to {last} in this snapshot for {off_basis}, so "
+                "it does not hold their first walks; use one taken before they were re-walked"
+            )
     manifests = [spec["manifest"] for spec in TRANCHES.values()] + list(UNWALKED_MANIFESTS)
     discovery = {
         db.derive_city_id(*frame_identity(r)) for path in manifests for r in read_manifest(path)
@@ -327,8 +347,9 @@ def main(argv=None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     predicted_tranches = sorted(t for t, spec in TRANCHES.items() if "prediction_key" in spec)
-    p.add_argument("--tranche", choices=predicted_tranches, default="tranche3")
-    p.add_argument("--yield-record", action="store_true", help="write the #441 yield record")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--tranche", choices=predicted_tranches, default="tranche3")
+    mode.add_argument("--yield-record", action="store_true", help="write the #441 yield record")
     p.add_argument("--earlier-snapshot", help="--yield-record: the snapshot to compare from")
     p.add_argument("--earlier-label", help="--yield-record: that snapshot's label")
     p.add_argument("--place-features", help="--yield-record: the re-score's per-place parquet")

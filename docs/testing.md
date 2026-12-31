@@ -2378,7 +2378,10 @@ A tranche with no prediction gets no verdict and no floor, and its unwalked town
 the catalog comparison leaves out discovery towns and calls a city re-walked when its `run_date` moved, even if the result did not;
 V4 at a GeoNames point is the best of the three discs, and a place missing from the features file is refused;
 the committed record agrees with the re-score's earlier pooled count of tranches 1 and 2 (39, 28, 25);
-the writeup's table is parsed and compared cell for cell with the three committed records, and its quoted counts with the yield record;
+the writeup's table is parsed and compared cell for cell with the three committed records, and the counts it quotes from the yield record, with the uploader split joined from the tranche-2 record, are held to them (the memo's pool percentages and scan costs are not);
+`yield_record` itself runs over synthetic walks and features: a town from every manifest, round 3 included, stays out of the catalog tally, and V4 counts from exactly 0.7;
+a snapshot in which a tranche 1, 2 or 4 town is unwalked, or walked outside its recorded first-walk dates, is refused;
+the committed point tallies are recounted from the committed towns;
 and every root `mapillary_discovery_cities*.csv` is a `TRANCHES` row or in `UNWALKED_MANIFESTS`, since a manifest in neither would have its towns counted as catalog cities.
 
 ## The Mapillary candidate probe (#406)

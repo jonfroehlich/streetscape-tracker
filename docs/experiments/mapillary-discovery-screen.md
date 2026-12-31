@@ -308,19 +308,20 @@ Strict is the bar used throughout: at least 50% of street-km covered by 360° im
 | Tranche | Selected | Walked | ≥ 50% covered | Strict |
 |---|---|---|---|---|
 | 1 | 2026-10-02 | 25 | 21 | 21 |
-| 2 | 2026-10-04 | 14 | 7 | 4 |
+| 2 | 2026-10-04 and 10-05 | 14 | 7 | 4 |
 | 3 | 2026-11-05 | 25 | 22 | 20 |
 | 4 | 2026-11-19, curated, unscored | 6 | 0 | 0 |
 | Europe 1, small places | 2026-11-25 | 20 | 19 | 17 |
 | Europe 1, large places | 2026-11-25 | 5 | 2 | 2 |
 | All |  | 95 | 71 | 64 |
 
-Tranches 1, 2 and 4, and every number in this section without another link, are in [`mapillary-discovery-screen_yield.json`](mapillary-discovery-screen_yield.json) (`generated_by`: `scripts/mapillary_discovery_tranche3_outcome.py --yield-record`, over read-only production snapshots of 2026-10-02 and 2026-12-16; zero requests).
+Tranches 1, 2 and 4, and every number in this section without another link, are in or counted from [`mapillary-discovery-screen_yield.json`](mapillary-discovery-screen_yield.json) (`generated_by`: `scripts/mapillary_discovery_tranche3_outcome.py --yield-record`, over read-only production snapshots of 2026-10-02 and 2026-12-16; zero requests).
 Tranche 3 is from [its outcome record](mapillary-discovery-screen_tranche3_outcome.json) and Europe 1 from [its own](mapillary-europe-screen_tranche1_outcome.json).
 
 **"First walk" is counted for tranche 3 and Europe 1 and inferred for the other three.**
 A snapshot holds only each city's latest walk.
 For tranches 1, 2 and 4 nobody counted walks on the catalog host; each town was unwalked in one snapshot and its latest walk is dated within a week of it (`first_walk_basis`).
+The script refuses a snapshot whose walks fall outside those dates.
 
 **#441's table gives tranche 2 as 8 of 13; it is 7 of 14.**
 The issue's count appears to be a slip: the re-score's own pooled count of tranches 1 and 2 (`v4_threshold`: 39 towns, 28 at ≥ 50%, 25 strict), made from an earlier snapshot, leaves tranche 2 the same 14, 7 and 4.
@@ -336,7 +337,7 @@ Between the two snapshots, leaving out every discovery town (`catalog_outside_di
 - The stock of strict cities was 15 on both dates, but not the same 15.
 - An earlier hand-made list, `mapillary_360_cities.csv`, has 3 of its 14 cities at ≥ 50% and none strict at their latest walk; it overlaps the 17.
 
-On 2026-12-16, 64 of the catalog's 79 strict cities were discovery towns.
+On 2026-12-16, 64 of the catalog's 79 strict cities were discovery towns (the 64 above and the stock of 15).
 That says where the strict cities came from, and is not a comparison of rates: the screen leaves out places inside catalog grids, catalog cities are read at their latest walk and can age out, and discovery towns are read at their first.
 #441's row for the 09-26 to 09-30 backlog walks is not carried over, because the snapshots cannot separate its first walks from its re-walks.
 
@@ -364,6 +365,7 @@ Tranches 1 and 3 were capped at 60,000, and tranche 4's one larger place, Duluth
 
 **Recommendation: no, not now.**
 Keep the committed collector and scorer as an on-demand laptop scan, and **scan again before building a tranche's manifest if the last scan is more than about 90 days old**.
+The 90 days is a judgment, not a measurement.
 This is a recommendation; the maintainer has not answered it.
 
 The reasons, most durable first:
@@ -374,9 +376,10 @@ The reasons, most durable first:
    Selecting, vetting, fixing grids and enabling stay manual whether or not a timer runs the scan.
 2. **Ranked places are already waiting.**
    [Round 3](mapillary-discovery-round3.md) lists 128 places that pass every rule and draws 25 of them; none was in the catalog on 2026-12-16.
-3. **The list moves slowly.**
-   The US re-scan 75 days after the first listed 32 places the 2026-11-05 list did not have, but only **19 had newly reached V4 ≥ 0.7**.
+3. **The list grew slowly over the one interval measured.**
+   The US re-scan 75 days after the first listed 32 places the 2026-11-05 list did not have, but only **19 had newly reached V4 ≥ 0.7**: about 1.8 a week, or 20% of the re-scan's 93 US places.
    The other 13 were already there in the first scan, and 8 of those are over 60,000 people, which the earlier list's population cap excluded (`point_scores.round3_us_places_not_listed_2026_11_05`).
+   Tranches 1 to 4 drew 70 places in the first seven weeks of that interval; one interval cannot show whether either rate is typical.
 4. **A laptop run gives the same list without adding load to the production address.**
    All 678 requests of the four scans so far returned 200 (195 here, 198 for Europe, 131 and 154 in round 3), none of them from the production host.
    On production, one US pass would be 97 of the tile pool's 1,200 requests a night (8%), or 1.3% of its six-night week; under the 1,500 that #495 proposes, 6.5% and 1.1%.
@@ -385,7 +388,7 @@ The reasons, most durable first:
 A scheduled screen would also need a vendored cities500, a second host for the lookups, a published artifact with a reader, and a timer clear of the nightly batch, the tile CDN's rest day and the Panoramax screen.
 
 As of 2026-12-30, registering round 3 was itself waiting on #495.
-The recommendation does not depend on that: if #495 is deployed the pool cost falls and the other reasons are unchanged.
+The recommendation does not depend on that: if #495 is deployed the pool cost falls, and once round 3 is registered 103 of the 128 ranked places still wait.
 
 ## Caveats
 
