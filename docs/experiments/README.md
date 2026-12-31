@@ -170,7 +170,7 @@ Three things generalize.
 **(3) Score the unit you will act on.** Connected-cell clusters merged a statewide sweep into one 10,687 km blob; scoring each place from its own point is what ranks towns.
 It also registered its first 25 candidates on production and enabled them the same day, and found that the uploader, not the town, is the unit that generalizes.
 Five tranches later (#441), 64 of 95 discovery towns meet the strict bar on their first walk, while re-walking 695 cities already tracked made none of them strict.
-It recommends against a scheduled `screen-provider mapillary` for now: the scan is the cheap step, so it stays an on-demand laptop run.
+It had recommended against a scheduled `screen-provider mapillary`, the scan being the cheap step; the maintainer decided on scheduled scans on 2026-12-30, and they run from a laptop, never from production.
 
 ### `mapillary-europe-screen.md`
 

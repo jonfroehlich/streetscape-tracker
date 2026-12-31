@@ -13,7 +13,8 @@ Ranked candidates are in [`mapillary-discovery-screen_candidates.csv`](mapillary
 - **The coarsest sequence-layer zoom (z6) is a sufficient discovery instrument.** 97 tiles cover the contiguous US, southern Canada, Hawaii and two Alaskan regions, and the score they produce predicts measured street coverage (below).
 - **Score places, not clusters.** Each GeoNames place gets the recent-360° sequence length within 2 km of its point, per km² of that disc.
 - **25 uncatalogued towns were registered on production the same day, and enabled that afternoon** (see "What was done on production").
-- **Whether to build a scheduled `screen-provider mapillary` (#383's second acceptance item) is undecided; it is recommended against as of 2026-12-30**, in favour of on-demand laptop scans ("Should the screen run on a schedule?", below).
+- **The screen runs on a schedule, from a laptop and never from production** (decided 2026-12-30, #383's second acceptance item).
+  A scheduled `screen-provider mapillary` had been recommended against, in favour of on-demand laptop scans ("Should the screen run on a schedule?", below).
 
 ## The instrument
 
@@ -361,18 +362,24 @@ Tranche 2 differs from tranche 1 in several ways at once, which these data canno
 Europe 1's large arm, 100,000 people or more, is 2 of 5, and tranche 2's four places over 60,000 are 2 of 4.
 Tranches 1 and 3 were capped at 60,000, and tranche 4's one larger place, Duluth, was not scored.
 
-## Should the screen run on a schedule? (2026-12-30, #441)
+## Should the screen run on a schedule? Recommended no; decided yes (2026-12-30, #383, #441)
 
-**Recommendation: no, not now.**
-Keep the committed collector and scorer as an on-demand laptop scan, and **scan again before building a tranche's manifest if the last scan is more than about 90 days old**.
-The 90 days is a judgment, not a measurement.
-This is a recommendation; the maintainer has not answered it.
+**Decision: yes.**
+The maintainer chose scheduled scans over the recommendation below.
+What was built is a laptop job, not a `screen-provider mapillary`: `scripts/mapillary_discovery_scheduled.py`, run daily by launchd ([`deploy/launchd/`](../../deploy/launchd/README.md)), scans the US and Europe frames when each one's newest list is 28 days old, compares the new list with every earlier one, and opens a report.
+It makes no request from the production address, and it registers, enables and collects nothing.
+Why a laptop is in [`docs/provider-access.md`](../provider-access.md), "The scheduled discovery scan runs from a laptop".
+Reason 1 below still holds: the scan was never the expensive step, and everything after it stays manual.
 
-The reasons, most durable first:
+**What had been recommended: no, not now.**
+The recommendation was to keep the committed collector and scorer as an on-demand laptop scan, and to scan again before building a tranche's manifest if the last scan was more than about 90 days old.
+The 90 days was a judgment, not a measurement, and it no longer applies: the job's own cadence replaces it for the US and Europe.
+
+The reasons given, most durable first:
 
 1. **The scan is the cheap step.**
    One US pass is 97 z6 tiles (325.6 MB) plus 34 to 89 uploader lookups ([`_round3_us_metrics.json`](mapillary-discovery-round3_us_metrics.json), and "Requests, pacing and the per-IP question" above); Europe is 104 tiles.
-   Decoding the first scan took about 25 minutes, which has not been re-measured.
+   Fetching took 3.8 minutes for the US frame and 4.2 for round 3's 125 tiles, decoding a frame for the first time 80 s (US, 2026-12-16) and 113 s (Europe, 2026-11-25), and re-scoring from the decoded samples 15 to 44 s (from those scans' logs and re-scores; this replaces an earlier figure of about 25 minutes, which had not been re-measured).
    Selecting, vetting, fixing grids and enabling stay manual whether or not a timer runs the scan.
 2. **Ranked places are already waiting.**
    [Round 3](mapillary-discovery-round3.md) lists 128 places that pass every rule and draws 25 of them; none was in the catalog on 2026-12-16.
@@ -385,7 +392,8 @@ The reasons, most durable first:
    On production, one US pass would be 97 of the tile pool's 1,200 requests a night (8%), or 1.3% of its six-night week; under the 1,500 that #495 proposes, 6.5% and 1.1%.
    What Mapillary's undocumented per-IP limit counts is unknown (#444).
 
-A scheduled screen would also need a vendored cities500, a second host for the lookups, a published artifact with a reader, and a timer clear of the nightly batch, the tile CDN's rest day and the Panoramax screen.
+The recommendation added that a scheduled screen would also need a vendored cities500, a second host for the lookups, a published artifact with a reader, and a timer clear of the nightly batch, the tile CDN's rest day and the Panoramax screen.
+That list described a screen on production; the laptop job needs none of it.
 
 As of 2026-12-30, registering round 3 was itself waiting on #495.
 The recommendation does not depend on that: if #495 is deployed the pool cost falls, and once round 3 is registered 103 of the 128 ranked places still wait.
@@ -397,6 +405,7 @@ The recommendation does not depend on that: if #495 is deployed the pool cost fa
 - **The 2 km disc fits a town, not a city.** Large places are scored on their core only, small ones are penalized for area they do not have.
 - **"Recent" is a fixed cutoff** (2024-10-02); a re-run later must move it, or old sweeps age into the score.
 - **cities500 was downloaded on the day**, not vendored; `data_sources/` holds only cities15000, which omits towns like Laurens.
+  The scheduled scan reads a local copy too, which it never downloads and git never holds.
 - **The validation's walk table is a production snapshot**, label `makelab2-prod-f1885f5`, exported read-only.
 - **Uploader identities are what the Graph API returns** for one sample image each; nothing here establishes who an account belongs to.
 

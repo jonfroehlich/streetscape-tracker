@@ -2467,6 +2467,20 @@ Added with the second region and the region-agnostic scorer (`scripts/mapillary_
 
 Not pinned by a test, because its inputs are gitignored: the scorer's parity with the committed tranche-3 record (`docs/experiments/mapillary-europe-screen.md`, "Parity").
 
+`tests/test_mapillary_discovery_scheduled.py` holds the scheduled scan (`scripts/mapillary_discovery_scheduled.py`, `deploy/launchd/`).
+The one way the script starts a subprocess is replaced by a fake that writes what the real step writes, so no test can make a request, open a window or show a notification.
+
+- **What must make no request**: a list 27 days old (28 scans), a `STOPPED` file (nothing is downloaded either), published files that cannot be downloaded (exit 0 at 34 days and 1 at 35), production's token alone or no token (exit 64), a missing `cities500.txt`, and a collection host.
+- **What a stopped fetch means**: a 302, a 403 and an HTML or JSON 200 write `STOPPED` and end the run before the next frame; a 429 or 503 with an HTML body, no answer, and no entry at all (the host lock was busy) do not. Neither keeps a list. A complete scan that cannot be scored also writes it.
+- **An earlier scan's tiles are gone before the fetch**, or the collector's cache would answer from last month for 0 requests.
+- **A failed name lookup is harmless**, whether its log ends in a 404 or the step exits nonzero: the list is kept, the report says how many uploaders are shown by number, and names already known are carried forward.
+- **New is judged by distance to every earlier list**: a new id 0.4 km from a place only the older of two lists holds is "near" it, one 6 km away is new, and the report puts new places first.
+- **The scan is dated in UTC**, frozen at 16:30 Pacific on the day before.
+- **The wrapper is run for real**, from the filled template's own `ProgramArguments` and with stand-ins for `caffeinate` and `osascript`: a missing interpreter and a failing one are announced with the log's path, a success is not.
+- **The template** parses, runs daily in the daytime, holds no token, and has no placeholder the README does not fill; the README's starting history is each frame's committed list under the date its metrics record.
+
+The published-file snapshot (`catalog-snapshot --from-published`) is in `tests/test_mapillary_discovery.py`: over the e2e fixture for centres, and over a small record for what that fixture cannot show, a grid that is not square and an `all_public` Mapillary walk; an aggregate with no cities is refused.
+
 `tests/test_mapillary_discovery_europe1_manifest.py` holds `mapillary_discovery_cities_europe1.csv`, the first European tranche (`docs/experiments/mapillary-europe-screen.md`, "First tranche").
 The generator must reproduce the committed manifest and metrics byte for byte, and the selection is re-derived without the generator's `select`: the first 20 places under 100,000 people with at most two per uploader, then the first five of 100,000 or more.
 The advance prediction is recomputed from the out-of-sample record it cites (tranche 3's 20 of 25, floor 13 as the largest count inside a 5% lower tail), and the writeup must quote it.
