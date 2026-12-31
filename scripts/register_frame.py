@@ -554,8 +554,8 @@ def main(argv=None):
     # --execute could alias instead of register.
     would_be_new = []
     # Every row that could still become a city of its own under --execute,
-    # REUSE IN-BATCH rows that could included; warnings are checked against all
-    # of them.
+    # including a REUSE IN-BATCH row whose target may geocode away; warnings are
+    # checked against all of them.
     in_batch_candidates = []
     in_batch_reuse = in_batch_at_risk = in_batch_notes = 0
     # Dry run only: the preview city_id each NEW row's label stands for.
@@ -671,8 +671,8 @@ def main(argv=None):
                     names.registered(label, row, preview_ids[label])
                     would_be_new.append((label, lat, lon))
                     new += 1
-                # Warn against EVERY earlier candidate, a REUSE IN-BATCH row
-                # that could register included: that row is registered after all if its own target
+                # Warn against EVERY earlier candidate, including a REUSE IN-BATCH
+                # row that could still register: it does if its own target
                 # geocodes away, and can then capture this one. Over-reporting a
                 # chain is the safe side; missing one is not.
                 others = [c for c in in_batch_candidates if nominal is None or c[0] != nominal[0]]

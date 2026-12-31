@@ -750,13 +750,20 @@ def test_a_row_merged_by_identity_is_still_warned_about_a_drift(
     tmp_path, catalog, fake_geocode, capsys
 ):
     """Distance runs before identity under --execute, so an earlier row whose
-    geocoded center drifts onto this one takes it from its identity."""
-    rows = [_TESTVILLE, frame_row(**_ROW_A, lat="11.1"), _TESTVILLE_CITY_FAR]
+    geocoded center drifts onto this one takes it from its identity. That puts
+    row 3 at risk, not the city row 1 registers, so row 4 is not warned."""
+    rows = [
+        _TESTVILLE,
+        frame_row(**_ROW_A, lat="11.1"),
+        _TESTVILLE_CITY_FAR,
+        frame_row(**_ROW_B, lat="10.9"),  # 12 km from row 3, 23 km from row 2
+    ]
     flags = ("--overlap-km", "5", "--max-center-km", "10")
     fake_geocode["center_by_query"] = {"Aville, Testland": (11.04, 20.0)}  # 6.7 km toward row 3
     dry, executed = _both_modes(tmp_path, catalog, capsys, fake_geocode, rows, *flags)
     assert "already registered" in _row_line(dry, 3)
     assert "WARNING: 11.1 km from [2] Aville, Testland" in dry
+    assert "WARNING" not in dry.split("[4/4]")[1]
     assert "reused existing aville--testland" in _row_line(executed, 3)
 
 
