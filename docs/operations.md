@@ -1397,6 +1397,160 @@ Cologne's and Gomel's GSV grid runs are non-resumable: #373 defers one on a nigh
 Before each next night, read the last one's log as for tranche 2: every tranche city collected (or paused at a cap, exit 83), no Mapillary refusal or throttle (exit 75 or 87), no Overpass latch.
 The prediction is scored on each small-arm place's FIRST Mapillary drive walk, so record the outcome before any of them is walked a second time.
 
+## Deploying the twice-a-year refresh (prepared 2026-12-31, not yet run)
+
+Production's `cycle_days` 90 → 180 and `fill_min_days` 30 → 60 ([`scheduler.md`](scheduler.md), "Revisiting about twice a year"; the figures are in [`experiments/refresh-cycle-180.md`](experiments/refresh-cycle-180.md)).
+**Steps 2, 4 and 5 each need the maintainer's explicit approval on the day**: the deploy, the catalog write that adopts paused crawls, and enabling cities.
+Nothing here has been run on production; steps 3 and 4 are the same block, and `test_the_runbooks_adoption_block_brings_paused_crawls_back` runs that block against a fixture catalog.
+Every step waits for the day's `run-due` to finish (its `Done:` line in the scheduler log, and `pgrep -af '[s]cheduler .*run-due'` printing nothing).
+
+**1. Read production, before the deploy.**
+
+```bash
+cd ~/streetscape-tracker
+PY=.venv-makelab2/bin/python; CFG=config/scheduler.makelab1.toml
+git fetch origin && git status -sb && git log --oneline HEAD..origin/main     # 0 ahead, and what this deploy carries
+git diff HEAD origin/main -- $CFG                                             # every value that goes live tonight
+$PY scripts/mapillary_night_report.py --config $CFG --since 2026-12-26        # the last block: Mapillary-only-due, 437 cities on 12-31
+```
+
+If the range crosses schema v24, "Schema v24 and the best-area columns" above comes first: its recompute dry run belongs on the OLD code.
+**Never preview with `run-due --dry-run` on a temporary copy of the config**: a dry run rewrites `day_of_cycle` in the real catalog.
+
+**2. Deploy (needs approval).**
+Not on a day whose next 02:00 night is a Sunday, the tile CDN's rest day.
+
+```bash
+git merge --ff-only origin/main
+$PY -m streetscape_metadata_tracker.scheduler --config $CFG status > logs/status_refresh180.txt   # connects, so migrates
+$PY -m streetscape_metadata_tracker.scheduler --config $CFG run-due --dry-run                      # expect an almost empty due slate, then fill cities
+```
+
+**3. List the paused crawls this change leaves waiting (writes nothing).**
+A pair whose crawl paused and whose last success is 83 to 172 days old was due yesterday and is not due today.
+The fill resumes a paused crawl only for a city in its own `fill_attempts` table, so until every channel of the city passes the floor nothing resumes these, and the run they finally publish covers a longer window.
+On the 2026-12-31 extract there were 22 such pairs in 20 cities, read from each pair's last launch rather than from `checkpoints/`; this block reads the checkpoints themselves.
+
+```bash
+adopt() { "$PY" - "$CFG" "$@" <<'EOF'
+import sqlite3, sys
+from datetime import datetime, time, timedelta, timezone
+
+from streetscape_metadata_tracker import clock, db
+from streetscape_metadata_tracker import scheduler as sched
+
+cfg = sched.load_scheduler_config(sys.argv[1])
+execute = "--execute" in sys.argv[2:]
+today = clock.snapshot_date_today()
+midnight = datetime.combine(today, time(), timezone.utc)
+wall = cfg.cycle_days - cfg.grace_days
+conn = sqlite3.connect(f"file:{cfg.db_path}?mode=ro", uri=True)
+conn.row_factory = sqlite3.Row
+version = conn.execute("PRAGMA user_version").fetchone()[0]
+if version != db.SCHEMA_VERSION:
+    sys.exit(f"STOP: catalog is schema v{version}, this code is v{db.SCHEMA_VERSION}; run status first")
+known = db.get_recent_fill_attempt_city_ids(conn, today - timedelta(days=wall))
+adopt = {}
+for row in conn.execute(
+    "SELECT s.* FROM schedule_state s JOIN cities c USING (city_id) "
+    "WHERE c.enabled = 1 AND s.last_success_at IS NOT NULL ORDER BY s.city_id, s.provider"
+).fetchall():
+    channel, city = row["provider"], db.resolve_city(conn, row["city_id"])
+    age = (midnight - datetime.fromisoformat(row["last_success_at"])).total_seconds() / 86400
+    if channel not in cfg.enabled_providers() or age >= wall or city.city_id in known:
+        continue
+    if not sched._resumable_member(row, channel, set()):
+        continue
+    progress = sched._sweep_checkpoint_progress(cfg, city, channel)
+    if progress is not None:
+        adopt.setdefault(city.city_id, []).append(channel)
+        print(f"{city.city_id} [{channel}]: last success {age:.0f} d ago, "
+              f"{progress['units_done']} of {progress['unit_count']} units done")
+conn.close()
+print(f"{sum(map(len, adopt.values()))} paused pairs in {len(adopt)} cities")
+if execute:
+    conn = db.connect(cfg.db_path)
+    for city_id in adopt:
+        db.record_fill_attempt(conn, city_id, today)
+    conn.close()
+    print(f"adopted {len(adopt)} cities, dated {today}")
+EOF
+}
+adopt
+```
+
+**4. Adopt them (a production catalog write, needs approval).**
+
+```bash
+adopt --execute    # one fill_attempts row per listed city
+adopt              # now lists nothing: "0 paused pairs in 0 cities"
+```
+
+The next fill resumes them before any other city.
+**Side effect:** where the resume covers every per-IP channel the city has, the fill also re-runs its `gsv` and `gsv_streets` (free metadata) to put them on the resume's date, days after their last run and again on each night that stays true.
+To undo it before the night, delete the rows dated that day: `DELETE FROM fill_attempts WHERE run_date = '<that UTC date>'`, only if no fill has run on that date.
+
+**5. Register and enable round 3's 25 places (enabling needs approval).**
+Same day or the next, because after step 2 the pool has room and nothing else new to spend it on.
+The steps are the first European tranche's, above, with these values:
+
+```bash
+DATA=/projects/makeabilitylab/streetscape-tracker/data
+$PY scripts/register_frame.py --manifest mapillary_discovery_cities_round3.csv \
+    --db-path "$DATA/streetscape_tracker.db" \
+    --notes-label "mapillary discovery screen 2026-12-16 round 3" \
+    --overlap-km 3 --max-center-km 10 --center-from-geonames
+# read the dry run: every row "-> NEW", and "reused-existing=0 newly-registered=25 failed=0"; then the same with --execute
+IDS=$($PY -c "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); print(' '.join(r[0] for r in c.execute(\"select city_id from cities where notes like 'mapillary discovery screen 2026-12-16 round 3 (%' order by city_id\")))" "$DATA/streetscape_tracker.db")
+echo $IDS | wc -w   # 25
+```
+
+- `--center-from-geonames` is passed here, unlike the earlier tranches, for one row: Tupancireta geocodes 19 km off the town, and the flag registers it at its GeoNames point with a grid the block below replaces.
+  Every other row geocoded within 9.1 km at vetting, inside `--max-center-km 10`, so the flag must fire for that row alone; stop if a second `using GeoNames coordinates` line appears.
+- The one near pair is Closter, 12.4 km from Mount Vernon.
+  How near each row is to a catalog city was not recorded for this manifest, so a nonzero `reused-existing` means one is within 3 km: stop and find it.
+- Run the boundary audit next (the second tranche's step 3, with `$IDS` and the directory `audit/mdr3`), then put the eight fixed squares in place, whether or not the audit changed them:
+
+```bash
+$PY scripts/resize_city.py galveston--texas--united-states --width 6000 --height 6000 --center-lat 29.30135 --center-lon -94.7977 --data-dir "$DATA"
+$PY scripts/resize_city.py conway--arkansas--united-states --width 6000 --height 6000 --center-lat 35.0887 --center-lon -92.4421 --data-dir "$DATA"
+$PY scripts/resize_city.py cambui--minas-gerais--brazil --width 6000 --height 6000 --center-lat -22.61222 --center-lon -46.0575 --data-dir "$DATA"
+$PY scripts/resize_city.py palmeira-das-missoes--rio-grande-do-sul--brazil --width 6000 --height 6000 --center-lat -27.89944 --center-lon -53.31361 --data-dir "$DATA"
+$PY scripts/resize_city.py atarasquillo--mexico--mexico --width 6000 --height 6000 --center-lat 19.32831 --center-lon -99.46899 --data-dir "$DATA"
+$PY scripts/resize_city.py tupancireta--rio-grande-do-sul--brazil --width 6000 --height 6000 --center-lat -29.08056 --center-lon -53.83583 --data-dir "$DATA"
+$PY scripts/resize_city.py anamizu--ishikawa--japan --width 6000 --height 6000 --center-lat 37.23333 --center-lon 136.9 --data-dir "$DATA"
+$PY scripts/resize_city.py centenario-do-sul--parana--brazil --width 6000 --height 6000 --center-lat -22.82111 --center-lon -51.59528 --data-dir "$DATA"
+# each is a dry run; read it, then repeat with --execute
+```
+
+Exclude all 25 from both KartaView channels while they are disabled, as the European tranche's step 5 does, then enable them and freeze their networks:
+
+```bash
+for c in $IDS; do for k in kartaview kartaview_streets; do
+  $PY -m streetscape_metadata_tracker.scheduler --config $CFG enroll-city "$c" --channel $k --remove
+done; done
+for c in $IDS; do $PY -m streetscape_metadata_tracker.scheduler --config $CFG enable-city "$c" --dry-run; done   # read it first
+for c in $IDS; do $PY -m streetscape_metadata_tracker.scheduler --config $CFG enable-city "$c"; done
+$PY scripts/prefreeze_street_networks.py --config $CFG --nights 1 --limit 40 --execute
+```
+
+One collection of all 25 is 635 Mapillary tiles, 3,789,683 GSV grid points (1.3 h at 48,000/min) and at most 2,068 Panoramax tiles, so it fits one night of the 1,200 pool as long as nothing else is due on Mapillary.
+`enable-city` sends each place's Panoramax screen (a few requests), and the freeze queries Overpass; neither belongs on a day that already carried a drain.
+
+**6. Read the first three nights.**
+
+```bash
+grep 'Done: ' logs/streetscape_scheduler.log* | tail -3                       # length, and the fill clause: cities, resumed, "ended by"
+$PY scripts/mapillary_night_report.py --config $CFG --since 2027-01-01        # served, refusals, 429/5xx
+```
+
+Expect short nights whose Mapillary is the new cities plus at most 600 from the fill.
+A fill clause that reads `0 cities` on a night that was not a Sunday, with `ended by candidates exhausted`, means the floor left nothing to do: compare it with the candidate counts in the writeup.
+
+**Rollback.**
+Set `cycle_days` back to 90 and `fill_min_days` to 30 in a PR and deploy it.
+Three things do not come back: every pair 83 to 172 days old falls due at once (the pool bounds what a night collects, so nights return to the deadline), `early_refreshes` rows written under the 173-day wall stay, and the fill prunes `fill_attempts` rows older than 83 days, by when their pairs are due anyway.
+
 ## Keeping Overpass out of the night: `scripts/prefreeze_street_networks.py` (issue #341)
 
 A road walk on a frozen network never contacts Overpass — `fetch_graph` returns the cached GraphML before it takes the host lock or probes — and only a city's *first* walk fetches one.

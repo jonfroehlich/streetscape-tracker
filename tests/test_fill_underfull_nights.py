@@ -2913,3 +2913,90 @@ def test_a_fill_report_the_fill_never_finished_prints_no_left_clause():
     assert report.summary_clause(30).endswith(
         "ended by deadline (12 h); left: 0.0 h of the 12 h window, 5 of 80 city slots"
     )
+
+
+# ---------------------------------------------------------------------------
+# The twice-a-year refresh: adopting crawls the longer wall leaves waiting
+# (docs/operations.md, "Deploying the twice-a-year refresh")
+# ---------------------------------------------------------------------------
+
+
+def _adopt(config_path, capsys, *flags):
+    """Run the runbook's own adoption block, as `python - CONFIG [--execute]` would."""
+    with open(os.path.join(_PROJECT_ROOT, "docs", "operations.md"), encoding="utf-8") as fh:
+        section = fh.read().split("## Deploying the twice-a-year refresh", 1)[1]
+    block = section.split("<<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("sys.argv", ["-", str(config_path), *flags])
+        exec(compile(block, "docs/operations.md", "exec"), {"__name__": "__main__"})
+    return capsys.readouterr().out
+
+
+def test_the_runbooks_adoption_block_brings_paused_crawls_back(
+    conn, data_dir, tmp_path, monkeypatch, capsys
+):
+    """At production's own cycle, a Mapillary crawl that paused while its pair was
+    due is due no longer, and its city's gsv is too fresh for the fill, so nothing
+    resumes it. The block lists it, writes only with --execute, and the next fill
+    then resumes it. Killed by dropping --execute's write, by writing without
+    --execute, by dropping the age test (Due), the hold and failure test (Held,
+    Failing), the checkpoint test (Idle), the enabled test (Off) or the
+    already-attempted test (Known)."""
+    prod = load_scheduler_config(os.path.join(_PROJECT_ROOT, "config", "scheduler.makelab1.toml"))
+    cycle = {
+        "cycle_days": prod.cycle_days,
+        "grace_days": prod.grace_days,
+        "fill_min_days": prod.fill_min_days,
+    }
+    toml = tmp_path / "prod-cycle.toml"
+    toml.write_text(
+        "[schedule]\n"
+        + "".join(f"{k} = {v}\n" for k, v in cycle.items())
+        + f'[paths]\ndata_dir = "{data_dir}"\n'
+        + "[providers.gsv]\nenabled = true\ndaily_request_budget = 10000000\n"
+        + "[providers.mapillary]\nenabled = true\ndaily_request_budget = 3500\n",
+        encoding="utf-8",
+    )
+    ages = {"gsv": 2, "mapillary": 100}
+    paused = _city(conn, "Paused", ages)
+    _city(conn, "Idle", ages)
+    due = _city(conn, "Due", {"gsv": 2, "mapillary": 180})
+    held = _city(conn, "Held", ages)
+    conn.execute("UPDATE schedule_state SET crawl_hold = 'stalled' WHERE city_id = ?", (held,))
+    failing = _city(conn, "Failing", ages)
+    _seed(conn, failing, "mapillary", 100, failures=1)
+    off = _city(conn, "Off", ages)
+    conn.execute("UPDATE cities SET enabled = 0 WHERE city_id = ?", (off,))
+    conn.commit()
+    known = _city(conn, "Known", ages)
+    db.record_fill_attempt(conn, known, TODAY - timedelta(days=100))
+    checkpointed = (paused, due, held, failing, off, known)
+    _live_checkpoints(monkeypatch, {(c, "mapillary") for c in checkpointed})
+
+    def attempts():
+        return sorted(tuple(r) for r in conn.execute("SELECT * FROM fill_attempts"))
+
+    before = attempts()
+    ran, _ = _run_night(monkeypatch, conn, _grid_cfg(max_cities_per_day=2, **cycle))
+    assert (due, "mapillary") in ran and (known, "mapillary") in ran
+    assert (paused, "mapillary") not in ran, "the hazard: nothing resumes it"
+    monkeypatch.setattr(sched.db, "connect", _REAL_CONNECT)
+    conn.execute("DELETE FROM fill_attempts WHERE run_date = ?", (TODAY.isoformat(),))
+    _seed(conn, due, "mapillary", 180)
+    assert attempts() == before
+
+    listed = _adopt(toml, capsys)
+    assert listed == (
+        f"{paused} [mapillary]: last success 100 d ago, 1 of 2 units done\n"
+        "1 paused pairs in 1 cities\n"
+    )
+    assert attempts() == before, "listing writes nothing"
+
+    assert f"adopted 1 cities, dated {TODAY}" in _adopt(toml, capsys, "--execute")
+    assert attempts() == sorted([*before, (paused, TODAY.isoformat())])
+    assert _adopt(toml, capsys) == "0 paused pairs in 0 cities\n"
+
+    ran, _ = _run_night(monkeypatch, conn, _grid_cfg(**cycle))
+    assert (paused, "mapillary") in ran
+    # The runbook's side effect: gsv re-run two days after its last success.
+    assert (paused, "gsv") in ran
