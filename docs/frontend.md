@@ -33,7 +33,7 @@ On the overview map a city's flat rectangle becomes the shape of its latest run'
   Never under Street coverage (a grid shape under a street-length figure mixes two denominators), never for a city with no value under the metric, and never when nothing would be lit, since that would erase the city from the map.
 - **What is fetched.** The latest run's own summary JSON, only for cities whose aggregate record says `has_silhouette`, in the view padded by a quarter on each side, at most 6 at once.
   There is no queue: every move and every arriving file re-plans from scratch, so a city that left the view is just not asked for.
-  A file is asked for once a session, also when it fails; the cache is keyed by filename, so another provider's late answer can never be drawn for this one.
+  A file is asked for once a session, also when it fails, so a city whose file failed stays flat until the page is reloaded; the cache is keyed by filename, so another provider's late answer can never be drawn for this one.
 - **How a pixel is drawn.** Lit when at least one of its points has imagery, in the city's own colour at one opacity; a faint footprint where the grid was sampled and nothing found; a white hatch where nothing was found **and** something went unanswered; nothing where the raster holds no grid point.
   Opacity never carries the share: the coverage ramp runs dark to bright on this basemap, so a faded pixel would read as another legend bucket.
   The hatch is never grey, which already means "no data" here.
@@ -44,7 +44,9 @@ On the overview map a city's flat rectangle becomes the shape of its latest run'
   A swapped rectangle keeps its outline, hover, popup and click with its own fill at zero, and hands its fill opacity to the canvas under it; a direct `setStyle({ fillOpacity })` paints the flat rectangle back over the shape on the first hover.
 - **The legend says what lit means for this provider**, from the raster's own `query_radius_m`: GSV answers a sampled point with a panorama up to 50 m away, a census assigns each image to its nearest point, so two providers' shapes are not comparable.
   The section exists only while a shape is drawn, and sticks to the bottom of the legend, whose age rows alone overflow it on a laptop screen.
-- **The popup gains a "No answer" line** only when the run had failed requests, once its file is here.
+  The legend's `scroll-padding-bottom` is set to its height, or a row reached with Tab lands underneath it.
+- **The popup gains a "No answer" line** only when the run had failed requests.
+  The figure is in the run's own JSON, so opening the popup of a flagged city asks for that file whatever the zoom or metric, and the line appears when it lands.
 
 ## The two data-table pages are pivoted: one row per city (issue #250)
 

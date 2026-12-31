@@ -170,6 +170,9 @@ function hideSilhouette(rect) {
  * city that left the view is simply not asked for, and nothing is aborted.
  */
 function updateSilhouettes() {
+  // A browser can hold an old cached index.html, which loads no silhouette.js,
+  // beside this file: every city then keeps its rectangle.
+  if (typeof planSilhouette === "undefined") return;
   const view = map.getBounds().pad(SILHOUETTE_VIEW_PAD);
   const wanted = [];
   for (const rect of mapRectangles) {
@@ -242,10 +245,12 @@ function noAnswerText(pct) {
 
 /** Show the legend's shape section while a shape is drawn, and only then. */
 function updateSilhouetteLegend() {
+  const legend = document.getElementById("legend");
   const drawn = mapRectangles.filter((rect) => rect.silhouette);
   let section = document.getElementById("silhouette-legend");
   if (drawn.length === 0) {
     section?.remove();
+    legend.style.scrollPaddingBottom = "";
     return;
   }
   const rasterOf = (rect) => silhouetteCache.get(rect.city.json_file).raster;
@@ -259,9 +264,12 @@ function updateSilhouetteLegend() {
   if (!section) {
     section = document.createElement("div");
     section.id = "silhouette-legend";
-    document.getElementById("legend").appendChild(section);
+    legend.appendChild(section);
   }
   section.innerHTML = html;
+  // The section is sticky at the panel's end, so without this the browser
+  // scrolls a row that takes keyboard focus to a spot underneath it.
+  legend.style.scrollPaddingBottom = `${section.offsetHeight}px`;
 }
 
 /** Create the pane the shapes live in (over the tiles, under the rectangles). */
@@ -388,7 +396,8 @@ function createTooltip(city) {
   }
 
   // Unanswered requests (issue #139), known only once the run's own JSON is
-  // here; until then a hidden line that fetchSilhouette fills in.
+  // here; until then a hidden line that fetchSilhouette fills in. Opening the
+  // popup asks for the file, so the line never depends on zoom or metric.
   let noAnswerHtml = "";
   if (city.has_silhouette) {
     const pct = silhouetteCache.get(city.json_file)?.noAnswerPct;
@@ -1353,6 +1362,12 @@ function renderProvider(fitMap = false) {
     });
     mapRectangles.push(rect);
 
+    rect.on("popupopen", () => {
+      const file = city.has_silhouette && city.json_file;
+      if (file && !silhouetteCache.has(file) && !silhouettesInFlight.has(file)) {
+        fetchSilhouette(file);
+      }
+    });
     rect.on("mouseover", () => highlightCity(city));
     rect.on("mouseout", () => resetHighlights());
   });

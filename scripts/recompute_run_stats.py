@@ -591,13 +591,16 @@ def read_silhouette_frame(csv_path: str, provider: str) -> pd.DataFrame:
     return apply_query_radius(df, provider)
 
 
-def _splice_silhouette(data_dir: str, row, payload: dict) -> bool:
+def _splice_silhouette(data_dir: str, row, payload: dict) -> bool | None:
     """Build one run's silhouette from a narrow CSV read and insert it.
 
-    Returns False (nothing written) when no block can be built.
+    Returns False (nothing written) when no block can be built, and None when
+    there is nothing to build one from: a run with no rows.
     """
     csv_path = os.path.join(data_dir, row["csv_filename"])
     df = read_silhouette_frame(csv_path, row["provider"])
+    if df.empty:
+        return None
     block = silhouette_block(df, csv_path, row["provider"])
     if block is None:
         return False
@@ -672,19 +675,26 @@ def backfill_silhouettes(
         print("\nDry run complete. Re-run with --execute to apply (daytime only).")
         return 0
 
-    done = 0
+    done = no_rows = failed = 0
     for r, payload in selected:
         # One bad file must not cost the other thousand their raster.
         try:
-            done += _splice_silhouette(data_dir, r, payload)
+            spliced = _splice_silhouette(data_dir, r, payload)
         except Exception:
             logger.exception(f"Could not read {r['csv_filename']}; its JSON is unchanged")
-    print(f"Updated {done} of {len(selected)} per-run JSON summaries.")
+            spliced = False
+        done += spliced is True
+        no_rows += spliced is None
+        failed += spliced is False
+    print(
+        f"Updated {done} per-run JSON summaries; {no_rows} run{'s have' if no_rows != 1 else ' has'} "
+        f"no rows to draw, {failed} failed."
+    )
     if publish:
         generate_aggregate_v2(conn, data_dir)
         print(f"Regenerated aggregate: {os.path.join(data_dir, 'cities.json.gz')}")
     conn.close()
-    return 0 if done == len(selected) else 1
+    return 1 if failed else 0
 
 
 def main() -> int:

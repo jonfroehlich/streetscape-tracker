@@ -49,6 +49,7 @@ test("decodeSilhouette: a block this build cannot read is null, never a wrong sh
   assert.equal(decodeSilhouette({ ...good, flat_only: "00f" }), null);
   assert.equal(decodeSilhouette({ ...good, pano: "00fz" }), null);
   assert.equal(decodeSilhouette({ ...good, bounds: undefined }), null);
+  assert.equal(decodeSilhouette({ ...good, width: 0, pano: "" }), null);
   assert.equal(decodeSilhouette(undefined), null);
 });
 

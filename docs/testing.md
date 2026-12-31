@@ -2062,6 +2062,7 @@ Every mutation named here was applied and watched to fail its test.
 - **The golden block** `www/js/__tests__/silhouette-golden.json` is what the builder writes, and the node suite spells out its levels by hand: row order and the alphabet are pinned across the two languages there.
 - **Summarizer and aggregate**: a pano 80 m from its point lights nothing, through the real loader; the geometry is the filename's; a census has no radius; a builder that raises costs the block and nothing else; the flag is present or absent, never false.
 - **Backfill**: the dry run writes nothing, `--execute` splices the latest runs and changes no other key, a second pass selects nothing, an in-flight `run-due` or another schema version refuses it, and one unreadable run does not stop the rest.
+  A run with no rows or no CSV is skipped and the pass still exits 0, `--no-publish-json` leaves the aggregate alone, and the narrow read equals the loader's own columns in value and dtype, on a longitude pandas' default parser misreads before 3.1.
 
 `www/js/__tests__/silhouette.test.js` pins the browser's pure half.
 
@@ -2078,7 +2079,12 @@ The browser half is in `tests/e2e/test_smoke.py`, on Alpha City, whose one shape
 - `test_hover_filter_and_click_act_on_a_swapped_city` uses a real mouse, since the rectangle's own fill is fully transparent by then; each restyling path that bypasses `styleCityRectangle` fails it.
 - `test_a_metric_switch_repaints_from_the_cache`, `test_a_provider_switch_mid_fetch_never_draws_the_old_providers_shape` and `test_leaving_and_returning_mid_fetch_asks_once_and_draws_once` hold the per-run file to order the events.
 - `test_a_city_without_a_shape_keeps_its_rectangle`: no flag means no request, and a file that fails is asked for once.
-- `test_an_unanswered_share_is_hatched_and_named_in_the_popup` opens the popup before the file arrives, as the search box does.
+- `test_an_unanswered_share_is_hatched_and_named_in_the_popup` opens the popup before the file arrives, as the search box does; `test_the_popup_names_the_unanswered_share_at_any_zoom_and_metric` opens it where no shape is drawn, with a failed request (line) and without (none), and requires one request.
+- `test_at_most_six_run_files_are_fetched_at_once` serves nine copies of the city, because one city can never reach the bound.
+- `test_a_shape_is_painted_in_the_citys_colour_under_the_metric` compares the canvas's opaque pixels with the rectangle's colour under two metrics.
+- `test_a_city_just_outside_the_view_is_fetched_before_it_is_panned_to` pins the padding.
+- `test_a_focused_legend_row_is_never_under_the_shape_section` tabs through the legend on a panel that scrolls (drop the `scroll-padding-bottom`).
+- `test_an_old_page_without_the_silhouette_script_still_works` serves an empty `silhouette.js`, a cached page's state (drop the `typeof` guard).
 
 `tests/test_overview_silhouette_analyze.py` pins the sizing study: the request load counts the padded view and the 40 px rule and drops over-coarse rasters from what is drawn, one synthetic run is measured end to end, and every table row of the writeup equals the committed metrics.
 

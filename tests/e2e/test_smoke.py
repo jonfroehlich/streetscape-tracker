@@ -3730,6 +3730,9 @@ def test_zooming_in_swaps_a_city_for_its_shape_and_back(page: Page, base_url):
       return [c.getAttribute('aria-hidden'), Math.min(...columns), Math.max(...columns)];
     }""")
     assert lit == ["true", 0, 3]
+    # Over the tiles (200), under the rectangle and its outline (400).
+    pane = page.locator(".leaflet-silhouettes-pane")
+    assert 200 < int(pane.evaluate("(p) => getComputedStyle(p).zIndex")) < 400
 
     _alpha_view(page, 15)
     _expect_shapes(page, 0)
@@ -3834,6 +3837,9 @@ def test_leaving_and_returning_mid_fetch_asks_once_and_draws_once(page: Page, ba
     _expect_shapes(page, 0)
     _alpha_view(page)
     _expect_shapes(page, 1)
+    # A drawn shape goes when its city leaves the view.
+    _go_to(page, 10, 10)
+    _expect_shapes(page, 0)
     assert len(requests) == 1
 
 
@@ -3871,6 +3877,155 @@ def test_a_city_without_a_shape_keeps_its_rectangle(page: Page, base_url, missin
     _expect_shapes(page, 0)
     assert page.evaluate(_ALPHA_STYLE_JS) == [0.6, None, 0.6, 44.0]
     assert len(requests) == (0 if missing == "flag" else 1)
+
+
+# The colours of a shape's fully opaque pixels, and the city's own colour.
+_SHAPE_COLOR_JS = """() => {
+  const r = mapRectangles.find((m) => m.silhouette);
+  const c = r.silhouette.getElement();
+  const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+  const seen = new Set();
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 255) seen.add([d[i], d[i + 1], d[i + 2]].join());
+  }
+  const probe = document.createElement("canvas").getContext("2d");
+  probe.fillStyle = r.options.color;
+  probe.fillRect(0, 0, 1, 1);
+  return [[...seen], [...probe.getImageData(0, 0, 1, 1).data.slice(0, 3)].join()];
+}"""
+
+
+def test_a_shape_is_painted_in_the_citys_colour_under_the_metric(page: Page, base_url):
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    colours = []
+    for metric in ("age", "coverage"):
+        page.locator(f'input[name="metric"][value="{metric}"]').check()
+        _expect_shapes(page, 1)
+        painted, own = page.evaluate(_SHAPE_COLOR_JS)
+        assert painted == [own], metric
+        colours.append(own)
+    assert colours[0] != colours[1]
+
+
+def test_at_most_six_run_files_are_fetched_at_once(page: Page, base_url):
+    """Nine copies of Alpha City in one view, so the bound can be exceeded."""
+    name = ALPHA_LATEST.replace(".csv.gz", ".json.gz")
+    with gzip.open(os.path.join(FIXTURE_DIR, "cities.json.gz")) as f:
+        payload = json.load(f)
+    alpha = next(c for c in payload["cities"] if c["city_id"].startswith("alpha"))
+    payload["cities"] = []
+    for i in range(9):
+        copy = json.loads(json.dumps(alpha))
+        copy["city_id"] = f"alpha-{i}"
+        copy["providers"]["gsv"]["latest"]["json_file"] = f"copy-{i}.json.gz"
+        payload["cities"].append(copy)
+    with open(os.path.join(FIXTURE_DIR, name), "rb") as f:
+        run = f.read()
+    cors = {"Access-Control-Allow-Origin": "*"}
+    page.route(
+        re.compile(r"/data/cities\.json\.gz"),
+        lambda r: r.fulfill(body=gzip.compress(json.dumps(payload).encode()), headers=cors),
+    )
+    held = []
+    page.route(re.compile(r"/data/copy-\d\.json\.gz"), lambda r: held.append(r))
+
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    page.wait_for_timeout(300)
+    assert len(held) == 6
+    held.pop().fulfill(body=run, headers=cors)
+    page.wait_for_function("() => silhouetteCache.size === 1 && silhouettesInFlight.size === 6")
+    page.wait_for_timeout(100)
+    assert len(held) == 6
+    # Every freed slot is taken up until all nine are drawn.
+    while page.evaluate("() => silhouetteCache.size") < 9:
+        while held:
+            held.pop().fulfill(body=run, headers=cors)
+        page.wait_for_timeout(50)
+    _expect_shapes(page, 9)
+
+
+def test_a_city_just_outside_the_view_is_fetched_before_it_is_panned_to(page: Page, base_url):
+    requests = _record_run_requests(page)
+    _open_overview(page, base_url)
+    # The view is 0.11 degrees wide at this zoom, so its edge is 0.055 away and
+    # the padded edge 0.082.
+    _go_to(page, 44.0015, -120.93)
+    page.wait_for_function("() => silhouetteCache.size === 1")
+    assert page.evaluate("() => map.getBounds().contains([44.0015, -121.0])") is False
+    assert len(requests) == 1
+
+
+def test_a_focused_legend_row_is_never_under_the_shape_section(page: Page, base_url):
+    """The section is sticky at the panel's end, where the browser scrolls a focused row to."""
+    page.set_viewport_size({"width": 1440, "height": 700})
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    _expect_shapes(page, 1)
+    legend = page.locator("#legend")
+    assert legend.evaluate("(l) => l.scrollHeight > l.clientHeight"), "precondition: it scrolls"
+    rows = page.locator("#legend button.legend-item")
+    rows.first.focus()
+    for i in range(rows.count()):
+        covered = page.evaluate("""() => {
+          const r = document.activeElement.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.bottom - 2);
+          return hit?.closest("#silhouette-legend") != null;
+        }""")
+        assert not covered, f"row {i}"
+        page.keyboard.press("Tab")
+    # The room it reserves goes with it.
+    _alpha_view(page, 13)
+    _expect_shapes(page, 0)
+    assert legend.evaluate("(l) => l.style.scrollPaddingBottom") == ""
+
+
+@pytest.mark.parametrize("failed", [0, 1])
+@pytest.mark.parametrize(("zoom", "metric"), [(8, "age"), (_SHAPE_ZOOM, "streets")])
+def test_the_popup_names_the_unanswered_share_at_any_zoom_and_metric(
+    page: Page, base_url, failed, zoom, metric
+):
+    """No shape is drawn here, so opening the popup is what asks for the file."""
+    name = ALPHA_LATEST.replace(".csv.gz", ".json.gz")
+    with gzip.open(os.path.join(FIXTURE_DIR, name)) as f:
+        run = json.load(f)
+    run["coverage"]["num_points_with_errors"] = failed
+    run["search_grid"]["total_search_points"] = 40
+    page.route(
+        re.compile(re.escape(name) + "$"),
+        lambda r: r.fulfill(
+            body=gzip.compress(json.dumps(run).encode()),
+            headers={"Access-Control-Allow-Origin": "*"},
+        ),
+    )
+    requests = _record_run_requests(page)
+    _open_overview(page, base_url, f"?metric={metric}")
+    _alpha_view(page, zoom)
+    assert requests == []
+    line = page.locator(".leaflet-popup-content [data-no-answer-for]")
+    for _ in range(2):
+        page.evaluate(
+            "() => mapRectangles.find((m) => m.city.city_id.startsWith('alpha')).openPopup()"
+        )
+        page.wait_for_function("() => silhouetteCache.size === 1")
+        expect(line).to_be_visible() if failed else expect(line).to_be_hidden()
+        page.evaluate("() => map.closePopup()")
+    assert len(requests) == 1
+    _expect_shapes(page, 0)
+
+
+def test_an_old_page_without_the_silhouette_script_still_works(page: Page, base_url):
+    """A browser can hold a cached index.html beside a new index.js."""
+    errors = _capture_errors(page)
+    page.route("**/js/silhouette.js", lambda r: r.fulfill(body="", content_type="text/javascript"))
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    page.evaluate("() => mapRectangles[0].openPopup()")
+    expect(page.locator(".leaflet-popup-content")).to_be_visible()
+    page.wait_for_timeout(300)
+    assert page.evaluate(_ALPHA_STYLE_JS)[:2] == [0.6, None]
+    assert errors == []
 
 
 def test_an_unanswered_share_is_hatched_and_named_in_the_popup(page: Page, base_url):

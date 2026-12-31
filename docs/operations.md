@@ -691,8 +691,9 @@ cd ~/streetscape-tracker
 
 - **It takes the LATEST run of each (city, provider)** whose JSON lacks the block, since the map draws no other; a second pass selects nothing.
 - **It splices**: only the raster's own columns are read from the CSV (through `apply_query_radius`, so the 50 m rule holds), and no other key of the JSON changes.
-- **Memory follows the largest run**: a GSV grid needs its pano coordinates too, and the narrow read of the largest one measured peaked near 10 GB ([measured](experiments/overview-silhouette-artifact.md)), so look at the free memory first.
+- **Memory follows the largest run**: a GSV grid needs its pano coordinates too, and the narrow read of the largest one measured peaked near 10 GB, and of the largest census near 2 GB with its raster ([measured](experiments/overview-silhouette-artifact.md)), so look at the free memory first.
 - A run whose JSON is missing or unreadable, or whose CSV is gone, is skipped by name, never rebuilt.
+  A run with no rows has nothing to draw: it is counted, and is not a failure.
   One run that cannot be read does not stop the rest; the pass then exits 1.
 - **`--execute` is refused while a `run-due` is in flight** (exit 64), checked only at the start, and it is a daytime job for the reasons given above for #321.
 - It opens the catalog read-only and refuses another schema version, so it can never migrate it.

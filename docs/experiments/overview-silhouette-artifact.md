@@ -95,7 +95,7 @@ The largest run of each group, one step per process, on a laptop that was busy w
 
 - The raster is cheaper than the coverage statistics the pipeline already computes on the same frame.
 - **The backfill's narrow read saves little memory on a GSV run**, because the 50 m rule needs both coordinate pairs: 10.32 GB against 12.57 GB.
-  A census needs three columns and drops from 5.46 GB to 0.94 GB.
+  A census needs three columns: its read drops from 5.46 GB to 0.94 GB, and building the raster takes the backfill's own peak to 1.95 GB.
 
 ## Decision
 

@@ -435,9 +435,61 @@ def test_one_unreadable_run_does_not_stop_the_backfill(backfill_catalog, data_di
     with open(paths["latest"].replace(".json.gz", ".csv.gz"), "wb") as fh:
         fh.write(b"not gzip")
     assert rrs.backfill_silhouettes(data_dir, provider=None, execute=True, publish=False) == 1
-    assert "Updated 1 of 2" in capsys.readouterr().out
+    assert (
+        "Updated 1 per-run JSON summaries; 0 runs have no rows to draw, 1 failed"
+        in capsys.readouterr().out
+    )
     assert "silhouette" in _payload(paths["census"])
     assert "silhouette" not in _payload(paths["latest"])
+
+
+def test_a_latest_run_with_no_rows_never_fails_the_backfill(backfill_catalog, data_dir, capsys):
+    paths, _ = backfill_catalog
+    csv_path = paths["latest"].replace(".json.gz", ".csv.gz")
+    write_city_csv_gz(_far_pano_df().iloc[:0], csv_path)
+    before = _bytes(paths["latest"])
+    for updated in (1, 0):
+        status = rrs.backfill_silhouettes(data_dir, provider=None, execute=True, publish=False)
+        assert status == 0
+        out = capsys.readouterr().out
+        assert f"Updated {updated} per-run JSON summaries; 1 run has no rows to draw" in out
+    assert _bytes(paths["latest"]) == before
+
+
+def test_a_run_whose_csv_is_gone_is_skipped_not_failed(backfill_catalog, data_dir, capsys):
+    paths, _ = backfill_catalog
+    os.remove(paths["latest"].replace(".json.gz", ".csv.gz"))
+    assert rrs.backfill_silhouettes(data_dir, provider=None, execute=True, publish=False) == 0
+    assert "1 skipped (missing CSV)" in capsys.readouterr().out
+    assert "silhouette" in _payload(paths["census"])
+
+
+@pytest.mark.parametrize("provider", ["gsv", "mapillary"])
+def test_the_narrow_read_is_the_loaders_own_columns(data_dir, provider):
+    """Same values and dtypes, on a longitude pandas' default parser reads one ULP
+    low (tests/test_fileutils.py) before 3.1."""
+    if provider == "gsv":
+        df = _far_pano_df()
+    else:
+        df = make_mapillary_city_df([("a", "2025-01-01")], n_flat_only=1)
+    df["query_lon"] = "-122.26811722250001"
+    name = naming.generate_run_filename("bend", 100, 100, 20, RUN_DATE, provider=provider)
+    path = write_city_csv_gz(df, os.path.join(data_dir, f"{name}.csv.gz"))
+    narrow = rrs.read_silhouette_frame(path, provider)
+    full = load_city_csv_file(path)
+    pd.testing.assert_frame_equal(narrow, full[list(narrow.columns)], check_exact=True)
+    assert narrow["query_lon"].iloc[0] == float("-122.26811722250001")
+
+
+def test_no_publish_json_leaves_the_aggregate_alone(backfill_catalog, data_dir, monkeypatch):
+    aggregate = os.path.join(data_dir, "cities.json.gz")
+    argv = ["recompute_run_stats.py", "--data-dir", data_dir, "--regenerate-json-silhouette"]
+    monkeypatch.setattr("sys.argv", [*argv, "--execute", "--no-publish-json"])
+    assert rrs.main() == 0
+    assert not os.path.exists(aggregate)
+    monkeypatch.setattr("sys.argv", [*argv, "--execute"])
+    assert rrs.main() == 0
+    assert os.path.exists(aggregate)
 
 
 @pytest.mark.parametrize(
