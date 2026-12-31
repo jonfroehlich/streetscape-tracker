@@ -1591,7 +1591,9 @@ def _serve_manifest(page: Page, edit) -> None:
     """Serve the fixture's street-walk manifest after ``edit(walks)``."""
 
     def handler(route):
-        with gzip.open(os.path.join(FIXTURE_DIR, "streetwalks.json.gz"), "rt") as f:
+        with gzip.open(
+            os.path.join(FIXTURE_DIR, "streetwalks.json.gz"), "rt", encoding="utf-8"
+        ) as f:
             payload = json.load(f)
         edit(payload["walks"])
         route.fulfill(
@@ -1714,8 +1716,14 @@ def test_a_best_area_filter_never_narrows_rows_while_it_is_out_of_sight(page: Pa
     expect(fresh).to_be_visible()
     expect(fresh.locator('[data-bound="min"]')).to_have_value("")
     expect(rows).to_have_count(3)
+
+    # And "Reset to preset", which drops the picked column with a filter set.
+    page.goto(f"{base_url}/streets.html?cols=pct_gsv,bestAreaKm_gsv&bfresh=50~")
+    expect(rows).to_have_count(1)
+    page.locator(".col-picker summary").click()
     page.locator(".col-reset").click()
     expect(rows).to_have_count(3)
+    assert "bfresh" not in page.url
     assert errors == []
 
 

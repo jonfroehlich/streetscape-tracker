@@ -1190,6 +1190,13 @@ test("best area: a block that is not a whole square contributes no figure anywhe
     // Alone, it is no reason to build the columns.
     assert.deepEqual(buildFor(bestWalk("x", "gsv", bad)).bestAreaProviders, []);
   }
+  // An unusable optional figure is left out, and the square keeps the rest.
+  const { rows } = buildFor(
+    bestWalk("x", "gsv", found({ median_age_years: "2.3", fresh_pct: "80" }))
+  );
+  assert.equal(rows[0].bestAreaSide_gsv, 3);
+  assert.equal(rows[0].bestAreaAge_gsv, null);
+  assert.equal(rows[0].bestAreaFresh_gsv, null);
 });
 
 test("best area: the filters are on offer only beside a best-area column that can answer", () => {

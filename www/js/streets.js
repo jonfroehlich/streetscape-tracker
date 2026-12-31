@@ -1021,12 +1021,13 @@ function pivotStreetWalks(walks, index) {
     // them stays null otherwise; the block is kept for the cell's wording.
     const best = walk.best_area ?? null;
     const square = isBestAreaSquare(best) ? best : null;
+    const finite = (v) => (Number.isFinite(v) ? v : null);
     row[`bestArea_${provider}`] = best;
     row[`bestAreaSide_${provider}`] = square?.side_km ?? null;
     row[`bestAreaCov_${provider}`] = square?.coverage_pct ?? null;
     row[`bestAreaKm_${provider}`] = square?.length_km ?? null;
-    row[`bestAreaAge_${provider}`] = square?.median_age_years ?? null;
-    row[`bestAreaFresh_${provider}`] = square?.fresh_pct ?? null;
+    row[`bestAreaAge_${provider}`] = finite(square?.median_age_years);
+    row[`bestAreaFresh_${provider}`] = finite(square?.fresh_pct);
     // ONLY the provider-keyed entry, never the bare-city_id name fallback:
     // city.html derives its provider from the run filename, so a
     // cross-provider link opens the wrong series entirely.

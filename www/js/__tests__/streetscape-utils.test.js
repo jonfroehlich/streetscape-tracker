@@ -2411,6 +2411,17 @@ test("a found block missing a figure is not computed, and never throws", () => {
       assert.equal(bestAreaSentence(block), null, key);
     }
   }
+  // The two optional figures are left out when unusable; the square stands.
+  for (const bad of ["2.3", NaN]) {
+    assert.equal(
+      bestAreaSentence({ ...whole, median_age_years: bad, fresh_pct: 10 }),
+      "99.6% of 126.0 km of street covered"
+    );
+    assert.equal(
+      bestAreaSentence({ ...whole, median_age_years: 2.3, fresh_pct: bad }),
+      "99.6% of 126.0 km of street covered; median age 2.3 yrs"
+    );
+  }
   assert.equal(isBestAreaSquare({ ...whole, status: "someday" }), false);
   assert.equal(isBestAreaSquare(null), false);
 });

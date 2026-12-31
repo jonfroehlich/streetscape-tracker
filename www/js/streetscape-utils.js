@@ -1181,8 +1181,10 @@ function bestAreaSentence(block) {
         `${block.coverage_pct.toFixed(1)}% of ${block.length_km.toFixed(1)} km of street covered`,
       ];
       if (block.median_age_years == null) parts.push("no dated imagery");
-      else parts.push(`median age ${block.median_age_years.toFixed(1)} yrs`);
-      if (block.fresh_pct != null && block.median_age_years != null) {
+      else if (Number.isFinite(block.median_age_years)) {
+        parts.push(`median age ${block.median_age_years.toFixed(1)} yrs`);
+      }
+      if (Number.isFinite(block.fresh_pct) && Number.isFinite(block.median_age_years)) {
         parts.push(
           `${block.fresh_pct.toFixed(1)}% captured within ${freshYears} years of the walk`
         );
