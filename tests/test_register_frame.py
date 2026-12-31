@@ -903,6 +903,34 @@ def test_dry_run_reads_a_legacy_named_catalog_in_place(
     assert _files(catalog_dir) == before
 
 
+def test_catalog_signature_moves_on_each_change_the_other_half_cannot_see(catalog_dir):
+    path = str(catalog_dir / "catalog.db")
+    writer = db.connect(path)
+    city_id = _register_existing(path)
+    writer.close()
+
+    # A whole open-commit-close cycle: no -wal before it and none after.
+    before = rf._catalog_signature(path)
+    conn = db.connect(path)
+    db.add_alias(conn, "cycle", city_id)
+    conn.close()
+    after = rf._catalog_signature(path)
+    assert before[-1] is None and after[-1] is None
+    assert after != before
+
+    # A fully checkpointed WAL starts over on the next commit, which does not
+    # touch the database file.
+    conn = db.connect(path)
+    db.add_alias(conn, "first", city_id)
+    conn.execute("PRAGMA wal_checkpoint(FULL)").fetchall()
+    before = rf._catalog_signature(path)
+    db.add_alias(conn, "second", city_id)
+    after = rf._catalog_signature(path)
+    conn.close()
+    assert after[:-1] == before[:-1]
+    assert after != before
+
+
 @pytest.mark.parametrize("quiet_after", [1, None])
 def test_preview_copy_never_mixes_two_generations_of_the_catalog(
     catalog_dir, monkeypatch, quiet_after
