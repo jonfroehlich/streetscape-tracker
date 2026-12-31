@@ -21,7 +21,7 @@ Every property in the table follows from that decision.
 
 | | Providers | Repeated collection | Capture dates | Per-city coverage rate |
 |---|---|---|---|---|
-| **Streetscape Tracker** | GSV, Mapillary, KartaView | Dated snapshots on a frozen grid, ~quarterly per city | Published as first-class statistics | Cross-provider comparable on one sample frame |
+| **Streetscape Tracker** | GSV, Mapillary, KartaView | Dated snapshots on a frozen grid, ~twice a year per city | Published as first-class statistics | Cross-provider comparable on one sample frame |
 | sv-map | GSV | Daily raster archive since 2022-01-31 | No | No |
 | tracelines | GSV, Mapillary, KartaView | No | Median year per density probe | No — output is polylines |
 | ZenSVI | Mapillary, KartaView, Amsterdam | No | Per image, street or grid cell | No |

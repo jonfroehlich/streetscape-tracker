@@ -1,0 +1,611 @@
+{
+ "generated_by": "scripts/refresh_cycle_analyze.py",
+ "extracted_at": "2026-12-31T00:23:23Z",
+ "snapshot": {
+  "enabled_cities": 1335,
+  "due_on": {
+   "2026-12-31": {
+    "wall_83": {
+     "due": {
+      "gsv": 23,
+      "gsv_streets": 13,
+      "kartaview": 33,
+      "kartaview_streets": 34,
+      "mapillary": 289,
+      "mapillary_streets": 442,
+      "panoramax": 16,
+      "panoramax_streets": 12
+     },
+     "never_collected": {
+      "kartaview": 1,
+      "kartaview_streets": 1
+     },
+     "mapillary_only_due": {
+      "cities": 437,
+      "grid": 266,
+      "walk_only": 171
+     }
+    },
+    "wall_173": {
+     "due": {
+      "kartaview": 1,
+      "kartaview_streets": 1
+     },
+     "never_collected": {
+      "kartaview": 1,
+      "kartaview_streets": 1
+     },
+     "mapillary_only_due": {
+      "cities": 0,
+      "grid": 0,
+      "walk_only": 0
+     }
+    }
+   },
+   "2027-01-04": {
+    "wall_83": {
+     "due": {
+      "gsv": 188,
+      "gsv_streets": 120,
+      "kartaview": 90,
+      "kartaview_streets": 91,
+      "mapillary": 447,
+      "mapillary_streets": 549,
+      "panoramax": 21,
+      "panoramax_streets": 17
+     },
+     "never_collected": {
+      "kartaview": 1,
+      "kartaview_streets": 1
+     },
+     "mapillary_only_due": {
+      "cities": 403,
+      "grid": 259,
+      "walk_only": 144
+     }
+    },
+    "wall_173": {
+     "due": {
+      "kartaview": 1,
+      "kartaview_streets": 1
+     },
+     "never_collected": {
+      "kartaview": 1,
+      "kartaview_streets": 1
+     },
+     "mapillary_only_due": {
+      "cities": 0,
+      "grid": 0,
+      "walk_only": 0
+     }
+    }
+   },
+   "2027-01-31": {
+    "wall_83": {
+     "due": {
+      "gsv": 558,
+      "gsv_streets": 341,
+      "kartaview": 119,
+      "kartaview_streets": 120,
+      "mapillary": 740,
+      "mapillary_streets": 715,
+      "panoramax": 383,
+      "panoramax_streets": 378
+     },
+     "never_collected": {
+      "kartaview": 1,
+      "kartaview_streets": 1
+     },
+     "mapillary_only_due": {
+      "cities": 246,
+      "grid": 225,
+      "walk_only": 21
+     }
+    },
+    "wall_173": {
+     "due": {
+      "kartaview": 1,
+      "kartaview_streets": 1
+     },
+     "never_collected": {
+      "kartaview": 1,
+      "kartaview_streets": 1
+     },
+     "mapillary_only_due": {
+      "cities": 0,
+      "grid": 0,
+      "walk_only": 0
+     }
+    }
+   }
+  },
+  "first_due_again": {
+   "gsv": {
+    "pairs": 1335,
+    "first": "2027-03-30",
+    "by_half_month_from": {
+     "2027-03-16": 23,
+     "2027-04-01": 398,
+     "2027-04-16": 127,
+     "2027-05-01": 139,
+     "2027-05-16": 392,
+     "2027-06-01": 151,
+     "2027-06-16": 105
+    }
+   },
+   "gsv_streets": {
+    "pairs": 1335,
+    "first": "2027-03-30",
+    "by_half_month_from": {
+     "2027-03-16": 13,
+     "2027-04-01": 221,
+     "2027-04-16": 105,
+     "2027-05-01": 134,
+     "2027-05-16": 376,
+     "2027-06-01": 381,
+     "2027-06-16": 105
+    }
+   },
+   "kartaview": {
+    "pairs": 881,
+    "first": "2027-02-18",
+    "by_half_month_from": {
+     "2027-02-16": 1,
+     "2027-03-16": 31,
+     "2027-04-01": 86,
+     "2027-05-01": 290,
+     "2027-05-16": 144,
+     "2027-06-01": 286,
+     "2027-06-16": 43
+    }
+   },
+   "kartaview_streets": {
+    "pairs": 882,
+    "first": "2027-02-23",
+    "by_half_month_from": {
+     "2027-02-16": 1,
+     "2027-03-16": 32,
+     "2027-04-01": 86,
+     "2027-05-01": 289,
+     "2027-05-16": 140,
+     "2027-06-01": 292,
+     "2027-06-16": 42
+    }
+   },
+   "mapillary": {
+    "pairs": 1335,
+    "first": "2027-02-27",
+    "by_half_month_from": {
+     "2027-02-16": 32,
+     "2027-03-01": 73,
+     "2027-03-16": 184,
+     "2027-04-01": 324,
+     "2027-04-16": 127,
+     "2027-05-01": 102,
+     "2027-05-16": 229,
+     "2027-06-01": 184,
+     "2027-06-16": 80
+    }
+   },
+   "mapillary_streets": {
+    "pairs": 1335,
+    "first": "2027-02-09",
+    "by_half_month_from": {
+     "2027-02-01": 44,
+     "2027-02-16": 33,
+     "2027-03-01": 67,
+     "2027-03-16": 298,
+     "2027-04-01": 166,
+     "2027-04-16": 107,
+     "2027-05-01": 103,
+     "2027-05-16": 209,
+     "2027-06-01": 219,
+     "2027-06-16": 89
+    }
+   },
+   "panoramax": {
+    "pairs": 470,
+    "first": "2027-03-29",
+    "by_half_month_from": {
+     "2027-03-16": 16,
+     "2027-04-01": 31,
+     "2027-04-16": 336,
+     "2027-05-01": 4,
+     "2027-05-16": 32,
+     "2027-06-01": 18,
+     "2027-06-16": 33
+    }
+   },
+   "panoramax_streets": {
+    "pairs": 472,
+    "first": "2027-03-26",
+    "by_half_month_from": {
+     "2027-03-16": 12,
+     "2027-04-01": 31,
+     "2027-04-16": 335,
+     "2027-05-01": 5,
+     "2027-05-16": 32,
+     "2027-06-01": 18,
+     "2027-06-16": 39
+    }
+   }
+  },
+  "fill_candidates_with_no_fill_in_between": {
+   "floor_30": {
+    "2027-01-04": 513,
+    "2027-01-11": 663,
+    "2027-01-18": 845,
+    "2027-01-25": 1199,
+    "2027-02-01": 1334,
+    "2027-02-08": 1334,
+    "2027-02-15": 1290,
+    "2027-02-22": 1289,
+    "2027-03-01": 1256
+   },
+   "floor_60": {
+    "2027-01-04": 147,
+    "2027-01-11": 167,
+    "2027-01-18": 283,
+    "2027-01-25": 324,
+    "2027-02-01": 472,
+    "2027-02-08": 621,
+    "2027-02-15": 753,
+    "2027-02-22": 1099,
+    "2027-03-01": 1256
+   },
+   "floor_90": {
+    "2027-01-04": 0,
+    "2027-01-11": 76,
+    "2027-01-18": 110,
+    "2027-01-25": 128,
+    "2027-02-01": 147,
+    "2027-02-08": 157,
+    "2027-02-15": 257,
+    "2027-02-22": 316,
+    "2027-03-01": 357
+   },
+   "floor_120": {
+    "2027-01-04": 0,
+    "2027-01-11": 0,
+    "2027-01-18": 0,
+    "2027-01-25": 0,
+    "2027-02-01": 0,
+    "2027-02-08": 39,
+    "2027-02-15": 110,
+    "2027-02-22": 126,
+    "2027-03-01": 144
+   },
+   "floor_150": {
+    "2027-01-04": 0,
+    "2027-01-11": 0,
+    "2027-01-18": 0,
+    "2027-01-25": 0,
+    "2027-02-01": 0,
+    "2027-02-08": 0,
+    "2027-02-15": 0,
+    "2027-02-22": 0,
+    "2027-03-01": 0
+   }
+  },
+  "paused_in_the_band": {
+   "resumable_pairs": 22,
+   "cities": 20,
+   "held_pairs": 1,
+   "by_channel": {
+    "kartaview": 11,
+    "mapillary": 5,
+    "mapillary_streets": 4,
+    "panoramax": 1,
+    "panoramax_streets": 1
+   },
+   "units_left_by_channel": {
+    "kartaview": 2824,
+    "mapillary": 426,
+    "mapillary_streets": 188,
+    "panoramax": 434,
+    "panoramax_streets": 321
+   },
+   "kartaview_last_launch_minutes_total": 282.6,
+   "pairs": [
+    {
+     "city": "barcelona--catalonia--spain",
+     "channel": "kartaview",
+     "last_launch": "2026-12-30",
+     "units_done": 47,
+     "units": 132,
+     "launch_minutes": 24.8
+    },
+    {
+     "city": "boston--massachusetts--united-states",
+     "channel": "mapillary_streets",
+     "last_launch": "2026-12-28",
+     "units_done": 129,
+     "units": 216,
+     "launch_minutes": 3.2
+    },
+    {
+     "city": "bremerton--washington--united-states",
+     "channel": "panoramax_streets",
+     "last_launch": "2026-12-30",
+     "units_done": 120,
+     "units": 441,
+     "launch_minutes": 1.9
+    },
+    {
+     "city": "brookside--alabama--united-states",
+     "channel": "mapillary_streets",
+     "last_launch": "2026-12-19",
+     "units_done": 9,
+     "units": 16,
+     "launch_minutes": 0.2
+    },
+    {
+     "city": "brussels--belgium",
+     "channel": "kartaview",
+     "last_launch": "2026-12-30",
+     "units_done": 55,
+     "units": 144,
+     "launch_minutes": 24.9
+    },
+    {
+     "city": "california-city--california--united-states",
+     "channel": "mapillary_streets",
+     "last_launch": "2026-12-19",
+     "units_done": 299,
+     "units": 360,
+     "launch_minutes": 7.3
+    },
+    {
+     "city": "city-of-niagara-falls--new-york--united-states",
+     "channel": "mapillary_streets",
+     "last_launch": "2026-12-17",
+     "units_done": 9,
+     "units": 42,
+     "launch_minutes": 0.3
+    },
+    {
+     "city": "copenhagen--capital-region--denmark",
+     "channel": "kartaview",
+     "last_launch": "2026-12-30",
+     "units_done": 5,
+     "units": 130,
+     "launch_minutes": 24.8
+    },
+    {
+     "city": "dar-es-salaam--tanzania",
+     "channel": "kartaview",
+     "last_launch": "2026-12-30",
+     "units_done": 35,
+     "units": 841,
+     "launch_minutes": 28.8
+    },
+    {
+     "city": "dar-es-salaam--tanzania",
+     "channel": "mapillary",
+     "last_launch": "2026-12-30",
+     "units_done": 123,
+     "units": 324,
+     "launch_minutes": 7.4
+    },
+    {
+     "city": "deering--alaska--united-states",
+     "channel": "mapillary",
+     "last_launch": "2026-12-30",
+     "units_done": 13,
+     "units": 36,
+     "launch_minutes": 0.4
+    },
+    {
+     "city": "fredericktown--ohio--united-states",
+     "channel": "kartaview",
+     "last_launch": "2026-12-30",
+     "units_done": 4,
+     "units": 9,
+     "launch_minutes": 24.1
+    },
+    {
+     "city": "goiânia--goiás--brazil",
+     "channel": "panoramax",
+     "last_launch": "2026-12-30",
+     "units_done": 268,
+     "units": 702,
+     "launch_minutes": 7.3
+    },
+    {
+     "city": "kaysville--utah--united-states",
+     "channel": "kartaview",
+     "last_launch": "2026-12-30",
+     "units_done": 19,
+     "units": 36,
+     "launch_minutes": 24.3
+    },
+    {
+     "city": "lawrence--kansas--united-states",
+     "channel": "mapillary",
+     "last_launch": "2026-12-29",
+     "units_done": 51,
+     "units": 81,
+     "launch_minutes": 2.0
+    },
+    {
+     "city": "melbourne--victoria--australia",
+     "channel": "kartaview",
+     "last_launch": "2026-12-30",
+     "units_done": 26,
+     "units": 841,
+     "launch_minutes": 28.8
+    },
+    {
+     "city": "melbourne--victoria--australia",
+     "channel": "mapillary",
+     "last_launch": "2026-12-30",
+     "units_done": 274,
+     "units": 441,
+     "launch_minutes": 12.1
+    },
+    {
+     "city": "milan--lombardy--italy",
+     "channel": "kartaview",
+     "last_launch": "2026-12-30",
+     "units_done": 69,
+     "units": 168,
+     "launch_minutes": 24.9
+    },
+    {
+     "city": "munich--bavaria--germany",
+     "channel": "kartaview",
+     "last_launch": "2026-12-30",
+     "units_done": 31,
+     "units": 300,
+     "launch_minutes": 25.6
+    },
+    {
+     "city": "piedmont--alabama--united-states",
+     "channel": "mapillary",
+     "last_launch": "2026-12-30",
+     "units_done": 43,
+     "units": 48,
+     "launch_minutes": 1.5
+    },
+    {
+     "city": "prague--czechia",
+     "channel": "kartaview",
+     "last_launch": "2026-12-30",
+     "units_done": 31,
+     "units": 475,
+     "launch_minutes": 26.8
+    },
+    {
+     "city": "yogyakarta--special-region-of-yogyakarta--indonesia",
+     "channel": "kartaview",
+     "last_launch": "2026-12-30",
+     "units_done": 51,
+     "units": 121,
+     "launch_minutes": 24.8
+    }
+   ]
+  },
+  "mapillary_one_pass": {
+   "requests": 76831,
+   "per_day_at_83": 926,
+   "per_day_at_173": 444
+  }
+ },
+ "model": {
+  "is": "a simulation, not a measurement; simulate()'s docstring says what it omits",
+  "first_night": "2027-01-04",
+  "nights": 365,
+  "pool": 1200,
+  "fill_ceiling": 600,
+  "runs": [
+   {
+    "wall_days": 83,
+    "floor_days": 30,
+    "idle_nights_first_60": 0,
+    "of_which_sundays": 0,
+    "mapillary_requests_weeks_1_2": 14400,
+    "mapillary_requests_weeks_1_8": 57596,
+    "mapillary_requests_180_nights": 181230,
+    "night_hours_p50_weeks_1_8": 4.0,
+    "peak_due_cities_march_june": 176,
+    "mapillary_refreshes": 5736,
+    "interval_days_p5_p50_p90": [
+     84,
+     85,
+     99
+    ],
+    "intervals_under_60_days": 3
+   },
+   {
+    "wall_days": 173,
+    "floor_days": 30,
+    "idle_nights_first_60": 8,
+    "of_which_sundays": 8,
+    "mapillary_requests_weeks_1_2": 7200,
+    "mapillary_requests_weeks_1_8": 28800,
+    "mapillary_requests_180_nights": 92158,
+    "night_hours_p50_weeks_1_8": 0.9,
+    "peak_due_cities_march_june": 15,
+    "mapillary_refreshes": 3356,
+    "interval_days_p5_p50_p90": [
+     63,
+     154,
+     160
+    ],
+    "intervals_under_60_days": 160
+   },
+   {
+    "wall_days": 173,
+    "floor_days": 60,
+    "idle_nights_first_60": 8,
+    "of_which_sundays": 8,
+    "mapillary_requests_weeks_1_2": 7200,
+    "mapillary_requests_weeks_1_8": 29708,
+    "mapillary_requests_180_nights": 94226,
+    "night_hours_p50_weeks_1_8": 1.0,
+    "peak_due_cities_march_june": 26,
+    "mapillary_refreshes": 3309,
+    "interval_days_p5_p50_p90": [
+     77,
+     154,
+     165
+    ],
+    "intervals_under_60_days": 0
+   },
+   {
+    "wall_days": 173,
+    "floor_days": 90,
+    "idle_nights_first_60": 17,
+    "of_which_sundays": 8,
+    "mapillary_requests_weeks_1_2": 3875,
+    "mapillary_requests_weeks_1_8": 20885,
+    "mapillary_requests_180_nights": 98498,
+    "night_hours_p50_weeks_1_8": 0.1,
+    "peak_due_cities_march_june": 70,
+    "mapillary_refreshes": 3252,
+    "interval_days_p5_p50_p90": [
+     92,
+     141,
+     175
+    ],
+    "intervals_under_60_days": 0
+   },
+   {
+    "wall_days": 173,
+    "floor_days": 120,
+    "idle_nights_first_60": 39,
+    "of_which_sundays": 8,
+    "mapillary_requests_weeks_1_2": 0,
+    "mapillary_requests_weeks_1_8": 8141,
+    "mapillary_requests_180_nights": 94676,
+    "night_hours_p50_weeks_1_8": 0.0,
+    "peak_due_cities_march_june": 83,
+    "mapillary_refreshes": 2957,
+    "interval_days_p5_p50_p90": [
+     121,
+     170,
+     175
+    ],
+    "intervals_under_60_days": 0
+   },
+   {
+    "wall_days": 173,
+    "floor_days": 150,
+    "idle_nights_first_60": 49,
+    "of_which_sundays": 8,
+    "mapillary_requests_weeks_1_2": 0,
+    "mapillary_requests_weeks_1_8": 2728,
+    "mapillary_requests_180_nights": 92449,
+    "night_hours_p50_weeks_1_8": 0.0,
+    "peak_due_cities_march_june": 134,
+    "mapillary_refreshes": 2670,
+    "interval_days_p5_p50_p90": [
+     152,
+     174,
+     177
+    ],
+    "intervals_under_60_days": 0
+   }
+  ]
+ }
+}

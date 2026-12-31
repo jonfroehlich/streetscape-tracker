@@ -778,6 +778,10 @@ Added in the #456 third round (the same loss through the fill's backlog hold):
 - `test_the_dry_run_spends_no_cap_slot_on_a_city_skipped_as_unfinishable` — at a cap of 1 the preview still reaches the next due city, as the live night does, and prints the pass-over footer; killed by spending the slot.
 - `test_a_kartaview_host_refused_or_held_tonight_leaves_the_channel_not_the_city` (fourth round) — a latched or held KartaView host leaves `kartaview` (`host_left`) and the city fills on gsv and mapillary; alone it is declined as the host refusal; a latched MAPILLARY host still declines the city whole (#443); killed by never filling `host_left`.
 
+**The deploy of the 180-day cycle:** `test_the_runbooks_adoption_block_brings_paused_crawls_back` extracts the Python block out of `docs/operations.md` and runs it on a fixture catalog under production's own `cycle_days`, `grace_days` and `fill_min_days`.
+A night first shows the hazard (a Mapillary crawl 100 days old and paused is not resumed), the listing writes nothing, `--execute` adopts exactly one of seven cities, and the next night resumes it with the free `gsv` re-run beside it.
+The six others each fail one condition of the block: due, held, failing, disabled, no checkpoint, already attempted.
+
 **The equivalent mutant**: dropping `CHANNEL_METERED_HOST.get(channel) is None` from the resume's free extras (the reviewers' M21) changes nothing, because the coverage gate admits extras only when every usable metered member channel is already in the resume — so no metered channel is left for the extras loop to add. The check stays as the statement of intent.
 
 ## The walk pull-in (issue #496)
@@ -978,6 +982,8 @@ What each group holds:
 - **The record**: one eight-night fixture through `main`, asserted on the written files, for the KartaView windows, the regimes, the drain, the forward calendar and the Mapillary columns.
 - **Copies**: the channel tables against `scheduler.CHANNEL_DEFAULT_MEMBERSHIP` and `scheduler.CHANNEL_HOSTS`, and the regime dates against the committed deploy table.
 - **Settings of the study**: the wall, the failure cap, KartaView's pace and the tile pool as literals, the values in force on 2026-12-30, deliberately not read from `config/scheduler.makelab1.toml`: the study is finished, and a later config change must neither fail its test nor move its figures.
+
+**`test_refresh_cycle_analyze.py`** pins the script behind `docs/experiments/refresh-cycle-180.md`: the first due date against `db.get_due_cities` on both edges, which paused pairs count (between the two walls, resumable, not held, newest launch), the model's floor, Sunday rest and fill ceiling on three hand-priced cities, and the writeup's decision figures against its committed JSON.
 
 ## Street coverage and road walks
 

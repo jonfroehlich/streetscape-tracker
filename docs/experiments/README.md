@@ -280,6 +280,11 @@ Its transferable lesson is that a log holds **three** populations that look alik
 — the exact `Published in N.N s` line, the pre-#229 `Publishing via` → next-line *upper bound*, and failures, whose 0.05–0.30 s values are not publish durations at all and halve p25 if pooled
 — plus a fourth thing that is not an observation: a healthy pre-#229 night logged nothing after `Publishing via`, so most nights are simply unmeasurable and are reported as an excluded count rather than dropped.
 
+### `refresh-cycle-180.md`
+
+What moving production's revisit cycle from 90 to 180 days leaves a night to do, and what `fill_min_days` should be, read out of one production extract before the change was deployed.
+What transfers is the split in its record: figures **counted** by the scheduler's own queries over a throwaway catalog, and figures from a **model** of the nights that follow, kept in separate keys so neither can be quoted as the other.
+
 ### `street-best-area.md`
 
 Issue #493 — the largest square, 2 to 6 km, that is ≥ 90% covered by street-km and dense enough to be urban, per road walk, read over the latest `drive` walk of all 3,978 (city, provider) pairs before the statistic is cataloged.
