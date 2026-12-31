@@ -813,7 +813,7 @@ const TIER_LEAVE_FACTOR = 1.25;
  */
 const TIER_ANNOUNCEMENTS = {
   complete: "Every panorama in view is now drawn.",
-  sampled: "Too many panoramas in view to draw each one: the map now shows squares colored by "
+  overview: "Too many panoramas in view to draw each one: the map now shows squares colored by "
     + "median capture year. Zoom in to see each panorama.",
 };
 
@@ -825,7 +825,7 @@ const TIER_ANNOUNCEMENTS = {
  */
 const TIER_ANNOUNCEMENTS_YEAR = {
   complete: "Every panorama of this year in view is now drawn.",
-  sampled: "Too many panoramas in view to draw each one: the map now shows squares where there "
+  overview: "Too many panoramas in view to draw each one: the map now shows squares where there "
     + "are panoramas of this year. Zoom in to see each panorama.",
 };
 
@@ -873,7 +873,7 @@ function completeFromView(prevPlan) {
  * under-cap path never counts a view.
  *
  * Tiers. "complete" means every population pano in the drawn area is a dot;
- * "sampled" means the area holds too many, so the map shows squares instead.
+ * "overview" means the area holds too many, so the map shows squares instead.
  * Modes say how: "all" (the city fits, or Render all: draw the population
  * whole, the pre-#77 path), "view" (complete, from the view), "squares", and
  * "hidden" (the Panoramas layer is off: nothing is drawn and the tier is left
@@ -920,7 +920,7 @@ function completeFromView(prevPlan) {
  * @example
  *   const plan = planMapView({
  *     budget: 40000, populationSize: 250000, renderAll: false,
- *     panosHidden: false, prevTier: "sampled", freezeTier: false, flatOn: false,
+ *     panosHidden: false, prevTier: "overview", freezeTier: false, flatOn: false,
  *     populationItems: () => all, countInView: () => 31000, viewItems: () => inView,
  *     dateItems: null, pinnedItem: null,
  *   });
@@ -981,7 +981,7 @@ function planMapView(s) {
       tier = s.prevTier;
     } else {
       const limit = viewComplete ? Math.floor(s.budget * TIER_LEAVE_FACTOR) : s.budget;
-      tier = inViewCount <= limit ? "complete" : "sampled";
+      tier = inViewCount <= limit ? "complete" : "overview";
     }
     mode = tier === "complete" ? "view" : "squares";
   }

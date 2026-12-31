@@ -479,7 +479,7 @@ function state(overrides = {}) {
     populationSize: 250000,
     renderAll: false,
     panosHidden: false,
-    prevTier: "sampled",
+    prevTier: "overview",
     freezeTier: false,
     flatOn: false,
     populationItems: () => ["p1", "p2", "p3"],
@@ -526,14 +526,14 @@ test("planner: a view within the budget draws every pano in it", () => {
   }
   const over = planMapView(state({ countInView: () => BUDGET + 1 }));
   assert.equal(over.mode, "squares");
-  assert.equal(over.tier, "sampled");
+  assert.equal(over.tier, "overview");
   assert.equal(over.desired.size, 0);
 });
 
 test("planner: hysteresis — enter at the budget, stay through the band, leave above it", () => {
   // Enter: from the sample, only at <= budget.
-  assert.equal(planMapView(state({ prevTier: "sampled", countInView: () => BUDGET })).tier, "complete");
-  assert.equal(planMapView(state({ prevTier: "sampled", countInView: () => BUDGET + 1 })).tier, "sampled");
+  assert.equal(planMapView(state({ prevTier: "overview", countInView: () => BUDGET })).tier, "complete");
+  assert.equal(planMapView(state({ prevTier: "overview", countInView: () => BUDGET + 1 })).tier, "overview");
   // Stay: once complete, anywhere in the band.
   for (const count of [BUDGET + 1, Math.floor(BUDGET * 1.1), LEAVE]) {
     const plan = planMapView(state({ prevTier: "complete", countInView: () => count }));
@@ -542,7 +542,7 @@ test("planner: hysteresis — enter at the budget, stay through the band, leave 
   }
   // Leave: only above 1.25 x budget.
   const left = planMapView(state({ prevTier: "complete", countInView: () => LEAVE + 1 }));
-  assert.equal(left.tier, "sampled");
+  assert.equal(left.tier, "overview");
   assert.equal(LEAVE, 50000);
 });
 
@@ -551,31 +551,31 @@ test("planner: a 'complete' from mode all earns no band — the view re-enters a
   // budget is drawn whole there (mode "all", tier "complete"), as it is under
   // Render all; leaving either must not then hold 45,000 dots in the band.
   const size = 45000;
-  const all = planMapView(state({ populationSize: BUDGET - 1, prevTier: "sampled" }));
+  const all = planMapView(state({ populationSize: BUDGET - 1, prevTier: "overview" }));
   assert.equal(all.mode, "all");
   assert.equal(all.tier, "complete");
   assert.equal(completeFromView(all), false);
   const back = planMapView(state({
     populationSize: size, prevTier: all.tier, prevPlan: all, countInView: () => size,
   }));
-  assert.equal(back.tier, "sampled");
+  assert.equal(back.tier, "overview");
   assert.equal(back.mode, "squares");
-  assert.equal(back.announce, TIER_ANNOUNCEMENTS.sampled);
+  assert.equal(back.announce, TIER_ANNOUNCEMENTS.overview);
   // Render all off, the same.
   const renderAll = planMapView(state({ populationSize: size, renderAll: true }));
   const capped = planMapView(state({
     populationSize: size, prevTier: renderAll.tier, prevPlan: renderAll, countInView: () => size,
   }));
-  assert.equal(capped.tier, "sampled");
+  assert.equal(capped.tier, "overview");
   // A frozen tier (a popup's auto-pan) holds no "all"-earned "complete" either.
   const frozen = planMapView(state({
     populationSize: size, prevTier: "complete", prevPlan: all, freezeTier: true, countInView: () => size,
   }));
-  assert.equal(frozen.tier, "sampled");
+  assert.equal(frozen.tier, "overview");
   // The freeze was refused, so what is drawn changed: that is announced.
-  assert.equal(frozen.announce, TIER_ANNOUNCEMENTS.sampled);
+  assert.equal(frozen.announce, TIER_ANNOUNCEMENTS.overview);
   // The band still holds a "complete" the view earned...
-  const entered = planMapView(state({ populationSize: size, prevTier: "sampled", countInView: () => BUDGET }));
+  const entered = planMapView(state({ populationSize: size, prevTier: "overview", countInView: () => BUDGET }));
   assert.equal(entered.mode, "view");
   assert.equal(completeFromView(entered), true);
   const held = planMapView(state({
@@ -584,7 +584,7 @@ test("planner: a 'complete' from mode all earns no band — the view re-enters a
   assert.equal(held.tier, "complete");
   assert.equal(held.announce, null);
   // ...and turning the Panoramas layer off and on keeps or withholds it as before.
-  for (const [prev, want] of [[all, "sampled"], [entered, "complete"]]) {
+  for (const [prev, want] of [[all, "overview"], [entered, "complete"]]) {
     const hidden = planMapView(state({ panosHidden: true, prevTier: prev.tier, prevPlan: prev }));
     const shown = planMapView(state({
       populationSize: size, prevTier: hidden.tier, prevPlan: hidden, countInView: () => size,
@@ -596,7 +596,7 @@ test("planner: a 'complete' from mode all earns no band — the view re-enters a
 test("planner: the band holds only while the zoom is unchanged", () => {
   // Issue #478: a zoom-in earned "complete" on a 45,000-pano city, and the band
   // then drew every one of its panos at every zoom for the rest of the session.
-  const entered = planMapView(state({ prevTier: "sampled", zoom: 16, countInView: () => BUDGET }));
+  const entered = planMapView(state({ prevTier: "overview", zoom: 16, countInView: () => BUDGET }));
   assert.equal(entered.tier, "complete");
   assert.equal(entered.zoom, 16);
   const next = (zoom, count) => planMapView(state({
@@ -608,13 +608,13 @@ test("planner: the band holds only while the zoom is unchanged", () => {
   assert.equal(panned.announce, null);
   // Zoomed out: the budget, and the change is said.
   const out = next(15, LEAVE);
-  assert.equal(out.tier, "sampled");
-  assert.equal(out.announce, TIER_ANNOUNCEMENTS.sampled);
+  assert.equal(out.tier, "overview");
+  assert.equal(out.announce, TIER_ANNOUNCEMENTS.overview);
   assert.equal(out.zoom, 15);
   // Zoomed out to a view that still fits the budget: nothing to leave.
   assert.equal(next(15, BUDGET).tier, "complete");
   // Zoomed in is a zoom too.
-  assert.equal(next(17, LEAVE).tier, "sampled");
+  assert.equal(next(17, LEAVE).tier, "overview");
   // The freeze is not zoom-gated: a frozen plan keeps the tier whatever its zoom.
   assert.equal(planMapView(state({
     prevTier: entered.tier, prevPlan: entered, zoom: 15, freezeTier: true, countInView: () => LEAVE,
@@ -624,7 +624,7 @@ test("planner: the band holds only while the zoom is unchanged", () => {
 test("planner: a hidden plan carries the zoom of the plan it hid", () => {
   // Moves are not planned while the Panoramas layer is off, but a date click
   // is, so the current zoom must not be recorded as the one that earned the tier.
-  const entered = planMapView(state({ prevTier: "sampled", zoom: 16, countInView: () => BUDGET }));
+  const entered = planMapView(state({ prevTier: "overview", zoom: 16, countInView: () => BUDGET }));
   const hide = (prev) => planMapView(state({
     panosHidden: true, prevTier: prev.tier, prevPlan: prev, zoom: 12,
   }));
@@ -633,40 +633,40 @@ test("planner: a hidden plan carries the zoom of the plan it hid", () => {
   const show = (zoom) => planMapView(state({
     prevTier: hidden.tier, prevPlan: hidden, zoom, countInView: () => LEAVE,
   }));
-  assert.equal(show(12).tier, "sampled");
+  assert.equal(show(12).tier, "overview");
   assert.equal(show(16).tier, "complete");
 });
 
 test("planner: announces once per actual tier change, never on the first plan or a plain pan", () => {
   assert.equal(
-    planMapView(state({ prevTier: "sampled", countInView: () => 10 })).announce,
+    planMapView(state({ prevTier: "overview", countInView: () => 10 })).announce,
     TIER_ANNOUNCEMENTS.complete
   );
   assert.equal(
     planMapView(state({ prevTier: "complete", countInView: () => LEAVE + 1 })).announce,
-    TIER_ANNOUNCEMENTS.sampled
+    TIER_ANNOUNCEMENTS.overview
   );
   assert.equal(planMapView(state({ prevTier: "complete", countInView: () => 10 })).announce, null);
-  assert.equal(planMapView(state({ prevTier: "sampled", countInView: () => 10 ** 6 })).announce, null);
+  assert.equal(planMapView(state({ prevTier: "overview", countInView: () => 10 ** 6 })).announce, null);
   assert.equal(planMapView(state({ prevTier: null, countInView: () => 10 })).announce, null);
-  assert.match(TIER_ANNOUNCEMENTS.sampled, /zoom in/i);
+  assert.match(TIER_ANNOUNCEMENTS.overview, /zoom in/i);
 });
 
 test("planner: under a year filter the announcement says 'of this year', as the notice does", () => {
   // PR #470 review 4: the live region said "Every panorama in view is now
   // drawn." while the visible notice said "...of this year in view".
-  const complete = planMapView(state({ prevTier: "sampled", countInView: () => 10, yearFiltered: true }));
+  const complete = planMapView(state({ prevTier: "overview", countInView: () => 10, yearFiltered: true }));
   assert.equal(complete.announce, TIER_ANNOUNCEMENTS_YEAR.complete);
   assert.match(complete.announce, /of this year in view/);
-  const sampled = planMapView(state({ prevTier: "complete", countInView: () => LEAVE + 1, yearFiltered: true }));
-  assert.equal(sampled.announce, TIER_ANNOUNCEMENTS_YEAR.sampled);
-  assert.match(sampled.announce, /panoramas of this year\..*zoom in/i);
+  const overview = planMapView(state({ prevTier: "complete", countInView: () => LEAVE + 1, yearFiltered: true }));
+  assert.equal(overview.announce, TIER_ANNOUNCEMENTS_YEAR.overview);
+  assert.match(overview.announce, /panoramas of this year\..*zoom in/i);
   // Render all is mode "all": same words.
-  const all = planMapView(state({ renderAll: true, prevTier: "sampled", yearFiltered: true }));
+  const all = planMapView(state({ renderAll: true, prevTier: "overview", yearFiltered: true }));
   assert.equal(all.mode, "all");
   assert.equal(all.announce, TIER_ANNOUNCEMENTS_YEAR.complete);
   // The wording never decides the tier.
-  for (const [prevTier, count] of [["sampled", 10], ["complete", LEAVE + 1], ["complete", LEAVE]]) {
+  for (const [prevTier, count] of [["overview", 10], ["complete", LEAVE + 1], ["complete", LEAVE]]) {
     const bare = planMapView(state({ prevTier, countInView: () => count }));
     const year = planMapView(state({ prevTier, countInView: () => count, yearFiltered: true }));
     assert.deepEqual([year.mode, year.tier], [bare.mode, bare.tier]);
@@ -677,9 +677,9 @@ test("planner: a popup's own auto-pan never re-tiers", () => {
   const frozen = planMapView(state({ prevTier: "complete", freezeTier: true, countInView: () => 10 ** 6 }));
   assert.equal(frozen.tier, "complete");
   assert.equal(frozen.announce, null);
-  const frozenSample = planMapView(state({ prevTier: "sampled", freezeTier: true, countInView: () => 1 }));
-  assert.equal(frozenSample.tier, "sampled");
-  assert.equal(frozenSample.mode, "squares");
+  const frozenOverview = planMapView(state({ prevTier: "overview", freezeTier: true, countInView: () => 1 }));
+  assert.equal(frozenOverview.tier, "overview");
+  assert.equal(frozenOverview.mode, "squares");
   // ...and the open popup's pano is kept drawn.
   const pinned = planMapView(state({ prevTier: "complete", countInView: () => 5, pinnedItem: "popup" }));
   assert.ok(pinned.desired.has("popup"));
@@ -704,15 +704,15 @@ test("planner: flat-only points follow their own switch, never the Panoramas lay
 });
 
 test("planner: the Panoramas layer off hides every dot and keeps the tier, so turning it on is silent", () => {
-  const hidden = planMapView(state({ panosHidden: true, prevTier: "sampled", countInView: boom("countInView") }));
-  assert.equal(hidden.tier, "sampled");
+  const hidden = planMapView(state({ panosHidden: true, prevTier: "overview", countInView: boom("countInView") }));
+  assert.equal(hidden.tier, "overview");
   assert.equal(hidden.announce, null);
   const back = planMapView(state({ prevTier: hidden.tier, countInView: () => BUDGET + 5 }));
   assert.equal(back.announce, null);
 });
 
 test("planner: a selected date only adds its panos to the dots; it never decides the tier or narrows the set", () => {
-  for (const [count, prevTier] of [[10, "sampled"], [LEAVE, "complete"]]) {
+  for (const [count, prevTier] of [[10, "overview"], [LEAVE, "complete"]]) {
     const without = planMapView(state({ prevTier, countInView: () => count }));
     const withDate = planMapView(state({ prevTier, countInView: () => count, dateItems: () => ["d1", "v1"] }));
     assert.equal(withDate.tier, without.tier);
@@ -733,7 +733,7 @@ test("planner: an open popup's pano is kept on every re-plan, and dropped only w
     renderAllOn: { renderAll: true },
     renderAllOff: { renderAll: false },
   };
-  for (const [prevTier, count] of [["complete", 5], ["sampled", 10 ** 6]]) {
+  for (const [prevTier, count] of [["complete", 5], ["overview", 10 ** 6]]) {
     for (const [cause, extra] of Object.entries(causes)) {
       const plan = planMapView(state({
         prevTier, countInView: () => count, pinnedItem: "popup", inPopulation: () => true, ...extra,
@@ -772,13 +772,13 @@ test("indexBounds holds every pano, of either imagery mode", () => {
   assert.ok(b.east - b.west < STRADDLING_CITY.east - STRADDLING_CITY.west + 0.011);
 });
 
-test("drawnNoticeText makes no claim the sampled tier's own band falsifies", () => {
+test("drawnNoticeText makes no claim the overview tier's own band falsifies", () => {
   // Review 1's reproduction: 1,791 panos in the visible map, 2,577 in the padded
-  // area the tier is counted on, budget 2,000. The tier stays sampled, so any
+  // area the tier is counted on, budget 2,000. The tier stays the overview, so any
   // "every pano once N or fewer are in view" would be false in this state.
   const budget = 2000;
-  const plan = planMapView(state({ budget, populationSize: 59316, prevTier: "sampled", countInView: () => 2577 }));
-  assert.equal(plan.tier, "sampled");
+  const plan = planMapView(state({ budget, populationSize: 59316, prevTier: "overview", countInView: () => 2577 }));
+  assert.equal(plan.tier, "overview");
   const text = drawnNoticeText({ mode: plan.mode, population: 59316, visible: null });
   assert.doesNotMatch(text, /in view/);
   assert.doesNotMatch(text, /or fewer/);

@@ -2094,19 +2094,19 @@ The Python half of that last pin is `test_a_history_artifact_is_not_a_run_file_i
   `drawnNoticeText` names the state in words (giving one tier another's text fails it).
 - **Added by the PR's first review.**
   "an open popup's pano is kept on every re-plan" runs the pin through a move, a date, the flat toggle and a Render-all round trip in both tiers, and drops it when it leaves the population (ignoring `inPopulation`, or never adding the pin, fails it).
-  "drawnNoticeText makes no claim the sampled tier's own band falsifies" is the review's reproduction (1,791 in view, 2,577 in the padded area, budget 2,000, still over): the old "all are drawn once N or fewer are in view" fails it.
+  "drawnNoticeText makes no claim the overview tier's own band falsifies" is the review's reproduction (1,791 in view, 2,577 in the padded area, budget 2,000, still over): the old "all are drawn once N or fewer are in view" fails it.
 - **Added by the PR's second review.**
   "drawnNoticeText says, in words" also requires the complete tier under a year to say "of this year in view" (dropping the `yearFiltered` clause fails it).
 - **Added by the PR's third review.**
-  "a 'complete' from mode all earns no band" is the review's reproduction (a 45,000-pano city drawn whole, then planned from the same view): the next plan must be sampled, after "Render all" too and on a frozen auto-pan, while a "complete" the view earned keeps its band and the Panoramas layer off and on preserves either (`completeFromView` always true fails it; so does a hidden plan that forgets the plan it hid).
+  "a 'complete' from mode all earns no band" is the review's reproduction (a 45,000-pano city drawn whole, then planned from the same view): the next plan must be the overview, after "Render all" too and on a frozen auto-pan, while a "complete" the view earned keeps its band and the Panoramas layer off and on preserves either (`completeFromView` always true fails it; so does a hidden plan that forgets the plan it hid).
 - **Added by the PR's fourth review.**
-  The same test requires the frozen auto-pan that `completeFromView` refused to announce its change to sampled (suppressing every announcement on a frozen move, as before, fails it).
+  The same test requires the frozen auto-pan that `completeFromView` refused to announce its change to the overview (suppressing every announcement on a frozen move, as before, fails it).
   "under a year filter the announcement says 'of this year'" requires the year wording for both tier changes and for "Render all" (mode "all"), and the same mode and tier with or without it (ignoring `yearFiltered` fails it); "drawnNoticeText says, in words" also requires the squares' notice under a year to say "of this year" (dropping that clause fails it).
 - **Added by #478.**
-  "the band holds only while the zoom is unchanged" enters complete at zoom 16 and re-plans at the band's limit: the same zoom stays complete, one level out and one level in are sampled (out announced), and one level out within the budget stays complete.
+  "the band holds only while the zoom is unchanged" enters complete at zoom 16 and re-plans at the band's limit: the same zoom stays complete, one level out and one level in are the overview (out announced), and one level out within the budget stays complete.
   Ignoring the zoom fails it, a plan that does not record its zoom fails the same-zoom case, and gating only a zoom-out fails the zoom-in case.
   A frozen plan at another zoom keeps the tier (gating the freeze on the zoom fails it).
-  "a hidden plan carries the zoom of the plan it hid" hides twice at zoom 12 and shows at 12 (sampled) and at 16 (complete): recording the current zoom fails the first, dropping it fails the second.
+  "a hidden plan carries the zoom of the plan it hid" hides twice at zoom 12 and shows at 12 (overview) and at 16 (complete): recording the current zoom fails the first, dropping it fails the second.
 
 - **The squares.** The binning tests sit under the wide view's functions, each named for what it holds.
   "squareLevel" sweeps every registered provider and a 60°N city (no floor, a floor by zoom only, or a provider with no value fails it).

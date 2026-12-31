@@ -3635,7 +3635,7 @@ _DENSE_STATE_FN = """() => {
 
 _COMPLETE = "Every panorama in view is now drawn."
 _COMPLETE_YEAR = "Every panorama of this year in view is now drawn."
-_SAMPLED = (
+_OVERVIEW = (
     "Too many panoramas in view to draw each one: the map now shows squares colored by "
     "median capture year. Zoom in to see each panorama."
 )
@@ -3736,7 +3736,7 @@ def test_zooming_into_a_dense_city_draws_every_pano_in_view(page: Page, base_url
     # Fitted to the whole city: too many in view, so squares and no dot at all.
     s = _dense_state(page)
     in_mode = 60_000 - dense_cities["gsv"]["n_contributor"]  # Google-only by default
-    assert (s["tier"], s["mode"], s["onMap"]) == ("sampled", "squares", 0)
+    assert (s["tier"], s["mode"], s["onMap"]) == ("overview", "squares", 0)
     assert s["notice"] == (
         f"Showing all {in_mode:,} dated panoramas as squares colored by their median capture "
         "year. Zoom in to see each one."
@@ -3776,10 +3776,10 @@ def test_zooming_into_a_dense_city_draws_every_pano_in_view(page: Page, base_url
     assert s["onMap"] == s["paddedTotal"]
 
     # Back out: the squares again, announced once.
-    _zoom_by(page, -2, "sampled")
+    _zoom_by(page, -2, "overview")
     assert _dense_state(page)["onMap"] == 0
     _assert_square(page, _district(0, 1), _FULL)
-    assert _said(page) == [_SAMPLED]
+    assert _said(page) == [_OVERVIEW]
 
     # The page never scrolls sideways, and nothing touched the URL.
     assert page.evaluate(
@@ -3862,7 +3862,7 @@ def test_a_popup_survives_zooming_out_to_the_squares(page: Page, base_url, dense
       window.__pin.openPopup();
     }""")
     page.wait_for_timeout(600)  # any auto-pan is over
-    _zoom_by(page, -3, "sampled")
+    _zoom_by(page, -3, "overview")
     assert page.evaluate(
         "onMap.size === 1 && onMap.has(window.__pin) && window.__pin.isPopupOpen()"
     )
@@ -3877,7 +3877,7 @@ def test_a_popup_survives_zooming_out_to_the_squares(page: Page, base_url, dense
     _zoom_by(page, 3, "complete")
     page.evaluate("void window.__pin.openPopup()")
     page.wait_for_timeout(600)
-    _zoom_by(page, -3, "sampled")
+    _zoom_by(page, -3, "overview")
     _log_plans(page)
     other = page.evaluate(
         "[...inModeByYear.keys()].find((y) => y !== window.__pin.options.captureDate.getFullYear())"
@@ -3946,7 +3946,7 @@ def test_flat_only_points_stay_independent_of_the_panoramas_layer(
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(f"{base_url}/city.html?file={dense_cities['census']['csv']}")
     expect(page.locator("#map-drawn-notice")).to_be_visible()
-    assert _dense_state(page)["tier"] == "sampled"
+    assert _dense_state(page)["tier"] == "overview"
 
     flat_toggle = page.get_by_role("button", name=re.compile(r"Toggle flat-only imagery markers"))
     flat_toggle.click()
@@ -4042,7 +4042,7 @@ def _assert_drawn_as_expected(page: Page, what: str) -> dict:
     elif s["padded"] <= s["cap"]:
         assert s["tier"] == "complete", f"{what}: {s}"
     elif s["padded"] > s["cap"] * 1.25:
-        assert s["tier"] == "sampled", f"{what}: {s}"
+        assert s["tier"] == "overview", f"{what}: {s}"
     quoted = s["visible"] if s["mode"] == "view" else s["popSize"]
     assert f" all {quoted:,} " in s["notice"], f"{what}: {s}"
     return s
@@ -4077,7 +4077,7 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     page.goto(f"{base_url}/city.html?file={dense_cities['gsv']['csv']}")
     expect(page.locator("#map-drawn-notice")).to_be_visible()
     assert page.evaluate("RENDER_CAP") == 3_000, "precondition: the lowered cap was served"
-    assert _assert_drawn_as_expected(page, "load")["tier"] == "sampled"
+    assert _assert_drawn_as_expected(page, "load")["tier"] == "overview"
 
     centre = page.evaluate("[map.getCenter().lat, map.getCenter().lng]")
     page.evaluate(f"void map.setView({centre}, 18, {{animate: false}})")
@@ -4094,7 +4094,7 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     s = _assert_drawn_as_expected(page, "year at z18")
     assert s["popSize"] > 3_000 and s["mode"] == "view", s
     page.evaluate("void map.setZoom(13, {animate: false})")  # the whole year in view
-    assert _assert_drawn_as_expected(page, "year at z13")["tier"] == "sampled"
+    assert _assert_drawn_as_expected(page, "year at z13")["tier"] == "overview"
     # A whole index cell in the middle of a view that draws dots: the legend's count is the
     # year's (the per-cell counts of the wrong filter would show here).
     page.evaluate(f"""() => {{
@@ -4146,7 +4146,7 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     s = _assert_drawn_as_expected(page, "render all")
     assert (s["mode"], s["onMap"]) == ("all", s["popSize"])
     page.locator("#render-all-btn").click()
-    assert _assert_drawn_as_expected(page, "limit to view")["tier"] == "sampled"
+    assert _assert_drawn_as_expected(page, "limit to view")["tier"] == "overview"
     # Render all under a year draws that year whole, not the run.
     page.evaluate(f"toggleYear({year})")
     page.locator("#render-all-btn").click()
@@ -4172,7 +4172,7 @@ def test_a_toggle_while_the_run_streams_decides_no_tier(page: Page, base_url, de
     release()
     expect(page.locator("#map-drawn-notice")).to_be_visible()
     s = _dense_state(page)
-    assert s["tier"] == "sampled"
+    assert s["tier"] == "overview"
     assert s["status"] == "", "the load itself must announce nothing"
     assert errors == []
 
@@ -4209,7 +4209,7 @@ def test_a_popup_auto_pan_while_the_run_streams_freezes_no_later_move(
     release()
     expect(page.locator("#map-drawn-notice")).to_be_visible()
     assert page.evaluate("popupAutoPanning") is False
-    assert _dense_state(page)["tier"] == "sampled"
+    assert _dense_state(page)["tier"] == "overview"
 
     centre = page.evaluate("[map.getCenter().lat, map.getCenter().lng]")
     page.evaluate(f"void map.setView({centre}, 16, {{animate: false}})")
@@ -4278,8 +4278,8 @@ def test_render_all_leaves_no_band_behind(page: Page, base_url, dense_cities):
     assert (s["mode"], s["onMap"], s["squareTiles"]) == ("all", 45_000, 0), s
     page.locator("#render-all-btn").click()
     s = _dense_state(page)
-    assert (s["tier"], s["mode"], s["onMap"]) == ("sampled", "squares", 0), s
-    assert s["status"] == _SAMPLED
+    assert (s["tier"], s["mode"], s["onMap"]) == ("overview", "squares", 0), s
+    assert s["status"] == _OVERVIEW
     assert errors == []
 
 
@@ -4289,7 +4289,7 @@ def _open_census_city(page: Page, base_url, dense_cities):
     page.goto(f"{base_url}/city.html?file={dense_cities['census']['csv']}")
     expect(page.locator("#map-drawn-notice")).to_be_visible()
     s = _dense_state(page)
-    assert (s["tier"], s["mode"], s["onMap"]) == ("sampled", "squares", 0), s
+    assert (s["tier"], s["mode"], s["onMap"]) == ("overview", "squares", 0), s
 
 
 def test_a_zoom_round_trip_leaves_no_band_behind(page: Page, base_url, dense_cities):
@@ -4305,10 +4305,10 @@ def test_a_zoom_round_trip_leaves_no_band_behind(page: Page, base_url, dense_cit
     _zoom_by(page, 2, "complete")
     assert _dense_state(page)["mode"] == "view"
 
-    _zoom_by(page, -2, "sampled")
+    _zoom_by(page, -2, "overview")
     s = _dense_state(page)
     assert (s["mode"], s["onMap"]) == ("squares", 0), s
-    assert s["status"] == _SAMPLED
+    assert s["status"] == _OVERVIEW
     assert errors == []
 
 
@@ -4592,7 +4592,7 @@ def test_the_dense_city_is_planned_once_on_its_own_copy(page: Page, base_url, de
     count of 0 and announce it. An open popup stays open, and a popup's auto-pan
     (`autopanstart`) still freezes the tier when its move is the one that comes
     back: a view 900 px east of the city's holds no pano, so only a frozen plan
-    stays sampled there.
+    stays the overview there.
     """
     errors = _capture_errors(page)
     _open_census_city(page, base_url, dense_cities)
@@ -4606,7 +4606,7 @@ def test_the_dense_city_is_planned_once_on_its_own_copy(page: Page, base_url, de
     page.evaluate(f"void map.panBy([{_WORLD_PX_Z3}, 0], {{animate: false}})")
     assert page.evaluate("window.__planned") == [True]
     s = _dense_state(page)
-    assert (s["tier"], s["onMap"], s["inViewTotal"]) == ("sampled", 1, 45_000), s
+    assert (s["tier"], s["onMap"], s["inViewTotal"]) == ("overview", 1, 45_000), s
     assert _said(page) == []
     expect(page.locator(".leaflet-popup-content")).to_be_visible()
     assert page.evaluate("pinnedMarker.isPopupOpen() && onMap.has(pinnedMarker)")
@@ -4614,7 +4614,7 @@ def test_the_dense_city_is_planned_once_on_its_own_copy(page: Page, base_url, de
     page.evaluate("map.fire('autopanstart')")
     page.evaluate(f"void map.panBy([{_WORLD_PX_Z3} + 900, 0], {{animate: false}})")
     s = _dense_state(page)
-    assert (s["tier"], s["paddedTotal"]) == ("sampled", 0), s
+    assert (s["tier"], s["paddedTotal"]) == ("overview", 0), s
     # The freeze was for that one move.
     page.evaluate("void map.panBy([10, 0], {animate: false})")
     assert _dense_state(page)["tier"] == "complete"
@@ -4649,12 +4649,12 @@ def test_a_press_held_while_a_coast_ends_plans_nothing_on_the_empty_copy(
         return _dense_state(page)
 
     s = press_through_a_coast(1700)
-    assert (s["tier"], s["onMap"], s["inViewTotal"]) == ("sampled", 0, 45_000), s
+    assert (s["tier"], s["onMap"], s["inViewTotal"]) == ("overview", 0, 45_000), s
     assert s["status"] == ""
 
     # A popup's auto-pan that ended under the press does not leave its freeze
     # behind: this view comes back 948 px west of the city, where only a frozen
-    # plan stays sampled.
+    # plan stays the overview.
     page.evaluate("void map.setView([map.getCenter().lat, cityLng], 3, {animate: false})")
     page.evaluate("window.__planned = []; void map.fire('autopanstart')")
     s = press_through_a_coast(1100)

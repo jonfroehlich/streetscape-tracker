@@ -12,8 +12,8 @@
  * STREETSCAPE_DATA_BASE_URL. The imagery provider (GSV vs Mapillary) is derived
  * from the data filename's provider token.
  *
- * Also depends on the page's other scripts: pano-overview.js (the
- * viewport-true dot tier's index and planner, issue #77), street-coverage.js
+ * Also depends on the page's other scripts: pano-overview.js (the pano
+ * index, the wide view's squares and the planner, issue #77), street-coverage.js
  * (renderStreetCoverage), diff-overlay.js (renderDiffOverlay) and
  * capture-history.js (captureHistoryLegendHtml, rebuildCaptureHistoryChart --
  * the harvested capture-history section, issue #109).
@@ -111,7 +111,7 @@ let desiredShown = new Set();   // markers that SHOULD be drawn right now
 let renderAllOverride = false;  // user opted out of the cap ("Render all")
 let panoDotsHidden = false;     // streets overlay hid the pano layer
 
-// The viewport-true tier's state (issue #77). Ids are push order: a dated pano
+// The view-dependent map's state (issue #77). Ids are push order: a dated pano
 // marker's `options.panoIdx` is its index in `panoMarkersById` and in the
 // columns, for both GSV modes. Flat-only markers are NOT here: they are not
 // pano dots, never enter `onMap` (restyleMarkers reads `captureDate`, which a
@@ -121,7 +121,7 @@ let panoMarkersById = [];       // id -> dated pano marker
 let panoCols = null;            // finished columns, set at finalize
 let panoIndex = null;           // built on first need: only above RENDER_CAP
 const cellCountsCache = {};     // per-cell counts: one filter with a year, one without
-let mapTier = null;             // "complete" | "sampled"; null before the first plan
+let mapTier = null;             // "complete" | "overview"; null before the first plan
 let lastPlan = null;            // the plan the map currently shows
 let pinnedMarker = null;        // a pano marker whose popup is open
 let popupAutoPanning = false;   // set by Leaflet's autopanstart, read by the next moveend
@@ -221,7 +221,7 @@ function returnToCityCopy() {
   return true;
 }
 
-// The viewport-true tier (issue #77): a pan or zoom re-plans only for a
+// The view-dependent map (issue #77): a pan or zoom re-plans only for a
 // population over the cap. A city at or under it never counts a view, never
 // builds the index, and so keeps its pre-#77 behaviour exactly.
 map.on("moveend", () => {
@@ -2268,7 +2268,7 @@ async function loadData() {
           captureDate,
           captureDateStr: String(row.capture_date),
           isGoogle,
-          // This pano's id in the viewport-true tier's columns (issue #77).
+          // This pano's id in the index's columns (issue #77).
           panoIdx: panoMarkersById.length,
         });
         panoMarkersById.push(marker);

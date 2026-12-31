@@ -168,7 +168,7 @@ def _measure_dense_run(page, base, csv):
     _open(page, base, csv)
     fitted = page.evaluate("[map.getCenter().lat, map.getCenter().lng]")
     out = {"csv": csv, "panos": page.evaluate("panoMarkersById.length")}
-    for name, zoom in (("sampled", LOW_ZOOM), ("complete", 16)):
+    for name, zoom in (("overview", LOW_ZOOM), ("complete", 16)):
         page.evaluate(
             "([c, zoom]) => { map.setView(c, zoom, { animate: false }); }", [fitted, zoom]
         )
