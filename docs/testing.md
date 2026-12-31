@@ -687,7 +687,7 @@ Every "killed by" below was run against the committed code, one mutation at a ti
 - `test_budget_drawn_down_by_earlier_fill_cities_declines_a_later_one` — `ended by budget (mapillary)`; killed by dropping the per-channel check.
 - `test_fill_candidates_need_every_member_channel_past_the_floor_and_not_due` — floor, not-due wall, never-collected, quarantine, ONE failure, exclusion, disabled, and the oldest-channel order; killed by ignoring the floor, ordering freshest-first, ignoring failures, and ignoring membership.
 - `test_fill_host_room_is_the_smaller_of_budget_and_ceiling` and `test_the_fill_ceiling_binds_below_the_host_budget`; killed by ignoring the ceiling.
-- `test_makelab1_fills_at_30_days_under_its_mapillary_ceiling`.
+- `test_makelab1_fills_at_60_days_under_its_mapillary_ceiling` — also the 180-day cycle with 7 days' grace; killed by the floor back at 30 or the cycle back at 90.
 - `test_sigterm_mid_city_in_the_fill_stops_the_night` — a SIGTERM during a fill city's gsv stops its mapillary, the fill and the night; killed by not making a fill SIGTERM the night's stop.
 - `test_the_deadline_check_sums_the_channels_needs` and `test_the_fill_ends_at_the_deadline_and_says_so`; killed by dropping the deadline check.
 - `test_the_dry_run_draws_its_ledgers_down_across_fill_cities` and `test_the_dry_run_draws_the_fill_ceiling_down_across_fill_cities`; killed by not subtracting an admitted city's price, and by leaving the preview's own spend out of the host room.
@@ -976,7 +976,8 @@ What each group holds:
 - **Figures**: exclusive against total hours on a hand-computed overlap; the allowance asked once per city, resumes charged and never held; tile room at a clock-ended night over the inclusive 24 h window, and unknown rather than full when the ledger starts inside it; the steady-state need over each member's latest sweep.
 - **Extractor**: `mode=ro` refuses a write, an older catalog without the newer columns still reads, and the file runs from stdin with no package beside it.
 - **The record**: one eight-night fixture through `main`, asserted on the written files, for the KartaView windows, the regimes, the drain, the forward calendar and the Mapillary columns.
-- **Copies**: the constants (the wall, the failure cap, KartaView's pace, the tile pool) against `config/scheduler.makelab1.toml` and `scheduler.CHANNEL_DEFAULT_MEMBERSHIP`, and the regime dates against the committed deploy table.
+- **Copies**: the channel tables against `scheduler.CHANNEL_DEFAULT_MEMBERSHIP` and `scheduler.CHANNEL_HOSTS`, and the regime dates against the committed deploy table.
+- **Settings of the study**: the wall, the failure cap, KartaView's pace and the tile pool as literals, the values in force on 2026-12-30, deliberately not read from `config/scheduler.makelab1.toml`: the study is finished, and a later config change must neither fail its test nor move its figures.
 
 ## Street coverage and road walks
 

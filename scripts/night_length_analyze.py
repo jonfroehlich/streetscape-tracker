@@ -415,6 +415,8 @@ DEFAULT_MEMBER = {
 IDLE_GAP = timedelta(minutes=60)
 # Nights whose `Done:` line had rotated out before this study; #464's body has them.
 ISSUE_464_HOURS = {"2026-11-10": 11.84, "2026-11-11": 11.33, "2026-11-12": 11.42}
+# Production's settings at STUDY_END, not today's: the study is finished, so a later
+# change to config/scheduler.makelab1.toml must not be copied here.
 DUE_WALL_DAYS = 83  # [schedule].cycle_days - grace_days
 MAX_FAILURES = 5  # [schedule].max_consecutive_failures
 KV_PER_MIN = 1.5  # [providers.kartaview].max_requests_per_minute

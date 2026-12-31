@@ -781,13 +781,18 @@ def test_a_bad_fill_key_turns_the_fill_off_rather_than_unbounded(tmp_path, lines
     assert any("fill" in r.message for r in caplog.records)
 
 
-def test_makelab1_fills_at_30_days_under_its_mapillary_ceiling():
+def test_makelab1_fills_at_60_days_under_its_mapillary_ceiling():
     """Pinned with the host budget it must stay BELOW. It started at 2,260 (the
     highest combined night #292 measured clean) under a 3,000 due-slate budget;
     #444 Stage 1 cut both, to 600 under 1,200, after the back-to-back ~2,255
-    fill nights preceded the every-second-night blocks."""
+    fill nights preceded the every-second-night blocks.
+
+    The cycle and the floor moved together (docs/experiments/refresh-cycle-180.md):
+    a city is due 173 days after its last success, and the fill may revisit it
+    from day 60. Killed by either value going back alone."""
     cfg = load_scheduler_config(os.path.join(_PROJECT_ROOT, "config", "scheduler.makelab1.toml"))
-    assert cfg.fill_min_days == 30
+    assert (cfg.cycle_days, cfg.grace_days) == (180, 7)
+    assert cfg.fill_min_days == 60
     assert cfg.fill_host_ceilings == {"mapillary_tiles": 600}
     assert cfg.fill_host_ceilings["mapillary_tiles"] < cfg.host_budgets["mapillary_tiles"]
     assert cfg.fill_min_days < cfg.cycle_days - cfg.grace_days
