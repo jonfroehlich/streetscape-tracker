@@ -93,13 +93,13 @@ function addBasemapLayer(map) {
  * unreadable at low zoom and freezes on every interaction. For a city over this
  * count the pano dots are view-dependent (planMapView, pano-overview.js): a
  * view whose padded area holds at most this many draws every pano in it, and a
- * wider view draws a deterministic spatial subsample (spatialStrideSample).
+ * wider view draws squares coloured by median capture year (binSquares).
  * Once a view has entered that every-pano tier it stays in it, until the next
  * zoom, up to TIER_LEAVE_FACTOR (1.25) × this count, so a pan across the
  * threshold does not flicker; that band is the one way more than this many are
- * drawn without "Render all" (plus a selected date's panos, which are always
- * drawn). A zoom ends it (issue #478), and a tier no view earned (a year filter
- * or "Render all" drawing the whole population) leaves none behind.
+ * drawn without "Render all" (plus a selected date's panos, all drawn there).
+ * A zoom ends it (issue #478), and a tier no view earned ("Render all" drawing
+ * the whole population) leaves none behind.
  * "Render all" stays as the opt-in override. The diff overlay (diff-overlay.js)
  * still stride-samples, at a quarter of this cap, at every zoom. Reported
  * stats/counts/plot always use the FULL in-memory set — only the drawn dots are

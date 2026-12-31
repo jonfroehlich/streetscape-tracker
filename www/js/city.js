@@ -101,10 +101,11 @@ const FLAT_ONLY_COLOR = "#9aa0a6"; // muted gray — visibly not a dated pano
 // `markersByYear` holds every streamed pano marker (both GSV modes). What is
 // actually *drawn* is reconciled through a single desired→onMap delta so no
 // interaction re-touches all N markers. Which markers are desired is decided
-// by the pure planner `planMapView` (pano-overview.js): a population at or
-// under RENDER_CAP is drawn whole, as before #77; a larger one draws EVERY pano
-// in the drawn area when they fit the budget, and the spatial-stride sample
-// only when they do not. Reported stats/counts/plot always use the full set.
+// by the pure planner `planMapView` (pano-overview.js): a city at or under
+// RENDER_CAP is drawn whole, as before #77; a larger one draws EVERY pano in
+// the drawn area when they fit the budget, and squares coloured by median year
+// (squaresLayer) when they do not. Reported stats/counts/plot always use the
+// full set.
 let onMap = new Set();          // markers currently added to the Leaflet map
 let desiredShown = new Set();   // markers that SHOULD be drawn right now
 let renderAllOverride = false;  // user opted out of the cap ("Render all")
@@ -119,7 +120,7 @@ const panoColumnsBuilder = createPanoColumns(4096);
 let panoMarkersById = [];       // id -> dated pano marker
 let panoCols = null;            // finished columns, set at finalize
 let panoIndex = null;           // built on first need: only above RENDER_CAP
-let cellCountsCache = { key: null, counts: null }; // per-cell counts, ONE filter at a time
+const cellCountsCache = {};     // per-cell counts: one filter with a year, one without
 let mapTier = null;             // "complete" | "sampled"; null before the first plan
 let lastPlan = null;            // the plan the map currently shows
 let pinnedMarker = null;        // a pano marker whose popup is open
@@ -127,6 +128,8 @@ let popupAutoPanning = false;   // set by Leaflet's autopanstart, read by the ne
 let mapReady = false;           // the stream is done and the map fitted
 let cityLng = null;             // the fitted view's centre; null until the fit
 let flatOnMap = false;          // flat-only markers are currently added
+let squaresLayer = null;        // the wide view's PanoSquaresLayer, built on first need
+let squaresShown = null;        // the filter its tiles show ({officialOnly, year, day}), or null: off
 
 // Fraction the drawn area extends past the visible map on each side. Leaflet's
 // canvas renderer clips to the same padding (its default `padding: 0.1`), so
@@ -144,9 +147,6 @@ let inModeByYear = new Map();   // year -> in-mode markers[]
 let inModeCountByYear = new Map(); // year -> count (legend, avoids O(N) per row)
 let inModeByDateStr = new Map();   // captureDate.toDateString() -> in-mode markers[]
 let totalInMode = 0;
-let globalCapped = [];          // spatial-stride subsample of inModeAll (<= RENDER_CAP)
-let cappedByYear = new Map();   // year -> stride subsample (lazy)
-let modeCacheGeneration = 0;    // bumped by rebuildModeCaches: names which samples are current
 let allMarkerCount = 0;         // both modes; fixed per run (legend "All GSV" count)
 let googleMarkerCount = 0;      // official-Google markers; fixed per run
 
@@ -236,7 +236,7 @@ map.on("moveend", () => {
   if (!mapReady) return;
   if (panoDotsHidden) return;
   if (!isViewDependent({
-    populationSize: currentPopulationSize(), budget: RENDER_CAP, renderAll: renderAllOverride,
+    populationSize: totalInMode, budget: RENDER_CAP, renderAll: renderAllOverride,
   })) return;
   applyDesired({ fromMove: true, freeze });
 });
@@ -252,7 +252,13 @@ map.on("popupopen", (e) => {
   pinnedMarker = source?.options?.panoIdx != null ? source : null;
 });
 map.on("popupclose", (e) => {
-  if (e.popup?._source === pinnedMarker) pinnedMarker = null;
+  const source = e.popup?._source;
+  if (source !== pinnedMarker) return;
+  pinnedMarker = null;
+  // Among squares the pin was the only dot, so take it off now rather than at
+  // the next move. Not when a plan is what removed it: `desiredShown` is then
+  // already without it, and this would re-plan from inside that plan.
+  if (lastPlan?.mode === "squares" && desiredShown.has(source)) applyDesired();
 });
 
 /**
@@ -272,28 +278,11 @@ function markerInMode(m) {
 // ── Reconcile model (issues #77, #58) ──────────────────────────
 //
 // One path decides what is drawn: planMapView computes the desired set (mode ∧
-// year, then the whole population, every pano in the drawn area, or the stride
-// sample, plus the honesty union for a selected date), then only the delta
+// year, then the whole population, every pano in the drawn area, or none because
+// squares stand in, plus the honesty union for a selected date), then only the delta
 // against what is already on the map is added/removed. Every interaction, and
 // every pan or zoom of a city over the cap, routes through applyDesired(), so
 // nothing ever re-touches all N markers.
-
-/**
- * Spatially-strided subsample of a marker list, or the list itself when it is
- * already within the cap. Deterministic (see spatialStrideSample) so the drawn
- * dots stay spread across the city rather than clumping.
- *
- * @param {L.CircleMarker[]} markers
- * @returns {L.CircleMarker[]} At most RENDER_CAP markers.
- */
-function strideSubset(markers) {
-  if (markers.length <= RENDER_CAP) return markers;
-  const pts = markers.map((m) => {
-    const ll = m.getLatLng();
-    return [ll.lat, ll.lng];
-  });
-  return spatialStrideSample(pts, RENDER_CAP).map((i) => markers[i]);
-}
 
 /**
  * Rebuild the in-mode caches after the marker set's mode changes (initial load
@@ -319,24 +308,6 @@ function rebuildModeCaches() {
     }
   }
   totalInMode = inModeAll.length;
-  globalCapped = strideSubset(inModeAll);
-  cappedByYear = new Map();
-  modeCacheGeneration++; // a new sample: no plan may reuse one built before it
-}
-
-/**
- * The spatial-stride sample of the current population: the whole-run sample,
- * or the selected year's (cached per year). What a city over the cap drew at
- * every zoom before #77, and still draws when the drawn area holds more panos
- * than the budget.
- *
- * @param {?number} year - The active year filter, or null.
- * @returns {L.CircleMarker[]}
- */
-function sampledPopulation(year) {
-  if (year == null) return globalCapped;
-  if (!cappedByYear.has(year)) cappedByYear.set(year, strideSubset(inModeByYear.get(year) ?? []));
-  return cappedByYear.get(year);
 }
 
 /** The active year filter, or null (the legend allows at most one year). */
@@ -346,8 +317,8 @@ function activeYearOrNull() {
 
 /**
  * How many panos the map draws from right now: in the current imagery mode
- * and, under a year filter, of that year. The same population the pre-#77 cap
- * was applied to, so a city at or under RENDER_CAP is never view-dependent.
+ * and, under a year filter, of that year. For the legend's words; the tier is
+ * decided on `totalInMode`, whatever the year (isViewDependent).
  * Flat-only points are not counted: they are not pano dots.
  *
  * @returns {number}
@@ -374,8 +345,9 @@ function ensurePanoIndex() {
 
 /**
  * Per-cell counts for one population filter, recomputed only when the mode or
- * year changes. One Uint32 per non-empty index cell, and only one filter's
- * worth is ever held, so its memory is bounded by the cell count.
+ * year changes. One Uint32 per non-empty index cell. Two filters' worth are
+ * held: the tier is counted over every year, the legend's figure over the one
+ * selected, and both are asked for on every move.
  *
  * @param {{officialOnly: boolean, year: ?number}} filter
  * @param {function(number): boolean} accept - populationFilter(panoCols, filter).
@@ -383,10 +355,23 @@ function ensurePanoIndex() {
  */
 function cellCountsFor(filter, accept) {
   const key = `${filter.officialOnly}|${filter.year}`;
-  if (cellCountsCache.key !== key) {
-    cellCountsCache = { key, counts: countPerCell(ensurePanoIndex(), accept) };
+  const slot = filter.year == null ? "anyYear" : "oneYear";
+  if (cellCountsCache[slot]?.key !== key) {
+    cellCountsCache[slot] = { key, counts: countPerCell(ensurePanoIndex(), accept) };
   }
-  return cellCountsCache.counts;
+  return cellCountsCache[slot].counts;
+}
+
+/**
+ * How many panos of one filter lie in a map area, exactly.
+ *
+ * @param {{officialOnly: boolean, year: ?number}} filter
+ * @param {L.LatLngBounds} area
+ * @returns {number}
+ */
+function countPanosIn(filter, area) {
+  const accept = populationFilter(panoCols, filter);
+  return countInBounds(ensurePanoIndex(), panoCols, cellCountsFor(filter, accept), boxOf(area), accept);
 }
 
 /**
@@ -441,6 +426,71 @@ function setFlatShown(show) {
 }
 
 /**
+ * The wide view of a city over the cap: every admitted pano counted in a small
+ * square, coloured by the square's median capture year (pano-overview.js bins
+ * and colours; this only hands Leaflet the canvas). A tile is painted before it
+ * is returned, so none can arrive late for a filter that has since changed.
+ */
+const PanoSquaresLayer = L.GridLayer.extend({
+  createTile(coords) {
+    const level = squareLevel(coords.z, this.options.cityLat, providerGlobal);
+    const accept = squaresFilter(panoCols, squaresShown);
+    const bins = binSquares(panoIndex, panoCols, coords, level, accept, squaresShown.day);
+    const thisYear = new Date().getFullYear();
+    const pixels = squarePixels(
+      bins, (year) => getColor(thisYear - year, providerGlobal), squaresShown.day != null);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = bins.side;
+    // The legend's words, the stats table and the capture-date chart are the
+    // text alternative; a grid of unnamed canvases would only be noise.
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.getContext("2d").putImageData(new ImageData(pixels, bins.side, bins.side), 0, 0);
+    return canvas;
+  },
+});
+
+/**
+ * Show the squares for a filter, or take them off. A call for the filter
+ * already shown does nothing, so a pan only adds the tiles it uncovers.
+ *
+ * @param {?{officialOnly: boolean, year: ?number, day: ?number}} filter - null = off.
+ */
+function setSquares(filter) {
+  if (filter && squaresShown && squaresKey(filter) === squaresKey(squaresShown)) return;
+  const wasShown = squaresShown != null;
+  squaresShown = filter;
+  if (!filter) {
+    if (wasShown) squaresLayer.remove();
+  } else if (wasShown) {
+    squaresLayer.redraw();
+  } else {
+    squaresLayer ??= createSquaresLayer();
+    squaresLayer.addTo(map);
+  }
+}
+
+/**
+ * The squares' layer and its pane: over the basemap (200) and under the street
+ * lines (250), never in the pointer's way.
+ *
+ * @returns {L.GridLayer}
+ */
+function createSquaresLayer() {
+  const pane = map.createPane("panoSquares");
+  pane.style.zIndex = 240;
+  pane.style.pointerEvents = "none";
+  const box = indexBounds(ensurePanoIndex()); // both imagery modes' panos
+  return new PanoSquaresLayer({
+    pane: "panoSquares",
+    className: "pano-squares",
+    bounds: [[box.south, box.west], [box.north, box.east]],
+    noWrap: true,
+    updateWhenZooming: false,
+    cityLat: (box.south + box.north) / 2,
+  });
+}
+
+/**
  * The single entry point every interaction uses: plan the drawn set
  * (planMapView), reconcile the map to it, restyle, and say what changed.
  *
@@ -462,11 +512,11 @@ function applyDesired({ fromMove = false, freeze = false } = {}) {
   const year = activeYearOrNull();
   const filter = { officialOnly: !showAllGsv, year };
   const accept = populationFilter(panoCols, filter);
-  const drawnArea = () => boxOf(map.getBounds().pad(DRAWN_AREA_PAD));
-  const dateKey = selectedDate ? selectedDate.toDateString() : null;
+  const anyYear = { ...filter, year: null };
+  const drawnArea = () => map.getBounds().pad(DRAWN_AREA_PAD);
   const plan = planMapView({
     budget: RENDER_CAP,
-    populationSize: currentPopulationSize(),
+    populationSize: totalInMode,
     renderAll: renderAllOverride,
     panosHidden: panoDotsHidden,
     prevTier: mapTier,
@@ -474,32 +524,26 @@ function applyDesired({ fromMove = false, freeze = false } = {}) {
     freezeTier: freeze,
     flatOn: showFlatOnly,
     populationItems: () => (year == null ? inModeAll : (inModeByYear.get(year) ?? [])),
-    sampleItems: () => sampledPopulation(year),
-    countInView: () =>
-      countInBounds(ensurePanoIndex(), panoCols, cellCountsFor(filter, accept), drawnArea(), accept),
+    countInView: () => countPanosIn(anyYear, drawnArea()),
     viewItems: () =>
-      idsInBounds(ensurePanoIndex(), panoCols, drawnArea(), accept).map((id) => panoMarkersById[id]),
-    dateItems: dateKey ? () => inModeByDateStr.get(dateKey) ?? [] : null,
-    dateKey,
+      idsInBounds(ensurePanoIndex(), panoCols, boxOf(drawnArea()), accept).map((id) => panoMarkersById[id]),
+    dateItems: selectedDate ? () => inModeByDateStr.get(selectedDate.toDateString()) ?? [] : null,
     pinnedItem: pinnedMarker,
     inPopulation: (m) => accept(m.options.panoIdx),
     prevPlan: lastPlan,
-    sampleKey: `${modeCacheGeneration}|${filter.officialOnly}|${year}`,
     yearFiltered: activeYears.size > 0,
   });
   // The legend's "in view" figure counts the VISIBLE map, not the padded area.
-  plan.visible = plan.mode === "view"
-    ? countInBounds(panoIndex, panoCols, cellCountsFor(filter, accept), boxOf(map.getBounds()), accept)
-    : null;
+  plan.visible = plan.mode === "view" ? countPanosIn(filter, map.getBounds()) : null;
 
   lastPlan = plan;
   mapTier = plan.tier;
   desiredShown = plan.desired;
-  // A reused plan is the set already on the map, so there is no delta to find;
-  // a non-move caller still restyles (it may have been the date that changed,
-  // though then the plan is not reused).
-  const added = plan.reused ? [] : reconcile();
+  const added = reconcile();
   restyleMarkers(fromMove ? added : onMap);
+  setSquares(plan.mode === "squares"
+    ? { ...filter, day: selectedDate ? dayNumber(selectedDate) : null }
+    : null);
   setFlatShown(plan.flatShown);
   if (plan.announce) {
     const status = document.getElementById("map-tier-status");
@@ -510,7 +554,7 @@ function applyDesired({ fromMove = false, freeze = false } = {}) {
 }
 
 /**
- * The legend's line about what the dots show, for the current plan.
+ * The legend's line about what the map shows, for the current plan.
  *
  * @returns {string}
  */
@@ -518,7 +562,6 @@ function drawnNotice() {
   if (!lastPlan) return "";
   return drawnNoticeText({
     mode: lastPlan.mode,
-    drawn: lastPlan.desired.size,
     population: currentPopulationSize(),
     visible: lastPlan.visible,
     yearFiltered: activeYears.size > 0,
@@ -742,10 +785,10 @@ function updateLegend(years) {
       counts include all panoramas</em></p>`;
   }
 
-  // ── Drawn-dots notice (issues #77/#58) ────────────────────
+  // ── Drawn notice (issues #77/#58) ─────────────────────────
   // Only for cities above the render cap (in-mode panos, flat-only excluded).
   // The stat table above always shows the full count; this line is the one
-  // place that says what the dots are: every pano in view, or a spatial sample
+  // place that says what is drawn: every pano in view as a dot, or squares
   // because the view holds too many (pano-overview.js, drawnNoticeText). A pan
   // or zoom patches its text in place (applyDesired) rather than rebuilding
   // the legend, which would rebuild two charts.
@@ -756,7 +799,7 @@ function updateLegend(years) {
         <p class="legend-meta" id="map-drawn-notice">${escapeHtml(drawnNotice())}</p>
         <button type="button" class="gsv-mode-btn" id="render-all-btn"
                 title="${renderAllOverride
-                  ? "Return to drawing what is in view: every panorama when they fit, a spatial sample when they do not (faster on dense cities)"
+                  ? "Return to drawing what is in view: every panorama when they fit, squares by capture year when they do not (faster on dense cities)"
                   : "Draw every panorama dot at every zoom — can be slow on dense cities"}"
                 onclick="setRenderAll(${!renderAllOverride})">
           ${renderAllOverride ? "Limit to view" : "Render all"}
@@ -2131,7 +2174,7 @@ async function loadData() {
     const validPoints = [];
     // Progressive render: draw in-mode markers as they stream in, but stop once
     // the cap is reached (a dense city's first rows are one geographic band, so
-    // the honest spatial subsample is applied once at finalize instead). Small
+    // the finished run is planned once at finalize instead). Small
     // cities never hit the cap and simply fill in live.
     let streamedInMode = 0;
     let streamCapReached = false;
@@ -2229,7 +2272,7 @@ async function loadData() {
           panoIdx: panoMarkersById.length,
         });
         panoMarkersById.push(marker);
-        panoColumnsBuilder.push(row.pano_lat, row.pano_lon, year, isGoogle);
+        panoColumnsBuilder.push(row.pano_lat, row.pano_lon, year, isGoogle, dayNumber(captureDate));
         if (markerInMode(marker)) {
           validPoints.push([row.pano_lat, row.pano_lon]);
           if (!streamCapReached) {
@@ -2346,7 +2389,7 @@ async function loadData() {
     // The fit comes BEFORE the first plan (issue #77): a city over the cap is
     // planned from the view, and the view before the fit is [0, 0], which
     // holds nothing — planned there, it would open "complete" with no dots and
-    // then announce a switch to the sample the moment the fit landed.
+    // then announce a switch to squares the moment the fit landed.
     panoCols = panoColumnsBuilder.finish();
     rebuildModeCaches();
     totalPanosGlobal = totalInMode;

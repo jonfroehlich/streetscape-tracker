@@ -29,6 +29,7 @@ import functools
 import gzip
 import http.server
 import json
+import math
 import os
 import re
 import socketserver
@@ -38,6 +39,8 @@ import pytest
 
 pytest.importorskip("pytest_playwright")
 from playwright.sync_api import Page, expect  # noqa: E402
+
+from tests.e2e import build_fixture as bf  # noqa: E402
 
 pytestmark = pytest.mark.e2e
 
@@ -3619,6 +3622,7 @@ _DENSE_STATE_FN = """() => {
     tier: mapTier,
     mode: lastPlan.mode,
     onMap: onMap.size,
+    squareTiles: document.querySelectorAll(".pano-squares canvas").length,
     inViewTotal: count(visible, inModeAll),
     paddedTotal: count(padded, inModeAll),
     drawnInView: count(visible, onMap),
@@ -3632,9 +3636,76 @@ _DENSE_STATE_FN = """() => {
 _COMPLETE = "Every panorama in view is now drawn."
 _COMPLETE_YEAR = "Every panorama of this year in view is now drawn."
 _SAMPLED = (
-    "Too many panoramas in view to draw them all: the map now shows a spatial sample. "
-    "Zoom in to see every panorama."
+    "Too many panoramas in view to draw each one: the map now shows squares colored by "
+    "median capture year. Zoom in to see each panorama."
 )
+
+# The square a point falls in, as painted: [r, g, b, a] from the canvas of the
+# tile on screen there, or null when there is no tile. The tile and pixel come
+# from Leaflet's own projection, not from the page's binning. Waits for the
+# tile's fade-in, so a canvas that is never shown is never read as painted.
+_SQUARE_JS = """async ([lat, lng]) => {
+  const frame = () => new Promise((r) => requestAnimationFrame(r));
+  const z = map.getZoom();
+  const p = map.project([lat, lng], z).divideBy(256);
+  const find = () => squaresLayer?._tiles[`${Math.floor(p.x)}:${Math.floor(p.y)}:${z}`]?.el;
+  for (let i = 0; i < 180; i++) {
+    const s = find()?.isConnected ? getComputedStyle(find()) : null;
+    if (s && s.visibility === "visible" && s.opacity === "1") break;
+    await frame();
+    if (i === 179) return null;
+  }
+  const el = find();
+  const box = el.getBoundingClientRect();
+  const at = map.latLngToContainerPoint([lat, lng]);
+  const map0 = map.getContainer().getBoundingClientRect();
+  const x = map0.left + at.x, y = map0.top + at.y;
+  if (x < box.left - 1 || x > box.right + 1 || y < box.top - 1 || y > box.bottom + 1) return "misplaced";
+  const col = Math.floor((p.x % 1) * el.width), row = Math.floor((p.y % 1) * el.height);
+  return [...el.getContext("2d").getImageData(col, row, 1, 1).data];
+}"""
+
+
+def _district(col: int, row: int) -> tuple:
+    """The middle of a district of the dense cities, on a pano, and its capture year.
+
+    ``build_fixture.write_dense_city`` gives each district one year; the middle is
+    three blocks from any other, far more than a square at the fitted zoom.
+    """
+    x, y = ((d * bf.DENSE_DISTRICT_BLOCKS + 3) * bf.DENSE_BLOCK_M for d in (col, row))
+    m_lon = 111_320 * math.cos(math.radians(44.0))
+    return [44.0 + (y + 1) / 111_320, -121.0 + x / m_lon], 2008 + (col * 7 + row * 3) % 17
+
+
+_FULL, _DIM = round(255 * 0.9), round(255 * 0.2)
+
+
+def _assert_square(page: Page, district: tuple, alpha: int):
+    """A district's middle square is painted in its year's colour at ``alpha``, or
+    (``alpha`` 0) is transparent."""
+    point, year = district
+    got = page.evaluate(_SQUARE_JS, point)
+    if alpha == 0:
+        assert got == [0, 0, 0, 0], (district, got)
+        return
+    css = page.evaluate(f"getColor(new Date().getFullYear() - {year}, providerGlobal)")
+    want = [int(v) for v in re.findall(r"\d+", css)]
+    # A canvas stores premultiplied colour, so a faint pixel reads back rounded.
+    assert got == pytest.approx([*want, alpha], abs=4), (district, got)
+
+
+def _log_announcements(page: Page):
+    """Keep every text the tier's live region is given from now on."""
+    page.evaluate("""() => {
+      const el = document.getElementById("map-tier-status");
+      window.__said = [];
+      new MutationObserver(() => window.__said.push(el.textContent))
+        .observe(el, { childList: true, characterData: true, subtree: true });
+    }""")
+
+
+def _said(page: Page) -> list:
+    return page.evaluate("new Promise((r) => setTimeout(() => r(window.__said.splice(0))))")
 
 
 def _dense_state(page: Page) -> dict:
@@ -3651,9 +3722,10 @@ def test_zooming_into_a_dense_city_draws_every_pano_in_view(page: Page, base_url
     """Issue #77: above RENDER_CAP, zooming in brings back every dropped pano.
 
     Before #77 the cap was one GLOBAL spatial sample, so at street level a fully
-    covered street still drew about two panos in three here (40,000 of 59,316)
-    and the legend's "filter or zoom for detail" was untrue. Asserted as exact
-    equality against a brute-force count, so a dot tier that kept sampling goes red.
+    covered street still drew about two panos in three here (40,000 of 59,316).
+    Asserted as exact equality against a brute-force count, so a dot tier that
+    sampled goes red. The wide view counts every pano in squares instead: read
+    from their pixels, in districts of one known capture year.
     """
     errors = _capture_errors(page)
     page.set_viewport_size({"width": 1440, "height": 900})
@@ -3661,23 +3733,29 @@ def test_zooming_into_a_dense_city_draws_every_pano_in_view(page: Page, base_url
     page.goto(url)
     expect(page.locator("#map-drawn-notice")).to_be_visible()
 
-    # Fitted to the whole city: too many in view, so the sample, said in words.
+    # Fitted to the whole city: too many in view, so squares and no dot at all.
     s = _dense_state(page)
     in_mode = 60_000 - dense_cities["gsv"]["n_contributor"]  # Google-only by default
-    assert (s["tier"], s["mode"], s["onMap"]) == ("sampled", "sample", 40_000)
+    assert (s["tier"], s["mode"], s["onMap"]) == ("sampled", "squares", 0)
     assert s["notice"] == (
-        f"Showing a spatial sample: 40,000 of {in_mode:,} panoramas. Zoom in to see every panorama."
+        f"Showing all {in_mode:,} dated panoramas as squares colored by their median capture "
+        "year. Zoom in to see each one."
     )
-    assert s["drawnInView"] < s["inViewTotal"]
     assert s["status"] == "", "the first plan must not announce anything"
+    # Each district in its own year's colour; the one with no imagery is empty.
+    for district in ((0, 0), (0, 1), (1, 0), (3, 3)):
+        _assert_square(page, _district(*district), _FULL)
+    _assert_square(page, _district(*bf.DENSE_EMPTY_DISTRICT), 0)
+    # Nothing for a screen reader to walk through: the words above say it.
+    assert s["squareTiles"] > 0
+    expect(page.locator(".pano-squares canvas:not([aria-hidden=true])")).to_have_count(0)
 
-    # A pan that stays sampled reuses the drawn set rather than rebuilding it
-    # (review 1, finding 4): the same Set object, nothing added or removed.
-    page.evaluate("window.__set = desiredShown; void map.panBy([200, 0], {animate: false})")
-    assert page.evaluate(
-        "mapTier === 'sampled' && lastPlan.reused && desiredShown === window.__set"
-    )
-    assert _dense_state(page)["onMap"] == 40_000
+    # A pan keeps the tiles it has: only uncovered ones are built.
+    page.evaluate("window.__tiles = Object.values(squaresLayer._tiles).map((t) => t.el)")
+    page.evaluate("void map.panBy([200, 0], {animate: false})")
+    assert _dense_state(page)["mode"] == "squares"
+    assert page.evaluate("window.__tiles.every((el) => el.isConnected)")
+    _log_announcements(page)
 
     # Two levels in: every in-mode pano in the drawn area, exactly.
     _zoom_by(page, 2, "complete")
@@ -3687,7 +3765,8 @@ def test_zooming_into_a_dense_city_draws_every_pano_in_view(page: Page, base_url
     assert s["onMap"] == s["paddedTotal"]
     assert s["drawnInView"] == s["inViewTotal"]
     assert s["notice"] == f"Showing all {s['inViewTotal']:,} panoramas in view."
-    assert s["status"] == _COMPLETE
+    assert s["squareTiles"] == 0
+    assert _said(page) == [_COMPLETE]
 
     # A pan inside the tier keeps it complete and draws the new area whole.
     page.evaluate("void map.panBy([400, 250], {animate: false})")
@@ -3696,11 +3775,11 @@ def test_zooming_into_a_dense_city_draws_every_pano_in_view(page: Page, base_url
     assert s["drawnInView"] == s["inViewTotal"]
     assert s["onMap"] == s["paddedTotal"]
 
-    # Back out: the sample again, announced once.
+    # Back out: the squares again, announced once.
     _zoom_by(page, -2, "sampled")
-    s = _dense_state(page)
-    assert s["onMap"] == 40_000
-    assert s["status"] == _SAMPLED
+    assert _dense_state(page)["onMap"] == 0
+    _assert_square(page, _district(0, 1), _FULL)
+    assert _said(page) == [_SAMPLED]
 
     # The page never scrolls sideways, and nothing touched the URL.
     assert page.evaluate(
@@ -3771,6 +3850,89 @@ def test_an_open_popup_survives_its_auto_pan_and_a_pan_away(page: Page, base_url
     assert errors == []
 
 
+def test_a_popup_survives_zooming_out_to_the_squares(page: Page, base_url, dense_cities):
+    """An open popup keeps its dot among the squares, the only one, until it closes (#77)."""
+    errors = _capture_errors(page)
+    _open_census_city(page, base_url, dense_cities)
+    _zoom_by(page, 3, "complete")
+    page.evaluate("""() => {
+      const c = map.getCenter();
+      const near = (m) => m.getLatLng().distanceTo(c);
+      window.__pin = [...onMap].reduce((a, b) => (near(b) < near(a) ? b : a));
+      window.__pin.openPopup();
+    }""")
+    page.wait_for_timeout(600)  # any auto-pan is over
+    _zoom_by(page, -3, "sampled")
+    assert page.evaluate(
+        "onMap.size === 1 && onMap.has(window.__pin) && window.__pin.isPopupOpen()"
+    )
+
+    # Closed with its own button, the dot goes at once, not at the next move.
+    page.locator(".leaflet-popup-close-button").click()
+    assert page.evaluate("onMap.size === 0 && !map.hasLayer(window.__pin)")
+    assert _dense_state(page)["mode"] == "squares"
+
+    # A year that excludes the pano closes the popup from inside a plan, which
+    # must not start another.
+    _zoom_by(page, 3, "complete")
+    page.evaluate("void window.__pin.openPopup()")
+    page.wait_for_timeout(600)
+    _zoom_by(page, -3, "sampled")
+    _log_plans(page)
+    other = page.evaluate(
+        "[...inModeByYear.keys()].find((y) => y !== window.__pin.options.captureDate.getFullYear())"
+    )
+    page.locator(f'.year-item[data-year="{other}"]').click()
+    expect(page.locator(".leaflet-popup")).to_have_count(0)
+    assert page.evaluate("[onMap.size, window.__planned.length]") == [0, 1]
+    assert errors == []
+
+
+def test_the_squares_follow_the_imagery_mode_the_layer_and_the_date(
+    page: Page, base_url, dense_cities
+):
+    """Each filter redraws the squares, and none of them adds a dot (#77)."""
+    errors = _capture_errors(page)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{base_url}/city.html?file={dense_cities['gsv']['csv']}")
+    expect(page.locator("#map-drawn-notice")).to_be_visible()
+    page.wait_for_function("temporalChartGlobal !== null")
+    _log_announcements(page)
+    google, contributor = _district(0, 0), _district(*bf.DENSE_CONTRIBUTOR_DISTRICT)
+
+    # Imagery: the contributor district lights up under "All GSV" only.
+    _assert_square(page, contributor, 0)
+    page.get_by_role("radio", name=re.compile("All GSV")).click()
+    _assert_square(page, contributor, _FULL)
+    page.get_by_role("radio", name=re.compile("Google only")).click()
+    _assert_square(page, contributor, 0)
+    _assert_square(page, google, _FULL)
+
+    # The Panoramas layer: off takes the squares with it, on restores them.
+    page.evaluate("setPanoLayerVisible(false)")
+    s = _dense_state(page)
+    assert (s["squareTiles"], s["onMap"]) == (0, 0), s
+    assert s["notice"] == "Panoramas are hidden (the Panoramas layer is off)."
+    page.evaluate("setPanoLayerVisible(true)")
+    _assert_square(page, google, _FULL)
+
+    # A date, chosen from the chart by keyboard: the earliest, in 2008.
+    page.locator("#temporal-plot").focus()
+    page.keyboard.press("Home")
+    assert page.evaluate("selectedDate.getFullYear()") == google[1]
+    dated = page.evaluate("""() => {
+      const { lat, lng } = inModeByDateStr.get(selectedDate.toDateString())[0].getLatLng();
+      return [lat, lng];
+    }""")
+    _assert_square(page, (dated, google[1]), _FULL)
+    _assert_square(page, _district(0, 1), _DIM)
+    assert _dense_state(page)["onMap"] == 0
+    page.keyboard.press("Escape")
+    _assert_square(page, _district(0, 1), _FULL)
+    assert _said(page) == [], "no filter changes the tier"
+    assert errors == []
+
+
 def test_flat_only_points_stay_independent_of_the_panoramas_layer(
     page: Page, base_url, dense_cities
 ):
@@ -3791,7 +3953,7 @@ def test_flat_only_points_stay_independent_of_the_panoramas_layer(
     page.evaluate("setPanoLayerVisible(false)")
     s = _dense_state(page)
     assert (s["flatsOnMap"], s["onMap"]) == (2_000, 0)
-    assert s["notice"] == "Panorama dots are hidden (the Panoramas layer is off)."
+    assert s["notice"] == "Panoramas are hidden (the Panoramas layer is off)."
 
     # Moves with the pano layer off, and a flat popup open while they happen.
     page.evaluate("void flatOnlyMarkers[0].openPopup()")
@@ -3839,19 +4001,21 @@ def test_a_city_under_the_cap_never_counts_a_view(page: Page, base_url):
 
 # The drawn set city.js SHOULD hold, re-derived from its own caches by brute
 # force rather than through the index or the planner: the population (mode and
-# year), then the whole of it, the part inside the padded drawn area, or the
-# stride sample, by the plan's mode; plus a selected date's panos and an open
-# popup's. Also how many drawn markers carry the wrong date style, and the
-# padded-area count the tier rule must agree with.
+# year), then the whole of it, the part inside the padded drawn area, or none
+# (squares), by the plan's mode; plus a selected date's panos, except among
+# squares, and an open popup's. Also how many drawn markers carry the wrong date
+# style, the padded-area count of EVERY year, which the tier rule must agree
+# with, and the population in the visible map, which the notice must quote.
 _DENSE_EXPECTED_FN = """() => {
   const year = activeYears.size ? [...activeYears][0] : null;
   const pop = year == null ? inModeAll : (inModeByYear.get(year) ?? []);
-  const padded = map.getBounds().pad(DRAWN_AREA_PAD);
-  const inPadded = pop.filter((m) => padded.contains(m.getLatLng()));
+  const visible = map.getBounds();
+  const padded = visible.pad(DRAWN_AREA_PAD);
+  const within = (ms, b) => ms.filter((m) => b.contains(m.getLatLng()));
   const mode = lastPlan.mode;
-  const want = new Set(mode === "all" ? pop : mode === "view" ? inPadded : sampledPopulation(year));
+  const want = new Set(mode === "all" ? pop : mode === "view" ? within(pop, padded) : []);
   const dk = selectedDate ? selectedDate.toDateString() : null;
-  if (dk) for (const m of inModeByDateStr.get(dk) ?? []) want.add(m);
+  if (dk && mode !== "squares") for (const m of inModeByDateStr.get(dk) ?? []) want.add(m);
   if (pinnedMarker && pop.includes(pinnedMarker)) want.add(pinnedMarker);
   let missing = 0, extra = 0, badStyle = 0;
   for (const m of want) if (!onMap.has(m)) missing++;
@@ -3860,28 +4024,34 @@ _DENSE_EXPECTED_FN = """() => {
     const s = markerDateStyle(m.options.captureDate.toDateString(), dk);
     if (m.options.fillOpacity !== s.fillOpacity || m.options.radius !== s.radius) badStyle++;
   }
-  return { mode, tier: mapTier, cap: RENDER_CAP, popSize: pop.length, padded: inPadded.length,
+  return { mode, tier: mapTier, cap: RENDER_CAP, popSize: pop.length, modeSize: inModeAll.length,
+           padded: within(inModeAll, padded).length, visible: within(pop, visible).length,
+           notice: document.getElementById("map-drawn-notice").textContent,
            onMap: onMap.size, want: want.size, missing, extra, badStyle, renderAll: renderAllOverride };
 }"""
 
 
 def _assert_drawn_as_expected(page: Page, what: str) -> dict:
     """The drawn set equals the brute-force one, every dot is styled for the
-    selected date, and the tier agrees with the padded count."""
+    selected date, the tier agrees with the padded count, and the notice quotes
+    the population it is about."""
     s = page.evaluate(_DENSE_EXPECTED_FN)
     assert (s["missing"], s["extra"], s["badStyle"]) == (0, 0, 0), f"{what}: {s}"
     if s["mode"] == "all":
-        assert s["renderAll"] or s["popSize"] <= s["cap"], f"{what}: {s}"
+        assert s["renderAll"] or s["modeSize"] <= s["cap"], f"{what}: {s}"
     elif s["padded"] <= s["cap"]:
         assert s["tier"] == "complete", f"{what}: {s}"
     elif s["padded"] > s["cap"] * 1.25:
         assert s["tier"] == "sampled", f"{what}: {s}"
+    quoted = s["visible"] if s["mode"] == "view" else s["popSize"]
+    assert f" all {quoted:,} " in s["notice"], f"{what}: {s}"
     return s
 
 
 def _route_render_cap(page: Page, cap: int):
     """Serve streetscape-utils.js with RENDER_CAP lowered, so a single year of the
-    60,000-pano dense city is over the cap (a year holds about 3,400 of it)."""
+    60,000-pano dense city (about 3,400) is over the cap and a view can hold whole
+    index cells while under it."""
 
     def handler(route):
         response = route.fetch()
@@ -3899,21 +4069,21 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     The planner's rules are node-tested; this pins the wiring that feeds them —
     the per-cell counts keyed on the year, the date union and its dimming on a
     move, the Google/all mode, and a Render-all round trip — against a brute-force
-    drawn set after every step. RENDER_CAP is lowered to 2,000 so a year is over it.
+    drawn set after every step. RENDER_CAP is lowered to 3,000 so a year is over it.
     """
     errors = _capture_errors(page)
-    _route_render_cap(page, 2_000)
+    _route_render_cap(page, 3_000)
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(f"{base_url}/city.html?file={dense_cities['gsv']['csv']}")
     expect(page.locator("#map-drawn-notice")).to_be_visible()
-    assert page.evaluate("RENDER_CAP") == 2_000, "precondition: the lowered cap was served"
+    assert page.evaluate("RENDER_CAP") == 3_000, "precondition: the lowered cap was served"
     assert _assert_drawn_as_expected(page, "load")["tier"] == "sampled"
 
     centre = page.evaluate("[map.getCenter().lat, map.getCenter().lng]")
     page.evaluate(f"void map.setView({centre}, 18, {{animate: false}})")
     assert _assert_drawn_as_expected(page, "z18")["tier"] == "complete"
 
-    # A year over the cap: view-dependent under the year's own counts.
+    # A year: its own dots, on the tier the whole mode's count decides.
     year = page.evaluate("""() => {
       const y = map.getCenter();
       let best = null;
@@ -3922,23 +4092,28 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     }""")
     page.evaluate(f"toggleYear({year})")
     s = _assert_drawn_as_expected(page, "year at z18")
-    assert s["popSize"] > 2_000 and s["mode"] in ("view", "sample"), s
+    assert s["popSize"] > 3_000 and s["mode"] == "view", s
     page.evaluate("void map.setZoom(13, {animate: false})")  # the whole year in view
     assert _assert_drawn_as_expected(page, "year at z13")["tier"] == "sampled"
-    # Where the year alone fits the cap and the whole run does not, with whole
-    # index cells inside the view: the per-cell counts must be the year's.
+    # Whole index cells inside a view that draws dots: the legend's count is the
+    # year's (the per-cell counts of the wrong filter would show here).
+    page.evaluate(f"void map.setView({centre}, 17, {{animate: false}})")
+    s = _assert_drawn_as_expected(page, "year at z17")
+    assert s["tier"] == "complete" and s["visible"] < s["padded"] / 2, s
+    # Where the year alone fits the cap and the whole run does not, the year does
+    # not decide: thick dots for a small year would look like more imagery.
     page.evaluate(f"void map.setView({centre}, 16, {{animate: false}})")
     s = _assert_drawn_as_expected(page, "year at z16")
-    every_year = page.evaluate(
-        "inModeAll.filter((m) => map.getBounds().pad(DRAWN_AREA_PAD).contains(m.getLatLng())).length"
+    in_area = page.evaluate(
+        f"inModeByYear.get({year}).filter((m) => map.getBounds().pad(DRAWN_AREA_PAD).contains(m.getLatLng())).length"
     )
-    assert s["padded"] <= 2_000 < every_year, (s, every_year)
-    assert s["tier"] == "complete"
+    assert in_area <= 3_000 < s["padded"], (s, in_area)
+    assert s["mode"] == "squares"
     page.evaluate(f"void map.setView({centre}, 18, {{animate: false}})")
     page.evaluate("void map.panBy([300, 200], {animate: false})")
     assert _assert_drawn_as_expected(page, "year, panned")["tier"] == "complete"
 
-    # A selected date: its panos are added and the rest dimmed; never re-tiered.
+    # A selected date: its panos join the dots and the rest dim; never re-tiered.
     tier = page.evaluate("mapTier")
     page.evaluate("""() => {
       selectedDate = [...onMap][0].options.captureDate;
@@ -3948,7 +4123,7 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     page.evaluate("void map.panBy([-500, 0], {animate: false})")
     _assert_drawn_as_expected(page, "date, panned")  # newly added dots dimmed too
     page.evaluate("void map.setZoom(15, {animate: false})")
-    _assert_drawn_as_expected(page, "date, sampled")
+    assert _assert_drawn_as_expected(page, "date, squares")["mode"] == "squares"
     page.evaluate(f"selectedDate = null; toggleYear({year})")
     _assert_drawn_as_expected(page, "filters cleared")
 
@@ -4040,47 +4215,81 @@ def test_a_popup_auto_pan_while_the_run_streams_freezes_no_later_move(
     assert errors == []
 
 
-def test_a_year_filter_round_trip_leaves_no_band_behind(page: Page, base_url, dense_cities):
-    """A whole-population plan earns the view no hysteresis band (review 3, finding 1).
+def test_a_year_never_changes_how_the_map_draws(page: Page, base_url, dense_cities):
+    """A year filter keeps squares squares and dots dots, and announces nothing (#77).
 
-    The 45,000-pano census city loads sampled. A year filter fits the cap, so it
-    is drawn whole (mode "all", tier "complete"); clearing the filter on the same
-    view used to keep "complete" through the 1.25x band and draw all 45,000 dots,
-    more than RENDER_CAP, at every zoom from then on. Render all is the same
-    route; the zoom one is test_a_zoom_round_trip_leaves_no_band_behind (#478).
-
-    The year filter's own announcement says "of this year", as the legend does,
-    which pins city.js passing `yearFiltered` to the planner (review 4, N2).
+    Every year of the 45,000-pano city fits the cap. Deciding the tier on the
+    year's own count drew a small year as thick dots and a big one as fine
+    squares, so less imagery looked like more.
     """
     errors = _capture_errors(page)
-    page.set_viewport_size({"width": 1440, "height": 900})
-    page.goto(f"{base_url}/city.html?file={dense_cities['census']['csv']}")
-    expect(page.locator("#map-drawn-notice")).to_be_visible()
-    assert _dense_state(page)["tier"] == "sampled"
+    _open_census_city(page, base_url, dense_cities)
+    _log_announcements(page)
+    mine, other = _district(1, 0), _district(0, 1)
 
-    year = page.evaluate("inModeAll[0].options.captureDate.getFullYear()")
-    page.evaluate(f"toggleYear({year})")
-    assert page.evaluate("lastPlan.mode") == "all", "precondition: the year fits the cap"
-    assert _dense_state(page)["status"] == _COMPLETE_YEAR
-    page.evaluate(f"toggleYear({year})")
+    button = page.locator(f'.year-item[data-year="{mine[1]}"]')
+    button.click()
     s = _dense_state(page)
-    assert (s["tier"], s["mode"]) == ("sampled", "sample"), s
-    assert s["onMap"] <= page.evaluate("RENDER_CAP"), s
+    assert (s["mode"], s["onMap"]) == ("squares", 0), s
+    n = page.evaluate(f"inModeByYear.get({mine[1]}).length")
+    assert n < 40_000, "precondition: the year fits the cap"
+    assert s["notice"] == (
+        f"Showing all {n:,} dated panoramas of this year as squares. Zoom in to see each one."
+    )
+    _assert_square(page, mine, _FULL)
+    _assert_square(page, other, 0)
+    button.click()
+    _assert_square(page, other, _FULL)
+    assert _said(page) == []
+
+    # At street level: that year's dots, and only those.
+    page.evaluate(f"void map.setView({mine[0]}, 16, {{animate: false}})")
+    assert _said(page) == [_COMPLETE]
+    button.click()
+    s = _dense_state(page)
+    assert s["mode"] == "view" and s["onMap"] > 0, s
+    assert page.evaluate(
+        f"[...onMap].every((m) => m.options.captureDate.getFullYear() === {mine[1]})"
+    )
+    assert _said(page) == []
+    # Out again under the year: the words are about the year.
+    page.evaluate("void map.setZoom(12, {animate: false})")
+    (said,) = _said(page)
+    assert "panoramas of this year" in said
+    assert errors == []
+
+
+def test_render_all_leaves_no_band_behind(page: Page, base_url, dense_cities):
+    """A whole-population plan earns the view no hysteresis band (review 3, finding 1).
+
+    "Render all" draws all 45,000 panos (mode "all", tier "complete"); limiting to
+    the view again used to keep "complete" through the 1.25x band and go on
+    drawing every one, at every zoom from then on. The zoom route to the same
+    is test_a_zoom_round_trip_leaves_no_band_behind (#478).
+    """
+    errors = _capture_errors(page)
+    _open_census_city(page, base_url, dense_cities)
+    page.locator("#render-all-btn").click()
+    s = _dense_state(page)
+    assert (s["mode"], s["onMap"], s["squareTiles"]) == ("all", 45_000, 0), s
+    page.locator("#render-all-btn").click()
+    s = _dense_state(page)
+    assert (s["tier"], s["mode"], s["onMap"]) == ("sampled", "squares", 0), s
     assert s["status"] == _SAMPLED
     assert errors == []
 
 
 def _open_census_city(page: Page, base_url, dense_cities):
-    """Open the 45,000-pano city, whose whole population fits the leave band, sampled."""
+    """Open the 45,000-pano city, whose whole population fits the leave band, as squares."""
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(f"{base_url}/city.html?file={dense_cities['census']['csv']}")
     expect(page.locator("#map-drawn-notice")).to_be_visible()
     s = _dense_state(page)
-    assert (s["tier"], s["onMap"]) == ("sampled", 40_000), s
+    assert (s["tier"], s["mode"], s["onMap"]) == ("sampled", "squares", 0), s
 
 
 def test_a_zoom_round_trip_leaves_no_band_behind(page: Page, base_url, dense_cities):
-    """Zooming in until a view earns "complete" and back out restores the sample (#478).
+    """Zooming in until a view earns "complete" and back out restores the squares (#478).
 
     The 1.25x leave band is anti-flicker for a pan. Held across a zoom it drew
     all 45,000 panos of this city at every zoom for the rest of the session.
@@ -4094,13 +4303,13 @@ def test_a_zoom_round_trip_leaves_no_band_behind(page: Page, base_url, dense_cit
 
     _zoom_by(page, -2, "sampled")
     s = _dense_state(page)
-    assert (s["mode"], s["onMap"]) == ("sample", 40_000), s
+    assert (s["mode"], s["onMap"]) == ("squares", 0), s
     assert s["status"] == _SAMPLED
     assert errors == []
 
 
 def test_a_zoom_out_while_the_dots_are_hidden_ends_the_band(page: Page, base_url, dense_cities):
-    """Hide the dots, zoom out, show them: the sample, as if they had been shown (#478).
+    """Hide the dots, zoom out, show them: the squares, as if they had been shown (#478).
 
     Moves are not planned while the Panoramas layer is off, so the plan made on
     showing it must be given the map's zoom then, not the last plan's.
@@ -4113,7 +4322,7 @@ def test_a_zoom_out_while_the_dots_are_hidden_ends_the_band(page: Page, base_url
     page.evaluate("void map.setZoom(map.getZoom() - 2, {animate: false})")
     page.evaluate("setPanoLayerVisible(true)")
     s = _dense_state(page)
-    assert (s["mode"], s["onMap"]) == ("sample", 40_000), s
+    assert (s["mode"], s["onMap"]) == ("squares", 0), s
     assert errors == []
 
 
@@ -4383,16 +4592,18 @@ def test_the_dense_city_is_planned_once_on_its_own_copy(page: Page, base_url, de
     """
     errors = _capture_errors(page)
     _open_census_city(page, base_url, dense_cities)
-    page.evaluate("void map.setZoom(3, {animate: false})")
+    _zoom_by(page, 3, "complete")
     page.evaluate("void [...onMap][0].openPopup()")
     page.wait_for_timeout(600)
+    page.evaluate("void map.setZoom(3, {animate: false})")
     _log_plans(page)
+    _log_announcements(page)
 
     page.evaluate(f"void map.panBy([{_WORLD_PX_Z3}, 0], {{animate: false}})")
     assert page.evaluate("window.__planned") == [True]
     s = _dense_state(page)
-    assert (s["tier"], s["onMap"], s["inViewTotal"]) == ("sampled", 40_000, 45_000), s
-    assert s["status"] == ""
+    assert (s["tier"], s["onMap"], s["inViewTotal"]) == ("sampled", 1, 45_000), s
+    assert _said(page) == []
     expect(page.locator(".leaflet-popup-content")).to_be_visible()
     assert page.evaluate("pinnedMarker.isPopupOpen() && onMap.has(pinnedMarker)")
 
@@ -4434,7 +4645,7 @@ def test_a_press_held_while_a_coast_ends_plans_nothing_on_the_empty_copy(
         return _dense_state(page)
 
     s = press_through_a_coast(1700)
-    assert (s["tier"], s["onMap"], s["inViewTotal"]) == ("sampled", 40_000, 45_000), s
+    assert (s["tier"], s["onMap"], s["inViewTotal"]) == ("sampled", 0, 45_000), s
     assert s["status"] == ""
 
     # A popup's auto-pan that ended under the press does not leave its freeze
