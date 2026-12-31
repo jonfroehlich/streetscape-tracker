@@ -1866,10 +1866,11 @@ Each test was checked by mutating the code it names and watching it fail.
 Each test was checked by mutating the code it names and watching it fail.
 
 - A pano 100 m from the only edge counts as off the network and reaches no tag share, and a neighbour's bearing is measured from the edge's tangent.
+- One two-month street with an off-network track at uneven gaps pins every figure of `describe_area` against hand-counted values: the 25 m and 50 m lines, the on-network subset, the 15 m junction rule, the modal month's own block and the two-sided gap.
 - Opposite sides is high on one track at 3 m, zero on two parallel tracks 3 m apart, and reads only panos of the pano's own month.
 - An undated pano is "unknown", never "another month"; the two populations' edges are the half-open bins `spacing_shares` sums; dropping the modal month measures neighbours again.
 - A missing GraphML is refused with every osmnx and `fetch_graph` entry point patched to raise, and nothing is written.
-- The committed record: its counts equal `grid-density_metrics.json`'s, the three tiles re-derive from #500's committed pano table and match its published shares, and the writeup's table rows are the record's, with no number in its text the record does not hold.
+- The committed record: its counts equal `grid-density_metrics.json`'s, the three tiles re-derive from #500's committed pano table and match its published shares, and the writeup's tables and figures are the record's: every quoted figure is pinned in its sentence or row, and any other number must be on a short list of definitions.
 
 ## Frontend node tests
 

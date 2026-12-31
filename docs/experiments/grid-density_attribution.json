@@ -15,10 +15,14 @@
  },
  "areas": {
   "adrian": {
+   "sweep": {
+    "file": "grid_density_adrian--oregon--united-states_full_step5.csv.gz",
+    "sha256": "17dc2067006a13bdb177a19a0be1e1409754a2fb9f12707a3e676698cd00adf1"
+   },
    "network": {
     "file": "adrian--oregon--united-states_streets_network.graphml",
-    "created_date": "2026-07-08 15:32:19",
-    "sha256": "be5afc1205934a91aaa8a6efa145bc86895d7be9619ed2d2f1e7f028f1f4fa5b"
+    "sha256": "be5afc1205934a91aaa8a6efa145bc86895d7be9619ed2d2f1e7f028f1f4fa5b",
+    "created_date": "2026-07-08 15:32:19"
    },
    "n_panos": 469,
    "n_undated": 0,
@@ -197,10 +201,14 @@
    }
   },
   "corvallis": {
+   "sweep": {
+    "file": "grid_density_corvallis--oregon--united-states_tile2000m_step5.csv.gz",
+    "sha256": "d0b8eecaf8907d6d59d439f4bdcc27e7595614cf0915d2ff6d24c1698545ea18"
+   },
    "network": {
     "file": "corvallis--oregon--united-states_streets_network.graphml",
-    "created_date": "2026-07-08 15:25:53",
-    "sha256": "aa651d56175888c47321fc9c32a31397f11784b21371606e9cecb531756010d8"
+    "sha256": "aa651d56175888c47321fc9c32a31397f11784b21371606e9cecb531756010d8",
+    "created_date": "2026-07-08 15:25:53"
    },
    "n_panos": 5644,
    "n_undated": 0,
@@ -379,10 +387,14 @@
    }
   },
   "seattle": {
+   "sweep": {
+    "file": "grid_density_seattle--washington--united-states_tile2000m_step5.csv.gz",
+    "sha256": "e22b1a752383a6265e96046aa501dc558e8e6f0a142ff4cd48a4fedb7bd7d045"
+   },
    "network": {
     "file": "seattle--washington--united-states_streets_network.graphml",
-    "created_date": "2026-07-16 13:55:44",
-    "sha256": "ff32d0b71474ca6040c5ffabf78505f4a8c5f24a3d568bc7f7f8fab50357e9aa"
+    "sha256": "ff32d0b71474ca6040c5ffabf78505f4a8c5f24a3d568bc7f7f8fab50357e9aa",
+    "created_date": "2026-07-16 13:55:44"
    },
    "n_panos": 8531,
    "n_undated": 49,
@@ -565,6 +577,10 @@
   "amsterdam--north-holland--netherlands": {
    "n_panos": 1639,
    "modal_month": "2017-07",
+   "all_in_modal_month": {
+    "n": 505,
+    "pct": 30.8
+   },
    "sub5": {
     "n": 521,
     "pct": 31.8,
@@ -593,6 +609,10 @@
   "sydney--new-south-wales--australia": {
    "n_panos": 915,
    "modal_month": "2016-07",
+   "all_in_modal_month": {
+    "n": 666,
+    "pct": 72.8
+   },
    "sub5": {
     "n": 541,
     "pct": 59.1,
@@ -621,6 +641,10 @@
   "zurich--zurich--switzerland": {
    "n_panos": 742,
    "modal_month": "2014-08",
+   "all_in_modal_month": {
+    "n": 151,
+    "pct": 20.4
+   },
    "sub5": {
     "n": 152,
     "pct": 20.5,

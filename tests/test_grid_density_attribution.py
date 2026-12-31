@@ -5,7 +5,6 @@ Network-free and synthetic, except that the committed record is checked against
 the writeup and, for the three tiles whose panos are in git, against the data.
 """
 
-import importlib.util
 import json
 import os
 import re
@@ -22,28 +21,19 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(PROJECT_ROOT, "docs", "experiments")
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts"))
 
-
-def _load(name):
-    spec = importlib.util.spec_from_file_location(
-        name, os.path.join(PROJECT_ROOT, "scripts", name + ".py")
-    )
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-att = _load("grid_density_attribute")
-ga = _load("grid_density_analyze")
+import grid_density_analyze as ga  # noqa: E402
+import grid_density_attribute as att  # noqa: E402
 
 
 def _network(**tags):
-    """One 200 m two-way street along y=0, a 3-way node at each end."""
+    """One 200 m two-way street along y=0: a 3-way node at each end, a 2-way one mid-street."""
     edges = gpd.GeoDataFrame(
         {"oneway": [False], **{k: [v] for k, v in tags.items()}},
         geometry=[LineString([(0, 0), (200, 0)])],
     )
-    nodes = gpd.GeoDataFrame({"street_count": [3, 3]}, geometry=[Point(0, 0), Point(200, 0)])
+    nodes = gpd.GeoDataFrame(
+        {"street_count": [3, 2, 3]}, geometry=[Point(0, 0), Point(100, 0), Point(200, 0)]
+    )
     return nodes, edges
 
 
@@ -77,6 +67,53 @@ def test_bearing_is_taken_from_the_edge_tangent():
     for deg in (30, 45):
         assert across["sub5"]["on_network"][f"neighbour_over_{deg}deg_off_edge"]["pct"] == 100.0
         assert along["sub5"]["on_network"][f"neighbour_over_{deg}deg_off_edge"]["pct"] == 0.0
+
+
+def test_describe_area_against_hand_counted_figures():
+    """A street with three ordinary panos and close ones, and a second month's track off it."""
+    street = {10: "2020-01", 20: "2020-01", 30: "2020-01"}  # 10 m apart
+    street |= {100: "2020-01", 103: "2019-07"}  # a pair from two months, at the 2-way node
+    street |= {150: "", 153: "", 156: ""}  # undated: must not pass for a track
+    street |= {190: "2020-01", 194: "2020-01"}  # a pair near a 3-way node
+    track = [30, 34, 36, 41.5, 60, 63]  # metres north of the street, at uneven gaps
+    x = np.r_[list(street), np.full(6, 100)].astype(float)
+    y = np.r_[np.zeros(10), track]
+    month = np.array([*street.values(), *["2016-04"] * 6], dtype=object)
+    r = att.describe_area(x, y, month, *_network())
+
+    def n(count, of):
+        return {"n": count, "pct": round(100 * count / of, 1)}
+
+    s, b = r["sub5"], r["band_9_11"]
+    assert (r["n_panos"], r["n_undated"], s["n"], b["n"]) == (16, 3, 12, 3)
+    # Close: seven on the street, and five of the track's six (41.5 is 5.5 m from its neighbour).
+    assert s["edge_distance_p50_m"] == 0.0  # the mean would be 18.6
+    assert s["off_network_25m"] == n(5, 12)
+    assert s["off_network_50m"] == n(2, 12)
+    assert s["in_modal_month"] == n(5, 12)
+    assert b["in_modal_month"] == n(0, 3)
+    # Opposite: 34, 36 and 60 on the track, 190 on the street. Only 34 has both under 5 m.
+    assert s["opposite_sides"] == n(4, 12)
+    assert s["opposite_sides_both_under_5m"] == n(1, 12)
+    on = s["on_network"]
+    assert on["n"] == 7
+    assert on["neighbour_other_month"] == n(2, 7)
+    assert on["neighbour_month_unknown"] == n(3, 7)
+    assert on["within_15m_of_3way_node"] == n(2, 7)
+    assert b["on_network"]["within_15m_of_3way_node"] == n(1, 3)
+    for deg in (30, 45):  # the track runs square to the street, but is not on it
+        assert on[f"neighbour_over_{deg}deg_off_edge"] == n(0, 7)
+    assert r["modal_month"] == {
+        "month": "2016-04",
+        "n_panos": 6,
+        "off_network_25m": n(6, 6),
+        "edge_distance_min_m": 30.0,
+        "edge_distance_max_m": 63.0,
+        "sub5_opposite_sides": n(3, 5),
+        "sub5_opposite_sides_both_under_5m": n(1, 5),
+        # Gaps 3, 3.75 and 10.75 m: the means of the distances ahead and behind.
+        "two_sided_gap_m": {"n": 3, "p10": 3.1, "p25": 3.4, "p50": 3.8, "p75": 7.2, "p90": 9.3},
+    }
 
 
 def test_opposite_sides_tells_one_track_from_two_parallel_ones():
@@ -201,24 +238,20 @@ def _section():
     return text[start : text.index("GSV exposes no run/sequence identifier")]
 
 
-def _leaves(node):
-    if isinstance(node, dict):
-        for v in node.values():
-            yield from _leaves(v)
-    elif isinstance(node, (int, float)):
-        yield round(float(node), 1)
-
-
 def _cell(s):
+    """A share as the tables print it."""
     return f"{s['n']:,} ({s['pct']}%)"
 
 
 def test_writeup_quotes_only_what_the_record_holds(record):
-    text = _section()
-    areas = record["areas"]
-    seattle, corvallis = areas["seattle"], areas["corvallis"]
-
-    # The tables, whole rows, so a figure cannot sit in another row's or population's cell.
+    """Every figure is pinned in its row or sentence; what is left over must be a definition."""
+    seattle, corvallis = record["areas"]["seattle"], record["areas"]["corvallis"]
+    s, b = seattle["sub5"], seattle["band_9_11"]
+    pinned = [
+        f"| Seattle | under 5 m (n = {s['n']:,}) | 9–11 m (n = {b['n']:,}) |",
+        "| Median distance to the nearest drive edge "
+        f"| {s['edge_distance_p50_m']} m | {b['edge_distance_p50_m']} m |",
+    ]
     for label, key in (
         ("More than 25 m from every drive edge", "off_network_25m"),
         ("More than 50 m from every drive edge", "off_network_50m"),
@@ -226,54 +259,55 @@ def test_writeup_quotes_only_what_the_record_holds(record):
         ("Two nearest same-month panos on opposite sides", "opposite_sides"),
         ("… and both under 5 m away", "opposite_sides_both_under_5m"),
     ):
-        assert (
-            f"| {label} | {_cell(seattle['sub5'][key])} | {_cell(seattle['band_9_11'][key])} |"
-            in text
-        )
+        pinned.append(f"| {label} | {_cell(s[key])} | {_cell(b[key])} |")
+
+    populations = [
+        (f"{name}, {label}", area[pop]["on_network"])
+        for name, area in (("Seattle", seattle), ("Corvallis", corvallis))
+        for pop, label in (("sub5", "under 5 m"), ("band_9_11", "9–11 m"))
+    ]
+    pinned.append("| | " + " | ".join(f"{h} (n = {p['n']:,})" for h, p in populations) + " |")
     for label, key in (
         ("Neighbour from another capture month", "neighbour_other_month"),
         ("Neighbour's month or its own unknown", "neighbour_month_unknown"),
         ("Nearest edge `oneway=False`", "oneway_false"),
-        ("Nearest edge a `bridge`", "bridge"),
-        ("Nearest edge a `tunnel`", "tunnel"),
+        ("Nearest edge tagged `bridge`", "bridge"),
+        ("Nearest edge tagged `tunnel`", "tunnel"),
         ("Within 15 m of a node with `street_count` ≥ 3", "within_15m_of_3way_node"),
         ("Neighbour over 30° off the edge", "neighbour_over_30deg_off_edge"),
         ("Neighbour over 45° off the edge", "neighbour_over_45deg_off_edge"),
     ):
-        cells = [
-            _cell(a[pop]["on_network"][key])
-            for a in (seattle, corvallis)
-            for pop in ("sub5", "band_9_11")
-        ]
-        assert f"| {label} | {' | '.join(cells)} |" in text
+        pinned.append(f"| {label} | " + " | ".join(_cell(p[key]) for _, p in populations) + " |")
+
     for name, city_id in zip(("Amsterdam", "Sydney", "Zurich"), att.TILES, strict=True):
         t = record["tiles"][city_id]
-        s, b = t["sub5"], t["band_9_11"]
-        assert (
-            f"| {name} | {s['n']} | {_cell(s['in_modal_month'])}, {t['modal_month']} "
-            f"| {_cell(b['in_modal_month'])} | {_cell(s['opposite_sides'])} "
-            f"| {_cell(b['opposite_sides'])} |"
-        ) in text
+        close, band = t["sub5"], t["band_9_11"]
+        pinned.append(
+            f"| {name} | {close['n']} | {_cell(close['in_modal_month'])}, {t['modal_month']} "
+            f"| {_cell(t['all_in_modal_month'])} | {_cell(band['in_modal_month'])} "
+            f"| {_cell(close['opposite_sides'])} | {_cell(band['opposite_sides'])} |"
+        )
 
-    m, w, gap = (
-        seattle["modal_month"],
-        seattle["without_modal_month"],
-        seattle["modal_month"]["two_sided_gap_m"],
-    )
-    for quote in (
-        f"All {m['n_panos']} panos dated {m['month']} are off the network",
-        f"between {m['edge_distance_min_m']} m and {m['edge_distance_max_m']} m from",
-        f"For {m['sub5_opposite_sides']['pct']}% of the {seattle['sub5']['in_modal_month']['n']} ",
-        f"p50 {gap['p50']}, p75 {gap['p75']}, p90 {gap['p90']} m",
-        f"from {seattle['sub5']['pct']}% to {w['sub5']['pct']}% ({w['sub5']['n']} of {w['n_panos']:,})",
-        f"from {seattle['band_9_11']['pct']}% to {w['band_9_11']['pct']}%",
-    ):
-        assert quote in text, quote
+    m, w = seattle["modal_month"], seattle["without_modal_month"]
+    gap = m["two_sided_gap_m"]
+    with open(os.path.join(DOCS, "pano-spacing-cities_tiles_metrics.json"), encoding="utf-8") as f:
+        ordinary = json.load(f)["across_tiles"]["all"]["gsv_sub_5_pct"]
     assert m["n_panos"] == m["off_network_25m"]["n"]
-
-    # And the other direction: no number in the prose that the record does not hold.
-    prose = re.sub(r"\]\([^)]*\)|#\d+|\b\d{4}-\d{2}\b|\bp\d\d\b", "", text)
-    held = set(_leaves(record))
-    not_measured = {5.0, 9.0, 11.0, 30.0, 45.0, 10.0, 3.0, 1.0, 1.08, 2.97}
-    quoted = {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", prose)}
-    assert not {q for q in quoted if round(q, 1) not in held} - not_measured
+    pinned += [
+        f"All {m['n_panos']} panos dated {m['month']} are off the network, between "
+        f"{m['edge_distance_min_m']} m and {m['edge_distance_max_m']} m from",
+        f"For {m['sub5_opposite_sides']['pct']}% of the {s['in_modal_month']['n']} of them",
+        f"p50 {gap['p50']}, p75 {gap['p75']}, p90 {gap['p90']} m",
+        f"from {s['pct']}% to {w['sub5']['pct']}% ({w['sub5']['n']} of {w['n_panos']:,})",
+        f"(IQR {ordinary['p25']}–{ordinary['p75']}%)",
+        f"from {b['pct']}% to {w['band_9_11']['pct']}%",
+        f"{b['off_network_25m']['pct']}% of Seattle's ordinary panos",
+    ]
+    text = _section()
+    for quote in pinned:
+        assert text.count(quote) == 1, quote
+        text = text.replace(quote, "")
+    text = re.sub(r"\]\([^)]*\)|#\d+", "", text)  # link targets and issue numbers
+    # Spacings, bands, thresholds, the 2x2 km tile, 20 tiles, and an example pair.
+    definitions = {"2", "3", "5", "9", "10", "11", "20", "25", "60", "150"}
+    assert set(re.findall(r"\d[\d,.]*\d|\d", text)) <= definitions

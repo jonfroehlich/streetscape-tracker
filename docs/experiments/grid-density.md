@@ -70,8 +70,6 @@ is the number to cite when asked how finely GSV samples:
 
 ![official pano spacing distribution](figures/grid-density-pano_spacing.png)
 
-The figure's "neighbour on another roadway" label predates #223 and is wrong for Seattle: see below.
-
 **The distribution is bimodal, and the percentiles hide it.** The share landing in a ±1 m
 band around 10 m is **92.5% (Adrian) / 79.5% (Corvallis) / 57.2% (Seattle)** — that band
 share, not the median, is the evidence the interval is machine-regulated, since a bimodal
@@ -101,14 +99,17 @@ The interval is short but not constant: the mean distance to the pano ahead and 
 Without that month, Seattle's sub-5 m share falls from 11.4% to 2.5% (192 of 7,533), inside the ordinary range of the 20 tiles in [`pano-spacing-cities.md`](pano-spacing-cities.md) (IQR 1.08–2.97%), and its 9–11 m share rises from 57.2% to 64.8%.
 The track is a set of long smooth curves south-west of the waterfront streets, which fits capture from a boat; that is an inference, and no coastline was checked.
 
-**The three dense tiles of `pano-spacing-cities.md` show the same pattern**, from that study's committed pano table and with its 60 m border left out:
+**The three dense tiles of `pano-spacing-cities.md` are each dominated by one month's track too, but only two of them look like Seattle.**
+This is from that study's committed pano table, with its 60 m border left out:
 
-| Tile | Panos under 5 m | Of those, from their most common month | Of the 9–11 m panos, from that month | Under 5 m, on opposite sides | 9–11 m, on opposite sides |
-|---|---|---|---|---|---|
-| Amsterdam | 521 | 500 (96.0%), 2017-07 | 0 (0.0%) | 468 (89.8%) | 550 (87.3%) |
-| Sydney | 541 | 523 (96.7%), 2016-07 | 68 (38.2%) | 440 (81.3%) | 172 (96.6%) |
-| Zurich | 152 | 144 (94.7%), 2014-08 | 0 (0.0%) | 134 (88.2%) | 412 (84.4%) |
+| Tile | Panos under 5 m | Of those, from their most common month | Of all the tile's panos, from that month | Of the 9–11 m panos, from that month | Under 5 m, on opposite sides | 9–11 m, on opposite sides |
+|---|---|---|---|---|---|---|
+| Amsterdam | 521 | 500 (96.0%), 2017-07 | 505 (30.8%) | 0 (0.0%) | 468 (89.8%) | 550 (87.3%) |
+| Sydney | 541 | 523 (96.7%), 2016-07 | 666 (72.8%) | 68 (38.2%) | 440 (81.3%) | 172 (96.6%) |
+| Zurich | 152 | 144 (94.7%), 2014-08 | 151 (20.4%) | 0 (0.0%) | 134 (88.2%) | 412 (84.4%) |
 
+In Amsterdam and Zurich that month is a separate program, a minority of the tile and none of its 9–11 m panos.
+In Sydney it is most of the tile and also a large part of the 9–11 m panos, so there the month share says little; what the tile shows is close spacing along a track within one month.
 Whether those tracks are off the drive network is untested: none of those networks is on disk.
 
 **The few sub-5 m panos on the network are a different, mixed population.**
@@ -119,8 +120,8 @@ Within 25 m of a drive edge:
 | Neighbour from another capture month | 70 (42.7%) | 527 (12.2%) | 26 (70.3%) | 236 (6.0%) |
 | Neighbour's month or its own unknown | 28 (17.1%) | 8 (0.2%) | 0 (0.0%) | 0 (0.0%) |
 | Nearest edge `oneway=False` | 44 (26.8%) | 1,350 (31.3%) | 31 (83.8%) | 2,761 (70.2%) |
-| Nearest edge a `bridge` | 18 (11.0%) | 297 (6.9%) | 2 (5.4%) | 248 (6.3%) |
-| Nearest edge a `tunnel` | 30 (18.3%) | 370 (8.6%) | 0 (0.0%) | 0 (0.0%) |
+| Nearest edge tagged `bridge` | 18 (11.0%) | 297 (6.9%) | 2 (5.4%) | 248 (6.3%) |
+| Nearest edge tagged `tunnel` | 30 (18.3%) | 370 (8.6%) | 0 (0.0%) | 0 (0.0%) |
 | Within 15 m of a node with `street_count` ≥ 3 | 39 (23.8%) | 735 (17.0%) | 14 (37.8%) | 669 (17.0%) |
 | Neighbour over 30° off the edge | 59 (36.0%) | 858 (19.9%) | 4 (10.8%) | 413 (10.5%) |
 | Neighbour over 45° off the edge | 43 (26.2%) | 795 (18.4%) | 4 (10.8%) | 368 (9.4%) |
@@ -133,8 +134,10 @@ Adrian has two sub-5 m panos and supports nothing.
 What this does not show:
 
 - It is one tile and one capture month, so nothing here says how often this occurs; the three tiles only show that it is not unique.
-- The analysis was designed after looking at these sweeps. It is a description, not a pre-registered test.
-- "Off the drive network" is a location, not a mechanism, and the drive network omits service roads and footways, so 11.6% of Seattle's ordinary panos are off it too. The single-track geometry is the evidence; location and month support it.
+- The analysis was designed after looking at these sweeps.
+  It is a description, not a pre-registered test.
+- "Off the drive network" is a location, not a mechanism, and the drive network omits service roads and footways, so 11.6% of Seattle's ordinary panos are off it too.
+  The single-track geometry is the evidence; location and month support it.
 - Nearest-edge tags are unreliable beside parallel roads and at nodes, and a 3 m pair and a 10 m pair are not equally likely to straddle a node, so the on-network tag rows are weak evidence in both directions.
 - Capture dates have month precision: the same month does not prove the same drive.
 - The 5 m lattice may have missed panos on a track this dense; it had not converged in the three tiles.
@@ -244,7 +247,7 @@ every `offsets` percentile falls in the histogram bin its cumulative share impli
 every share quoted above recomputes from the committed bins. The raw 5 m collection CSVs
 stay in the gitignored `/experiments/grid-density/`.
 
-`grid-density_attribution.json` is separate, written only by `scripts/grid_density_attribute.py`, which reads the raw sweeps and the frozen drive networks (their dates and sha256 are in the file), opens no catalog and refuses a missing network rather than fetching it.
+`grid-density_attribution.json` is separate, written only by `scripts/grid_density_attribute.py`, which reads the raw sweeps and the frozen drive networks (the sha256 of each is in the file), opens no catalog and refuses a missing network rather than fetching it.
 Its three-tile block re-derives from git in `tests/test_grid_density_attribution.py`; the rest needs the raw sweeps.
 
 Collection needs `GMAPS_STREETS_API_KEY`; analysis is offline given the snapshots and the

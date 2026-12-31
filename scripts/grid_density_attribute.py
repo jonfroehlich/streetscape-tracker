@@ -231,6 +231,12 @@ def describe_area(x: np.ndarray, y: np.ndarray, month: np.ndarray, nodes, edges)
     return out
 
 
+def input_file(path: str) -> dict:
+    """An input's name and content hash, which identify it wherever --raw-dir/--osm-dir pointed."""
+    with open(path, "rb") as fh:
+        return {"file": os.path.basename(path), "sha256": hashlib.sha256(fh.read()).hexdigest()}
+
+
 def load_network(osm_dir: str, city_id: str):
     """(nodes, edges) in the area's UTM zone, and the GraphML's provenance. Never downloads."""
     import osmnx as ox
@@ -243,13 +249,7 @@ def load_network(osm_dir: str, city_id: str):
     graph = ox.load_graphml(path)
     nodes, edges = ox.graph_to_gdfs(graph)
     crs = edges.estimate_utm_crs()
-    with open(path, "rb") as fh:
-        digest = hashlib.sha256(fh.read()).hexdigest()
-    provenance = {
-        "file": os.path.basename(path),
-        "created_date": str(graph.graph.get("created_date")),
-        "sha256": digest,
-    }
+    provenance = {**input_file(path), "created_date": str(graph.graph.get("created_date"))}
     return nodes.to_crs(crs), edges.to_crs(crs), provenance
 
 
@@ -258,13 +258,18 @@ def area_block(raw_dir: str, osm_dir: str, key: str) -> dict:
 
     area = STUDY_AREAS[key]
     nodes, edges, provenance = load_network(osm_dir, area.city_id)
-    df = _official_present(load_city_csv_file(snapshot_csv_path(raw_dir, area)))
+    sweep = snapshot_csv_path(raw_dir, area)
+    df = _official_present(load_city_csv_file(sweep))
     panos = df.dropna(subset=["pano_lat", "pano_lon"]).drop_duplicates("pano_id")
     x, y = Transformer.from_crs(4326, edges.crs, always_xy=True).transform(
         panos["pano_lon"].to_numpy(dtype=float), panos["pano_lat"].to_numpy(dtype=float)
     )
     months = capture_months(panos["capture_date"])
-    return {"network": provenance, **describe_area(x, y, months, nodes, edges)}
+    return {
+        "sweep": input_file(sweep),
+        "network": provenance,
+        **describe_area(x, y, months, nodes, edges),
+    }
 
 
 def tiles_block() -> dict:
@@ -286,7 +291,12 @@ def tiles_block() -> dict:
         opposite, _, _ = same_month_track(x, y, month)
         groups = {k: g & inner for k, g in populations(nn).items()}
         top = modal(month[groups["sub5"]])
-        out[city_id] = {"n_panos": int(inner.sum()), "modal_month": top}
+        out[city_id] = {
+            "n_panos": int(inner.sum()),
+            "modal_month": top,
+            # The base rate: a month that is most of the tile is most of any part of it.
+            "all_in_modal_month": share(month[inner] == top),
+        }
         for name, g in groups.items():
             out[city_id][name] = {
                 **share(g[inner]),

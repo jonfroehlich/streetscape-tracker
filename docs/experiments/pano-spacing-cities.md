@@ -191,7 +191,9 @@ The one halving measured, 10 m to 5 m, moved all three toward closer spacing, so
 Third-party answers can hide official panos as well (45.2% of Zurich's answers, 30.8% of Amsterdam's), which pushes the same way.
 In the other 17 tiles the 10 m sub-lattice gives a median at most 0.10 m above the 5 m one (Pittsburgh, 9.34 against 9.24 m, is the largest; `sublattice_10m` per tile).
 Sydney's tile has a median capture year of 2016, against 2022–2026 in the other tiles.
-In each tile 95–97% of these panos come from one capture month, and 81–90% have their two nearest panos of their own month on opposite sides, the pattern Seattle's mode shows too ([`grid-density.md`](grid-density.md), #223).
+In each tile 95–97% of these panos come from one capture month, and 81–90% have their two nearest panos of their own month on opposite sides ([`grid-density.md`](grid-density.md), #223).
+In Amsterdam and Zurich that month is a separate program, as in Seattle: 30.8% and 20.4% of the tile's panos, and none of its 9–11 m ones.
+In Sydney it is 72.8% of all the tile's panos and 38.2% of the 9–11 m ones, so there the month share says little about the mode.
 What carried the camera is not attributed; a non-car rig is the obvious candidate and is untested.
 
 Same-month restriction does tighten the ordinary tiles: the 9–11 m share rises from a median 73.25% to 79.35%, and Pittsburgh's sub-5 m share falls from 9.6% to 0.7%, which is adjacent drives being removed.
@@ -291,5 +293,6 @@ The estimators are pinned by `tests/test_pano_spacing_cities.py`.
 
 ## Open
 
-- **What carried the camera for GSV's 3 m imagery** (Sydney, Amsterdam, Zurich here; Seattle in `grid-density.md`). Each is one capture month's track (#223), and Seattle's is off the drive network; whether these three are is untested. The committed pano table has the positions; checking them against pedestrian-only ways and water in OSM would test the non-car-rig explanation.
+- **What carried the camera for GSV's 3 m imagery** (Sydney, Amsterdam, Zurich here; Seattle in `grid-density.md`). Nearly all of it comes from one capture month per place (#223), and Seattle's is off the drive network; whether these three are is untested.
+  The committed pano table has the positions; checking them against pedestrian-only ways and water in OSM would test the non-car-rig explanation.
 - **Ordered along-track gaps** for Mapillary need millisecond capture times, which the published CSV does not carry.
