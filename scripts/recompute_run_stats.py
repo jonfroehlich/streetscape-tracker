@@ -573,16 +573,14 @@ _SILHOUETTE_COLUMNS = [*GRID_POINT_COLUMNS, "status"]
 _SILHOUETTE_GSV_COLUMNS = [*_SILHOUETTE_COLUMNS, "pano_lat", "pano_lon"]
 
 
-def _splice_silhouette(data_dir: str, row, payload: dict) -> bool:
-    """Build one run's silhouette from a narrow CSV read and insert it.
+def read_silhouette_frame(csv_path: str, provider: str) -> pd.DataFrame:
+    """The columns a silhouette needs, exactly as ``load_city_csv_file`` reads them.
 
-    Read exactly as ``load_city_csv_file`` would read these columns (the file's
-    own dtypes, exact floats) and passed through ``analysis.apply_query_radius``
-    itself, so the block equals the one the live summarizer builds from the full
-    frame. Returns False (nothing written) when no block can be built.
+    The file's own dtypes and exact floats, passed through
+    ``analysis.apply_query_radius`` itself, so a block built from this frame
+    equals the one the live summarizer builds from the full one.
     """
-    csv_path = os.path.join(data_dir, row["csv_filename"])
-    columns = _SILHOUETTE_GSV_COLUMNS if row["provider"] == "gsv" else _SILHOUETTE_COLUMNS
+    columns = _SILHOUETTE_GSV_COLUMNS if provider == "gsv" else _SILHOUETTE_COLUMNS
     dtypes = dtypes_for_run_path(csv_path)
     df = pd.read_csv(
         csv_path,
@@ -590,7 +588,16 @@ def _splice_silhouette(data_dir: str, row, payload: dict) -> bool:
         dtype={c: t for c, t in dtypes.items() if c in columns},
         **EXACT_FLOAT_READ_KWARGS,
     )
-    df = apply_query_radius(df, row["provider"])
+    return apply_query_radius(df, provider)
+
+
+def _splice_silhouette(data_dir: str, row, payload: dict) -> bool:
+    """Build one run's silhouette from a narrow CSV read and insert it.
+
+    Returns False (nothing written) when no block can be built.
+    """
+    csv_path = os.path.join(data_dir, row["csv_filename"])
+    df = read_silhouette_frame(csv_path, row["provider"])
     block = silhouette_block(df, csv_path, row["provider"])
     if block is None:
         return False

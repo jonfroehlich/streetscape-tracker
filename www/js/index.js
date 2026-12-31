@@ -266,9 +266,7 @@ function updateSilhouetteLegend() {
 
 /** Create the pane the shapes live in (over the tiles, under the rectangles). */
 function initSilhouettes() {
-  const pane = map.createPane("silhouettes");
-  pane.style.zIndex = 350;
-  pane.style.pointerEvents = "none";
+  map.createPane("silhouettes").style.zIndex = 350;
   map.on("moveend", updateSilhouettes);
 }
 

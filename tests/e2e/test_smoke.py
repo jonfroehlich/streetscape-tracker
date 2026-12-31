@@ -3770,9 +3770,12 @@ def test_hover_filter_and_click_act_on_a_swapped_city(page: Page, base_url):
     page.keyboard.press("Escape")
     page.mouse.move(box[0] + 200, box[1])
 
-    # Filtered out by the legend: the shape fades, and the flat fill stays off.
-    page.evaluate("() => { filterRange = { min: 90, max: 95 }; applyFilterStyles(); }")
-    assert page.evaluate(_ALPHA_STYLE_JS)[:2] == [0, "0.1"]
+    # Filtered in, then out, by the legend: the flat fill stays off both times.
+    for low, opacity in ((0, "0.8"), (90, "0.1")):
+        page.evaluate(
+            "(low) => { filterRange = { min: low, max: low + 50 }; applyFilterStyles(); }", low
+        )
+        assert page.evaluate(_ALPHA_STYLE_JS)[:2] == [0, opacity]
     _expect_shapes(page, 1)
     assert errors == []
 
@@ -3893,11 +3896,13 @@ def test_an_unanswered_share_is_hatched_and_named_in_the_popup(page: Page, base_
     page.evaluate("() => mapRectangles.find((m) => m.city.city_id.startsWith('alpha')).openPopup()")
     popup = page.locator(".leaflet-popup-content")
     expect(popup).to_be_visible()
-    expect(popup).not_to_contain_text("No answer")
+    expect(popup.locator("[data-no-answer-for]")).to_be_hidden()
     held.pop().fulfill(
         status=200,
         body=gzip.compress(json.dumps(run).encode()),
         headers={"Access-Control-Allow-Origin": "*"},
     )
-    expect(popup).to_contain_text("No answer: 2.5% of search points")
+    line = popup.locator("[data-no-answer-for]")
+    expect(line).to_be_visible()
+    expect(line).to_contain_text("No answer: 2.5% of search points")
     expect(page.locator("#silhouette-legend")).to_contain_text("Hatched")
