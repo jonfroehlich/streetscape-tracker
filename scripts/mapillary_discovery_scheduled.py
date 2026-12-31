@@ -16,20 +16,25 @@ What bounds its requests:
     woke without a network never asks Mapillary for anything;
   * a tile refusal writes ``STOPPED`` in the state directory, and while that
     file exists nothing is requested. Only a person removes it;
-  * a scan that stopped for any other reason starts again from nothing the next
-    day, at most one frame's tiles;
+  * a scan that stopped for any other reason ends the day for every frame, and
+    starts again from nothing the next day, at most one frame's tiles;
   * the production app's token is never used, and a collection host is refused.
 
 The state directory (set up in ``deploy/launchd/README.md``):
 
     cities500.txt                       GeoNames places; never fetched by this job
-    history/<frame>/<date>/             places_ranked.csv, metrics.json, request_log.jsonl
-    reports/<date>-<frame>.html         what a person reads
+    history/<frame>/<date>/             one kept scan: places_ranked.csv, metrics.json,
+                                        request_log.jsonl and report.html, the page a person reads
     creators.json                       uploader names already looked up
     work/<frame>/                       the scan in progress, emptied before each one
+    scan.lock                           held while a run is under way
     STOPPED                             present after a refusal
 
-Exit codes: 0 done, not due, stopped, or an ordinary failure while the list is
+The script works from inside that directory and gives every step paths relative
+to it, because the scorer records its arguments in ``metrics.json``, and that
+file is committed when a list becomes a tranche.
+
+Exit codes: 0 done, not due, or not scanned today while every frame's list is
 under ``OVERDUE_DAYS`` old; 1 needs a person; 64 not set up.
 """
 
@@ -47,6 +52,7 @@ from pathlib import Path
 
 import pandas as pd
 import requests
+from filelock import FileLock, Timeout
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -69,6 +75,7 @@ PUBLISHED_URL = "https://makeabilitylab.cs.washington.edu/public/streetscape-tra
 PUBLISHED_FILES = ("cities.json.gz", "streetwalks.json.gz")
 DOWNLOAD_TRIES, DOWNLOAD_GAP_S = 8, 30  # a woken laptop can take minutes to join a network
 
+PLACES, STOP_FILE = Path("cities500.txt"), Path("STOPPED")
 SCRIPTS = Path(__file__).resolve().parent
 COLLECT = (sys.executable, SCRIPTS / "mapillary_discovery_collect.py")
 SCORE = (sys.executable, SCRIPTS / "mapillary_discovery_score.py")
@@ -102,9 +109,17 @@ def download_published(folder: Path) -> bool:
     return False
 
 
-def kept_lists(state: Path, frame: str) -> list[Path]:
+def kept_lists(frame: str) -> list[Path]:
     """Every ranked list kept for this frame, oldest first (each folder is named by its date)."""
-    return sorted((state / "history" / frame).glob("*/places_ranked.csv"))
+    return sorted(Path("history", frame).glob("*/places_ranked.csv"))
+
+
+def list_age(frame: str, today: date) -> int:
+    """Days since the frame's newest kept list. A frame with none is overdue."""
+    lists = kept_lists(frame)
+    if not lists:
+        return OVERDUE_DAYS
+    return (today - date.fromisoformat(lists[-1].parent.name)).days
 
 
 def tile_refusal(work: Path) -> dict | None:
@@ -119,15 +134,15 @@ def tile_refusal(work: Path) -> dict | None:
     if not log.exists():
         return None
     last = json.loads(log.read_text().splitlines()[-1])
-    status, ctype = last["status"], last.get("ctype", "")
+    status, ctype = last["status"], last.get("ctype", "").lower()
     if status is None or status == 429 or status >= 500:
         return None
     return last if status not in (200, 204) or "html" in ctype or "json" in ctype else None
 
 
-def stop(state: Path, reason: str) -> int:
-    (state / "STOPPED").write_text(f"{clock.utc_now_iso()} {reason}\n")
-    say(f"STOPPED: {reason}. Nothing is requested until {state / 'STOPPED'} is removed.")
+def stop(reason: str) -> int:
+    STOP_FILE.write_text(f"{clock.utc_now_iso()} {reason}\n")
+    say(f"STOPPED: {reason}. Nothing is requested until the file STOPPED is removed.")
     return 1
 
 
@@ -146,77 +161,124 @@ def compare(ranked: pd.DataFrame, earlier: pd.DataFrame) -> pd.DataFrame:
     return ranked.assign(status=status, near=near)
 
 
-def table(places: pd.DataFrame, extra: dict[str, str] | None = None) -> str:
-    columns = {"name": "Place", "admin1": "Region", "cc": "Country", "pop": "Population"}
-    columns |= {"user": "Top uploader", "v4": "V4", "med_age": "Median age (years)"}
-    columns |= {"top_share": "Top uploader's share", "catalog_km": "Km to nearest tracked centre"}
-    shown = places.rename(columns=(columns := columns | (extra or {})))[list(columns.values())]
-    return shown.to_html(index=False, border=0, na_rep="") if len(places) else "<p>None.</p>"
+COLUMNS = {
+    "name": "Place",
+    "admin1": "Region",
+    "cc": "Country",
+    "pop": "Population",
+    "user": "Top uploader",
+    "v4": "V4",
+    "med_age": "Median age (years)",
+    "top_share": "Top uploader's share",
+    "catalog_km": "Km to nearest tracked centre",
+}
 
 
-def report_html(frame, today, got: pd.DataFrame, lists: list[Path], requested: dict) -> str:
-    """The page a person reads: new places first, then what bounds how far to trust it."""
+def table(places: pd.DataFrame, columns: dict[str, str]) -> str:
+    if places.empty:
+        return "<p>None.</p>"
+    shown = places[list(columns)].rename(columns=columns)
+    return shown.to_html(index=False, border=0, na_rep="")
+
+
+def count_dropped(got: pd.DataFrame, last: pd.DataFrame) -> int:
+    """How many places of the list before this one have nothing within ``NEAR_KM`` in this one."""
+    if got.empty:
+        return len(last)
+    distances = [nearest_km(r.lat, r.lon, got.lat, got.lon)[1] for r in last.itertuples()]
+    return sum(km > NEAR_KM for km in distances)
+
+
+def names_note(shown: pd.DataFrame) -> str:
+    """Says how many uploaders in the tables are still a numeric id, if any are."""
+    users = shown.user.dropna()
+    n = users[users.str.isdigit()].nunique()
+    if n == 0:
+        return ""
+    who = "1 uploader" if n == 1 else f"{n} uploaders"
+    return f"<p>{who} shown by number: the name lookup failed or gave no name.</p>"
+
+
+def report_html(frame: str, lists: list[Path]) -> str:
+    """The newest list's page: new places first, then what bounds how far to trust it."""
+    newest, before = lists[-1], lists[:-1]
+    day = newest.parent.name
+    earlier = pd.DataFrame({"geonameid": []})
+    if before:
+        earlier = pd.concat(map(pd.read_csv, before), ignore_index=True)
+    got = compare(pd.read_csv(newest, dtype={"user": str}), earlier)
     new, near = got[got.status == "new"], got[got.status == "near"]
     listed = int((got.status == "listed").sum())
-    dropped = 0
-    if lists:
-        last = pd.read_csv(lists[-1])
-        dropped = sum(
-            not len(got) or nearest_km(r.lat, r.lon, got.lat, got.lon)[1] > NEAR_KM
-            for r in last.itertuples()
-        )
-    unnamed = got.user[got.status != "listed"].dropna().astype(str)
-    unnamed = unnamed[unnamed.str.isdigit()].nunique()
-    names = f"<p>{unnamed} uploader{'s' * (unnamed != 1)} shown by number: the name lookup failed or gave no name.</p>"
-    compared = ", ".join(p.parent.name for p in lists) or "nothing: this is the frame's first list"
+    dropped = count_dropped(got, pd.read_csv(before[-1])) if before else 0
+    compared = ", ".join(p.parent.name for p in before)
+    compared = compared or "nothing: this is the frame's first list"
+    requested = request_summary(newest.parent).get("by_host_and_status", {})
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Mapillary discovery: {frame} {today}</title>
+  <title>Mapillary discovery: {frame} {day}</title>
   <style>
     body {{ font: 16px/1.5 system-ui, sans-serif; margin: 2rem; }}
     th, td {{ padding: 0.25rem 0.75rem; text-align: left; border-bottom: 1px solid #767676; }}
   </style>
 </head>
 <body>
-<h1>Mapillary discovery scan: {frame}, {today}</h1>
+<h1>Mapillary discovery scan: {frame}, {day}</h1>
 <p>Screening signal, never coverage: a road walk is the only measurement.
 Nothing was registered, enabled or collected.</p>
 <h2>New places ({len(new)})</h2>
 <p>More than {NEAR_KM:g} km from every place in every earlier list. Compared with: {compared}.</p>
-{table(new)}
+{table(new, COLUMNS)}
 <h2>Near a place already listed ({len(near)})</h2>
 <p>Usually the same sweep under a neighbour's name.</p>
-{table(near, {"near": "Near"})}
+{table(near, COLUMNS | {"near": "Near"})}
 <h2>The rest of the list</h2>
-<p>{listed} listed before, {dropped} no longer listed since the last scan (aged out, changed, or now tracked).</p>
-{names if unnamed else ""}
+<p>{listed} listed before, {dropped} no longer listed since the last scan
+(aged out, changed, or now tracked).</p>
+{names_note(got[got.status != "listed"])}
 <h2>Limits of this list</h2>
 <ul>
-<li>A city registered but never collected is not in the published files, so it can appear here as untracked.</li>
+<li>A city registered but never collected is not in the published files,
+so it can appear here as untracked.</li>
 <li>Distances are to the centre of a city's latest run, not to its frozen centre.</li>
-<li>Requests by host and status: {requested.get("by_host_and_status", {})}.</li>
+<li>Requests by host and status: {requested}.</li>
 </ul>
 </body>
 </html>
 """
 
 
-def run_frame(state: Path, frame: str, today: date) -> int:
-    """Scan one frame if it is due. Returns this frame's exit code."""
-    if (state / "STOPPED").exists():
-        say(f"{frame}: stopped; {state / 'STOPPED'} says why. Nothing requested.")
+def report_newest(frame: str) -> int:
+    """
+    Write and open the newest kept scan's page, unless it has one. Reads only
+    kept files, so a page that failed is made on the next day's run without
+    scanning again. A starting list (no ``metrics.json``) was not a scan of
+    this job's and gets none.
+    """
+    lists = kept_lists(frame)
+    if not lists or not (lists[-1].parent / "metrics.json").exists():
         return 0
-    lists = kept_lists(state, frame)
-    age = (today - date.fromisoformat(lists[-1].parent.name)).days if lists else OVERDUE_DAYS
-    if age < CADENCE_DAYS:
-        say(f"{frame}: not due, last scanned {age} days ago")
+    page = lists[-1].parent / "report.html"
+    if page.exists():
         return 0
-    not_today = int(age >= OVERDUE_DAYS)
+    part = page.with_suffix(".part")
+    part.write_text(report_html(frame, lists), encoding="utf-8")
+    os.replace(part, page)
+    say(f"{frame}: report written, {page}")
+    text = f'display notification "New report: {frame}" with title "Mapillary discovery"'
+    run(("osascript", "-e", text))
+    return int(run(("open", page)) != 0)
 
+
+def scan(frame: str, today: date, overdue: int) -> int | None:
+    """
+    Scan one frame and keep its list. Returns None when it did, or the exit code
+    the day ends with: whatever stopped this frame would meet the next one too,
+    and a host that has just answered 429 is not asked again today (#444).
+    """
     # Emptied, or the collector's tile cache would answer from an earlier scan.
-    work = state / "work" / frame
+    work = Path("work", frame)
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
@@ -224,25 +286,25 @@ def run_frame(state: Path, frame: str, today: date) -> int:
     build = (*COLLECT, "catalog-snapshot", "--from-published", published, "--out", snapshot)
     if not download_published(published) or run(build):
         say(f"{frame}: no catalog snapshot, so Mapillary was not asked")
-        return not_today
+        return overdue
 
     regions = FRAMES[frame]
     cap = len(region_tiles(regions))
     if run((*COLLECT, "fetch", "--out-dir", work, "--max-requests", cap, "--regions", *regions)):
         if refusal := tile_refusal(work):
-            return stop(state, f"{frame}: the tile host refused a request: {json.dumps(refusal)}")
+            return stop(f"{frame}: the tile host refused a request: {json.dumps(refusal)}")
         say(f"{frame}: the fetch stopped without a refusal; it starts again tomorrow")
-        return not_today
+        return overdue
 
-    score = (*SCORE, "--raw-dir", work, "--places", state / "cities500.txt")
+    score = (*SCORE, "--raw-dir", work, "--places", PLACES)
     score += ("--prod-snapshot", snapshot, "--scan-date", today)
     result = work / "score"
     if run((*score, "--out-dir", result)):
         # not retried: every retry would fetch the whole frame again
-        return stop(state, f"{frame}: a complete scan could not be scored")
+        return stop(f"{frame}: a complete scan could not be scored")
 
     # Names are decoration: whatever fails here, the numeric ids stand.
-    names, known = work / "creators.json", state / "creators.json"
+    names, known = work / "creators.json", Path("creators.json")
     if known.exists():
         shutil.copy(known, names)
     wanted = f"{result / 'places_ranked.csv'}:user:100000"
@@ -252,27 +314,39 @@ def run_frame(state: Path, frame: str, today: date) -> int:
         result = work / "named"
         os.replace(names, known)
 
-    requested = request_summary(work)
     kept = work / "kept"
     kept.mkdir()
     for path in (result / "places_ranked.csv", result / "metrics.json", work / "request_log.jsonl"):
         shutil.copy(path, kept)
-    dated = state / "history" / frame / today.isoformat()
+    dated = Path("history", frame, today.isoformat())
     dated.parent.mkdir(parents=True, exist_ok=True)
     os.replace(kept, dated)  # one rename, so a list is kept whole or not at all
     shutil.rmtree(work)
+    return None
 
-    earlier = pd.DataFrame({"geonameid": []})
-    if lists:
-        earlier = pd.concat(map(pd.read_csv, lists), ignore_index=True)
-    got = compare(pd.read_csv(dated / "places_ranked.csv", dtype={"user": str}), earlier)
-    page = state / "reports" / f"{today}-{frame}.html"
-    page.parent.mkdir(exist_ok=True)
-    page.write_text(report_html(frame, today, got, lists, requested), encoding="utf-8")
-    found = f"{frame} scan: {len(got)} places listed, {(got.status == 'new').sum()} of them new"
-    say(f"{found}; {page}")
-    run(("osascript", "-e", f'display notification "{found}" with title "Mapillary discovery"'))
-    return int(run(("open", page)) != 0)
+
+def run_day() -> int:
+    """One day's run, from inside the state directory. Returns the exit code."""
+    for frame in FRAMES:  # an earlier day's page, if writing it failed
+        report_newest(frame)
+    today = clock.snapshot_date_today()
+    ages = {frame: list_age(frame, today) for frame in FRAMES}
+    overdue = int(max(ages.values()) >= OVERDUE_DAYS)
+    if STOP_FILE.exists():
+        say("stopped, and nothing requested; the file STOPPED says why")
+        # The repeating reminder: quiet until a frame is overdue, then a failure
+        # notice every day. Return 0 here instead to be told only once.
+        return overdue
+    for frame, age in ages.items():
+        if age < CADENCE_DAYS:
+            say(f"{frame}: not due, last scanned {age} days ago")
+            continue
+        ended = scan(frame, today, overdue)
+        if ended is not None:
+            return ended
+        if report_newest(frame):
+            return 1
+    return 0
 
 
 def main(argv=None) -> int:
@@ -280,7 +354,7 @@ def main(argv=None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     p.add_argument("--state-dir", type=Path, required=True)
-    state = p.parse_args(argv).state_dir
+    os.chdir(p.parse_args(argv).state_dir)
     refuse_on_collection_host(False)
     try:
         token_var = load_token_named()[1]
@@ -289,11 +363,15 @@ def main(argv=None) -> int:
     if token_var != TOKEN_ENV_VARS[0]:
         say(f"{TOKEN_ENV_VARS[0]} is not set; a scheduled scan never uses production's token")
         return 64
-    if not (state / "cities500.txt").exists():
-        say(f"{state / 'cities500.txt'} is missing; see deploy/launchd/README.md")
+    if not PLACES.exists():
+        say(f"{PLACES} is missing from the state directory; see deploy/launchd/README.md")
         return 64
-    today = clock.snapshot_date_today()
-    return max(run_frame(state, frame, today) for frame in FRAMES)
+    try:
+        with FileLock("scan.lock", timeout=0):
+            return run_day()
+    except Timeout:
+        say("another run is under way; nothing to do")
+        return 0
 
 
 if __name__ == "__main__":

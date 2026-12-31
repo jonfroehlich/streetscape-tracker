@@ -1492,7 +1492,8 @@ A launchd job on a laptop, never on a collection host; installing, pausing and u
 It ticks daily and scans a frame (the US, Europe) when that frame's newest kept list is 28 days old.
 `STATE` below is the directory it was installed with.
 
-**The report** opens in the browser when a scan finishes, and stays in `STATE/reports/`.
+**The report** opens in the browser when a scan finishes, and stays beside its list as `STATE/history/<frame>/<date>/report.html`.
+If writing it fails, the next day's run writes it from the kept list, without scanning again.
 New places come first: those more than 5 km from every place in every earlier list of that frame.
 "Near" places are a GeoNames neighbour of one already listed, usually the same sweep under another name.
 It is a screening signal, never coverage, and nothing has been registered, enabled or collected.
@@ -1500,6 +1501,7 @@ It is a screening signal, never coverage, and nothing has been registered, enabl
 **From a report to a tranche.**
 Every step after the list is manual, as for the tranches above.
 The kept list, `STATE/history/<frame>/<date>/places_ranked.csv`, has the columns of a committed ranked record, and `metrics.json` beside it is the scorer's record.
+Its recorded paths are relative to `STATE`, so it can be committed as it is.
 Commit both with the round's writeup, build the manifest from them, vet its geometry, then register it with a runbook like tranche 2's.
 
 **A "scan failed" notice** means the day's run exited nonzero; it names `STATE/scan.log`.
@@ -1511,10 +1513,13 @@ Commit both with the round's writeup, build the manifest from them, vet its geom
 | `no catalog snapshot`, or `the fetch stopped without a refusal` | The frame is 35 days old or more and still cannot be scanned: no network at the tick, the published files unreadable, a 429 or 5xx, or another process holding the tile-host lock |
 | `is not set` or `is missing` (exit 64) | The token or `cities500.txt` is not where the install put it |
 | Anything else, or nothing | Python, the checkout or the script itself is broken |
+| `stopped, and nothing requested` | A `STOPPED` file is still there from an earlier day, and a frame is now 35 days old or more |
 
-The notice repeats every day until the cause is fixed or the job is paused, **except after `STOPPED`, which is announced once**: the later ticks exit quietly, so a forgotten `STOPPED` file means no more scans and no more notices.
+The notice repeats every day until the cause is fixed or the job is paused.
+After `STOPPED` there is one notice on the day it is written, then silence until a frame is 35 days old, then one a day.
 Under 35 days, a day that could not scan is quiet, and the next day tries again.
-Nothing here notices a laptop that is off or offline at the tick for weeks; the dates in `STATE/reports/` are the record of that.
+Whatever stops one frame ends the day for both.
+Nothing here notices a laptop that is off or offline at the tick for weeks, or a state directory deleted with the plist left in place; the dates in `STATE/history/` are the record of the first.
 
 **Judge the cadence after three scans of each frame** (about April 2027): how many new places each found against how many could be used, as a dated paragraph in [`experiments/mapillary-discovery-screen.md`](experiments/mapillary-discovery-screen.md).
 

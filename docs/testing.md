@@ -2470,13 +2470,17 @@ Not pinned by a test, because its inputs are gitignored: the scorer's parity wit
 `tests/test_mapillary_discovery_scheduled.py` holds the scheduled scan (`scripts/mapillary_discovery_scheduled.py`, `deploy/launchd/`).
 The one way the script starts a subprocess is replaced by a fake that writes what the real step writes, so no test can make a request, open a window or show a notification.
 
-- **What must make no request**: a list 27 days old (28 scans), a `STOPPED` file (nothing is downloaded either), published files that cannot be downloaded (exit 0 at 34 days and 1 at 35), production's token alone or no token (exit 64), a missing `cities500.txt`, and a collection host.
-- **What a stopped fetch means**: a 302, a 403 and an HTML or JSON 200 write `STOPPED` and end the run before the next frame; a 429 or 503 with an HTML body, no answer, and no entry at all (the host lock was busy) do not. Neither keeps a list. A complete scan that cannot be scored also writes it.
+- **What must make no request**: a list 27 days old (28 scans), a `STOPPED` file (nothing is downloaded either; quiet at 34 days, exit 1 from 35), published files that cannot be downloaded (exit 0 at 34 days and 1 at 35), production's token alone or no token (exit 64), a missing `cities500.txt`, and a collection host.
+- **What a stopped fetch means**: a 302, a 403 and an HTML or JSON 200 write `STOPPED` in any letter case; a 429 or 503 with an HTML body, no answer, and no entry at all (the host lock was busy) do not. All of them end the day before the next frame, which is loud if any frame is 35 days old, and none keeps a list. A complete scan that cannot be scored also writes it.
 - **An earlier scan's tiles are gone before the fetch**, or the collector's cache would answer from last month for 0 requests.
 - **A failed name lookup is harmless**, whether its log ends in a 404 or the step exits nonzero: the list is kept, the report says how many uploaders are shown by number, and names already known are carried forward.
+- **A report that failed is written the next day from the kept list**, with no second fetch, and once; one that does not open is a failure.
+- **Every step gets paths relative to the state directory**, since the scorer's recorded arguments are committed with a tranche.
+- **A second run under way at the same time touches nothing.**
+- **Each frame fetches its own regions**, and a frame with no history is scanned.
 - **New is judged by distance to every earlier list**: a new id 0.4 km from a place only the older of two lists holds is "near" it, one 6 km away is new, and the report puts new places first.
 - **The scan is dated in UTC**, frozen at 16:30 Pacific on the day before.
-- **The wrapper is run for real**, from the filled template's own `ProgramArguments` and with stand-ins for `caffeinate` and `osascript`: a missing interpreter and a failing one are announced with the log's path, a success is not.
+- **The wrapper is run for real**, from the filled template's own `ProgramArguments` and with stand-ins for `caffeinate` (which must get `-i`) and `osascript`: a missing interpreter and a failing one are announced with the log's path, a success is not.
 - **The template** parses, runs daily in the daytime, holds no token, and has no placeholder the README does not fill; the README's starting history is each frame's committed list under the date its metrics record.
 
 The published-file snapshot (`catalog-snapshot --from-published`) is in `tests/test_mapillary_discovery.py`: over the e2e fixture for centres, and over a small record for what that fixture cannot show, a grid that is not square and an `all_public` Mapillary walk; an aggregate with no cities is refused.

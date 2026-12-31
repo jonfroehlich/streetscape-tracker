@@ -207,8 +207,14 @@ def _log(tmp_path):
 
 @pytest.mark.parametrize(
     "response",
-    [_FakeResponse(302, "text/html"), _FakeResponse(200, "text/html"), _FakeResponse(403, "")],
-    ids=["302-login-redirect", "200-but-html", "403"],
+    [
+        _FakeResponse(302, "text/html"),
+        _FakeResponse(200, "text/html"),
+        _FakeResponse(200, "Text/HTML; charset=UTF-8"),
+        _FakeResponse(200, "Application/JSON"),
+        _FakeResponse(403, ""),
+    ],
+    ids=["302-login-redirect", "200-but-html", "200-but-Text/HTML", "200-but-JSON", "403"],
 )
 def test_fetcher_stops_at_the_first_refusal_and_logs_it(tmp_path, monkeypatch, response):
     f = _fetcher(tmp_path, monkeypatch, [_FakeResponse(200), response, _FakeResponse(200)])

@@ -838,7 +838,7 @@ Both pages must be read again before the enabling config is deployed.
 ## The scheduled discovery scan runs from a laptop (issue #383, 2026-12-30)
 
 **What is sent.**
-Two frames of z6 sequence tiles, the US (97) and Europe (104), each every 28 days: about 13 scans of each a year, 2,613 tiles and about 9.6 GB.
+Two frames of z6 sequence tiles, the US (97) and Europe (104), each every 28 days: about 13 scans of each a year, 2,613 tiles and about 9.3 GB.
 Plus at most 100 Graph API lookups a scan, 3 s apart.
 Tiles go one at a time at the jittered 40/min, under the tile-host lock, stopping at the first response that is not a 200 or 204: the pace, size and stop rule of the four laptop scans before it (678 requests, all 200, at most 222 tiles in one sitting).
 
@@ -855,7 +855,7 @@ A block there costs every Mapillary channel a day or more, and a missed night ca
 **The stop file.**
 A tile refusal (a redirect, a 401 or 403, an HTML or JSON body, or any other status that is not a 429 or a 5xx) writes `STOPPED` in the job's state directory, and nothing is requested until a person removes it.
 A complete scan that cannot be scored writes it too, because a retry would fetch the whole frame again.
-A 429, a 5xx or no answer is inconclusive, never a refusal, as in #444: the scan starts again from nothing the next day.
+A 429, a 5xx or no answer is inconclusive, never a refusal, as in #444: the day ends for every frame, and the scan starts again from nothing the next day.
 
 **Read before proposing it, 2026-12-30, through a fetcher that summarizes the page, never from a collecting host:**
 

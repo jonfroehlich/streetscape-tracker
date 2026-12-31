@@ -33,7 +33,7 @@ git fetch origin && git worktree add --detach "$STATE/checkout" origin/main
 (umask 077; grep '^MAPILLARY_DISCOVERY_ACCESS_TOKEN=' .env > "$STATE/checkout/.env") && echo "token found"
 
 # GeoNames cities500 (13.9 MB zipped); the job never downloads it
-curl -sS -o "$STATE/cities500.zip" https://download.geonames.org/export/dump/cities500.zip
+curl -fsS -o "$STATE/cities500.zip" https://download.geonames.org/export/dump/cities500.zip
 unzip -o "$STATE/cities500.zip" cities500.txt -d "$STATE"
 
 # the starting history: the last list of each frame
@@ -44,9 +44,22 @@ cp "$STATE/checkout/docs/experiments/mapillary-europe-screen_ranked.csv" "$STATE
 # the wrapper is a COPY, so it can still report a broken checkout
 cp "$STATE/checkout/deploy/launchd/scan.sh" "$STATE/scan.sh"
 PLIST="$HOME/Library/LaunchAgents/streetscape.mapillary-discovery.plist"
-sed -e "s|__PYTHON__|$MAIN/.venv/bin/python|" -e "s|__STATE__|$STATE|" -e "s|__LOCKS__|$MAIN/locks|" \
-    "$STATE/checkout/deploy/launchd/streetscape.mapillary-discovery.plist" > "$PLIST"
+mkdir -p "$HOME/Library/LaunchAgents"
+"$MAIN/.venv/bin/python" - "$MAIN" "$STATE" > "$PLIST" <<'EOF'
+import sys
+from xml.sax.saxutils import escape
+main, state = sys.argv[1:]
+text = open(f"{state}/checkout/deploy/launchd/streetscape.mapillary-discovery.plist").read()
+for name, value in {
+    "__PYTHON__": f"{main}/.venv/bin/python",
+    "__STATE__": state,
+    "__LOCKS__": f"{main}/locks",
+}.items():
+    text = text.replace(name, escape(value))
+print(text, end="")
+EOF
 plutil -lint "$PLIST"
+ls "$(plutil -extract ProgramArguments.1 raw -o - "$PLIST")"    # the wrapper it names exists
 ```
 
 Then load it and start it once by hand, while you are there to watch:
@@ -63,9 +76,33 @@ The report opens by itself; if no notification appears with it, allow notificati
 
 ## Operating it
 
-- **Pause, or stop for good:** `launchctl bootout "gui/$(id -u)/streetscape.mapillary-discovery"`.
-  `launchctl bootstrap` as above resumes it.
-  A plist still in `~/Library/LaunchAgents` loads again at the next login, so for a pause that outlasts one, and for good, move it out.
+Every command below starts from these, in a new shell:
+
+```bash
+MAIN=/path/to/the/main/checkout
+STATE="$HOME/Library/Application Support/streetscape-discovery"
+PLIST="$HOME/Library/LaunchAgents/streetscape.mapillary-discovery.plist"
+```
+
+- **Pause:** `launchctl bootout "gui/$(id -u)/streetscape.mapillary-discovery"`, and `launchctl bootstrap "gui/$(id -u)" "$PLIST"` to resume.
+  A plist left in `~/Library/LaunchAgents` loads again at the next login, so for a pause that outlasts one, move it out.
 - **Move to newer code:** `git -C "$STATE/checkout" fetch origin && git -C "$STATE/checkout" checkout --detach origin/main`, then copy `scan.sh` again.
-- **After moving or rebuilding the main checkout or its `.venv`:** run the `sed` line again, then `bootout` and `bootstrap`.
+- **After moving the main checkout, or rebuilding its `.venv`:** `git -C "$MAIN" worktree repair "$STATE/checkout"`, because the worktree's git records the old path; then fill the plist again as in the install, and `bootout` and `bootstrap`.
 - **Change what it does:** the cadence, the overdue age, the frames, the 5 km and the lookup cap are constants at the top of the script; the time of day is in the plist.
+
+## Remove it
+
+```bash
+launchctl bootout "gui/$(id -u)/streetscape.mapillary-discovery"
+rm "$PLIST"
+
+# look before removing anything: the first should list only .env and __pycache__
+git -C "$STATE/checkout" status --short --ignored
+ls "$STATE" "$STATE"/history/*/*
+
+git -C "$MAIN" worktree remove "$STATE/checkout"    # takes the copy of the token with it
+```
+
+Remove the plist first: left in place with the directory gone, launchd would run a wrapper that is not there every day, and nothing would say so.
+What is left in `$STATE` is `cities500`, the uploader names, the log and `history/`.
+**The history is the only record of what each scan listed, and it cannot be made again**, because Mapillary's tiles change: keep it, or copy it somewhere and compare the copy before deleting the directory by hand.

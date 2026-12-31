@@ -178,7 +178,8 @@ class TileFetcher:
         }
         with self.log.open("a") as f:
             f.write(json.dumps(entry) + "\n")
-        if r.status_code not in (200, 204) or "html" in ctype or "json" in ctype:
+        body = ctype.lower()  # a media type is case-insensitive
+        if r.status_code not in (200, 204) or "html" in body or "json" in body:
             raise StopProbe(f"STOP at {z}/{x}/{y}: HTTP {r.status_code} ({ctype})")
         data = r.content if r.status_code == 200 else b""
         path.write_bytes(data)
@@ -434,7 +435,8 @@ def published_rows(folder: Path) -> tuple[list[tuple], list[tuple]]:
     cities = []
     for c in aggregate["cities"]:
         centre = c["city"]["center"]
-        # every provider's runs share the city's one frozen grid
+        # the grid of one provider's latest run; they differ only after a city was resized
+        # and not yet collected again on every provider
         grid = next(iter(c["providers"].values()))["latest"]["grid"]
         cities.append(
             (
