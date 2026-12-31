@@ -251,6 +251,22 @@ It is carried by the per-run summary's `run` block, the aggregate's `latest` and
 Existing rows gain it at the first `regenerate-aggregate` after the deploy wherever their census began on an earlier UTC date (gaps of about one to three days, never over seven, under the old wall); the per-run JSONs gain it only when rebuilt.
 The city page's snapshot selector labels such a run `YYYY-MM-DD (observed from YYYY-MM-DD)` (`runOptionLabel`, [`frontend.md`](frontend.md)).
 
+Both stay put across #139, which publishes where a run's coverage is.
+The per-run summary gains an optional `silhouette` block (`streetscape_metadata_tracker/silhouette.py`): a raster of the run's grid, at most 64 pixels a side, holding per pixel the share of its grid points with a panorama (`pano`), with flat imagery only (`flat_only`) and with no answer (`no_answer`).
+
+- **Each channel is a string of `width` × `height` characters**, row 0 north and column 0 west: `0`–`f` for 16 levels, `.` for a pixel that holds no grid point.
+  `0` means exactly none and `f` exactly all; everything between rounds up, so a road one point wide never disappears.
+  `flat_only` and `no_answer` are **absent when all zero**.
+- **A grid point takes the best of its rows**: a pano (`PRESENT_STATUSES`), then flat-only, then a real "nothing here" (`ZERO_RESULTS`, or a GSV pano beyond the 50 m rule), then no answer.
+  The integer counts behind the levels equal `calculate_coverage_stats`, except its error count on three legacy GSV files whose rows for one point disagree ([measured](experiments/overview-silhouette-artifact.md)).
+- **`bounds` are the pixels' own**, not the query points': half a grid step wider, and out to the last whole pixel, or an image stretched over them would be shifted.
+  `block` is the grid points per pixel side, `step_m` the run's step, `query_radius_m` 50 for GSV and null for a census.
+  The geometry is the run's own filename's, never the city's current grid.
+- **It can never fail a run**: any error building it is logged and the key is omitted.
+- The aggregate's `latest` carries `has_silhouette: true` when that run's JSON has the block and **no key at all otherwise**, so a catalog without rasters publishes the same bytes as before; the raster itself stays out of the aggregate, which every page load fetches.
+
+Runs summarized before it lack the block until the backfill in [`operations.md`](operations.md); sizes and costs are in [`experiments/overview-silhouette-artifact.md`](experiments/overview-silhouette-artifact.md).
+
 The provider screen stays at 1 across #406's measured cell (v19's `provider_screen_cells`).
 `instrument.cell` is still a string — its value is now derived from the latest pass's decoded hexagon ids instead of the literal "H3 resolution 6 (~36 km²)", which the ids contradicted (resolution 7) — and every other change is a new key: `instrument.cell_resolutions` (null for a screen that predates the measurement), `instrument.cell_area_source`, the absent-unless-unexpected `instrument.cell_warning`, and a per-date `cell_resolutions` on each `series` point.
 The `caveat` text changed meaning but not shape.

@@ -113,7 +113,9 @@ def count_cells(
     Rows are deduplicated to one per (query_lat, query_lon) first: a census
     writes one row per image, not contiguously, and some legacy GSV files repeat
     a point. A point's class is the best of its rows. The totals therefore equal
-    ``analysis.calculate_coverage_stats`` on the same frame.
+    ``analysis.calculate_coverage_stats`` on the same frame, except its error
+    count where one point's rows disagree (three legacy GSV files): that figure
+    is a remainder, and subtracts such a point once per answer.
     """
     shape = raster_shape(width_m, height_m, step_m, max_side_px)
     status = df["status"]

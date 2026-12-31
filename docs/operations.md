@@ -669,6 +669,35 @@ If step 2 might not finish before 02:00, disable the timer for the night (`syste
 Only this mode carries the in-flight gate; the stats pass keeps its existing behaviour.
 It is not combinable with `--only` or `--regenerate-json` (exit 2): it returns before either would run.
 
+## Backfilling the coverage silhouettes (issue #139)
+
+#139 adds a `silhouette` block to every run's summary JSON ([`architecture.md`](architecture.md)), which the overview map draws once a city is big enough on screen.
+Runs collected after the deploy get it on their own; until this backfill runs, every other city keeps its flat rectangle, so **it is optional and not urgent**.
+
+```bash
+cd ~/streetscape-tracker
+# 1. Dry run, one provider at a time: lists the runs and totals the CSV rows it would read.
+.venv-makelab2/bin/python scripts/recompute_run_stats.py \
+    --data-dir /projects/makeabilitylab/streetscape-tracker/data \
+    --provider gsv --regenerate-json-silhouette
+# 2. Splice the block in, then rebuild the aggregate.
+.venv-makelab2/bin/python scripts/recompute_run_stats.py \
+    --data-dir /projects/makeabilitylab/streetscape-tracker/data \
+    --provider gsv --regenerate-json-silhouette --execute >> logs/backfill_139.log 2>&1
+# 3. After the last provider, publish.
+.venv-makelab2/bin/python -m streetscape_metadata_tracker.scheduler \
+    --config config/scheduler.makelab1.toml regenerate-aggregate --publish
+```
+
+- **It takes the LATEST run of each (city, provider)** whose JSON lacks the block, since the map draws no other; a second pass selects nothing.
+- **It splices**: only the raster's own columns are read from the CSV (through `apply_query_radius`, so the 50 m rule holds), and no other key of the JSON changes.
+- **Memory follows the largest run**: a GSV grid needs its pano coordinates too, and the narrow read of the largest one measured peaked near 10 GB ([measured](experiments/overview-silhouette-artifact.md)), so look at the free memory first.
+- A run whose JSON is missing or unreadable, or whose CSV is gone, is skipped by name, never rebuilt.
+  One run that cannot be read does not stop the rest; the pass then exits 1.
+- **`--execute` is refused while a `run-due` is in flight** (exit 64), checked only at the start, and it is a daytime job for the reasons given above for #321.
+- It opens the catalog read-only and refuses another schema version, so it can never migrate it.
+- It is not combinable with the other modes (exit 2).
+
 ## Backfilling the capture-history summaries (issue #109)
 
 #109 gives each GSV capture-history harvest (#2) a sibling summary JSON, which the aggregate points at and `city.html` renders ([`capture-dates.md`](capture-dates.md)).

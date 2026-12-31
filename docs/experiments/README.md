@@ -195,6 +195,13 @@ Three things generalize.
 **(2) The UTC date filed both older batches a day late**, because an American evening is the next UTC day; grouping by mean solar day (UTC + lon/15 h) is free and puts them back — though whether those captures really were evening or a local clock stored as UTC, `captured_at` cannot say.
 **(3) "Captured before our run" is not "seen by our run"**: the August batch predates the September run by 18 days and was still absent, so `scripts/mapillary_user_activity.py` flags `after_last_run` and `newer_than_seen` separately.
 
+### `overview-silhouette-artifact.md`
+
+What a 64 px coverage raster per run costs and shows, over the latest run of 1,144 GSV cities and four census runs (#139): a mean 761 B on top of the run's own summary JSON, against 927,233 B for all of them if they sat in the aggregate.
+Two things generalize.
+**(1) A share of cells touched is not a coverage figure**: the median city covers 29% of its points and lights 43% of its pixels, and the second number moves with the raster's size.
+**(2) A remainder is only as good as "one row per point"**: `num_points_with_errors` goes negative on legacy GSV files whose duplicate rows disagree.
+
 ### `pano-spacing-cities.md`
 
 The many-city follow-up to `pano-spacing.md`: Mapillary 360° spacing over all 317 catalog cities with at least 10,000 360° panos (46 countries, 74.9 M panos), and a dedicated 5 m GSV sweep of one random 1 km tile in each of 20 cities (808,054 requests).

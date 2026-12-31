@@ -24,6 +24,28 @@ Two constraints that shape what a new page may do: there is **no pagination or v
 — every keystroke re-renders all matching rows via `innerHTML`, and the largest page is `driving.html` at ~3,800 rows (`grid.html` fell from 1,501 to ~1,190 when it pivoted to one row per city)
 — and `createTableControls` **owns the whole query string**, so two instances on one page would fight over it (which is why `driving.html` renders unmatched plan areas as a summary section rather than a second table).
 
+## A big enough city is drawn as the shape of its coverage (issue #139)
+
+On the overview map a city's flat rectangle becomes the shape of its latest run's coverage once it is big enough to read.
+`www/js/silhouette.js` holds the pure half (decode, planner, painter, legend text; node-tested) and `index.js` fetches, caches and places.
+
+- **When.** The rectangle's long side reaches 40 CSS px (it leaves again below 30, so a zoom step cannot flicker), and one raster pixel is at most 16 CSS px, so coarse blocks never sit over a street-level basemap as if they were precise.
+  Never under Street coverage (a grid shape under a street-length figure mixes two denominators), never for a city with no value under the metric, and never when nothing would be lit, since that would erase the city from the map.
+- **What is fetched.** The latest run's own summary JSON, only for cities whose aggregate record says `has_silhouette`, in the view padded by a quarter on each side, at most 6 at once.
+  There is no queue: every move and every arriving file re-plans from scratch, so a city that left the view is just not asked for.
+  A file is asked for once a session, also when it fails; the cache is keyed by filename, so another provider's late answer can never be drawn for this one.
+- **How a pixel is drawn.** Lit when at least one of its points has imagery, in the city's own colour at one opacity; a faint footprint where the grid was sampled and nothing found; a white hatch where nothing was found **and** something went unanswered; nothing where the raster holds no grid point.
+  Opacity never carries the share: the coverage ramp runs dark to bright on this basemap, so a faded pixel would read as another legend bucket.
+  The hatch is never grey, which already means "no data" here.
+  Flat-only imagery is lit under "Any imagery" alone, as in the city's number.
+- **A lit pixel overstates a sparse city**, because one covered point lights the whole pixel ([measured](experiments/overview-silhouette-artifact.md)).
+  The popup's percentage is how much; the shape is only where.
+- **`styleCityRectangle` is the one place a rectangle is restyled.**
+  A swapped rectangle keeps its outline, hover, popup and click with its own fill at zero, and hands its fill opacity to the canvas under it; a direct `setStyle({ fillOpacity })` paints the flat rectangle back over the shape on the first hover.
+- **The legend says what lit means for this provider**, from the raster's own `query_radius_m`: GSV answers a sampled point with a panorama up to 50 m away, a census assigns each image to its nearest point, so two providers' shapes are not comparable.
+  The section exists only while a shape is drawn, and sticks to the bottom of the legend, whose age rows alone overflow it on a laptop screen.
+- **The popup gains a "No answer" line** only when the run had failed requests, once its file is here.
+
 ## The two data-table pages are pivoted: one row per city (issue #250)
 
 *Written after the split.*
