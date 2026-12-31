@@ -835,6 +835,41 @@ What enabling it would change, and what it would not:
 
 Both pages must be read again before the enabling config is deployed.
 
+## The scheduled discovery scan runs from a desktop (issue #383, 2026-12-30)
+
+**What is sent.**
+Two frames of z6 sequence tiles, the US (97) and Europe (104), each every 28 days: about 13 scans of each a year, 2,613 tiles and about 9.3 GB.
+Plus at most 100 Graph API lookups a scan, 3 s apart.
+Tiles go one at a time at the jittered 40/min, under the tile-host lock, stopping at the first response that is not a 200 or 204: the pace, size and stop rule of the four laptop scans before it (678 requests, all 200, at most 222 tiles in one sitting).
+
+**From where.**
+A Windows desktop that is never turned off, with an address of its own and the separate discovery app's token (a laptop until 2026-12-31, when the maintainer moved the job before it had run).
+The script refuses a collection host, and refuses to run on production's token.
+A refusal would cost Mapillary on that desktop's network for about a day, and production nothing.
+
+**Why not production, inside the shared budget.**
+The tile pool served at least 900 of its 1,200 on 20 of 25 active nights in December and all 1,200 on 15 (`scripts/mapillary_night_report.py`, read 2026-12-30), so 201 tiles would come from cities already waiting.
+A z6 tile averages 3.7 MB where production's clean record is z14 tiles of a few KB, and whether size or zoom feeds the per-IP layer is unknown, so it would be a new traffic shape with its own 15-active-night clock under #444.
+A block there costs every Mapillary channel a day or more, and a missed night cannot be backfilled.
+
+**The stop file.**
+A tile refusal (a redirect, a 401 or 403, an HTML or JSON body, or any other status that is not a 429 or a 5xx) writes `STOPPED` in the job's state directory, and nothing is requested until a person removes it.
+A failure of the job's own after tiles were answered writes it too, because a retry would fetch the whole frame again.
+A 429, a 5xx or no answer is inconclusive, never a refusal, as in #444: the day ends for every frame, and the scan starts again from nothing the next day.
+**The bound does not rest on any of that being written.**
+Each scan is counted before its first request, and the third in a row that keeps no list has `STOPPED` in place before it starts, so a frame makes at most three unfinished fetches before a person acts, through a crash, a full disk or a power cut.
+
+**Read before proposing it, 2026-12-30, through a fetcher that summarizes the page, never from a collecting host:**
+
+- [Mapillary's API documentation](https://www.mapillary.com/developer/api-documentation): unchanged.
+  Tiles "are limited to 50,000 per day (not per minute)", per app, with "status code 4xx" on excess; nothing on IP addresses, 429, `Retry-After` or scheduled use.
+- [Thread 10644](https://forum.mapillary.com/t/50-000-requests-day-rate-limit-scope/10644): still three posts, the last of 2026-08-28, unanswered.
+- [Thread 10574](https://forum.mapillary.com/t/missing-images-and-green-coverage-lines-is-it-just-me/10574) (2026-07-23): staff describe "multiple levels of rate-limiting" and recall an IP block lasting about 24 hours.
+- The forum's latest topics, first page only (activity 2026-12-10 to 12-30): nothing on tile limits, IP blocks, 429/403 or login redirects.
+
+Nothing published says what the per-IP layer counts.
+Both pages must be read again on the day the job is installed, and the date noted here.
+
 ## Per-IP hosts and the cross-process host lock (issue #208)
 
 **Per-IP hosts and the cross-process host lock (issue #208).** Three third parties are **locked** because they meter us by **IP rather than by credential**

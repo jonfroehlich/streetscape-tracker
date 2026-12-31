@@ -10,6 +10,8 @@ previous run, regenerates the aggregate JSON, and publishes `data/` to the publi
 web docroot. All state lives in `data/streetscape_tracker.db`, so crashes and
 missed days self-heal.
 
+The scheduled Mapillary discovery scan (#383) is not part of this: it runs on a Windows desktop, from [`windows/`](windows/README.md).
+
 ## Where things live
 
 makelab2 is both the **compute** host and the **storage** host: the checkout,

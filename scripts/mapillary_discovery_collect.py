@@ -16,6 +16,8 @@ Collection half of the Mapillary discovery screen (issue #383).
 
     # read-only catalog export, run where the catalog lives (production)
     python scripts/mapillary_discovery_collect.py catalog-snapshot --db data/streetscape_tracker.db --out prod_snapshot.csv
+    # the same rows from the two files the nightly publishes, wherever they were downloaded to
+    python scripts/mapillary_discovery_collect.py catalog-snapshot --from-published DIR --out snapshot.csv
 
     # creator_id -> username, one Graph API image lookup per creator -> <out>/creators.json
     python scripts/mapillary_discovery_collect.py resolve-creators --out-dir ... --ids-from <csv> ...
@@ -44,6 +46,7 @@ the limit that has blocked us is per IP, so pacing is the same either way.
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import os
 import random
@@ -175,7 +178,8 @@ class TileFetcher:
         }
         with self.log.open("a") as f:
             f.write(json.dumps(entry) + "\n")
-        if r.status_code not in (200, 204) or "html" in ctype or "json" in ctype:
+        body = ctype.lower()  # a media type is case-insensitive
+        if r.status_code not in (200, 204) or "html" in body or "json" in body:
             raise StopProbe(f"STOP at {z}/{x}/{y}: HTTP {r.status_code} ({ctype})")
         data = r.content if r.status_code == 200 else b""
         path.write_bytes(data)
@@ -418,25 +422,68 @@ SNAPSHOT_HEADER = [
 ]
 
 
+def published_rows(folder: Path) -> tuple[list[tuple], list[tuple]]:
+    """
+    The two queries' rows, read from the published aggregate and streetwalk
+    manifest. ``enabled`` is left blank: the published files do not say. The
+    manifest already holds only each city's latest walk per provider and network.
+    """
+    aggregate = json.loads(gzip.decompress((folder / "cities.json.gz").read_bytes()))
+    manifest = json.loads(gzip.decompress((folder / "streetwalks.json.gz").read_bytes()))
+    if not aggregate["cities"]:  # read as "nothing is tracked", every tracked place would be listed
+        raise SystemExit(f"{folder / 'cities.json.gz'} holds no cities")
+    cities = []
+    for c in aggregate["cities"]:
+        centre = c["city"]["center"]
+        # the grid of one provider's latest run; they differ only after a city was resized
+        # and not yet collected again on every provider
+        grid = next(iter(c["providers"].values()))["latest"]["grid"]
+        cities.append(
+            (
+                c["city_id"],
+                centre["latitude"],
+                centre["longitude"],
+                "",
+                grid["width_meters"],
+                grid["height_meters"],
+            )
+        )
+    walks = [
+        tuple(w[k] for k in ("city_id", *SNAPSHOT_HEADER[-4:]))
+        for w in manifest["walks"]
+        if w["provider"] == "mapillary" and w["network_type"] == "drive"
+    ]
+    return cities, walks
+
+
 def cmd_catalog_snapshot(args) -> int:
     """
     Read-only export of a catalog (run it where the catalog lives): every
     city's centre and frozen grid, and its latest Mapillary drive walk. The
     analysis uses the first to decide "already tracked" and the second to
     validate the score. No network.
+
+    ``--from-published DIR`` writes the same rows from ``cities.json.gz`` and
+    ``streetwalks.json.gz``, for a machine with no catalog. Two limits: a city
+    registered but never collected is not in the published files, so the scorer
+    can list it; and the published centre is the mean of the latest run's
+    points, not the frozen centre.
     """
     import csv
     import sqlite3
 
-    conn = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
+    if args.from_published:
+        cities, walks = published_rows(Path(args.from_published))
+    else:
+        conn = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
+        cities = conn.execute(CATALOG_CITIES_SQL).fetchall()
+        walks = conn.execute(CATALOG_WALKS_SQL).fetchall()
+        conn.close()
     with open(args.out, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(SNAPSHOT_HEADER)
-        for r in conn.execute(CATALOG_CITIES_SQL):
-            w.writerow(["cities", *r, "", "", "", ""])
-        for r in conn.execute(CATALOG_WALKS_SQL):
-            w.writerow(["walk", r[0], "", "", "", "", "", *r[1:]])
-    conn.close()
+        w.writerows(["cities", *r, "", "", "", ""] for r in cities)
+        w.writerows(["walk", r[0], "", "", "", "", "", *r[1:]] for r in walks)
     print(f"wrote {args.out}")
     return 0
 
@@ -447,7 +494,13 @@ def parse_args(argv=None):
     )
     sub = p.add_subparsers(dest="cmd", required=True)
     snap = sub.add_parser("catalog-snapshot")
-    snap.add_argument("--db", required=True, help="catalog path, opened read-only")
+    source = snap.add_mutually_exclusive_group(required=True)
+    source.add_argument("--db", help="catalog path, opened read-only")
+    source.add_argument(
+        "--from-published",
+        metavar="DIR",
+        help="a directory holding the published cities.json.gz and streetwalks.json.gz",
+    )
     snap.add_argument("--out", required=True)
     for name in ("scan", "fetch", "calibrate", "resolve-creators"):
         s = sub.add_parser(name)

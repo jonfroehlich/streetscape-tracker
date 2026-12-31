@@ -2509,6 +2509,33 @@ Added with the second region and the region-agnostic scorer (`scripts/mapillary_
 
 Not pinned by a test, because its inputs are gitignored: the scorer's parity with the committed tranche-3 record (`docs/experiments/mapillary-europe-screen.md`, "Parity").
 
+`tests/test_mapillary_discovery_scheduled.py` holds the scheduled scan (`scripts/mapillary_discovery_scheduled.py`, `deploy/windows/`).
+The one way the script starts a subprocess is replaced by a fake that writes what the real step writes, so no test can make a request.
+
+- **What must make no request**: a list 27 days old (28 scans), a `STOPPED` file (nothing is downloaded either, and the exit is 1 every day), published files that cannot be downloaded (exit 0 at 34 days and 1 at 35), production's token alone or no token (exit 64), a missing `cities500.txt`, and a collection host.
+- **What a stopped fetch means**: a 302, a 403 and an HTML or JSON 200 write `STOPPED` in any letter case; a 429 or 503 with an HTML body, no answer, and no entry at all (the host lock was busy) do not. All of them end the day before the next frame, which is loud if any frame is 35 days old, and none keeps a list. A complete scan that cannot be scored also writes it.
+- **The bound: at most three unfinished fetches of a frame**, each case run over 30 days. The attempt is flushed to disk before the fetch. A collector killed by a signal is tried again, unless it had been refused. A collector that dies after good tiles, an unreadable request log, and a disk that fills before the list is kept are fetched once; the same full disk with `STOPPED` itself unwritable, and a job killed during every fetch, three times; an attempt that cannot be recorded, never. `STOPPED` is in place before the third attempt's fetch and gone after a kept list; deleting it buys one more attempt; a kept list restarts its own frame's count and not the other's.
+- **An earlier scan's tiles are gone before the fetch**, or the collector's cache would answer from last month for 0 requests.
+- **A failed name lookup is harmless**, whether its log ends in a 404 or the step exits nonzero: the list is kept, the report says how many uploaders are shown by number, and names already known are carried forward.
+- **A report that failed is written the next day from the kept list**, with no second fetch, and once. The README's first-run check, a starting list given its metrics beside a `STOPPED` file, writes a page, asks for nothing and exits 1.
+- **Every step gets paths relative to the state directory**, since the scorer's recorded arguments are committed with a tranche.
+- **A second run under way at the same time touches nothing.**
+- **Each frame fetches its own regions**, and a frame with no history is scanned.
+- **New is judged by distance to every earlier list**: a new id 0.4 km from a place only the older of two lists holds is "near" it, one 6 km away is new, and the report puts new places first.
+- **The scan is dated in UTC**, frozen at 16:30 Pacific on the day before.
+- **Storing a round uses local bare repositories, never GitHub.** Only the four small files of each kept round are pushed, once, and a day with nothing to send contacts nothing; no setting means no push. A remote that is away, a push that is refused, and a copy cut off before the commit each exit 3, touch neither `STOPPED` nor the attempts, and are made good on a later day with no second fetch.
+  Someone else's pushed commit is merged, whatever their `merge.ff`, and an edited copy is put back. Only the job's own files are committed, whatever else is staged, and an unpushed commit it did not make stops the push. The privacy question carries no login from `~/.netrc`.
+  Every push address is checked, and one not known to be private gets nothing; private means a github.com address that the API, asked without a credential, answers with a 404 and nothing else.
+- **The shell half is run for real**, in a directory whose name holds a space: a missing interpreter and a failing one pass their status on, all output is in the log, and the scan gets the state directory and its locks.
+- **The Windows half is run in PowerShell on CI's Linux runners**, and skipped on a machine without it; no test here runs on Windows. Stand-ins replace `wsl.exe`, the notice, opening a page and the Task Scheduler commands.
+  `notice.ps1` is run only as far as its message box, since Linux has no notifications.
+  A page the run wrote is opened, whatever the run's status, and an older one is not; a nonzero status is announced with the log's path, and 3 as a report not stored rather than a failed scan; a WSL that fails, hangs or is missing is announced and nothing is scanned;
+  a scan past its time is announced, announced again, and left to finish; a notice nobody answers is closed; the first path to the state directory that resolves is used, and none is announced; a page that does not open is announced.
+- **The task's settings** are pinned through the same stand-ins, which refuse any setting not listed (a retry, a wake): daily, a missed start runs late, never a second instance, no time limit, only while logged on. A state directory under `/mnt` is refused.
+- **The README** puts `STOPPED` in place before it registers the task and removes it only afterwards; its starting history is each frame's committed list under the date its metrics record. The files for Windows are ASCII, which Windows PowerShell 5.1 needs, and hold no token.
+
+The published-file snapshot (`catalog-snapshot --from-published`) is in `tests/test_mapillary_discovery.py`: over the e2e fixture for centres, and over a small record for what that fixture cannot show, a grid that is not square and an `all_public` Mapillary walk; an aggregate with no cities is refused.
+
 `tests/test_mapillary_discovery_europe1_manifest.py` holds `mapillary_discovery_cities_europe1.csv`, the first European tranche (`docs/experiments/mapillary-europe-screen.md`, "First tranche").
 The generator must reproduce the committed manifest and metrics byte for byte, and the selection is re-derived without the generator's `select`: the first 20 places under 100,000 people with at most two per uploader, then the first five of 100,000 or more.
 The advance prediction is recomputed from the out-of-sample record it cites (tranche 3's 20 of 25, floor 13 as the largest count inside a 5% lower tail), and the writeup must quote it.

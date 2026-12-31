@@ -1484,6 +1484,56 @@ A 403 "Application request limit reached" is the Graph API's per-APP limit, scop
 It refuses a `makelab*` host unless `--allow-collection-host`, and nothing in the scheduler calls it.
 The measurement behind it, including why the UTC date is the wrong grouping key, is [`experiments/mapillary-user-activity.md`](experiments/mapillary-user-activity.md).
 
+## The scheduled Mapillary discovery scan: `scripts/mapillary_discovery_scheduled.py` (#383)
+
+**Added after the 2026-08-22 split.**
+
+A daily Windows task on a desktop, running the scan in WSL and never on a collection host; installing, checking, pausing and updating it are in [`../deploy/windows/README.md`](../deploy/windows/README.md).
+It ticks daily and scans a frame (the US, Europe) when that frame's newest kept list is 28 days old.
+`STATE` below is the directory it was installed with, on WSL's own disk.
+
+**The report** opens in the browser when a scan finishes, and stays beside its list as `STATE/history/<frame>/<date>/report.html`.
+Once the private repository is set up, the same report, with its list, comparison and metrics, is also in `reports/mapillary-discovery/<date>-<frame>/` there.
+If writing it fails, the next day's run writes it from the kept list, without scanning again.
+New places come first: those more than 5 km from every place in every earlier list of that frame.
+"Near" places are a GeoNames neighbour of one already listed, usually the same sweep under another name.
+It is a screening signal, never coverage, and nothing has been registered, enabled or collected.
+
+**From a report to a tranche.**
+Every step after the list is manual, as for the tranches above.
+The kept list, `STATE/history/<frame>/<date>/places_ranked.csv`, has the columns of a committed ranked record, and `metrics.json` beside it is the scorer's record.
+Its recorded paths are relative to `STATE`, so it can be committed as it is.
+Commit both with the round's writeup, build the manifest from them, vet its geometry, then register it with a runbook like tranche 2's.
+
+**A "not stored on GitHub" notice** (exit 3) is not a scan failure: the round is kept in `STATE/history/`, nothing about the next scan changes, and it is tried again every day with no request to Mapillary.
+The line above `kept here but not stored` in the log is git's own message.
+`not known to be private` means GitHub showed the repository to a stranger, or gave no clear answer: check its visibility before anything else.
+`unpushed commits this job did not make` means someone committed in the job's clone: push or remove that commit by hand.
+
+**A "scan failed" notice** means the day's run exited nonzero, or WSL did not start; it names `STATE/scan.log`.
+"Still running since ..." comes 3 hours in and then daily: nothing has been stopped, and no later day's run starts until it ends, so end it with `wsl --terminate <distribution>` if it is stuck.
+That costs one of the frame's three attempts.
+
+| What the log or `STATE/STOPPED` says | What to do |
+|---|---|
+| `the tile host refused a request` | Send Mapillary nothing from that network for at least a day, read the forum, then delete `STOPPED` |
+| `could not be scored`, `the collector failed after a tile was answered`, or `... before the list was kept` | Something on the desktop failed: a full disk, or an error printed above it in the log. Fix it, then delete `STOPPED` to scan again from nothing; what was fetched is in `STATE/work/<frame>/` until then |
+| `scans in a row did not finish` | Three scans of that frame ended without a list: a reboot, a log-off, a sleep or a WSL shutdown during each, a 429 or 5xx, no answer, or another process holding the tile-host lock. The log says which. Delete `STOPPED` for one more attempt; until a scan finishes, each deletion buys exactly one |
+| `stopped, and nothing requested` | `STOPPED` is still there from an earlier day; read it |
+| `no catalog snapshot`, or `the fetch stopped without a refusal` | A frame is 35 days old or more and still cannot be scanned: no network at the tick, the published files unreadable, or one of the causes above |
+| `is not set` or `is missing` (exit 64) | The token or `cities500.txt` is not where the install put it |
+| `WSL did not start` (in the notice; the log has nothing) | `wsl -d <distribution>` in a terminal shows why; WSL's own message is in `wsl-output.txt` or `wsl-errors.txt` in `%LOCALAPPDATA%\streetscape-discovery` |
+| Anything else, or nothing | Python, the checkout or the script itself is broken, or a page did not open: the notice says so |
+
+The notice repeats every day until the cause is fixed, `STOPPED` is deleted, or the job is paused.
+Whatever fails, a frame makes at most three unfinished fetches before a person has to act: each scan is counted in `STATE/attempts-<frame>` before its first request, and only a kept list clears the count.
+One or two interrupted scans need nothing done.
+Under 35 days, a day that could not scan is quiet, and the next day tries again.
+Whatever stops one frame ends the day for both.
+Nothing here notices a desktop that is off, or at the sign-in screen after a restart, for weeks, or a task that was disabled and forgotten; the dates in `STATE/history/` are the record of the first.
+
+**Judge the cadence after three scans of each frame** (about April 2027): how many new places each found against how many could be used, as a dated paragraph in [`experiments/mapillary-discovery-screen.md`](experiments/mapillary-discovery-screen.md).
+
 ## Checking Mapillary candidates before registering one: `scripts/mapillary_candidate_probe.py` (#406)
 
 **Added after the 2026-08-22 split.**
