@@ -1,6 +1,6 @@
 # Where the night's hours go (issues #464, #277, #375)
 
-Every number under "Results" is read from [`night-length_metrics.json`](night-length_metrics.json), [`night-length_nights.csv`](night-length_nights.csv) (one row per night) or [`night-length_deploys.csv`](night-length_deploys.csv), all written by `scripts/night_length_analyze.py --launches` (its `generated_by` field); the few derived by hand show their arithmetic.
+Every number under "Results" is read from [`night-length_metrics.json`](night-length_metrics.json), [`night-length_nights.csv`](night-length_nights.csv) (one row per night) or [`night-length_deploys.csv`](night-length_deploys.csv), all written by `scripts/night_length_analyze.py --launches` (its `generated_by` field); the few derived by hand show their arithmetic, and the few read off a log line say so.
 
 ## The questions
 
@@ -13,9 +13,9 @@ Every number under "Results" is read from [`night-length_metrics.json`](night-le
 ## The answers
 
 - **KartaView's hours are the night's hours.**
-  From 2026-12-22 to 12-30 a KartaView child ran alone for 44.9 of its 50.1 h, 56.5% of those nights end to end.
-- **The long nights since 12-26 are mostly an echo**: 74% of KartaView's grid minutes went to cities last swept in late September and October, at a pace about ten times faster, and due again now.
-- **A nightly allowance would return almost nothing on the median night**, because 64% of the charged minutes were resumes, which it exempts by design.
+  On the 8 complete nights from 2026-12-22 to 12-30 a KartaView child ran alone for 41.2 of its 46.3 h, 55.9% of those nights end to end.
+- **The long nights since 12-26 are mostly an echo**: 77% of KartaView's grid minutes went to cities last swept in late September and October, at about seven times today's pace, and due again now.
+- **A nightly allowance would return little**: 37 min on the median night at 240, because 61% of the charged minutes were resumes, which it exempts by design.
   Leave it unset, and read again before the next KartaView wave, which starts on 2027-02-02.
 - **Two lanes overlapped for 0.06 to 1.22 h a night** over the five nights before anything else changed.
 - **Running after other channels cost Mapillary nothing measurable**: four channels deferred for the deadline in 30 nights, on nights that spent the tile CDN's whole pool anyway.
@@ -38,12 +38,12 @@ The scheduler log's own lines (2026-11-30 to 12-30), the `host_usage` table and 
 
 **How good is the rule?**
 Over the 30 nights that do have a `Done:` line, the gap rule agrees with the logged length to within 0.01 h on 28, and is off by more than half an hour on two: 2026-12-01 (+0.79 h) and 12-15 (+0.52 h), where a recovery run followed within the hour.
-It can also fail the other way: on 2026-11-10 nothing was logged between 16:24 and 18:27 UTC, so the rule would end that night at 6.30 h of its 11.84.
+It can also fail the other way: on 2026-11-10 no launch ran between 16:24 and 18:27 UTC (read off the child logs), so the rule would end that night at 6.30 h of its 11.84.
 The last child before that gap has no terminal line in its log; why is not established.
 
 Of 119 nights, 30 end on a `Done:` line, 3 on #464's figures and 85 on the gap rule.
 One, 2026-12-24, **died**: a start line, no `Done:`, and a host reboot that morning.
-It has no length and is in no length distribution.
+It has no length, and it is left out of every distribution and KartaView total below: a night cut short floors them, and leans the shares towards the resumes, which run first.
 
 ## Results
 
@@ -76,27 +76,27 @@ The nights since 12-22, in hours (`alone` is exclusive):
 | 12-27 | 8.57 | its slate | 0 / 0 | 0 / 0 | 8.55 / 8.54 | 0.01 / 0.00 | 0.01 |
 | 12-28 | 11.22 | its slate | 8.91 / 7.39 | 0.71 / 0.47 | 3.29 / 2.99 | 0.01 / 0 | 1.77 |
 | 12-29 | 11.57 | SIGTERM (a host reboot) | 6.13 / 3.34 | 0.91 / 0 | 5.76 / 4.60 | 2.12 / 1.21 | 3.40 |
-| 12-30 | 11.84 | the deadline, 422 due cities not attempted | 6.63 / 2.65 | 0.89 / 0.03 | 5.14 / 3.50 | 3.34 / 2.65 | 4.22 |
+| 12-30 | 11.84 | the deadline (its `Done:` line: 422 due cities not attempted) | 6.63 / 2.65 | 0.89 / 0.03 | 5.14 / 3.50 | 3.34 / 2.65 | 4.22 |
 
 Of the 30 logged nights, 28 ended on their own slate, 1 on the deadline and 1 on a wind-down.
 Idle time is minutes, except on 11-30 and 12-15 (0.84 and 0.83 h), when the night waited for an Overpass re-check.
 
 **Why these nights are long.**
-Three causes were named before the read; KartaView's grid minutes over 12-22..12-30, by each city's previous completed sweep:
+Three causes were named before the read; KartaView's grid minutes over the 8 complete nights of 12-22..12-30, by each city's previous completed sweep:
 
 | Cause | Minutes | Share |
 |---|---|---|
-| The echo: last swept 10-01..10-15 | 1,394 | 46.7% |
-| The echo: last swept 09-27..09-30 | 822 | 27.5% |
-| Three cities the scheduler skipped every night as unfinishable, until #509 | 492 | 16.5% |
-| Never completed, mostly one city launched every night since 11-18 | 279 | 9.3% |
+| The echo: last swept 10-01..10-15 | 1,394 | 50.4% |
+| The echo: last swept 09-27..09-30 | 738 | 26.7% |
+| Three cities the scheduler skipped every night as unfinishable, until #509 | 408 | 14.8% |
+| Never completed, mostly one city launched every night since 11-18 | 224 | 8.1% |
 
 1. **KartaView's echo is the largest.**
    All 25 fresh grid crawls on 12-26 were last swept on 2026-10-03, exactly 84 dates before.
-   They were swept then at up to 16 requests/min and are swept now at 1.5.
+   Fresh crawls of 20 requests or more ran at a median 11.0 requests/min over 09-27..10-15 (n = 64, max 16.0) and run at 1.52 now (n = 31, max 1.55).
    17 of them paused, and 12-27's 23 resumes, with no fresh crawl at all, are largely their tail.
 2. **#509 is real and smaller.**
-   Launching the three once-unfinishable cities costs 492 min over nine nights.
+   Launching the three once-unfinishable cities costs 408 min over eight nights.
    It also bears on the late-September row, since those crawls are no longer discarded after 7 days; how much of that row it accounts for cannot be told from one side of the change.
 3. **GSV echoes too**: 8.91, 6.13 and 6.63 h on 12-28..30, against 10.33, 7.49 and 6.42 h 84 dates earlier.
 
@@ -108,15 +108,15 @@ Launches of both channels, by how they began and ended:
 |---|---|---|---|---|
 | 11-10..11-24 (15) | 255 / 77 | 72 / 11 | 327 | 5,347 / 762 |
 | 11-25..12-21 (27) | 352 / 10 | 4 / 31 | 318 | 1,555 / 786 |
-| 12-22..12-30 (9) | 82 / 29 | 20 / 56 | 97 | 1,090 / 1,909 |
+| 12-22..12-30 (8) | 81 / 29 | 20 / 53 | 97 | 1,086 / 1,687 |
 
-Five launches are in neither column: 3 resumes failed (11-10..11-24), and one fresh launch and one resume have no terminal line.
+Four launches of 11-10..11-24 are in neither column: 3 resumes failed, and one fresh launch has no terminal line.
 The first backlog completed; since 12-22 most launches that asked the host anything new have been carrying one crawl a little further.
-Between 3 and 23 KartaView walks a night deferred behind their own paused grid sweep on 12-22..12-30.
+Between 7 and 23 KartaView walks a night deferred behind their own paused grid sweep on those last eight.
 
 **The exclusive figure is not an artifact of the lanes.**
 Had KartaView only been holding up its own city's next channel, that channel would start as it ended.
-Another host's launch in the same city started within 15 s of a KartaView launch ending 3 times in 51 nights.
+Another host's launch in the same city started within 15 s of a KartaView launch ending 3 times in 50 nights.
 
 ### Q3. What KartaView needs
 
@@ -139,21 +139,21 @@ It takes each crawl's previous sweep as its size; scaling by root cells done giv
 ### The comparison #464 asked for
 
 `max_night_minutes = A` holds fresh crawls once A minutes are charged.
-What it would have held, at first order, per night over 12-22..12-30:
+What it would have held, at first order, per night over the 8 complete nights of 12-22..12-30:
 
 | A (min) | Fresh minutes past A: p50 | p75 | max | Requests a night over S | Nights to drain 4,107 |
 |---|---|---|---|---|---|
-| 120 | 84 | 141 | 441 | below S | never |
-| 240 | 18 | 92 | 307 | 92 | 45 |
-| 360 | 0 | 0 | 202 | 272 | 15 |
+| 120 | 98 | 145 | 441 | below S | never |
+| 240 | 37 | 100 | 307 | 92 | 45 |
+| 360 | 0 | 5 | 202 | 272 | 15 |
 
 - **First order means the held work is deferred, not removed**: a held crawl runs on a later night, and its own resumes with it.
   A full replay was not built, because a held launch changes which cities the loop reaches and which later launches are resumes, so its score would be the simulator's.
-- **64% of the charged minutes were resumes** (1,909 of 2,999), which the allowance exempts.
+- **61% of the charged minutes were resumes** (1,687 of 2,773), which the allowance exempts.
   On 12-27 every charged minute was one: 512 min, and nothing for any A to hold.
 - An A that keeps up (at least 179) with a margin acts only on a peak such as 12-26.
 
-**A KartaView lane of its own, across cities,** could return at most the exclusive hours: 44.9 of 50.1 h over these nine nights, p50 4.32 h a night, but p50 1.20 h over 11-25..12-21.
+**A KartaView lane of its own, across cities,** could return at most the exclusive hours: 41.2 of 46.3 h over these eight nights, p50 4.46 h a night, but p50 1.20 h over 11-25..12-21.
 That is an upper bound, and what it buys is a shorter night more often than more data: on 12-27 the other hosts had about one minute of work.
 
 ### Q4. What two lanes bought (#277)
@@ -179,11 +179,11 @@ Over the 30 nights with a `Done:` line:
 - On those nights, and on 12-30, which the deadline ended, the tile CDN served its full 1,200 and had 0 left at the end.
   So the clock left no Mapillary room unspent.
 - For comparison, the pool deferred a median 482.5 launches a night (max 678), counted per ask and mostly the same cities again, and the Sunday rest held 423 to 636.
-- **Eight active nights did end with room, all on their own slate.**
-  The largest is 12-25, which served 0 and ended with all 1,200: its Mapillary launches were asked from 02:01, when the previous night's 1,200 still filled the rolling window, and nothing asked again after it emptied.
-  The others are 12-05 (400), 12-12 (306), 12-04 (173), 12-11 (65) and three under 10.
+- **Eight active nights did end with room, all on their own slate**, of the 28 whose room is known (the request ledger starts on 12-01, too late for 11-30 and 12-01).
+  The largest is 12-25, which served 0 and ended with all 1,200: its Mapillary launches were asked while the previous night's 1,200 still filled the rolling window, the last at 11:46 UTC with 0 left, and nothing asked again before the night ended at 15:42.
+  The others are 12-05 (400), 12-12 (306), 12-04 (173), 12-11 (65) and three under 10, and their last refused ask likewise found 0 to 4.
   Moving Mapillary earlier would make this worse; asking again later is [`pool-carryover.md`](pool-carryover.md)'s question, not the channel order's.
-- **Walks skipped by the Overpass breaker: 36 skips of 19 walks**, 17 on 11-30, the same 17 on 12-01, and 2 on 12-15.
+- **Mapillary walks skipped by the Overpass breaker: 36 skips of 19 walks**, 17 on 11-30, the same 17 on 12-01, and 2 on 12-15.
   `gsv_streets` met the refusal first every time.
   All 19 landed, a median 3 days late (max 7).
   The breaker skips only a walk whose street network is not frozen yet, so each of these needed the same Overpass fetch: with `mapillary_streets` first it would have been the one refused.

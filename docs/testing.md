@@ -946,7 +946,8 @@ What each group holds:
 - **KartaView**: fresh, resume, cached and finalize told apart by the collector's own line, a Mapillary cache line not counting; a paused segment's spend kept beside its predecessors'.
 - **Figures**: exclusive against total hours on a hand-computed overlap; the allowance asked once per city, resumes charged and never held; tile room at a clock-ended night over the inclusive 24 h window, and unknown rather than full when the ledger starts inside it; the steady-state need over each member's latest sweep.
 - **Extractor**: `mode=ro` refuses a write, an older catalog without the newer columns still reads, and the file runs from stdin with no package beside it.
-- **Copies**: the constants against `config/scheduler.makelab1.toml` and `scheduler.CHANNEL_DEFAULT_MEMBERSHIP`, and the regime dates against the committed deploy table.
+- **The record**: one five-night fixture through `main`, asserted on the written files, for the KartaView windows, the regimes, the drain, the forward calendar and the Mapillary columns.
+- **Copies**: the constants (the wall, the failure cap, KartaView's pace, the tile pool) against `config/scheduler.makelab1.toml` and `scheduler.CHANNEL_DEFAULT_MEMBERSHIP`, and the regime dates against the committed deploy table.
 
 ## Street coverage and road walks
 

@@ -297,6 +297,11 @@ def test_the_kind_of_a_kartaview_launch_comes_from_its_own_line(text, kind):
         ),
         ("FAILED: kartaview (see log for details)\n", "failed"),
         ("2026-12-01 02:29:20 - c - ERROR - Collection failed: boom\n", "failed"),
+        ("2026-12-01 02:29:20 - c - ERROR - Street network unavailable: boom\n", "failed"),
+        ("2026-12-01 02:29:20 - c - ERROR - Streetwalk run rejected, not cataloged\n", "failed"),
+        ("Traceback (most recent call last):\n", "failed"),
+        ("A kartaview run already exists for elko on 2026-12-01\n", "noop"),
+        ("2026-12-01 02:29:20 - c - INFO - Streetwalk snapshot already exists for Elko\n", "noop"),
         ("2026-12-01 02:29:20 - root - INFO - Collecting elko\n", "none"),
     ],
 )
@@ -395,7 +400,7 @@ def _catalog(path, *, version, hold=True):
             "CREATE TABLE street_walks (city_id TEXT, provider TEXT, run_date TEXT,"
             " api_requests INTEGER, network_type TEXT);"
             "CREATE TABLE api_usage (usage_date TEXT, provider TEXT, requests INTEGER);"
-            "INSERT INTO cities VALUES ('a', 1);"
+            "INSERT INTO cities VALUES ('a', 0);"
             "INSERT INTO schedule_state (city_id, provider, member) VALUES ('a', 'kartaview', 1);"
             f"PRAGMA user_version = {version};"
         )
@@ -427,7 +432,7 @@ def test_an_older_catalog_is_reported_not_migrated_and_not_refused(tmp_path):
         conn.close()
     assert got["user_version"] == 22
     assert got["schedule_state"]["columns"][-1] == "crawl_hold"
-    assert got["schedule_state"]["rows"] == [["a", "kartaview", 1, None, 1, None, None]]
+    assert got["schedule_state"]["rows"] == [["a", "kartaview", 1, None, 0, None, None]]
     assert path.read_bytes() == before
 
 
@@ -438,6 +443,7 @@ def test_the_extractor_runs_from_stdin_with_no_repo_on_its_path(tmp_path):
     logs = tmp_path / "logs"
     logs.mkdir()
     _write_child(logs, "collect_a_gsv_2026-12-01.log", _HEAD, 5.0)
+    _write_child(logs, "collect_a_gsv_2026-11-30.log", _HEAD, 5.0)  # before --since
     source = (_ROOT / "scripts" / "night_launches_extract.py").read_text(encoding="utf-8")
     argv = ["-I", "-", "--logs-dir", str(logs), "--db-path", str(path), "--since", "2026-12-01"]
     out = subprocess.run(
@@ -486,7 +492,9 @@ def test_a_city_that_started_under_the_allowance_finishes_under_it():
 
 def test_a_pair_first_comes_due_84_dates_after_its_success():
     """``get_due_cities`` compares a midnight against the success INSTANT, so day 83 is
-    still short by the time of day. Killed by adding 83."""
+    still short by the time of day; a success AT midnight is not. Killed by adding 83, and
+    by adding 84 always."""
+    assert nla.due_date("2026-10-03T00:00:00+00:00") == "2026-12-25"
     assert nla.due_date("2026-10-03T14:00:00+00:00") == "2026-12-26"
     with sqlite3.connect(":memory:") as conn:
         sql = "SELECT julianday(?) - julianday('2026-10-03T14:00:00+00:00') >= 83"
@@ -501,6 +509,7 @@ def test_a_pair_first_comes_due_84_dates_after_its_success():
         # After that night had begun: the running night keeps the old code.
         ("2026-09-26 06:07:38 -0700", "2026-09-27"),
         ("2026-10-18 01:30:00 -0700", "2026-10-18"),
+        ("2026-10-18 02:30:00 -0700", "2026-10-19"),
     ],
 )
 def test_a_deploys_first_night_is_the_next_two_oclock(deployed_at, first_night):
@@ -633,8 +642,11 @@ def test_a_live_crawl_is_a_newest_launch_that_paused_and_is_not_held():
     [
         ("big", "2026-08-28", "unfinishable before #509"),
         ("x", None, "never completed"),
-        ("x", "2026-09-28", "echo of late September"),
-        ("x", "2026-10-03", "echo of October"),
+        ("x", "2026-09-26", "other"),
+        ("x", "2026-09-27", "echo of late September"),
+        ("x", "2026-10-01", "echo of October"),
+        ("x", "2026-10-15", "echo of October"),
+        ("x", "2026-10-16", "other"),
         ("x", "2026-11-12", "other"),
     ],
 )
@@ -766,7 +778,7 @@ def record(tmp_path_factory):
         _log(
             unfinishable("2026-12-10 02:30:00", "big"),
             # A targeted run's own Done: line must not stand in for the nightly's.
-            _done("2026-12-27 01:00:00", "2026-12-27", "0.10", _CITY_MARK),
+            _done("2026-12-27 01:00:00", "2026-12-27", "4.00", _CITY_MARK),
             _start("2026-12-27 02:00:00", "2026-12-27"),
             line("2026-12-27 03:00:00", f"w [mapillary_streets]: {overpass}"),
             line("2026-12-27 03:00:00", f"w [gsv_streets]: {overpass}"),
@@ -775,6 +787,7 @@ def record(tmp_path_factory):
             _done("2026-12-27 17:00:00", "2026-12-28", "1.00"),
             _start("2026-12-28 02:00:00", "2026-12-28"),
             unfinishable("2026-12-28 02:10:00", "echo"),
+            line("2026-12-28 02:15:00", f"m [mapillary]: deferred — 0 requests left in {pool}"),
             line(
                 "2026-12-28 02:20:00",
                 f"m [mapillary]: deferred — 3 requests left in {pool} (1,197 of 1,200 used)",
@@ -827,6 +840,9 @@ def test_the_kartaview_window_is_the_complete_nights_only(record):
     assert held == {"120": 45.0, "240": 0.0, "360": 0.0}
     # Only ``echo``'s own gsv launch counts; ``other`` starts as ``res`` ends.
     assert window["followed_at_once_by_its_own_city"] == 1
+    # ``echo``'s 90 requests in 60 min; ``sep`` is under the size that counts.
+    pace = record[0]["kartaview_pace"]["2026-12-22..2026-12-30"]
+    assert (pace["crawls"], pace["requests_per_minute"]["p50"]) == (1, 1.5)
     nights = record[0]["kartaview_nights"]
     assert nights["2026-12-27"]["fresh_grid_launches_by_previous_run"] == {"2026-10-03": 1}
     assert nights["2026-12-28"]["walks_deferred_behind_a_paused_grid"] == 1

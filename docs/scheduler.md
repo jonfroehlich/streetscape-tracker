@@ -769,7 +769,7 @@ When the resumes the night reaches before any fresh crawl already exceed A, fres
 Cities first collected from 2026-08-28 start coming due again on their 83-day wall around 2026-11-19, so S arrives during the drain.
 A pair is first due 84 dates after its success, not 83, since the wall is compared from midnight against the success instant.
 The recommendation recorded with #464 is at least S plus a backlog margin, about 420 to 480 min on today's numbers; read the first nights' `over the allowance` minutes, and if A plus them is longer than the night can give KartaView, lower A or leave the key unset and measure KartaView minutes from the child logs first.
-**Those minutes have been measured, and [`night-length.md`](experiments/night-length.md) recommends leaving the key unset**: 64% of the charged minutes on 2026-12-22..30 were resumes, which it exempts, and at 240 it would have held 18 min on the median night.
+**Those minutes have been measured, and [`night-length.md`](experiments/night-length.md) recommends leaving the key unset**: 61% of the charged minutes on the 8 complete nights of 2026-12-22..30 were resumes, which it exempts, and at 240 it would have held 37 min on the median night.
 Re-read it before the wave that starts on 2027-02-02.
 
 **What setting it does not fix.**

@@ -197,10 +197,10 @@ Three things generalize.
 
 ### `night-length.md`
 
-Issues #464/#277/#375 — where the night's hours go, over 119 production nights rebuilt from 12,374 child-log launches: KartaView alone for 44.9 of its 50.1 h on 2026-12-22..30, two lanes overlapping 0.06–1.22 h a night, and four Mapillary channels lost to the deadline in 30 nights.
+Issues #464/#277/#375 — where the night's hours go, over 119 production nights rebuilt from 12,374 child-log launches: KartaView alone for 41.2 of its 46.3 h on the 8 complete nights of 2026-12-22..30, two lanes overlapping 0.06–1.22 h a night, and four Mapillary channels lost to the deadline in 30 nights.
 Three things generalize.
-**(1) A refresh cycle echoes**: what one night collected comes due together 84 dates later, and if the provider has slowed since, the echo is longer than the original — 74% of KartaView's grid minutes on those nights.
-**(2) A bound that exempts resumes bounds little once crawls span nights**: 64% of the charged minutes were resumes.
+**(1) A refresh cycle echoes**: what one night collected comes due together 84 dates later, and if the provider has slowed since, the echo is longer than the original — 77% of KartaView's grid minutes on those nights.
+**(2) A bound that exempts resumes bounds little once crawls span nights**: 61% of the charged minutes were resumes.
 **(3) A mean over "the cities not done yet" is not the steady-state mean**: the expensive ones are left till last, so it read 38.9 requests a city against 25.2 for the whole.
 
 ### `pano-spacing-cities.md`
