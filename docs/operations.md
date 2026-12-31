@@ -1081,9 +1081,9 @@ When it follows a recognised note, the audit resized the grid after the person c
 These paths still freeze a chosen geometry with no recognised note, so such a city is still resized unattended when it grades `UNDER` below the threshold:
 
 - a center-only registration (`--lat`/`--lng` without a size), left out on purpose: after a failed geocode its size is the 1,000 x 1,000 m placeholder, which the audit's resize repairs;
-- `import_archival_scrapes.py`, for a city registered from its manifest identity (the archival extent is frozen on purpose);
 - a registration with explicit `--width`/`--height` made before #476, which nothing in the row distinguishes;
 - a reviewer's "keep current" decision, which changes no geometry and stamps nothing;
+- `import_archival_scrapes.py`, for a city registered from its manifest identity (the archival extent is frozen on purpose);
 - `register_frame.py --center-from-geonames` (the center is chosen, the size is not).
 
 To protect one such city, append the note by hand; this is idempotent and touches no geometry:
