@@ -3827,28 +3827,29 @@ def test_a_drag_onto_another_world_copy_keeps_every_overlay(page: Page, base_url
     assert errors == []
 
 
-def test_arrow_keys_onto_another_world_copy_keep_the_dots(page: Page, base_url):
-    """Round the world by keyboard, then a drag: neither ends on an empty copy.
+@pytest.mark.parametrize("key, presses", [("ArrowRight", 26), ("ArrowLeft", 5)])
+def test_arrow_keys_onto_another_world_copy_keep_the_dots(page: Page, base_url, key, presses):
+    """By keyboard, then a drag: neither ends on an empty copy.
 
-    The drag is review 1's finding 1 on PR #514: Leaflet's own `worldCopyJump`
-    refreshes the drag's wrap only on a zoom, so after the keys had wrapped, a
-    300 px drag jumped the view a whole world.
+    80 px a press, so 26 to the right are 2,080 px, just over one world. Five to
+    the left pass the antimeridian with the city still in view, where Leaflet's
+    own `worldCopyJump` wrapped the view away from it (review 1 of PR #514).
     """
     errors = _capture_errors(page)
     _open_alpha_at_z3(page, base_url)
     page.evaluate("window.__pans = 0; void map.on('moveend', () => { window.__pans += 1; })")
     page.locator("#map").focus()
 
-    # 80 px a press, so 26 presses are 2,080 px: just over one world. Leaflet
-    # ignores a press while the last one still animates, hence the wait.
-    for _ in range(26):
+    # Leaflet ignores a press while the last one still animates, hence the wait.
+    for _ in range(presses):
         n = page.evaluate("window.__pans")
-        page.keyboard.press("ArrowRight")
+        page.keyboard.press(key)
         page.wait_for_function("(n) => window.__pans > n", arg=n)
 
     city = page.evaluate("cityLng")
     lng = _center_lng(page)
-    assert lng == pytest.approx(city + 80 * 26 * 360 / _WORLD_PX_Z3 - 360, abs=0.5)
+    moved = {"ArrowRight": 80 * 26 - _WORLD_PX_Z3, "ArrowLeft": -80 * 5}[key]
+    assert lng == pytest.approx(city + moved * 360 / _WORLD_PX_Z3, abs=0.5)
     _expect_pane_ink(page, "overlay", drawn=True)
     assert page.evaluate("document.activeElement.id") == "map"
 
@@ -3918,7 +3919,6 @@ def test_grabbing_a_map_coasting_onto_another_copy_does_not_jump(page: Page, bas
 
     page.wait_for_timeout(250)
     page.mouse.up()
-    page.wait_for_function("Math.abs(map.getCenter().lng - cityLng) <= 180")
     assert _center_lng(page) == pytest.approx(lng + 100 * 360 / _WORLD_PX_Z3 - 360, abs=0.5)
     assert errors == []
 
