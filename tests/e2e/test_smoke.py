@@ -3951,9 +3951,12 @@ def test_the_squares_follow_the_imagery_mode_the_layer_and_the_date(
     }""")
     _assert_square(page, (dated, google[1]), _FULL)
     _assert_square(page, _district(0, 1), _DIM)
-    assert _dense_state(page)["onMap"] == 0
+    s = _dense_state(page)
+    assert s["onMap"] == 0
+    assert "The brighter squares hold the selected date." in s["notice"]
     page.keyboard.press("Escape")
     _assert_square(page, _district(0, 1), _FULL)
+    assert "brighter" not in _dense_state(page)["notice"]
     assert _said(page) == [], "no filter changes the tier"
     assert errors == []
 

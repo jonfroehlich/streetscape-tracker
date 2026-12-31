@@ -1024,6 +1024,8 @@ function planMapView(s) {
  *   the padded drawn area), for the "view" mode.
  * @param {boolean} s.yearFiltered - A year filter is active.
  * @param {boolean} [s.renderAll]
+ * @param {boolean} [s.dateSelected] - A capture date is selected; said among
+ *   squares only, where it dims the others.
  * @returns {string}
  */
 function drawnNoticeText(s) {
@@ -1039,8 +1041,9 @@ function drawnNoticeText(s) {
   // plus a margin) with hysteresis, so "N or fewer in view" would be false for
   // a view holding fewer than N that still shows squares.
   const meaning = s.yearFiltered ? "" : " colored by their median capture year";
+  const date = s.dateSelected ? "The brighter squares hold the selected date. " : "";
   return `Showing all ${f(s.population)} dated panoramas${ofYear} as squares${meaning}. `
-    + "Zoom in to see each one.";
+    + `${date}Zoom in to see each one.`;
 }
 
 if (typeof module !== "undefined" && module.exports) {

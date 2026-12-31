@@ -805,6 +805,12 @@ test("drawnNoticeText says, in words, which state the map is in", () => {
   // ...and so is the count of panoramas in the squares.
   assert.equal(drawnNoticeText({ mode: "squares", population: 3420, visible: null, yearFiltered: true }),
     `Showing all ${n(3420)} dated panoramas of this year as squares. Zoom in to see each one.`);
+  // A date dims every square but its own, which would otherwise go unexplained...
+  assert.equal(drawnNoticeText({ mode: "squares", population: 3420, visible: null, dateSelected: true }),
+    `Showing all ${n(3420)} dated panoramas as squares colored by their median capture year. `
+    + "The brighter squares hold the selected date. Zoom in to see each one.");
+  // ...and among dots there is no square to explain.
+  assert.equal(drawnNoticeText({ mode: "view", population: 250000, visible: 1234, dateSelected: true }), view);
   assert.match(drawnNoticeText({ mode: "all", population: 50001, renderAll: true }), /all 50,001.*slow/);
   assert.match(drawnNoticeText({ mode: "hidden" }), /hidden/);
 });

@@ -567,6 +567,7 @@ function drawnNotice() {
     visible: lastPlan.visible,
     yearFiltered: activeYears.size > 0,
     renderAll: renderAllOverride,
+    dateSelected: selectedDate != null,
   });
 }
 
