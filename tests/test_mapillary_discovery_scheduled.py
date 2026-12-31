@@ -358,7 +358,7 @@ def test_the_wrapper_itself_reports_a_failure(tmp_path, interpreter, code):
         bin_dir / "caffeinate": 'shift\nexec "$@"\n',
         bin_dir / "osascript": f'for a in "$@"; do echo "$a"; done >> "{tmp_path}/notice"\n',
         tmp_path / "fails": "echo broken import >&2\nexit 3\n",
-        tmp_path / "works": 'echo "argv $*"\n',
+        tmp_path / "works": 'echo "argv $#: $*"\n',
     }
     for path, body in stubs.items():
         path.write_text("#!/bin/sh\n" + body)
@@ -371,7 +371,7 @@ def test_the_wrapper_itself_reports_a_failure(tmp_path, interpreter, code):
     log = (state / "scan.log").read_text()
     if code == 0:
         script = f"{state}/checkout/scripts/mapillary_discovery_scheduled.py"
-        assert f"argv {script} --state-dir {state}" in log
+        assert f"argv 3: {script} --state-dir {state}" in log
         assert not (tmp_path / "notice").exists()
     else:
         assert f"{state}/scan.log" in (tmp_path / "notice").read_text()
