@@ -720,7 +720,7 @@ _SIBLING_RE = re.compile(
     r"kartaview has an in-flight checkpoint"
 )
 _POOL_ASK_RE = re.compile(
-    rf"^{_TS} - .* - INFO - \S+ \[mapillary\w*\]: deferred — (?P<room>-?\d+) requests left in the "
+    rf"^{_TS} - .* - INFO - \S+ \[mapillary\w*\]: deferred — (?P<room>-?[\d,]+) requests left in the "
     r"rolling-24h budget of Mapillary's tile CDN"
 )
 _UNFINISHABLE_RE = re.compile(
@@ -990,25 +990,24 @@ def kartaview_night(night: dict, runs: dict, unfinishable: set[str]) -> dict:
 
 def kartaview_pace(nights: list[dict]) -> dict:
     """Requests a minute over fresh grid crawls big enough for startup not to dominate."""
-    crawls = [
-        (x["requests"], launch_minutes(x))
+    paces = [
+        round(x["requests"] / launch_minutes(x), 3)
         for n in nights
+        if n["quality"] != "died"
         for x in kartaview_launches(n)
         if x["channel"] == "kartaview"
         and launch_kind(x) == "fresh"
         and (x["requests"] or 0) >= PACE_MIN_REQUESTS
+        and launch_minutes(x) > 0
     ]
-    return {
-        "crawls": len(crawls),
-        "requests_per_minute": _spread([round(r / m, 3) for r, m in crawls if m]),
-    }
+    return {"crawls": len(paces), "requests_per_minute": _spread(paces)}
 
 
 def _mapillary_columns(log_dir: str) -> dict[tuple[str, float | None], dict]:
     """#375's counts as ``mapillary_night_report.py`` reads them, per (run date, hours).
 
     That reader keeps no clock, so the hours are what tell the nightly from another
-    unfiltered run on its date.
+    unfiltered run on its date; two that agree on those and differ in counts are refused.
     """
     if _REPO_ROOT not in sys.path:
         sys.path.insert(0, _REPO_ROOT)
@@ -1018,15 +1017,14 @@ def _mapillary_columns(log_dir: str) -> dict[tuple[str, float | None], dict]:
     out: dict = {}
     for run in read_scheduler_logs(log_dir):
         if run.done and not run.filtered:
-            out.setdefault(
-                (run.date, run.hours),
-                {
-                    "deadline_deferred": run.deadline_deferred,
-                    "winddown_cut": run.winddown_cut,
-                    "pool_deferred": run.pool_deferred,
-                    "held_launches": run.held_launches,
-                },
-            )
+            columns = {
+                "deadline_deferred": run.deadline_deferred,
+                "winddown_cut": run.winddown_cut,
+                "pool_deferred": run.pool_deferred,
+                "held_launches": run.held_launches,
+            }
+            if out.setdefault((run.date, run.hours), columns) != columns:
+                raise ValueError(f"two unfiltered runs of {run.hours} h on {run.date}")
     return out
 
 
@@ -1085,7 +1083,9 @@ def study(document: dict, log_text: str, log_dir: str, ledger) -> dict:
                 "last_refused_ask_utc": (
                     _pacific(asks[-1].group(1)).isoformat(timespec="seconds") if asks else None
                 ),
-                "room_at_last_refused_ask": int(asks[-1].group("room")) if asks else None,
+                "room_at_last_refused_ask": int(asks[-1].group("room").replace(",", ""))
+                if asks
+                else None,
                 **columns,
             }
         records.append(record)

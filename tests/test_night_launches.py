@@ -690,10 +690,10 @@ def test_every_regime_that_names_a_deploy_starts_on_its_first_night():
 
 @pytest.fixture(scope="module")
 def record(tmp_path_factory):
-    """The three committed files over five small nights, through ``main``.
+    """The three committed files over eight small nights, through ``main``.
 
-    12-27 and 12-28 are complete, 12-29 died, 11-10 ends on #464's figure and 10-05 on the
-    gap rule. Each city exists to separate two readings; the asserts say which.
+    12-27 and 12-28 are complete, 12-29 died, 11-10 ends on #464's figure and October's on
+    the gap rule; 12-01 is complete, from before the ledger starts. Each city exists to separate two readings; the asserts say which.
     """
     root = tmp_path_factory.mktemp("night-length")
     kv, walk = "kartaview", "kartaview_streets"
@@ -705,8 +705,11 @@ def record(tmp_path_factory):
     crawl = {"requests": 90, "units_done": 10, "unit_count": 40, "prior_requests": None}
     launches = [
         launch("a", "gsv", "2026-10-05", "10:00", "12:00"),
+        launch("october", kv, "2026-10-15", "10:00", "10:10", "completed", requests=110),
+        launch("october", kv, "2026-10-16", "10:00", "10:10", "completed", requests=50),
         launch("a", "gsv", "2026-11-10", "10:00", "11:00"),
         launch("b", "gsv", "2026-11-10", "13:30", "14:00"),
+        launch("a", "gsv", "2026-12-01", "10:00", "11:00"),
         launch("echo", kv, "2026-12-27", "10:00", "11:00", "paused", **crawl),
         launch("echo", "gsv", "2026-12-27", "11:00", "11:30"),
         launch("res", kv, "2026-12-27", "11:00", "13:00", "resume_kartaview", "completed"),
@@ -776,6 +779,7 @@ def record(tmp_path_factory):
     pool = "the rolling-24h budget of Mapillary's tile CDN (tiles.mapillary.com)"
     (root / "streetscape_scheduler.log").write_text(
         _log(
+            _done("2026-12-01 03:00:00", "2026-12-01", "1.00"),
             unfinishable("2026-12-10 02:30:00", "big"),
             # A targeted run's own Done: line must not stand in for the nightly's.
             _done("2026-12-27 01:00:00", "2026-12-27", "4.00", _CITY_MARK),
@@ -790,7 +794,7 @@ def record(tmp_path_factory):
             line("2026-12-28 02:15:00", f"m [mapillary]: deferred — 0 requests left in {pool}"),
             line(
                 "2026-12-28 02:20:00",
-                f"m [mapillary]: deferred — 3 requests left in {pool} (1,197 of 1,200 used)",
+                f"m [mapillary]: deferred — -1,003 requests left in {pool} (2,203 of 1,200 used)",
             ),
             line(
                 "2026-12-28 02:30:00",
@@ -843,16 +847,52 @@ def test_the_kartaview_window_is_the_complete_nights_only(record):
     # ``echo``'s 90 requests in 60 min; ``sep`` is under the size that counts.
     pace = record[0]["kartaview_pace"]["2026-12-22..2026-12-30"]
     assert (pace["crawls"], pace["requests_per_minute"]["p50"]) == (1, 1.5)
+    # 10-15 is in the old pace's window and 10-16 is not.
+    pace = record[0]["kartaview_pace"]["2026-09-27..2026-10-15"]
+    assert (pace["crawls"], pace["requests_per_minute"]["p50"]) == (1, 11.0)
     nights = record[0]["kartaview_nights"]
     assert nights["2026-12-27"]["fresh_grid_launches_by_previous_run"] == {"2026-10-03": 1}
     assert nights["2026-12-28"]["walks_deferred_behind_a_paused_grid"] == 1
+
+
+def test_the_pace_reads_only_fresh_grid_crawls_of_nights_that_finished():
+    """90 requests in 60 min, once. Killed by counting the walk, the died night's crawl, or a
+    crawl of no length, whose rate is undefined and which the count must leave out too."""
+    day = "2026-12-27"
+
+    def night(quality, *crawls):
+        times = (f"{day}T10:00:00", f"{day}T11:00:00")
+        launches = [
+            _launch(c, channel, day, times[0], times[ends], requests=90)
+            for c, channel, ends in crawls
+        ]
+        return {"quality": quality, "launches": launches}
+
+    nights = [
+        night("done", ("a", "kartaview", 1), ("a", "kartaview_streets", 1), ("b", "kartaview", 0)),
+        night("died", ("c", "kartaview", 1)),
+    ]
+    got = nla.kartaview_pace(nights)
+    assert (got["crawls"], got["requests_per_minute"]["n"]) == (1, 1)
+
+
+def test_two_unfiltered_runs_that_cannot_be_told_apart_are_refused(tmp_path):
+    """Same date, same rounded hours, different counts. Killed by keeping the first."""
+    pool = "; 7 deferred for the rolling-24h budget of Mapillary's tile CDN (tiles.mapillary.com)"
+    log = _log(
+        _done("2026-12-27 06:00:00", "2026-12-27", "4.00", tail=pool),
+        _done("2026-12-27 12:00:00", "2026-12-27", "4.00"),
+    )
+    (tmp_path / "streetscape_scheduler.log").write_text(log, encoding="utf-8")
+    with pytest.raises(ValueError, match="2026-12-27"):
+        nla._mapillary_columns(str(tmp_path))
 
 
 def test_the_nights_and_their_regimes_reach_the_record(record):
     """12-31 is after the study. Killed by reading it, by a ``Done:`` line from before the
     night's floor, by dropping #464's lengths, by the died night in a spread, and by 83."""
     got = record[0]
-    assert got["night_rule"]["quality"] == {"died": 1, "done": 2, "gap": 1, "issue": 1}
+    assert got["night_rule"]["quality"] == {"died": 1, "done": 3, "gap": 3, "issue": 1}
     regime = got["regimes"]["#509 deployed"]
     assert (regime["nights"], regime["length_h"]["n"], regime["overlap_h"]["n"]) == (3, 2, 2)
     assert got["regimes"]["KartaView back at 1.5/min"]["length_h"]["max"] == 11.84
@@ -892,7 +932,7 @@ def test_the_calendar_leaves_out_what_can_never_be_due(record):
 
 def test_the_mapillary_columns_reach_the_record(record):
     """12-28 ended on its own slate but deferred a Mapillary launch for the deadline, so its
-    room counts. ``w`` lands on 12-30: not on 12-20, before the skip, nor on 12-28, which is
+    room counts; 12-01's is unknown, so two nights of three. ``w`` lands on 12-30: not on 12-20, before the skip, nor on 12-28, which is
     another network. Killed by the panoramax ledger row, by served over all time (307), by
     the targeted run's columns, and by counting the gsv walk's skip."""
     order = record[0]["mapillary_order"]
@@ -905,4 +945,4 @@ def test_the_mapillary_columns_reach_the_record(record):
     with open(record[1] / nla.DOCS_NIGHTS_NAME, encoding="utf-8", newline="") as fh:
         row = next(r for r in csv.DictReader(fh) if r["date"] == "2026-12-28")
     asked = (row["tile_last_refused_ask_utc"], row["tile_room_at_last_refused_ask"])
-    assert asked == ("2026-12-28T10:20:00+00:00", "3")
+    assert asked == ("2026-12-28T10:20:00+00:00", "-1003")
