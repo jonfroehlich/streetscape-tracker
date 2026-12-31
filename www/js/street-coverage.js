@@ -512,8 +512,7 @@ function streetLegendChipsHtml(state) {
 
 /**
  * The legend's best-area line (issue #493): the same words as the table cell,
- * then the figures or the reason, since a tooltip on the map's outline reaches
- * neither a keyboard nor a touch screen. Empty when not computed. The swatch
+ * then the figures or the reason. Empty when not computed. The swatch
  * appears only with an outline to key.
  *
  * @param {StreetUiState} state
@@ -533,7 +532,9 @@ function bestAreaLegendHtml(state) {
 
 /**
  * The best-area square as an unfilled Leaflet rectangle, or null when the walk
- * has none to draw.
+ * has none to draw. No tooltip: the pano dots' canvas lies over this pane and
+ * takes every pointer event, so one would never open. The legend line carries
+ * the figures.
  *
  * @param {?Object} block - The artifact's `best_area`; `bounds` is
  *   [west, south, east, north].
@@ -548,8 +549,7 @@ function bestAreaLayer(block) {
     ...BEST_AREA_STYLE,
     pane: "streetCoverage",
     fill: false,
-  }).bindTooltip(escapeHtml(`Best area: ${bestAreaText(block)}. ${bestAreaSentence(block)}`), {
-    sticky: true,
+    interactive: false,
   });
 }
 

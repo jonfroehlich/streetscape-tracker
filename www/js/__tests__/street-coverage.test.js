@@ -423,11 +423,6 @@ function stubRenderEnv(fetchImpl) {
         bounds,
         opts,
         onMap: false,
-        tooltip: null,
-        bindTooltip(text) {
-          rect.tooltip = text;
-          return rect;
-        },
         addTo() {
           rect.onMap = true;
           return rect;
@@ -1039,9 +1034,8 @@ test("best area: a found square is outlined, on by default, and listed once in t
   assert.equal(rect.opts.pane, "streetCoverage");
   assert.equal(rect.opts.fill, false);
   assert.ok(rect.opts.dashArray);
-  assert.match(rect.tooltip, /3 km/);
-  assert.match(rect.tooltip, /99\.6%/);
-  // The legend says in words what the tooltip says on hover.
+  // The legend carries the figures: a tooltip here could never open, under the
+  // pano dots' canvas.
   assert.match(html, /Best area: <strong>3 km<\/strong>/);
   assert.match(html, /99\.6% of 126\.0 km/);
   assert.match(html, /<i class="best-area"[^>]*aria-hidden="true"/);

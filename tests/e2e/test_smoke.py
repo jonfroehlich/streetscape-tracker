@@ -821,9 +821,10 @@ def test_city_page_without_a_best_area_block_renders_as_before(page: Page, base_
     expect(section.locator(".street-headline")).to_contain_text("80.6%")
     expect(section).not_to_contain_text(re.compile("best area", re.I))
     assert page.evaluate(_BEST_AREA_RECTS_JS) == []
-    assert [
-        t.strip() for t in page.locator(".leaflet-control-layers label").all_inner_texts()
-    ] == ["Panoramas", "Streets"]
+    assert [t.strip() for t in page.locator(".leaflet-control-layers label").all_inner_texts()] == [
+        "Panoramas",
+        "Streets",
+    ]
     assert errors == []
 
 
