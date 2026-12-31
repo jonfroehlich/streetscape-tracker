@@ -854,8 +854,10 @@ A block there costs every Mapillary channel a day or more, and a missed night ca
 
 **The stop file.**
 A tile refusal (a redirect, a 401 or 403, an HTML or JSON body, or any other status that is not a 429 or a 5xx) writes `STOPPED` in the job's state directory, and nothing is requested until a person removes it.
-A complete scan that cannot be scored writes it too, because a retry would fetch the whole frame again.
+A failure of the job's own after tiles were answered writes it too, because a retry would fetch the whole frame again.
 A 429, a 5xx or no answer is inconclusive, never a refusal, as in #444: the day ends for every frame, and the scan starts again from nothing the next day.
+**The bound does not rest on any of that being written.**
+Each scan is counted before its first request, and the third in a row that keeps no list has `STOPPED` in place before it starts, so a frame makes at most three unfinished fetches before a person acts, through a crash, a full disk or a power cut.
 
 **Read before proposing it, 2026-12-30, through a fetcher that summarizes the page, never from a collecting host:**
 

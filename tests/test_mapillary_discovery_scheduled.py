@@ -7,6 +7,7 @@ request, open a window or show a notification. The wrapper is run for real, with
 stand-ins for ``caffeinate`` and ``osascript`` first on its path.
 """
 
+import errno
 import json
 import os
 import plistlib
@@ -54,6 +55,8 @@ class Steps:
         self.open_rc = 0
         self.places = [place(1, "Laurens", 42.0)]
         self.tiles_at_fetch = None
+        self.stopped_at_fetch = None
+        self.dies = False  # the whole job is killed during the fetch, as by a reboot
 
     def __call__(self, argv):
         argv = [str(a) for a in argv]
@@ -84,6 +87,9 @@ class Steps:
         (out / "tiles" / "6_1_1.mvt").write_bytes(b"new")
         if self.fetch_log:
             self.log(out, self.fetch_log)
+        self.stopped_at_fetch = Path("STOPPED").exists()
+        if self.dies:
+            raise KeyboardInterrupt  # nothing in the job runs after this
         return self.fetch_rc
 
     @staticmethod
@@ -154,6 +160,30 @@ def scan(state):
     return sched.main(["--state-dir", str(state)])
 
 
+def run_days(state, monkeypatch, days, first=0):
+    """Run once a day for ``days`` days. Each day's exit code, or the name of what ended it."""
+    ended = []
+    for day in range(first, first + days):
+        monkeypatch.setattr(clock, "_utc_clock", lambda day=day: NOW + timedelta(days=day))
+        try:
+            ended.append(scan(state))
+        except (OSError, LookupError, ValueError, KeyboardInterrupt) as e:
+            ended.append(type(e).__name__)
+    return ended
+
+
+def fail_writes(monkeypatch, name, text=""):
+    """Make the disk full for every write to ``name`` whose text holds ``text``."""
+    real = sched.write_durably
+
+    def write(path, content, mode="w"):
+        if path.name.startswith(name) and text in content:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real(path, content, mode)
+
+    monkeypatch.setattr(sched, "write_durably", write)
+
+
 def kept_dates(state, frame="us"):
     return sorted(p.name for p in (state / "history" / frame).iterdir())
 
@@ -183,12 +213,12 @@ def test_a_frame_is_scanned_when_its_newest_list_is_28_days_old_and_not_before(j
     assert (job / opened[1]).exists()
 
 
-@pytest.mark.parametrize("age, code", [(34, 0), (35, 1), (400, 1)])
-def test_a_stop_file_means_no_step_and_no_download(job, steps, monkeypatch, age, code):
+@pytest.mark.parametrize("age", [0, 34, 35, 400])
+def test_a_stop_file_means_no_request_and_a_failure_every_day(job, steps, monkeypatch, age):
     monkeypatch.setattr(sched.requests, "get", lambda *a, **k: pytest.fail("downloaded"))
     (job / "STOPPED").write_text("refused")
     keep_list(job, age)
-    assert scan(job) == code  # quiet at first, then a notice every day it is forgotten
+    assert scan(job) == 1
     assert steps.calls == []
 
 
@@ -269,6 +299,127 @@ def test_a_scan_that_cannot_be_scored_is_not_fetched_again_tomorrow(job, steps):
     assert scan(job) == 1
     assert "scored" in (job / "STOPPED").read_text()
     assert kept_dates(job) == ["2026-12-21"]
+
+
+# ── The bound on requests: at most three unfinished scans of a frame, whatever fails ──
+
+THROTTLED = {"host": "tiles", "status": 429, "ctype": "text/html"}
+
+
+def test_a_collector_that_dies_after_good_tiles_is_run_once(job, steps, monkeypatch):
+    keep_list(job, 28)
+    steps.fetch_rc, steps.fetch_log = 1, [OK_TILE] * 90
+    assert run_days(job, monkeypatch, 30) == [1] * 30
+    assert len(steps.named("fetch")) == 1
+
+
+@pytest.mark.parametrize("log", ["", '{"host": "tiles", "sta'])
+def test_a_request_log_that_cannot_be_read_stops_the_job(job, steps, monkeypatch, log):
+    keep_list(job, 28)
+    steps.fetch_rc = 1
+    monkeypatch.setattr(steps, "log", lambda out, e: (out / "request_log.jsonl").write_text(log))
+    assert run_days(job, monkeypatch, 30)[1:] == [1] * 29
+    assert len(steps.named("fetch")) == 1 and (job / "STOPPED").exists()
+
+
+def full_disk_at_the_copy(monkeypatch):
+    def copy(source, target):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(sched.shutil, "copy", copy)
+
+
+def test_a_disk_that_fills_before_the_list_is_kept_stops_the_job(job, steps, monkeypatch):
+    keep_list(job, 28)
+    full_disk_at_the_copy(monkeypatch)
+    assert run_days(job, monkeypatch, 30) == ["OSError"] + [1] * 29
+    assert len(steps.named("fetch")) == 1
+
+
+def test_a_stop_file_that_cannot_be_written_still_means_three_fetches(job, steps, monkeypatch):
+    keep_list(job, 28)
+    full_disk_at_the_copy(monkeypatch)
+    fail_writes(monkeypatch, "STOPPED", "before the list was kept")  # stop()'s own write
+    run_days(job, monkeypatch, 30)
+    assert len(steps.named("fetch")) == 3
+
+
+@pytest.mark.parametrize("name, fetches", [("attempts", 0), ("STOPPED", 2)])
+def test_no_request_is_made_when_the_attempt_cannot_be_recorded(
+    job, steps, monkeypatch, name, fetches
+):
+    keep_list(job, 28)
+    steps.dies = True
+    fail_writes(monkeypatch, name)
+    days = run_days(job, monkeypatch, 30)
+    assert len(steps.named("fetch")) == fetches
+    assert days[fetches:] == ["OSError"] * (30 - fetches)
+
+
+def test_a_job_killed_three_days_running_is_not_started_again(job, steps, monkeypatch):
+    keep_list(job, 28)
+    steps.dies = True
+    assert run_days(job, monkeypatch, 2) == ["KeyboardInterrupt"] * 2
+    assert not (job / "STOPPED").exists()
+    assert run_days(job, monkeypatch, 1, first=2) == ["KeyboardInterrupt"]
+    assert steps.stopped_at_fetch and "in a row did not finish" in (job / "STOPPED").read_text()
+    assert run_days(job, monkeypatch, 27, first=3) == [1] * 27
+    assert len(steps.named("fetch")) == 3
+
+
+def test_the_third_inconclusive_stop_in_a_row_stops_the_job(job, steps, monkeypatch):
+    keep_list(job, 28)
+    steps.fetch_rc, steps.fetch_log = 1, [THROTTLED]
+    assert run_days(job, monkeypatch, 5) == [0, 0, 1, 1, 1]
+    assert len(steps.named("fetch")) == 3
+
+
+def test_a_kept_list_starts_the_count_again(job, steps, monkeypatch, capsys):
+    keep_list(job, 28)
+    steps.dies = True
+    run_days(job, monkeypatch, 2)
+    steps.dies = False
+    assert run_days(job, monkeypatch, 1, first=2) == [0]
+    assert "attempt 3 of 3" in capsys.readouterr().out
+    assert steps.stopped_at_fetch  # written before the last attempt's first request
+    assert not (job / "STOPPED").exists() and not list(job.glob("attempts*"))
+    steps.fetch_rc, steps.fetch_log = 1, [THROTTLED]
+    assert run_days(job, monkeypatch, 2, first=30) == [0, 0]
+    assert not (job / "STOPPED").exists()
+
+
+def test_removing_the_stop_file_allows_one_more_attempt(job, steps, monkeypatch):
+    keep_list(job, 28)
+    steps.dies = True
+    run_days(job, monkeypatch, 5)
+    (job / "STOPPED").unlink()
+    run_days(job, monkeypatch, 10, first=5)
+    assert len(steps.named("fetch")) == 4 and (job / "STOPPED").exists()
+
+
+def test_one_frames_kept_list_does_not_reset_the_others_count(job, steps, monkeypatch):
+    monkeypatch.setattr(sched, "FRAMES", {"us": ("hawaii",), "europe": ("europe",)})
+    keep_list(job, 26)  # due on the third day, when Europe has two unfinished scans
+    keep_list(job, 28, frame="europe")
+    fetch = steps.fetch
+
+    def only_the_us_finishes(argv):
+        steps.dies = "europe" in argv
+        return fetch(argv)
+
+    monkeypatch.setattr(steps, "fetch", only_the_us_finishes)
+    run_days(job, monkeypatch, 10)
+    fetched = [c[-1] for c in steps.named("fetch")]
+    assert fetched == ["europe", "europe", "hawaii", "europe"]
+
+
+def test_a_frame_whose_last_attempt_dies_holds_the_other_back(job, steps, monkeypatch):
+    monkeypatch.setattr(sched, "FRAMES", {"us": ("hawaii",), "europe": ("europe",)})
+    keep_list(job, 28)
+    keep_list(job, 28, frame="europe")
+    steps.dies = True
+    run_days(job, monkeypatch, 30)
+    assert [c[-1] for c in steps.named("fetch")] == ["hawaii"] * 3
 
 
 @pytest.mark.parametrize("rc, status", [(0, 404), (1, 200)])

@@ -16,8 +16,13 @@ What bounds its requests:
     woke without a network never asks Mapillary for anything;
   * a tile refusal writes ``STOPPED`` in the state directory, and while that
     file exists nothing is requested. Only a person removes it;
-  * a scan that stopped for any other reason ends the day for every frame, and
-    starts again from nothing the next day, at most one frame's tiles;
+  * each scan is counted in ``attempts-<frame>`` BEFORE its first request, and
+    the third in a row that keeps no list leaves the job stopped, however it
+    ended. So a frame costs at most three unfinished fetches before a person
+    acts, whatever breaks, a full disk or a reboot included;
+  * a failure of our own after tiles were answered stops the job at once;
+  * any other stop (a 429, a 5xx, no answer) ends the day for every frame, and
+    the scan starts again from nothing the next day;
   * the production app's token is never used, and a collection host is refused.
 
 The state directory (set up in ``deploy/launchd/README.md``):
@@ -28,14 +33,16 @@ The state directory (set up in ``deploy/launchd/README.md``):
     creators.json                       uploader names already looked up
     work/<frame>/                       the scan in progress, emptied before each one
     scan.lock                           held while a run is under way
-    STOPPED                             present after a refusal
+    attempts-<frame>                    one line for each scan since the last kept list
+    STOPPED                             nothing is requested while this exists
 
 The script works from inside that directory and gives every step paths relative
 to it, because the scorer records its arguments in ``metrics.json``, and that
 file is committed when a list becomes a tranche.
 
 Exit codes: 0 done, not due, or not scanned today while every frame's list is
-under ``OVERDUE_DAYS`` old; 1 needs a person; 64 not set up.
+under ``OVERDUE_DAYS`` old; 1 needs a person, every day until ``STOPPED`` is
+removed; 64 not set up.
 """
 
 from __future__ import annotations
@@ -70,6 +77,7 @@ FRAMES = {"us": tuple(REGIONS), "europe": ("europe",)}
 CADENCE_DAYS = 28
 OVERDUE_DAYS = 35  # from this age on, a scan that cannot run is reported as a failure
 NEAR_KM = 5.0  # the scorer keeps one GeoNames point per 5 km, so a sweep can change names
+MAX_ATTEMPTS = 3  # unfinished scans of a frame in a row before the job stops
 MAX_LOOKUPS = 100
 PUBLISHED_URL = "https://makeabilitylab.cs.washington.edu/public/streetscape-tracker/data/"
 PUBLISHED_FILES = ("cities.json.gz", "streetwalks.json.gz")
@@ -122,28 +130,64 @@ def list_age(frame: str, today: date) -> int:
     return (today - date.fromisoformat(lists[-1].parent.name)).days
 
 
-def tile_refusal(work: Path) -> dict | None:
-    """
-    The stopped fetch's last request if the host refused it, else None. A 429,
-    a 5xx or no answer is inconclusive, never a refusal (#444), whatever its
-    body. No entry means nothing was asked, as when another process holds the
-    tile-host lock. Name lookups cannot be read here: they come after the fetch,
-    and each scan starts with an empty log.
-    """
-    log = work / "request_log.jsonl"
-    if not log.exists():
-        return None
-    last = json.loads(log.read_text().splitlines()[-1])
-    status, ctype = last["status"], last.get("ctype", "").lower()
-    if status is None or status == 429 or status >= 500:
-        return None
-    return last if status not in (200, 204) or "html" in ctype or "json" in ctype else None
+def write_durably(path: Path, text: str, mode: str = "w") -> None:
+    """Write and flush to disk, so what is written before a request outlives a power cut."""
+    with path.open(mode) as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
 
 
 def stop(reason: str) -> int:
-    STOP_FILE.write_text(f"{clock.utc_now_iso()} {reason}\n")
+    write_durably(STOP_FILE, f"{clock.utc_now_iso()} {reason}\n")
     say(f"STOPPED: {reason}. Nothing is requested until the file STOPPED is removed.")
     return 1
+
+
+def attempts_file(frame: str) -> Path:
+    return Path(f"attempts-{frame}")
+
+
+def record_attempt(frame: str) -> None:
+    """
+    Count this scan before its first request, so that nothing which goes wrong
+    later can make the count too low. The last allowed attempt also writes
+    ``STOPPED`` now, and only a kept list removes it. If either write fails,
+    the exception ends the run and no request is made.
+    """
+    path = attempts_file(frame)
+    write_durably(path, f"{clock.utc_now_iso()}\n", mode="a")
+    n = path.read_bytes().count(b"\n")
+    if n > 1:
+        say(f"{frame}: the scan before this did not finish; attempt {n} of {MAX_ATTEMPTS}")
+    if n >= MAX_ATTEMPTS:
+        write_durably(
+            STOP_FILE,
+            f"{clock.utc_now_iso()} {frame}: attempt {n} began and has not finished; "
+            f"{n} scans in a row did not finish\n",
+        )
+
+
+class MustStop(Exception):
+    """The scan failed in a way that must not be repeated until a person has looked."""
+
+
+def judge_stopped_fetch(work: Path) -> None:
+    """
+    Raise ``MustStop`` unless a stopped fetch may be tried again tomorrow. A 429, a 5xx or no answer is inconclusive, never a refusal (#444),
+    whatever its body. So is no log at all: nothing was asked, as when another
+    process holds the tile-host lock. A log that cannot be read raises too.
+    """
+    log = work / "request_log.jsonl"
+    if not log.exists():
+        return
+    last = json.loads(log.read_text().splitlines()[-1])
+    status, ctype = last["status"], last.get("ctype", "").lower()
+    if status is None or status == 429 or status >= 500:
+        return
+    if status not in (200, 204) or "html" in ctype or "json" in ctype:
+        raise MustStop(f"the tile host refused a request: {json.dumps(last)}")
+    raise MustStop("the collector failed after a tile was answered")
 
 
 def compare(ranked: pd.DataFrame, earlier: pd.DataFrame) -> pd.DataFrame:
@@ -288,20 +332,36 @@ def scan(frame: str, today: date, overdue: int) -> int | None:
         say(f"{frame}: no catalog snapshot, so Mapillary was not asked")
         return overdue
 
+    record_attempt(frame)
+    try:
+        kept = fetch_and_keep(frame, today, work, snapshot)
+    except MustStop as e:
+        return stop(f"{frame}: {e}")
+    except Exception as e:
+        stop(f"{frame}: {type(e).__name__} before the list was kept")
+        raise
+    if not kept:
+        say(f"{frame}: the fetch stopped without a refusal")
+        return 1 if STOP_FILE.exists() else overdue
+    attempts_file(frame).unlink()
+    STOP_FILE.unlink(missing_ok=True)  # there only if this was the last allowed attempt
+    shutil.rmtree(work)
+    return None
+
+
+def fetch_and_keep(frame: str, today: date, work: Path, snapshot: Path) -> bool:
+    """Fetch, score and keep. Returns False if the fetch stopped but may be tried again."""
     regions = FRAMES[frame]
     cap = len(region_tiles(regions))
     if run((*COLLECT, "fetch", "--out-dir", work, "--max-requests", cap, "--regions", *regions)):
-        if refusal := tile_refusal(work):
-            return stop(f"{frame}: the tile host refused a request: {json.dumps(refusal)}")
-        say(f"{frame}: the fetch stopped without a refusal; it starts again tomorrow")
-        return overdue
+        judge_stopped_fetch(work)
+        return False
 
     score = (*SCORE, "--raw-dir", work, "--places", PLACES)
     score += ("--prod-snapshot", snapshot, "--scan-date", today)
     result = work / "score"
     if run((*score, "--out-dir", result)):
-        # not retried: every retry would fetch the whole frame again
-        return stop(f"{frame}: a complete scan could not be scored")
+        raise MustStop("a complete scan could not be scored")
 
     # Names are decoration: whatever fails here, the numeric ids stand.
     names, known = work / "creators.json", Path("creators.json")
@@ -321,8 +381,7 @@ def scan(frame: str, today: date, overdue: int) -> int | None:
     dated = Path("history", frame, today.isoformat())
     dated.parent.mkdir(parents=True, exist_ok=True)
     os.replace(kept, dated)  # one rename, so a list is kept whole or not at all
-    shutil.rmtree(work)
-    return None
+    return True
 
 
 def run_day() -> int:
@@ -334,9 +393,7 @@ def run_day() -> int:
     overdue = int(max(ages.values()) >= OVERDUE_DAYS)
     if STOP_FILE.exists():
         say("stopped, and nothing requested; the file STOPPED says why")
-        # The repeating reminder: quiet until a frame is overdue, then a failure
-        # notice every day. Return 0 here instead to be told only once.
-        return overdue
+        return 1  # the daily reminder; `return overdue` would wait until a list is 35 days old
     for frame, age in ages.items():
         if age < CADENCE_DAYS:
             say(f"{frame}: not due, last scanned {age} days ago")

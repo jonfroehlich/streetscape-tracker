@@ -1506,17 +1506,19 @@ Commit both with the round's writeup, build the manifest from them, vet its geom
 
 **A "scan failed" notice** means the day's run exited nonzero; it names `STATE/scan.log`.
 
-| What the log's last lines say | What to do |
+| What the log or `STATE/STOPPED` says | What to do |
 |---|---|
-| `STOPPED: ... the tile host refused a request` | Read `STATE/STOPPED`. Send Mapillary nothing from that network for at least a day, read the forum, then delete the file |
-| `STOPPED: ... could not be scored` | Read the scorer's error above it and fix the cause; the tiles are still in `STATE/work/<frame>/`. Delete `STOPPED` to scan again from nothing |
-| `no catalog snapshot`, or `the fetch stopped without a refusal` | The frame is 35 days old or more and still cannot be scanned: no network at the tick, the published files unreadable, a 429 or 5xx, or another process holding the tile-host lock |
+| `the tile host refused a request` | Send Mapillary nothing from that network for at least a day, read the forum, then delete `STOPPED` |
+| `could not be scored`, `the collector failed after a tile was answered`, or `... before the list was kept` | Something on the laptop failed: a full disk, or an error printed above it in the log. Fix it, then delete `STOPPED` to scan again from nothing; what was fetched is in `STATE/work/<frame>/` until then |
+| `scans in a row did not finish` | Three scans of that frame ended without a list: a reboot or shutdown during each, a 429 or 5xx, no answer, or another process holding the tile-host lock. The log says which. Delete `STOPPED` for one more attempt; until a scan finishes, each deletion buys exactly one |
+| `stopped, and nothing requested` | `STOPPED` is still there from an earlier day; read it |
+| `no catalog snapshot`, or `the fetch stopped without a refusal` | A frame is 35 days old or more and still cannot be scanned: no network at the tick, the published files unreadable, or one of the causes above |
 | `is not set` or `is missing` (exit 64) | The token or `cities500.txt` is not where the install put it |
 | Anything else, or nothing | Python, the checkout or the script itself is broken |
-| `stopped, and nothing requested` | A `STOPPED` file is still there from an earlier day, and a frame is now 35 days old or more |
 
-The notice repeats every day until the cause is fixed or the job is paused.
-After `STOPPED` there is one notice on the day it is written, then silence until a frame is 35 days old, then one a day.
+The notice repeats every day until the cause is fixed, `STOPPED` is deleted, or the job is paused.
+Whatever fails, a frame makes at most three unfinished fetches before a person has to act: each scan is counted in `STATE/attempts-<frame>` before its first request, and only a kept list clears the count.
+One or two interrupted scans need nothing done.
 Under 35 days, a day that could not scan is quiet, and the next day tries again.
 Whatever stops one frame ends the day for both.
 Nothing here notices a laptop that is off or offline at the tick for weeks, or a state directory deleted with the plist left in place; the dates in `STATE/history/` are the record of the first.
