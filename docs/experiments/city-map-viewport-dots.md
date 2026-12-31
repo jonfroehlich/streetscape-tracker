@@ -1,7 +1,8 @@
 # The city map's dot tier, before and after drawing every pano in view
 
 Issue #77.
-Measured 2026-11-14 on synthetic dense cities, before and after the change that makes a city over `RENDER_CAP` (40,000) draw every panorama in a view whose padded drawn area (the visible map plus a 10% margin each side, `DRAWN_AREA_PAD`, with hysteresis) holds at most the cap (`docs/frontend.md`, "Every pano in view is drawn on a city over the render cap").
+The 40,000-dot sample a wider view fell back to here was replaced by squares in [`city-map-wide-view.md`](city-map-wide-view.md).
+Measured 2026-11-14 on synthetic dense cities, before and after the change that makes a city over `RENDER_CAP` (40,000) draw every panorama in a view whose padded drawn area (the visible map plus a 10% margin each side, `DRAWN_AREA_PAD`, with hysteresis) holds at most the cap (`docs/frontend.md`, "Dots or squares on a city over the render cap").
 Two questions: does a street-level view now show what is there, and what does that cost.
 
 Numbers here come from two committed files:
@@ -99,7 +100,7 @@ A city of 15,000,000 could not load in this page anyway, since its markers alone
 ## Caveats
 
 - **Synthetic, one machine, one browser.** The lattice is uniform where real cities cluster, and an M1 Max is faster than most phones; the relative before/after comparison is the finding, not the milliseconds.
-- **One-off protocol.** This cannot catch a later regression; the e2e tests in `tests/e2e/test_smoke.py` (`docs/testing.md`, "The viewport-true dot tier") are what guard the behaviour.
+- **One-off protocol.** This cannot catch a later regression; the e2e tests in `tests/e2e/test_smoke.py` (`docs/testing.md`, "Dots or squares on the city map") are what guard the behaviour.
 - **`paint` is two animation frames**, a proxy for "the renderer has drawn it", not a measured paint.
 - **Run-to-run spread is larger than some of the differences.** The two full runs agree on every drawn and in-view count exactly, but their 1,000,000-pano load rise was +9% and +5%; read a timing difference of a few percent as no difference.
 - No figure here comes from the dev catalog or from a production city.

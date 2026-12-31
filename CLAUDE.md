@@ -399,6 +399,7 @@ Keep any list a doc enumerates **alphabetical**, so two branches adding an entry
   - `capture-date-precision.md`
   - `carto-basemap-key.md`
   - `city-map-viewport-dots.md`
+  - `city-map-wide-view.md`
   - `city-map-world-copy-jump.md`
   - `csv-float-parse.md`
   - `e2e-fixture-determinism.md`

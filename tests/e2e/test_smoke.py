@@ -3607,7 +3607,7 @@ def test_grid_default_view_shows_when_each_provider_last_collected(page: Page, b
     assert errors == []
 
 
-# ── The viewport-true dot tier (issue #77) ──────────────────────────────────
+# ── Dots or squares on a dense city (issue #77) ──────────────────────────────
 
 # What the pano layer is drawing against what it could, read from the page's
 # own state. Leaflet's bounds are inclusive, as pano-overview.js's are, so a
@@ -4095,9 +4095,13 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     assert s["popSize"] > 3_000 and s["mode"] == "view", s
     page.evaluate("void map.setZoom(13, {animate: false})")  # the whole year in view
     assert _assert_drawn_as_expected(page, "year at z13")["tier"] == "sampled"
-    # Whole index cells inside a view that draws dots: the legend's count is the
+    # A whole index cell in the middle of a view that draws dots: the legend's count is the
     # year's (the per-cell counts of the wrong filter would show here).
-    page.evaluate(f"void map.setView({centre}, 17, {{animate: false}})")
+    page.evaluate(f"""() => {{
+      const corner = map.project({centre}, 16).divideBy(256).floor().add([0.5, 0.5]);
+      map.setView(map.unproject(corner.multiplyBy(256), 16), 17, {{animate: false}});
+    }}""")
+    assert page.evaluate("panoIndex.level") == 16, "precondition: a cell is 512 px at zoom 17"
     s = _assert_drawn_as_expected(page, "year at z17")
     assert s["tier"] == "complete" and s["visible"] < s["padded"] / 2, s
     # Where the year alone fits the cap and the whole run does not, the year does

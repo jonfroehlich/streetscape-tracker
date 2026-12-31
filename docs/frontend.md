@@ -363,7 +363,7 @@ What such a city draws is now **view-dependent**: a dot per panorama close in, a
   An unlit square is **not** "no imagery": undated, flat-only and, by default, contributor imagery are not on this map either.
 - **A square is 2 CSS px, but never smaller on the ground than `SQUARE_FLOOR_M`** at the city's latitude: 14 m for GSV, 3.5 m for the census providers.
   Below about that, neighbouring panoramas on a covered street fall in squares that do not touch, and the street reads as dotted, which is what the squares replace.
-  Small breaks still show: at about 14 m, 2% of nearest neighbours (7% of second-nearest) do not touch ([`docs/experiments/city-map-wide-view.md`](experiments/city-map-wide-view.md)).
+  Small breaks still show: at about 14 m, 2% of nearest neighbours do not touch in Pittsburgh, and 11% would in Flint, whose spacing is wider ([`docs/experiments/city-map-wide-view.md`](experiments/city-map-wide-view.md)).
   The floor is in metres because a zoom level is not one: at 61°N the same level drew squares a third smaller than at 40°N.
   Squares halve per level, so just above 43°N a GSV city takes the next size up, about 28 m.
 - **What shows depends on the zoom.**
