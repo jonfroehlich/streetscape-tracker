@@ -1477,11 +1477,42 @@ def set_city_enabled(conn: sqlite3.Connection, city_id: str, enabled: bool) -> N
     conn.commit()
 
 
-# The audit line scripts/resize_city.py appends to cities.notes. It is READ as
-# well as written: scripts/reregister_boundaries.py never auto-resizes a city
-# whose notes carry it (issue #459), so the text must not change -- production
-# rows already hold it.
+# The cities.notes lines that record a PERSON choosing a city's grid geometry.
+# All three are READ as well as written: scripts/reregister_boundaries.py never
+# auto-resizes a city whose notes carry one (issues #459, #476), so none of
+# these texts may ever change: rewording one silently unprotects every row
+# written before the change.
+#
+# scripts/resize_city.py resized the grid.
 MANUAL_RESIZE_NOTE = "manual resize (scripts/resize_city.py)"
+# scripts/apply_decisions.py applied a rectangle chosen on the review page. It
+# shares the prefix "regeom #91" with the AUDIT's own resize note
+# (reregister_boundaries.REGEOM_NOTE), so it is only ever matched whole.
+REVIEWED_DECISION_NOTE = "regeom #91: applied reviewed boundary decision"
+# city_registration.resolve_or_register_city was given --width/--height.
+EXPLICIT_GEOMETRY_NOTE = "explicit grid size at registration (--width/--height)"
+
+HAND_CHOSEN_GEOMETRY_NOTES = (
+    MANUAL_RESIZE_NOTE,
+    REVIEWED_DECISION_NOTE,
+    EXPLICIT_GEOMETRY_NOTE,
+)
+
+
+def hand_chosen_geometry_notes(notes: str | None) -> tuple[str, ...]:
+    """Which of HAND_CHOSEN_GEOMETRY_NOTES a ``cities.notes`` value carries.
+
+    Empty when the geometry was never recorded as a person's choice. That is
+    not proof that nobody chose it: docs/operations.md lists the paths that
+    freeze a chosen geometry and leave no note.
+
+    Example:
+        >>> hand_chosen_geometry_notes("tranche 3\\nmanual resize (scripts/resize_city.py)")
+        ('manual resize (scripts/resize_city.py)',)
+        >>> hand_chosen_geometry_notes(None)
+        ()
+    """
+    return tuple(note for note in HAND_CHOSEN_GEOMETRY_NOTES if note in (notes or ""))
 
 
 def update_city_geometry(

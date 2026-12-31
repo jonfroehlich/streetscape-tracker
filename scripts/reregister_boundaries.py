@@ -21,11 +21,13 @@ Policy (per city, driven by the audit `verdict`):
   * WRONG_PLACE / NO_POLYGON / NOT_FOUND / BBOX_SUSPECT / OVER -> MANUAL REVIEW
     (geometry left untouched — a wrong OSM match must not be applied blindly).
   * OK -> skipped silently.
-  * UNDER, but the grid was fitted by hand with scripts/resize_city.py (its
-    cities.notes carry db.MANUAL_RESIZE_NOTE) -> MANUAL REVIEW. A grid shrunk
-    to a town's streets is "UNDER" its boundary on purpose, and growing it back
-    unattended would undo the fit and, once the city has runs, break its diff
-    continuity (issue #459).
+  * UNDER, but a person chose the grid (its cities.notes carry one of
+    db.HAND_CHOSEN_GEOMETRY_NOTES: a scripts/resize_city.py run, a decision
+    applied by scripts/apply_decisions.py, or --width/--height at
+    registration) -> MANUAL REVIEW. A grid shrunk to a town's streets is
+    "UNDER" its boundary on purpose, and growing it back unattended would undo
+    the fit and, once the city has runs, break its diff continuity (issues
+    #459, #476).
 
 Grid geometry is otherwise immutable; this is the deliberate escape hatch
 (db.update_city_geometry). Re-registration makes ZERO provider API calls — it
@@ -88,7 +90,9 @@ MANUAL_CSV = "manual_review.csv"
 # Tolerances for "already at target geometry" (idempotency).
 _CENTER_EPS_DEG = 1e-7
 
-# Note stamped onto re-registered rows for the audit trail.
+# Note stamped onto re-registered rows for the audit trail. This is the AUDIT's
+# choice, so it is deliberately absent from db.HAND_CHOSEN_GEOMETRY_NOTES, whose
+# REVIEWED_DECISION_NOTE starts with the same "regeom #91".
 REGEOM_NOTE = "regeom #91: recenter on OSM bbox midpoint + grow to OSM bbox"
 
 
@@ -101,9 +105,13 @@ class Current:
     width_m: int
     height_m: int
     step_m: int
-    # True when cities.notes carry db.MANUAL_RESIZE_NOTE: someone fitted this
-    # grid by hand, so it is never resized unattended (issue #459).
-    manually_resized: bool = False
+    # The db.HAND_CHOSEN_GEOMETRY_NOTES in cities.notes. Any one means a person
+    # chose a grid here, so it is never resized unattended (issues #459, #476).
+    hand_chosen_notes: tuple[str, ...] = ()
+    # True when REGEOM_NOTE follows the last of them (notes are append-only):
+    # the audit resized the grid after the person chose it, before the guard
+    # recognised that note, so the CURRENT rectangle is the audit's.
+    resized_by_audit_since: bool = False
 
 
 @dataclass
@@ -229,37 +237,56 @@ def recommend(row: dict, current: Current, ceiling_m: float = REC_CEILING_M) -> 
     )
 
 
-def _keep_hand_fit(current: Current, why_deferred: str) -> dict:
-    """The rec_* fields for a hand-fitted grid: its own geometry, and why.
+def _hand_chosen_record(current: Current) -> str:
+    """What the catalog says about who chose this grid, quoting the note(s).
+
+    Worded as what was RECORDED, because that is all a note proves: a later
+    resize by the audit leaves the note in place over the audit's own grid.
+    """
+    quoted = " and ".join(f'"{note}"' for note in current.hand_chosen_notes)
+    record = f"a hand-chosen geometry was recorded for this city ({quoted})"
+    if current.resized_by_audit_since:
+        record += ", but the audit has resized it since, so the current grid is the audit's"
+    return record
+
+
+def _hand_chosen_reason(current: Current) -> str:
+    """The DEFER reason for a would-be RESIZE of a hand-chosen grid."""
+    return f"{_hand_chosen_record(current)}; review by hand, {AUDIT_WOULD_HAVE}"
+
+
+def _keep_hand_chosen(current: Current, why_deferred: str) -> dict:
+    """The rec_* fields for a hand-chosen grid: its own geometry, and why.
 
     ``why_deferred`` is appended to the basis because the review page shows
     rec_basis IN PLACE OF the reason, so a deferral's own explanation
     ("verify geocode first", the 30 km threshold) would otherwise never reach
     the reviewer.
     """
+    record = _hand_chosen_record(current)
+    if current.resized_by_audit_since:
+        # Still the current rectangle, since no better one is on record here,
+        # but not presented as the person's.
+        advice = f"check before resizing: {record}"
+    else:
+        advice = f"keep current: {record}, so do not resize it without checking that choice"
     return dict(
         rec_center_lat=round(current.center_lat, 6),
         rec_center_lon=round(current.center_lon, 6),
         rec_width_m=current.width_m,
         rec_height_m=current.height_m,
-        rec_basis=(
-            "keep current: this grid was fitted by hand (scripts/resize_city.py), "
-            f"so do not resize it without checking that fit. Audit: {why_deferred}"
-        ),
+        rec_basis=f"{advice}. Audit: {why_deferred}",
     )
 
 
-# How a hand-fitted grid's keep-current basis introduces recommend()'s advice.
-GENERIC_ADVICE_LABEL = "Advice for a grid that was NOT fitted by hand, shown for reference only"
+# How a hand-chosen grid's keep-current basis introduces recommend()'s advice.
+GENERIC_ADVICE_LABEL = "Advice for a grid that was NOT chosen by hand, shown for reference only"
 
-# The DEFER reason for a hand-fitted grid (issue #459). "Recentered on or
+# What the guard spared a hand-chosen grid (issue #459). "Recentered on or
 # grown to", not "grown back": a hand fit already larger than its OSM bbox but
 # off its midpoint is graded UNDER too, and the RESIZE it is spared would only
 # have moved its center.
-MANUAL_RESIZE_REASON = (
-    "manually resized (scripts/resize_city.py); review by hand, "
-    "the audit would have recentered it on or grown it to its OSM bbox unattended"
-)
+AUDIT_WOULD_HAVE = "the audit would have recentered it on or grown it to its OSM bbox unattended"
 
 
 def decide(row: dict, current: Current | None, threshold_m: float = REVIEW_THRESHOLD_M) -> Decision:
@@ -281,24 +308,26 @@ def decide(row: dict, current: Current | None, threshold_m: float = REVIEW_THRES
     def defer(reason):
         # Deferred cities carry both current geometry and an advisory
         # recommended geometry, for side-by-side human review.
-        # A hand-fitted grid (issue #459) never gets recommend()'s advice,
+        # A hand-chosen grid (issue #459) never gets recommend()'s advice,
         # on ANY deferral: the review page shows rec_basis in place of the
         # reason and offers the recommended rectangle as a one-click choice
         # unless it equals the current one, so a generic "grow to full OSM
         # bbox" would hide the fit and invite undoing it.
         rec = recommend(row, current)
-        if current.manually_resized:
+        if current.hand_chosen_notes:
             # recommend()'s basis carries branch advice the reason lacks
             # (WRONG_PLACE: "verify geocode first"), so keep both in the text.
-            # That advice was computed as if the grid were never fitted
+            # That advice was computed as if nobody had chosen the grid
             # ("grow to full OSM bbox"), so it is labelled as such rather than
             # left to read as a second recommendation beside "keep current".
+            # The guard's own reason repeats the record the basis opens with,
+            # so only its last clause is carried.
             audit = (
-                reason
-                if reason == MANUAL_RESIZE_REASON
+                AUDIT_WOULD_HAVE
+                if reason == _hand_chosen_reason(current)
                 else f"{reason}. {GENERIC_ADVICE_LABEL}: {rec['rec_basis']}"
             )
-            rec = _keep_hand_fit(current, audit)
+            rec = _keep_hand_chosen(current, audit)
         return d(
             "DEFER",
             reason,
@@ -367,11 +396,18 @@ def decide(row: dict, current: Current | None, threshold_m: float = REVIEW_THRES
     )
     if already:
         return d("NOCHANGE", "already at target geometry", **common)
-    if current.manually_resized:
+    if current.hand_chosen_notes:
         # Checked last, so only a would-be RESIZE is diverted: the other
         # branches already leave the geometry alone.
-        return defer(MANUAL_RESIZE_REASON)
+        return defer(_hand_chosen_reason(current))
     return d("RESIZE", "recenter on OSM midpoint + grow to OSM bbox", **common)
+
+
+def _resized_by_audit_since(notes: str | None, hand_chosen: tuple[str, ...]) -> bool:
+    """Whether REGEOM_NOTE was appended after the last hand-chosen note."""
+    if not hand_chosen:
+        return False
+    return notes.rfind(REGEOM_NOTE) > max(notes.rfind(note) for note in hand_chosen)
 
 
 def load_current_geometry(conn) -> dict:
@@ -380,17 +416,19 @@ def load_current_geometry(conn) -> dict:
         "SELECT city_id, center_lat, center_lon, grid_width_m, grid_height_m, step_m, notes "
         "FROM cities"
     ).fetchall()
-    return {
-        r["city_id"]: Current(
+    current = {}
+    for r in rows:
+        hand_chosen = db.hand_chosen_geometry_notes(r["notes"])
+        current[r["city_id"]] = Current(
             r["center_lat"],
             r["center_lon"],
             r["grid_width_m"],
             r["grid_height_m"],
             r["step_m"],
-            manually_resized=db.MANUAL_RESIZE_NOTE in (r["notes"] or ""),
+            hand_chosen_notes=hand_chosen,
+            resized_by_audit_since=_resized_by_audit_since(r["notes"], hand_chosen),
         )
-        for r in rows
-    }
+    return current
 
 
 _PLAN_FIELDS = [
@@ -495,9 +533,9 @@ def main() -> int:
     print(f"Deferred to manual review:       {len(defer)}")
     # Shows the issue #459 guard fired: these rows recommend their own geometry.
     # (A DEFER always has a catalog row: decide() SKIPs an unknown city.)
-    hand_fitted = sum(current_by_id[d.city_id].manually_resized for d in defer)
-    if hand_fitted:
-        print(f"  of which hand-fitted (kept):   {hand_fitted}")
+    hand_chosen = sum(bool(current_by_id[d.city_id].hand_chosen_notes) for d in defer)
+    if hand_chosen:
+        print(f"  of which hand-chosen (kept):   {hand_chosen}")
     print(
         f"Grid-point delta from resizes:   {point_delta:+,} "
         f"(one-time; free GSV metadata, ~{point_delta // 90:+,}/day over the 90-day cycle)"
