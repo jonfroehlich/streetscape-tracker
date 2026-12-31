@@ -3909,17 +3909,17 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     assert errors == []
 
 
-def test_a_click_while_the_run_streams_decides_no_tier(page: Page, base_url, dense_cities):
+def test_a_toggle_while_the_run_streams_decides_no_tier(page: Page, base_url, dense_cities):
     """No tier is decided and nothing announced before the load completes (review 1, finding 6).
 
-    A background click mid-stream used to plan an empty population, record
-    "complete", and so give the first real plan a previous tier: a dense city
-    then announced "Too many panoramas…" on load. The CSV is held until after
-    the click.
+    A re-plan mid-stream used to plan an empty population, record "complete", and
+    so give the first real plan a previous tier: a dense city then announced a
+    change on load. The CSV is held until after the flat-only toggle, which is
+    what can still ask for a plan before the run has loaded.
     """
     errors = _capture_errors(page)
     release = _open_with_the_run_held(page, base_url, dense_cities["gsv"]["csv"])
-    page.evaluate("map.fire('click', {originalEvent: {target: map._container}})")
+    page.evaluate("toggleFlatOnly(); toggleFlatOnly()")
     assert page.evaluate("mapTier === null && lastPlan === null")
     release()
     expect(page.locator("#map-drawn-notice")).to_be_visible()

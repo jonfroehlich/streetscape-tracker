@@ -369,7 +369,7 @@ Rules that must survive without a read:
   This is event-order wiring in `city.js`, not planner logic, so it is guarded by an e2e test, not a node one.
 - **Legend clicks stop at the legend** (`L.DomEvent.on(div, "click", stopPropagation)`), not only through `disableClickPropagation`: most legend buttons rebuild the legend in their own handler, so the click reached the map with a detached target, Leaflet's walk up to the legend's mark failed, and it read as a background click that closes popups.
 - **A pan that stays sampled reuses the drawn set** (`plan.reused`): same sample (`sampleKey`, which names the filter and the mode caches' build), same date, same pin, so nothing is rebuilt or re-diffed.
-- **Nothing is planned until the run has streamed** (`mapReady`): a background click mid-stream once recorded a tier for an empty population, and the dense city then announced a change on load.
+- **Nothing is planned until the run has streamed** (`mapReady`): a re-plan mid-stream once recorded a tier for an empty population, and the dense city then announced a change on load.
   **So the flat-only toggle acts directly** (`toggleFlatOnly` calls `setFlatShown`, not only `applyDesired`), and the stream adds each flat point by `flatOnMap`, the layer's own state: otherwise a toggle mid-stream did nothing to the points already streamed, and on-then-off left the points streamed in between on the map with the toggle off (review 3 of the PR).
 - **A selected date only adds.** Its in-mode panoramas are unioned into the drawn set in every tier, as before #77; it never decides the tier and never narrows the set.
 - **A tier change is announced once** through the polite live region `#map-tier-status` (`TIER_ANNOUNCEMENTS`), never on the first plan, and never on a move whose tier the freeze held; a freeze `completeFromView` refused changed what is drawn, so it is announced (review 4 of the PR).
@@ -391,7 +391,7 @@ Four rules in it:
   `setView` fires `moveend` within the call, and with the city's longitude on the pixel grid a view 180° away was as far one way as the other, so at zooms 0 and 1 it bounced until the stack overflowed; the extra degree is what stops that.
 - **Never while a drag has hold of the map** (`L.Draggable._dragging`, private to Leaflet, and read as "no drag" if it ever goes away).
   Grabbing a coasting map ends the coast after Leaflet has recorded where the drag started, so moving the view there makes it jump; the drag's own `moveend` brings it back.
-  A press that never moves ends in no `moveend` of its own, so the map's `click` handler asks for the return too, before it re-plans: a coast that ended on another copy during the press would otherwise leave a dense city "complete" there from a count of 0.
+  A press that never moves ends in no `moveend` of its own, so the map's `click` handler asks for the return too, and does nothing else: a coast that ended on another copy during the press would otherwise leave a dense city "complete" there from a count of 0.
 
 While a drag is still held the other copy shows no overlays; they appear when it ends.
 Each return reprojects every drawn dot, as a zoom does: about 0.2 s at the 40,000-dot cap on a real 501,479-pano run, once per crossing.

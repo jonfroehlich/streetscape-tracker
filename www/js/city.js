@@ -182,17 +182,10 @@ let captureHistoryChart = null;
 
 // ── Map interaction ────────────────────────────────────────────
 
-// Reset selection when clicking the map background.
-map.on("click", (e) => {
-  // A coast that ended on another copy under a press that never moved: no drag
-  // began, so no moveend follows.
-  if (returnToCityCopy()) return;
-  if (e.originalEvent.target !== map._container) return;
-  selectedDate = null;
-  activeYears.clear();
-  applyDesired(); // reconcile drawn set + reset any date dimming (over onMap only)
-  updateLegend(Object.keys(markersByYear).map(Number));
-});
+// A coast that ended on another copy under a press that never moved: no drag
+// began, so no moveend follows. A click changes no filter: the year is cleared
+// in the legend and the date in the chart.
+map.on("click", returnToCityCopy);
 
 /**
  * Bring the view back when it has ended on another copy of the world (#478).
