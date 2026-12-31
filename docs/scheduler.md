@@ -504,7 +504,7 @@ Raising a child *above* 50 is the separate decision that needs a memory measurem
 The memory gate is **argued, not satisfied**: the `cgroup peak` line recorded every night from 2026-09-07 to 09-20 reads **1.30–7.89 GiB, 3–20% of `MemoryHigh`, throttled 0 times** — fourteen clean nights, all of them at *one* lane, and the unit additionally asks for a week that includes a 4M-point city, which that range is itself evidence was absent.
 The figure still worth watching is not that range but the **worst city** — a single child read 18.88 GiB on 2026-09-01 — because a big city is big on every provider at once, so two such children in one city is ~38 GiB: under `MemoryMax`, over `MemoryHigh`, i.e. the throttling-hang failure #305 documents rather than a legible OOM.
 `TimeoutStopSec=30min` needs no change: it prices the tail, which concurrency does not touch, and N children wind down in parallel.
-The before/after is a measured question and therefore owes a writeup: `scripts/night_length_analyze.py` lands with the code and reads the elapsed distribution (with per-channel `api_usage` and the busy/blocked counts beside it, as the volume control) straight out of `logs/streetscape_scheduler.log*`; `docs/experiments/night-length.md` follows once there are nights on both sides of the flip to compare.
+The before/after is a measured question and therefore owes a writeup: `scripts/night_length_analyze.py` lands with the code and reads the elapsed distribution (with per-channel `api_usage` and the busy/blocked counts beside it, as the volume control) straight out of `logs/streetscape_scheduler.log*`; the result is [`docs/experiments/night-length.md`](experiments/night-length.md): 0.06 to 1.22 h of overlap a night over the five nights before the next change, an upper bound on the hours saved.
 That is also why `cmd_run_due` logs `max_concurrent_channels=N` **and `connection_limit=N`** on its opening line — which setting a night ran under has to be recoverable from the night's own record, not from an operator's memory of the flip date.
 Both, because the per-child socket count is the pair divided: a night that fell back to one lane would otherwise be grouped with pre-flip one-lane nights while having run at a different share.
 
@@ -759,6 +759,7 @@ A value of at least `max_batch_hours × 60` is accepted but can never be spent, 
   Read the enrolled count from `scheduler enroll-city --channel kartaview --list`.
   The mean in the repo is 38.9 requests (12,180 grid requests over the 313 never-collected cities, the prod config's RESUMED 2026-11-09 note); the issue's median of 16 understates it.
   At about 853 enrolled cities that is about 400 requests a day, about 267 min at 1.5/min, for the grid alone (a paired walk is free, an unpaired one adds).
+  **Measured on 2026-12-30: 268 requests, 179 min** (each of 882 enrolled cities' own latest sweep, mean 25.2), because the 313 cities behind the 38.9 were the expensive unswept tail ([`night-length.md`](experiments/night-length.md)); the figures below still use 400.
 - **R, tonight's live checkpoints**, from the `ALLOWANCE` line of a prod `run-due --dry-run`; the night runs past A by up to (R plus the fill's paused-crawl resumes) × ~25 min, and R can grow night over night as admitted crawls pause.
 
 Nights to drain a backlog are `backlog_requests / (1.5 × A − S)`, A in minutes; S already counts every crawl's resumed launches, and resumes are charged inside A, so the more of A they take, the less is left for fresh crawls.
@@ -766,7 +767,10 @@ Nights to drain a backlog are `backlog_requests / (1.5 × A − S)`, A in minute
 360 min is about 1.35 × S: 1.5 × 360 − 400 = 140 requests a night against a backlog of about 9,000, so it drains in roughly two months.
 When the resumes the night reaches before any fresh crawl already exceed A, fresh crawls get nothing and the drain stalls until the resumers finish.
 Cities first collected from 2026-08-28 start coming due again on their 83-day wall around 2026-11-19, so S arrives during the drain.
+A pair is first due 84 dates after its success, not 83, since the wall is compared from midnight against the success instant.
 The recommendation recorded with #464 is at least S plus a backlog margin, about 420 to 480 min on today's numbers; read the first nights' `over the allowance` minutes, and if A plus them is longer than the night can give KartaView, lower A or leave the key unset and measure KartaView minutes from the child logs first.
+**Those minutes have been measured, and [`night-length.md`](experiments/night-length.md) recommends leaving the key unset**: 61% of the charged minutes on the 8 complete nights of 2026-12-22..30 were resumes, which it exempts, and at 240 it would have held 37 min on the median night.
+Re-read it before the wave that starts on 2027-02-02.
 
 **What setting it does not fix.**
 
@@ -1518,7 +1522,7 @@ Got the wrong way round, the night is shortened and mails rather than reaching t
 
 **Design.** A baseline of at least 7 consecutive nights at 12 h with this section's code deployed and **#464's KartaView bound live at its final value**, with no other knob moved; then one step; then at least 7 nights.
 Change nothing else in either window: no cap, lane, reservation, budget, enrolment tranche, #405 stage or #464 knob.
-Record each deploy instant (`git log -1 --format=%cI` on prod) in the writeup, which is `docs/experiments/night-length.md` (#277) and does not exist yet.
+Record each deploy instant (`git log -1 --format=%cI` on prod) in the writeup, [`docs/experiments/night-length.md`](experiments/night-length.md) (#277), whose deploy table is read from prod's reflog.
 Known confounders: two lanes (#352, 2026-09-21), the 80-city cap (#372, 2026-09-25), the GSV engine (#399), the fill (#411), KartaView's resumption at 1.5/min (2026-11-10, #461), the Overpass overload of 2026-11-07..11, Mapillary tranche 3 (#457), whichever #405 stage is live, and #464.
 
 **What to read**, from makelab2 read-only, through one ssh master and batched into one call:

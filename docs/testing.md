@@ -945,6 +945,18 @@ The rule that replaces the old comment: stub the clock only with a work-advanced
 Three of the nine guard the negative controls specifically, and both hazards they cover are false readings of a **stop-the-line** signal rather than parse errors: two `run-due` invocations on one date are two observations of elapsed hours but only ONE day of `api_usage` (that table is keyed by (date, provider) and already holds the whole day), so counting the row twice inflates the lane side of the exact comparison the script exists to make;
 and `hosts_unavailable` is anchored to the blocked-host note's own `; `-delimited segment rather than searched for anywhere in the summary tail, because that tail also carries the stop reason and the driving-plan error — a plan fetch failing `503 Service Unavailable` would otherwise report a per-IP refusal that never happened.
 
+**`test_night_launches.py`** pins the launch reader behind `docs/experiments/night-length.md` (#464, #277, #375): `scripts/night_launches_extract.py`, which runs on the catalog host from stdin, and the `--launches` mode of `scripts/night_length_analyze.py`.
+Its log lines are written in the collectors' own formats, and every "Killed by" in a docstring was run.
+What each group holds:
+
+- **Clocks**: one interval per `=====` header, the file's mtime ending only the last; a child line's UTC offset is its own segment's, in whole hours, on both sides of the DST change; 02:00 Pacific is the night's floor on both.
+- **Ends**: the first unfiltered `Done:` line, with one or two filter brackets both read as filtered; a night that started and never logged one is `died`, never scored by the gap rule; an idle hour ends the rest.
+- **KartaView**: fresh, resume, cached and finalize told apart by the collector's own line, a Mapillary cache line not counting; a paused segment's spend kept beside its predecessors'.
+- **Figures**: exclusive against total hours on a hand-computed overlap; the allowance asked once per city, resumes charged and never held; tile room at a clock-ended night over the inclusive 24 h window, and unknown rather than full when the ledger starts inside it; the steady-state need over each member's latest sweep.
+- **Extractor**: `mode=ro` refuses a write, an older catalog without the newer columns still reads, and the file runs from stdin with no package beside it.
+- **The record**: one eight-night fixture through `main`, asserted on the written files, for the KartaView windows, the regimes, the drain, the forward calendar and the Mapillary columns.
+- **Copies**: the constants (the wall, the failure cap, KartaView's pace, the tile pool) against `config/scheduler.makelab1.toml` and `scheduler.CHANNEL_DEFAULT_MEMBERSHIP`, and the regime dates against the committed deploy table.
+
 ## Street coverage and road walks
 
 - OSM street coverage (edge matching with hand-built geometries, frozen-network catalog registration — osmnx load mocked)
