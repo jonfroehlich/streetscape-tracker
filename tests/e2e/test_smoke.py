@@ -3635,6 +3635,24 @@ def test_a_zoom_round_trip_leaves_no_band_behind(page: Page, base_url, dense_cit
     assert errors == []
 
 
+def test_a_zoom_out_while_the_dots_are_hidden_ends_the_band(page: Page, base_url, dense_cities):
+    """Hide the dots, zoom out, show them: the sample, as if they had been shown (#478).
+
+    Moves are not planned while the Panoramas layer is off, so the plan made on
+    showing it must be given the map's zoom then, not the last plan's.
+    """
+    errors = _capture_errors(page)
+    _open_census_city(page, base_url, dense_cities)
+    _zoom_by(page, 2, "complete")
+
+    page.evaluate("setPanoLayerVisible(false)")
+    page.evaluate("void map.setZoom(map.getZoom() - 2, {animate: false})")
+    page.evaluate("setPanoLayerVisible(true)")
+    s = _dense_state(page)
+    assert (s["mode"], s["onMap"]) == ("sample", 40_000), s
+    assert errors == []
+
+
 def test_a_pan_at_one_zoom_still_holds_the_band(page: Page, base_url, dense_cities):
     """A pan away and back at one zoom keeps the every-pano tier (#478).
 
@@ -3692,31 +3710,33 @@ def test_the_flat_toggle_acts_on_points_streamed_before_it(page: Page, base_url,
 # ── Panning onto another world copy (issue #478) ────────────────────────────
 
 # Leaflet repeats the basemap across world copies but draws an overlay on one
-# copy only, so without `worldCopyJump` a reader who pans one world over at low
-# zoom sees an empty map. One world is 2,048 px wide at zoom 3.
+# copy only, so city.js moves a view that ends more than half a world from the
+# city back by whole worlds (`returnToCityCopy`); without that a reader who pans
+# one world over at low zoom sees an empty map. One world is 2,048 px at zoom 3.
 _WORLD_PX_Z3 = 2048
 
 
-def _drag_map_east(page: Page, px: int):
-    """Move the view ``px`` east with the real mouse, in drags the map must receive.
+def _bare_map_point(page: Page) -> list:
+    """A point the map itself receives: a drag that starts on a control or a
+    popup does nothing, silently, and an open popup travels with the map."""
+    point = page.evaluate("""() => {
+      for (let y = 330; y < 700; y += 40) for (let x = 850; x >= 600; x -= 50) {
+        const el = document.elementFromPoint(x, y);
+        if (el.closest('#map') && !el.closest('.leaflet-control, .leaflet-popup')) return [x, y];
+      }
+      return null;
+    }""")
+    assert point, "no bare map to start a drag on"
+    return point
 
-    A drag that starts on a control or a popup does nothing, silently, so each
-    one starts at a point found to be bare map (an open popup travels with the
-    map, so no fixed point stays clear of it). The pause before the release
-    leaves no inertia.
-    """
-    while px > 0:
-        step = min(500, px)
+
+def _drag_map_east(page: Page, px: int):
+    """Move the view ``px`` east (west if negative) with the real mouse, in drags
+    of up to 500 px. The pause before each release leaves no inertia."""
+    while px:
+        step = max(-500, min(500, px))
         px -= step
-        start = page.evaluate("""() => {
-          for (let y = 330; y < 700; y += 40) for (let x = 850; x >= 600; x -= 50) {
-            const el = document.elementFromPoint(x, y);
-            if (el.closest('#map') && !el.closest('.leaflet-control, .leaflet-popup')) return [x, y];
-          }
-          return null;
-        }""")
-        assert start, "no bare map to start a drag on"
-        x, y = start
+        x, y = _bare_map_point(page)
         page.mouse.move(x, y)
         page.mouse.down()
         page.mouse.move(x - step, y, steps=20)
@@ -3729,22 +3749,25 @@ def _center_lng(page: Page) -> float:
     return page.evaluate("map.getCenter().lng")
 
 
-def test_a_drag_onto_another_world_copy_keeps_every_overlay(page: Page, base_url):
-    """Dragging one whole world over lands back on the copy that has the overlays.
-
-    Dots, streets, the change overlay and an open popup, each compared with its
-    own state before the drag: without `worldCopyJump` the centre ends 360
-    degrees east, all three canvases are empty and the popup is a world away.
-    """
-    errors = _capture_errors(page)
+def _open_alpha_at_z3(page: Page, base_url):
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
     expect(page.locator("table.legend-stats")).to_be_visible()
-    _expect_street_ink(page, drawn=True)
+    page.wait_for_function("mapReady")
+    page.evaluate("void map.setZoom(3, {animate: false})")
+
+
+def test_a_drag_onto_another_world_copy_keeps_every_overlay(page: Page, base_url):
+    """Dragging one whole world over ends back on the copy that has the overlays.
+
+    Dots, streets, the change overlay and an open popup, each compared with its
+    own state before the drag: without `returnToCityCopy` the centre ends 360
+    degrees east, all three canvases are empty and the popup is a world away.
+    """
+    errors = _capture_errors(page)
+    _open_alpha_at_z3(page, base_url)
     page.locator("#diff-overlay-btn").click()
     _expect_pane_ink(page, "diffOverlay", drawn=True)
-
-    page.evaluate("void map.setZoom(3, {animate: false})")
     page.evaluate("void [...onMap][0].openPopup()")
     popup = page.locator(".leaflet-popup")
     expect(popup).to_be_visible()
@@ -3762,55 +3785,150 @@ def test_a_drag_onto_another_world_copy_keeps_every_overlay(page: Page, base_url
 
     _drag_map_east(page, _WORLD_PX_Z3)
     assert _center_lng(page) == pytest.approx(lng, abs=0.5)
+    page.wait_for_timeout(200)  # the canvases repaint on an animation frame
     assert ink() == before
     expect(popup).to_be_visible()
     assert popup.bounding_box()["x"] == pytest.approx(popup_x, abs=2)
 
-    page.evaluate("void map.setZoom(15, {animate: false})")
+    # Not closer: half a pixel of rounding at zoom 3 is 256 px here, 2,048 at 15.
+    page.evaluate("void map.setZoom(12, {animate: false})")
     for pane in panes:
         _expect_pane_ink(page, pane, drawn=True)
     assert errors == []
 
 
 def test_arrow_keys_onto_another_world_copy_keep_the_dots(page: Page, base_url):
-    """The keyboard wraps too: it is Leaflet's own path, not the drag's."""
+    """Round the world by keyboard, then a drag: neither ends on an empty copy.
+
+    The drag is review 1's finding 1 on PR #514: Leaflet's own `worldCopyJump`
+    refreshes the drag's wrap only on a zoom, so after the keys had wrapped, a
+    300 px drag jumped the view a whole world.
+    """
     errors = _capture_errors(page)
-    page.set_viewport_size({"width": 1440, "height": 900})
-    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
-    expect(page.locator("table.legend-stats")).to_be_visible()
+    _open_alpha_at_z3(page, base_url)
     page.evaluate("""() => {
-      map.setZoom(3, {animate: false});
-      window.__moves = 0;
-      map.on('moveend', () => { window.__moves++; });
+      window.__pans = 0;
+      map.on('moveend', () => { window.__pans += map.getCenter().lng <= cityLng + 180; });
     }""")
     page.locator("#map").focus()
 
     # 80 px a press, so 26 presses are 2,080 px: just over one world. Leaflet
     # ignores a press while the last one still animates, hence the wait.
-    for n in range(1, 27):
+    for _ in range(26):
+        n = page.evaluate("window.__pans")
         page.keyboard.press("ArrowRight")
-        page.wait_for_function("(n) => window.__moves >= n", arg=n)
+        page.wait_for_function("(n) => window.__pans > n", arg=n)
 
-    assert -180 <= _center_lng(page) <= 180
+    city = page.evaluate("cityLng")
+    lng = _center_lng(page)
+    assert lng == pytest.approx(city + 80 * 26 * 360 / _WORLD_PX_Z3 - 360, abs=0.5)
     _expect_pane_ink(page, "overlay", drawn=True)
     assert page.evaluate("document.activeElement.id") == "map"
+
+    _drag_map_east(page, 300)
+    assert _center_lng(page) == pytest.approx(lng + 300 * 360 / _WORLD_PX_Z3, abs=0.5)
+    _expect_pane_ink(page, "overlay", drawn=True)
     assert errors == []
 
 
-def test_a_drag_onto_another_world_copy_keeps_the_dense_count(page: Page, base_url, dense_cities):
-    """The dot tier counts the view the reader sees, not an empty world copy.
+@pytest.mark.parametrize("zoom, pan_px", [(3, -400), (1, 200)])
+def test_a_wheel_zoom_on_the_city_lands_on_its_dots(page: Page, base_url, zoom, pan_px):
+    """Zooming in with the pointer on the city ends at the city, whichever copy
+    of it the pointer was on, and with each zoom animated.
 
-    Without `worldCopyJump` the legend says "Showing all 0 panoramas in view."
-    over a city of 45,000, and keeps saying it after zooming back in. (Half way
-    round, the view holds no pano and so earns "complete", which the band then
-    holds at this one zoom: all 45,000, not the sample.)
+    400 px west at zoom 3 the view is centred past the antimeridian and still
+    shows the city; `worldCopyJump` wrapped it onto a copy with no overlays, and
+    the zoom then landed on an empty city (review 1, finding 2). At zoom 1 the
+    pointer is on the next copy, one world (512 px) east of the city.
+    """
+    errors = _capture_errors(page)
+    _open_alpha_at_z3(page, base_url)
+    page.evaluate(f"void map.setZoom({zoom}, {{animate: false}})")
+    _drag_map_east(page, pan_px)
+    x, y = page.evaluate("""() => {
+      const p = map.latLngToContainerPoint([...onMap][0].getLatLng());
+      return [p.x, p.y];
+    }""")
+    if zoom == 1:
+        x += 512
+    page.mouse.move(x, y)
+    for _ in range(4):
+        z = page.evaluate("map.getZoom()")
+        page.mouse.wheel(0, -300)
+        page.wait_for_function("(z) => map.getZoom() > z && !map._animatingZoom", arg=z)
+    assert _center_lng(page) == pytest.approx(page.evaluate("cityLng"), abs=5)
+    assert page.evaluate("[...onMap].every((m) => map.getBounds().contains(m.getLatLng()))")
+    _expect_pane_ink(page, "overlay", drawn=True)
+    assert errors == []
+
+
+def test_grabbing_a_map_coasting_onto_another_copy_does_not_jump(page: Page, base_url):
+    """A drag that stops a coasting map keeps the view under the pointer (#478).
+
+    Leaflet records where a drag starts, then ends the coast, which fires
+    moveend. Moving the view back a world there would shift the map under the
+    drag by an arbitrary amount, so it waits for the drag's own end.
+    """
+    errors = _capture_errors(page)
+    _open_alpha_at_z3(page, base_url)
+    x, y = _bare_map_point(page)
+    page.mouse.move(x, y)
+    # A slow coast that crosses half a world from the city, as a fling's does.
+    page.evaluate("""() => {
+      map.panBy([1000, 0], {animate: false});
+      map.panBy([400, 0], {animate: true, duration: 20, easeLinearity: 1});
+    }""")
+    page.wait_for_function("map.getCenter().lng > cityLng + 190")
+    page.mouse.down()
+    page.mouse.move(x - 10, y)  # past the click tolerance: the drag starts
+    lng = _center_lng(page)
+    assert page.evaluate("map.getCenter().lng > cityLng + 180"), "precondition: still over there"
+    page.mouse.move(x - 110, y, steps=5)
+    assert _center_lng(page) == pytest.approx(lng + 100 * 360 / _WORLD_PX_Z3, abs=0.5)
+
+    page.wait_for_timeout(250)
+    page.mouse.up()
+    page.wait_for_function("Math.abs(map.getCenter().lng - cityLng) <= 180")
+    assert _center_lng(page) == pytest.approx(lng + 100 * 360 / _WORLD_PX_Z3 - 360, abs=0.5)
+    assert errors == []
+
+
+def test_the_dense_city_is_planned_once_on_its_own_copy(page: Page, base_url, dense_cities):
+    """Coming back from another copy re-plans the dots once, from the final view.
+
+    Planned on the empty copy first, the dense city would earn "complete" from a
+    count of 0 and announce it. An open popup stays open, and a popup's auto-pan
+    (`autopanstart`) still freezes the tier when its move is the one that comes
+    back: a view 900 px east of the city's holds no pano, so only a frozen plan
+    stays sampled there.
     """
     errors = _capture_errors(page)
     _open_census_city(page, base_url, dense_cities)
     page.evaluate("void map.setZoom(3, {animate: false})")
+    page.evaluate("void [...onMap][0].openPopup()")
+    page.wait_for_timeout(600)
+    page.evaluate("""() => {
+      const plan = planMapView;
+      window.__planned = [];
+      window.planMapView = (s) => {
+        window.__planned.push(Math.abs(map.getCenter().lng - cityLng) <= 180);
+        return plan(s);
+      };
+    }""")
 
-    _drag_map_east(page, _WORLD_PX_Z3)
+    page.evaluate(f"void map.panBy([{_WORLD_PX_Z3}, 0], {{animate: false}})")
+    assert page.evaluate("window.__planned") == [True]
     s = _dense_state(page)
-    assert s["inViewTotal"] == s["drawnInView"] == 45_000, s
-    assert s["notice"] == "Showing all 45,000 panoramas in view."
+    assert (s["tier"], s["onMap"], s["inViewTotal"]) == ("sampled", 40_000, 45_000), s
+    assert s["status"] == ""
+    expect(page.locator(".leaflet-popup-content")).to_be_visible()
+    assert page.evaluate("pinnedMarker.isPopupOpen() && onMap.has(pinnedMarker)")
+
+    page.evaluate("map.fire('autopanstart')")
+    page.evaluate(f"void map.panBy([{_WORLD_PX_Z3} + 900, 0], {{animate: false}})")
+    s = _dense_state(page)
+    assert (s["tier"], s["paddedTotal"]) == ("sampled", 0), s
+    # The freeze was for that one move.
+    page.evaluate("void map.panBy([10, 0], {animate: false})")
+    assert _dense_state(page)["tier"] == "complete"
     assert errors == []

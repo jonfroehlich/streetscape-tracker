@@ -441,6 +441,10 @@ test("planner: the band holds only while the zoom is unchanged", () => {
   assert.equal(next(15, BUDGET).tier, "complete");
   // Zoomed in is a zoom too.
   assert.equal(next(17, LEAVE).tier, "sampled");
+  // The freeze is not zoom-gated: a frozen plan keeps the tier whatever its zoom.
+  assert.equal(planMapView(state({
+    prevTier: entered.tier, prevPlan: entered, zoom: 15, freezeTier: true, countInView: () => LEAVE,
+  })).tier, "complete");
 });
 
 test("planner: a hidden plan carries the zoom of the plan it hid", () => {

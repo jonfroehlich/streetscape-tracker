@@ -35,18 +35,7 @@
 // preferCanvas: pano markers render on a shared <canvas> instead of one
 // SVG DOM node each — the difference between usable and frozen for large
 // cities (10⁵+ markers).
-// worldCopyJump: Leaflet repeats the basemap across world copies but draws an
-// overlay on one copy only, so a reader who panned one world over saw an empty
-// map. This wraps a mouse or touch drag and the arrow keys back onto the copy
-// that has the overlays (issue #478). It does NOT wrap a wheel-zoom over another
-// copy or a coasting fling; the next drag or arrow key does. Its seam is the
-// antimeridian, where a view centred past it loses what lies on the other side:
-// docs/frontend.md, "Panning onto another world copy".
-const map = L.map("map", {
-  zoomControl: false,
-  preferCanvas: true,
-  worldCopyJump: true,
-}).setView([0, 0], 13);
+const map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([0, 0], 13);
 L.control.zoom({ position: "bottomleft" }).addTo(map);
 
 addBasemapLayer(map);
@@ -136,6 +125,7 @@ let lastPlan = null;            // the plan the map currently shows
 let pinnedMarker = null;        // a pano marker whose popup is open
 let popupAutoPanning = false;   // set by Leaflet's autopanstart, read by the next moveend
 let mapReady = false;           // the stream is done and the map fitted
+let cityLng = null;             // the fitted view's centre; null until the fit
 let flatOnMap = false;          // flat-only markers are currently added
 
 // Fraction the drawn area extends past the visible map on each side. Leaflet's
@@ -201,10 +191,43 @@ map.on("click", (e) => {
   updateLegend(Object.keys(markersByYear).map(Number));
 });
 
+/**
+ * Bring the view back when it has ended on another copy of the world (#478).
+ *
+ * Leaflet repeats the basemap across world copies but draws an overlay on one
+ * copy only, so a reader who panned or zoomed onto another saw an empty map.
+ * A view centred more than half a world from the city moves by whole worlds to
+ * the same place on the city's copy: the basemap is identical there, so only
+ * the overlays change. (Leaflet's own `worldCopyJump` measures from longitude 0
+ * instead, and so wraps views that still show the city away from it:
+ * docs/experiments/city-map-world-copy-jump.md.)
+ *
+ * Never while a drag has hold of the map: grabbing a coasting map ends the
+ * coast after Leaflet has recorded where the drag started, and moving the view
+ * there makes it jump. The drag's own moveend brings it back.
+ *
+ * @returns {boolean} Whether the view was on another copy, where there is
+ *   nothing to plan: the move back, or the drag's end, fires moveend again.
+ */
+function returnToCityCopy() {
+  if (cityLng == null) return false;
+  const { lat, lng } = map.getCenter();
+  const worlds = Math.round((lng - cityLng) / 360);
+  if (worlds === 0) return false;
+  if (L.Draggable._dragging) {
+    popupAutoPanning = false; // the auto-pan, if this was one, was cut short
+  } else {
+    map.setView([lat, lng - 360 * worlds], map.getZoom(), { animate: false });
+  }
+  return true;
+}
+
 // The viewport-true tier (issue #77): a pan or zoom re-plans only for a
 // population over the cap. A city at or under it never counts a view, never
 // builds the index, and so keeps its pre-#77 behaviour exactly.
 map.on("moveend", () => {
+  // First, so the popup's freeze flag is left for the move this makes.
+  if (returnToCityCopy()) return;
   // Consumed by EVERY moveend, before any early return: the flag belongs to
   // the one move a popup's auto-pan causes. Read after the `mapReady` check,
   // an auto-pan while the run streamed left it set, and the first real move
@@ -2331,6 +2354,7 @@ async function loadData() {
     // Unanimated, so the view the first plan counts is the fitted one.
     if (validPoints.length > 0) {
       map.fitBounds(L.latLngBounds(validPoints), { animate: false });
+      cityLng = map.getCenter().lng;
     }
     mapReady = true;
     applyDesired();
