@@ -25,7 +25,8 @@
  *     Highlight gaps, chips) — built by the pure streetLegendSectionHtml from a
  *     StreetUiState that renderStreetCoverage reports through `onChange`;
  *   - a top-left Leaflet layer control lists "Panoramas" (a proxy layer, see
- *     panoVisibilityLayer) and "Streets";
+ *     panoVisibilityLayer), "Streets" and, when the walk has one, "Best area"
+ *     (the outline of its largest well-covered square, issue #493);
  *   - a bottom-right "coverage by street type" stacked bar chart, stacked above
  *     the capture-date chart. Its covered bars wear each row's type hue with a
  *     matching swatch beside the row label — the chart doubles as the type
@@ -42,7 +43,8 @@
  * them; on the light legend the chips carry a dark hairline border instead.
  *
  * Relies on globals from streetscape-utils.js: STREETSCAPE_DATA_BASE_URL,
- * PROVIDERS, getColor, fetchGzippedJson. Loaded before city.js, which calls
+ * PROVIDERS, getColor, fetchGzippedJson, bestAreaText, bestAreaSentence,
+ * isBestAreaSquare. Loaded before city.js, which calls
  * renderStreetCoverage().
  *
  * @module street-coverage
@@ -73,6 +75,11 @@ const STREET_PARTIAL_LOW_COLOR = "#e2f5ea";
  *  the old two-stop lerp left a 20%-driven street nearly indistinguishable
  *  from a fully-driven one. Green channel stays monotone across all three. */
 const STREET_PARTIAL_MID_COLOR = "#7ccf9f";
+
+/** The best-area outline (issue #493). White, and long-dashed: no street in any
+ *  mode is white, the bounds polygon is solid, and an uncovered street's dash is
+ *  much shorter, so the square is told apart without its colour. */
+const BEST_AREA_STYLE = { color: "#ffffff", weight: 3, opacity: 0.95, dashArray: "14 8" };
 
 /** Chart panel surface (the bottom-right .map-panel stack, city.css); also the
  *  inter-bar gap colour in the street-type chart, so the two must match. */
@@ -430,6 +437,9 @@ function normalizeStreetArtifact(fc, kind) {
  * @property {number} coveredPct - totals.coverage_pct_by_length.
  * @property {number} covered - totals.covered (aliased from edges_any_coverage).
  * @property {number} segments - totals.segments (aliased from edges).
+ * @property {?Object} bestArea - The walk's `best_area` block, or null when it
+ *   was not computed (issue #493).
+ * @property {boolean} bestAreaDrawn - Its outline is on offer in the layer control.
  */
 
 /** The three colour modes, in the order the legend radiogroup lists them. */
@@ -501,6 +511,49 @@ function streetLegendChipsHtml(state) {
 }
 
 /**
+ * The legend's best-area line (issue #493): the same words as the table cell,
+ * then the figures or the reason. Empty when not computed. The swatch
+ * appears only with an outline to key.
+ *
+ * @param {StreetUiState} state
+ * @returns {string} HTML, or "".
+ */
+function bestAreaLegendHtml(state) {
+  const text = bestAreaText(state.bestArea);
+  if (text == null) return "";
+  const swatch = state.bestAreaDrawn
+    ? `<span class="street-chip"><i class="best-area" aria-hidden="true"></i></span>`
+    : "";
+  return `
+      <p class="legend-meta street-best-area">${swatch}Best area: <strong>${escapeHtml(text)}</strong>
+        <span class="street-headline-sub">${escapeHtml(bestAreaSentence(state.bestArea))}</span>
+      </p>`;
+}
+
+/**
+ * The best-area square as an unfilled Leaflet rectangle, or null when the walk
+ * has none to draw. No tooltip: the pano dots' canvas lies over this pane and
+ * takes every pointer event, so one would never open. The legend line carries
+ * the figures.
+ *
+ * @param {?Object} block - The artifact's `best_area`; `bounds` is
+ *   [west, south, east, north].
+ * @returns {?L.Rectangle}
+ */
+function bestAreaLayer(block) {
+  const bounds = block?.bounds;
+  if (!isBestAreaSquare(block)) return null;
+  if (!Array.isArray(bounds) || bounds.length !== 4 || !bounds.every(Number.isFinite)) return null;
+  const [west, south, east, north] = bounds;
+  return L.rectangle([[south, west], [north, east]], {
+    ...BEST_AREA_STYLE,
+    pane: "streetCoverage",
+    fill: false,
+    interactive: false,
+  });
+}
+
+/**
  * The colour mode an arrow key moves to inside the Color-by radiogroup: Right
  * and Down step forward, Left and Up step back, wrapping at either end (the
  * WAI-ARIA radio-group pattern). Any other key, or an unknown mode, is null —
@@ -556,7 +609,7 @@ function streetLegendSectionHtml(state) {
         of street-km has ${escapeHtml(state.providerLabel)} imagery
         <span class="street-headline-sub">(${Number(state.covered).toLocaleString()} of
         ${Number(state.segments).toLocaleString()} segments covered)</span>
-      </p>
+      </p>${bestAreaLegendHtml(state)}
       <div class="street-mode" role="radiogroup" aria-label="Color streets by"
            onkeydown="streetModeKeydown(event)">${buttons}
       </div>
@@ -686,10 +739,15 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
   // Expanded, never collapsed: Leaflet's collapsed control expands on hover,
   // which is the part keyboard and touch users lose. Created only here, so a
   // city without a street artifact gets no one-entry control. Panoramas first,
-  // Streets last (DOM order is reading order).
+  // then Streets, then the best area drawn over them (DOM order is reading
+  // order).
   const overlays = {};
   if (options.panoLayer) overlays.Panoramas = options.panoLayer;
   overlays.Streets = layer;
+  // Only a road walk computes one; the derived grid artifact has no such block.
+  const bestArea = (kind === "streetwalk" && meta.best_area) || null;
+  const bestAreaRect = bestAreaLayer(bestArea);
+  if (bestAreaRect) overlays["Best area"] = bestAreaRect.addTo(map);
   const layersControl = L.control
     .layers(null, overlays, { position: "topleft", collapsed: false })
     .addTo(map);
@@ -711,6 +769,8 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
     coveredPct: totals.coverage_pct_by_length,
     covered: totals.covered,
     segments: totals.segments,
+    bestArea,
+    bestAreaDrawn: bestAreaRect != null,
   };
 
   /** Repaint the street layer for the current mode/selection/gaps state. */

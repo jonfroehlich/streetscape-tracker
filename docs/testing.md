@@ -160,15 +160,32 @@ at `--overlap-km 5` the pair prints a `WARNING`, and a 0.6 km drift of the first
 rows farther apart than `--overlap-km` + `--max-center-km` print nothing;
 a row the dry run would alias still warns later rows, with the three-row chain run under `--execute` to show the alias it warns about;
 a catalog reuse prints a NOTE when an earlier row of the batch could become the nearer target, and a 1.1 km drift of that row under `--execute` really takes the alias from the catalog city.
-The report is distance-only: rows that `--execute` merges by name (a shared query, or a shared city/admin/country) are not previewed (#467).
+Rows that resolve by name (#467) are pinned by running the dry run and then `--execute` on one manifest and comparing outcomes and counts, never distances, since the two modes measure from different points:
+two rows sharing a query, or a city/admin/country under different queries, are one city and `already-registered` in both modes, near or far;
+a row whose identity is already cataloged is never geocoded (a failing geocode and one outside `--max-center-km` are parametrized) and its query is not aliased;
+distance outranks identity, and an identity slug that is only an alias is not a city;
+an alias written by a registration, a catalog reuse or an in-batch reuse resolves a later row in the dry run too, and the line names the row that wrote it only when that write is what resolved it (not when a real city shadows the alias, nor when an earlier run had already written it);
+the `Merged by name` notice stays silent on a clean manifest and on its re-run, even for a city geocoded farther than `--overlap-km` from its manifest point.
+Every dry run in that set also asserts the real catalog's cities and aliases are unchanged.
+A row merged by identity warns no later row, unless the row that would register that city can itself be aliased; the two-drift chain is run under `--execute` to show the later row really captured.
+A dry run opens the catalog read-only: its content (the database and any non-empty `-wal`) is byte-identical afterwards and a city still only in the `-wal` is seen, whether the catalog is closed, open elsewhere, or crashed with or without its `-shm`;
+a schema v22 file is previewed and stays v22, a newer schema is refused as `--execute` refuses it, a missing file (or directory) is previewed as empty with a warning and not created, a legacy-named one is read in place, and a locked one raises instead of hanging.
 
 `tests/test_reregister.py` pins the manual-resize guard (#459) with its premise: the same Kuna-shaped city is RESIZEd without the note and DEFERred with it.
 Its advisory recommendation is the CURRENT grid with a basis that says why (the review page shows the basis in place of the reason, and offers any other rectangle as a one-click choice),
 on every deferring branch and not only the would-be RESIZE (over-threshold, `NO_POLYGON` and `WRONG_PLACE` are parametrized, each against the same city without the note);
-there the basis carries the audit's own reason and its generic advice, the advice labelled as written for a grid that was not fitted by hand.
+there the basis carries the audit's own reason and its generic advice, the advice labelled as written for a grid that was not chosen by hand.
 The guard diverts only a would-be RESIZE (NOCHANGE, SKIP and the over-threshold DEFER are unchanged), including one that would only have recentered a hand fit larger than its bbox.
 `load_current_geometry` reads the note that `resize_city.py --execute` really writes, appended after another note or onto NULL notes.
-The same catalog then drives the script's dry run: its summary counts the kept hand fits among the deferrals, and prints no such line when there are none.
+The same catalog then drives the script's dry run: its summary counts the recorded hand-chosen grids among the deferrals, and prints no such line when there are none.
+The other two notes the guard reads (#476) are pinned through their real writers, each beside the same city without the note, which is resized:
+`apply_decisions.py --execute`, and `resolve_or_register_city` with an explicit size, with and without a center.
+A center-only registration is pinned as NOT stamped, including the failed geocode that freezes the 1 km placeholder.
+A sweep over `db.HAND_CHOSEN_GEOMETRY_NOTES` checks that each note defers and is quoted, and that the wording changes when the audit resized the grid after the last choice, by the order of the notes rather than their presence.
+A repeated note is ordered by its LAST occurrence, in both directions, over rows written by `db.update_city_geometry`, which never deduplicates.
+`tests/test_import_bundle.py` pins that a new city's notes survive the import, or a laptop's explicit-size note would never reach this guard.
+The negative case matters most: a row carrying only `REGEOM_NOTE` is still resized, because that note shares the prefix `regeom #91` with the reviewed-decision note and a prefix match would defer every city the audit ever resized.
+The three texts are pinned as literals, since rewording one unprotects the rows that already hold it.
 
 `tests/test_mapillary_360_cities_manifest.py` IS the provenance of `mapillary_360_cities.csv`.
 The city list is curated, but its values are a GeoNames join keyed by `geonameid` and there is no generator script to name in a `generated_by`, so the test re-runs that join in reverse: city, admin, country, continent, population and coordinates must match the vendored records, and `query_string` must equal what `build_worldwide_frame.query_string` writes, so a query here behaves exactly like a frame query at the geocoder.
@@ -241,6 +258,18 @@ It pins no frozen geometry, because nothing was registered when it was written.
 `tests/test_geonames_supplement.py` holds the shared `data_sources/geonames_supplement.txt` to what it is for: each line a 19-column GeoNames row, no geonameid twice (the dict load would hide a duplicate), none already in cities15000, and every row used by SOME committed manifest — so a manifest can add a row without editing another manifest's test, and the file cannot grow into an unreviewed copy of cities500.
 It also joins tranche 1 (`mapillary_discovery_cities.csv`, registered from a cities500 download and never joined back before) on geonameid against cities15000 plus the supplement, on name, coordinates and population; the two Hawaiian names whose ʻokina the tranche-1 generator dropped (`Waipi'o Acres`, `'Ewa Gentry` in GeoNames' ASCII) are named departures, since the registered manifest is not edited.
 That manifest landed with PR #419; the join skips only on a checkout without it, and its ten cities500-only rows are pinned as literals that are joined to the supplement unconditionally and, with the file present, must equal its cities500-only rows exactly.
+
+
+`tests/test_capped_center_offset.py` pins `scripts/capped_center_offset_analyze.py` (#185, `docs/experiments/capped-grid-centers.md`), whose failure mode is a flattering answer.
+It requires `capped-grid-centers_metrics.json` to equal what the script derives from the committed per-city CSV and `data_sources/`; the `build` step that writes that CSV has no test, since its inputs are not committed.
+Matching: a name in the wrong admin1 is refused, two candidates in one admin1 are refused even when one is 1 km from the center (taking the nearest would bias the offset toward zero), and a manifest's `geonameid` outranks the name.
+The margin is measured on a 40 x 20 km window, so swapped width and height cannot pass, and it is negative outside the window.
+A city centered on its GeoNames point leaves the denominator and the geocoder comparison, because its offset is zero by construction.
+The verdict has a case on each side of its thresholds, a point exactly on the edge or on the 5 km line is not counted, and leaving out the city on the edge (Kangding) takes it out of the population too.
+The frozen window is scored on its own center, with the cached box's midpoint and the geocoder's point both placed elsewhere.
+Every hand-table entry must name a real vendored row, for a capped city the rule cannot match.
+Worldwide-frame membership is by `geonameid`, pinned on Sao Paulo, whose manifest row derives another slug.
+Each was checked by mutation.
 
 `tests/test_vet_manifest_geometry.py` pins `scripts/vet_manifest_geometry.py` through register_frame's own geocoding seam, patched exactly as `test_register_frame.py` patches it: the preview goes through `register_frame.resolve_frame_geometry`, the function `register_frame_city` freezes from, so a preview that drifted from the registration would have to edit that one function.
 Prices are asserted EQUAL to `scheduler.estimate_requests` on the stored (integer) geometry, so the table quotes what the scheduler will budget rather than a formula of its own; `--step` and `--flag-offset-km` are pinned by mutating them, and `--max-center-km` and `--center-from-geonames` through `main` itself (an 11 km geocode that fails the default guard and passes a 50 km one, or is recentered);
@@ -937,6 +966,18 @@ The rule that replaces the old comment: stub the clock only with a work-advanced
 Three of the nine guard the negative controls specifically, and both hazards they cover are false readings of a **stop-the-line** signal rather than parse errors: two `run-due` invocations on one date are two observations of elapsed hours but only ONE day of `api_usage` (that table is keyed by (date, provider) and already holds the whole day), so counting the row twice inflates the lane side of the exact comparison the script exists to make;
 and `hosts_unavailable` is anchored to the blocked-host note's own `; `-delimited segment rather than searched for anywhere in the summary tail, because that tail also carries the stop reason and the driving-plan error — a plan fetch failing `503 Service Unavailable` would otherwise report a per-IP refusal that never happened.
 
+**`test_night_launches.py`** pins the launch reader behind `docs/experiments/night-length.md` (#464, #277, #375): `scripts/night_launches_extract.py`, which runs on the catalog host from stdin, and the `--launches` mode of `scripts/night_length_analyze.py`.
+Its log lines are written in the collectors' own formats, and every "Killed by" in a docstring was run.
+What each group holds:
+
+- **Clocks**: one interval per `=====` header, the file's mtime ending only the last; a child line's UTC offset is its own segment's, in whole hours, on both sides of the DST change; 02:00 Pacific is the night's floor on both.
+- **Ends**: the first unfiltered `Done:` line, with one or two filter brackets both read as filtered; a night that started and never logged one is `died`, never scored by the gap rule; an idle hour ends the rest.
+- **KartaView**: fresh, resume, cached and finalize told apart by the collector's own line, a Mapillary cache line not counting; a paused segment's spend kept beside its predecessors'.
+- **Figures**: exclusive against total hours on a hand-computed overlap; the allowance asked once per city, resumes charged and never held; tile room at a clock-ended night over the inclusive 24 h window, and unknown rather than full when the ledger starts inside it; the steady-state need over each member's latest sweep.
+- **Extractor**: `mode=ro` refuses a write, an older catalog without the newer columns still reads, and the file runs from stdin with no package beside it.
+- **The record**: one eight-night fixture through `main`, asserted on the written files, for the KartaView windows, the regimes, the drain, the forward calendar and the Mapillary columns.
+- **Copies**: the constants (the wall, the failure cap, KartaView's pace, the tile pool) against `config/scheduler.makelab1.toml` and `scheduler.CHANNEL_DEFAULT_MEMBERSHIP`, and the regime dates against the committed deploy table.
+
 ## Street coverage and road walks
 
 - OSM street coverage (edge matching with hand-built geometries, frozen-network catalog registration — osmnx load mocked)
@@ -1125,6 +1166,19 @@ The diagnostics have unit tests: `_meets` is inclusive; the densest window is fo
 Review round 2 added Echo (found, 34% city-wide, its densest window not qualifying), Foxtrot (found, 79% city-wide) and Golf (motorway-only) to the fixture, and a pano 30 m off in Delta, so the under-50% and densest-qualifies counts are asserted as `analyze_walk` sets them, a no-lattice walk must reach the pilot table, and a 25 m match hard-coded in either `analyze_walk` or `pilot_walk` fails the frame check.
 Input handling: `is_wal` reads either version byte (1/2 and 2/1); a deflate stream with a flipped byte (asserted to raise `zlib.error`) is `unreadable artifact`; a `#` in the catalog's directory opens that file read-only, not a new one; `limit=0` is no walks; a cut, non-object or non-JSON artifact is `unreadable artifact` and a NULL CSV name `missing CSV`; a label with a space round-trips through `generated_by`; the module path survives `relpath` raising.
 The same file pins the committed production record, `docs/experiments/street-best-area_metrics.json` and `_walks.csv`: its `generated_by` parses under the script's own parser (placeholders substituted for the paths it never records); the CSV has one row per (city, provider) and recomputes every per-provider status, side, refusal and under-50% count in the JSON; an empty `status` occurs exactly on the rows with a named `refusal`; and the writeup's refusal diagnosis holds (50 of the 1,007 Mapillary and Panoramax walks through 2026-10-14, 0 of the 770 after, none for GSV or KartaView).
+
+**The best area through the pipeline (schema v24).**
+
+- `tests/test_db.py`: the v23 → v24 migration adds the ten columns, including on a catalog already stamped v24 without them; a migrated table declares them as a fresh one does; each status round-trips through the row; a re-collection replaces the figures; an unknown status, a `found` block with a figure missing or of the wrong type, and a figure beside a status that has no square are each a `ValueError`; and the tracker's copy of the definition and status names equals `best_area.py`'s.
+- `tests/test_best_area_pipeline.py`, on walks collected by the real `collect.run_collect` from a dense synthetic network:
+  - the collector writes one block to the artifact and the row, an error in it is logged and leaves a complete walk with a NULL status, and a walk with no square is not scored a second time;
+  - the recompute fills a missing block, reports it apart from moved stats, treats a wrong one (in the artifact or in the row alone) as moved, refuses the series on a frame error, and under `--catalog-only` lists an artifact it leaves without the block as left stale, never as filled;
+  - the backfill's dry run writes nothing, a second pass finds nothing for each status (`no_urban_area` included, whose figures are all NULL), a crash between the artifact and the row is healed, a batch starting mid-pass stops the next write, `--limit` counts computed walks, `--city` leaves other cities NULL, a database that is not a catalog is refused without being told to migrate, a replaced row is left alone, and each refusal reason is counted and leaves the row NULL;
+  - collector, backfill and recompute give identical artifact blocks and rows for a found and a not-found walk;
+  - the night counts only walks dated today with an artifact and no status, alerts and exits nonzero on them, and a failing count (at the start, at the end, or both) is said on the `Done:` line and never costs the tail.
+- `tests/test_scheduler.py` and `tests/test_import_bundle.py`: salvage and import carry the block; salvage drops an unusable one, and an import that disagrees with its artifact, or was made under another definition, is refused whole.
+- `tests/test_streetwalk_manifest.py`: `best_area` is absent, not null, on a walk with no status.
+- `tests/test_e2e_fixture.py`: the committed fixture carries all three statuses, with `found` beside `below_threshold` on one streets row, and each manifest block matches its artifact's.
 
 ## The census seam
 
@@ -1860,6 +1914,19 @@ Each test was checked by mutating the code it names and watching it fail.
 - The GSV record: `derive_panos` publishes no `pano_id`, drops third-party panos and flags the 10 m sub-lattice (a node needs both indices even); the committed pano table has no id column; and `--gsv-only` re-derives every committed GSV figure, the sweep accounting and the sub-lattice check from the committed tables alone.
   `--gsv-only` refuses `--docs-dir` and writes nothing, and creates a working `--in-dir` that does not exist yet rather than raising; `lattice_index` rounds a point a millimetre either side of a node, in both axes, to that node; `sweep_record` counts a rejected tile, reports the sweep's total requests and its span in minutes, and lists failed points per tile as a share of its lattice.
 
+### What the sub-5 m GSV panos are (issue #223)
+
+`tests/test_grid_density_attribution.py` pins `scripts/grid_density_attribute.py` on synthetic panos and one synthetic street; the raw sweeps are gitignored, so only the three-tile block re-derives from git.
+Each test was checked by mutating the code it names and watching it fail.
+
+- A pano 100 m from the only edge counts as off the network and reaches no tag share, and a neighbour's bearing is measured from the edge's tangent.
+- One two-month street with an off-network track at uneven gaps pins every figure of `describe_area` against hand-counted values: the 25 m and 50 m lines, the on-network subset, the 15 m junction rule, the modal month's own block and the two-sided gap.
+- Opposite sides is high on one track at 3 m, zero on two parallel tracks 3 m apart, and reads only panos of the pano's own month.
+- An undated pano is "unknown", never "another month"; the two populations' edges are the half-open bins `spacing_shares` sums; dropping the modal month measures neighbours again.
+- A missing GraphML is refused with every osmnx and `fetch_graph` entry point patched to raise, and nothing is written.
+- The committed record: its counts equal `grid-density_metrics.json`'s, the three tiles re-derive from #500's committed pano table and match its published shares, and the writeup's tables and figures are the record's: every quoted figure is pinned in its sentence or row, and any other number must be on a short list of definitions.
+  The figures quoted in `pano-spacing-cities.md` and `README.md`, and the spacing figure's label, are pinned too.
+
 ## Frontend node tests
 
 Frontend node tests cover the streetwalk render seam (manifest lookup + fetch-failure fallback, artifact-URL selection, key normalization, the fractional ramp, and initial view mode) by stubbing Leaflet, `L.control.layers` and the chart's DOM, and `panoDateOrNull`'s reduced-precision shapes (issue #226), asserted on the LOCAL getters rather than `toISOString()`
@@ -2035,8 +2102,13 @@ The Python half of that last pin is `test_a_history_artifact_is_not_a_run_file_i
 - **Added by the PR's fourth review.**
   The same test requires the frozen auto-pan that `completeFromView` refused to announce its change to sampled (suppressing every announcement on a frozen move, as before, fails it).
   "under a year filter the announcement says 'of this year'" requires the year wording for both tier changes and for a year that fits the cap (mode "all"), and the same mode and tier with or without it (ignoring `yearFiltered` fails it); "drawnNoticeText says, in words" also requires the sampled notice under a year to say "of this year" (dropping that clause fails it).
+- **Added by #478.**
+  "the band holds only while the zoom is unchanged" enters complete at zoom 16 and re-plans at the band's limit: the same zoom stays complete, one level out and one level in are sampled (out announced), and one level out within the budget stays complete.
+  Ignoring the zoom fails it, a plan that does not record its zoom fails the same-zoom case, and gating only a zoom-out fails the zoom-in case.
+  A frozen plan at another zoom keeps the tier (gating the freeze on the zoom fails it).
+  "a hidden plan carries the zoom of the plan it hid" hides twice at zoom 12 and shows at 12 (sampled) and at 16 (complete): recording the current zoom fails the first, dropping it fails the second.
 
-The browser half is nine e2e tests in `tests/e2e/test_smoke.py` over a 60,000-pano dense synthetic GSV city and a 45,000-pano Mapillary one with 2,000 flat-only points (`build_fixture.write_dense_city`, written per session, never committed).
+The browser half is nineteen e2e tests in `tests/e2e/test_smoke.py` over a 60,000-pano dense synthetic GSV city and a 45,000-pano Mapillary one with 2,000 flat-only points (`build_fixture.write_dense_city`, written per session, never committed), and Alpha City where the city's size does not matter.
 `test_zooming_into_a_dense_city_draws_every_pano_in_view` fails when the dot tier keeps the stride sample, when the first plan counts Leaflet's default view and the fit re-tiers, when the notice is not patched, when the live region is never written, and when a pan that stays sampled rebuilds the set.
 `test_an_open_popup_survives_its_auto_pan_and_a_pan_away` fails when `city.js` never pins, when it pins only across moves (a real-click Render-all round trip with the pin outside the drawn area), and when legend clicks reach the map; `test_flat_only_points_stay_independent_of_the_panoramas_layer` asserts the pin itself (`pinnedMarker` stays null while a flat marker's popup is open) and fails when a flat marker can be pinned or the layer gates them, while the planner's population check is the other layer of the same rule; `test_a_city_under_the_cap_never_counts_a_view` fails when every city counts its view.
 `test_the_dot_tier_wiring_follows_year_date_mode_and_render_all` serves `streetscape-utils.js` with `RENDER_CAP` lowered to 2,000 (`_route_render_cap`), so one year of the city is over it, and after every step compares the drawn set and each dot's date style against a brute-force set built from `city.js`'s own caches, never through the index or planner.
@@ -2045,8 +2117,64 @@ It fails when the per-cell counts are keyed on the mode only (a z16 view where t
 `test_a_popup_auto_pan_while_the_run_streams_freezes_no_later_move` holds the CSV, fires `autopanstart` and a pan, releases it, and requires the freeze flag cleared and a later zoom to street level to reach the complete tier; consuming the flag after the `mapReady` guard, as the first review's code did, fails it.
 `test_a_year_filter_round_trip_leaves_no_band_behind` (third review) toggles a year that fits the cap on and off on the 45,000-pano city's fitted view and requires the sample back, at most `RENDER_CAP` dots and the sampled announcement; the second review's planner, which banded mode "all"'s "complete", fails it (all 45,000 drawn, mode "view").
 Since the fourth review it also requires the year filter's own announcement to say "of this year", which pins `city.js` passing `yearFiltered` to the planner.
+`test_a_zoom_round_trip_leaves_no_band_behind` (#478) zooms the same city in two levels, until the view earns complete, and back out, and requires the 40,000-dot sample and its announcement: `city.js` passing no zoom, or a constant, fails it.
+`test_a_pan_at_one_zoom_still_holds_the_band` (#478) pans that fitted view 600 px away, which earns complete, and back, and requires all 45,000 still drawn: `city.js` passing a zoom that never repeats passes the round trip and fails this one.
+`test_a_zoom_out_while_the_dots_are_hidden_ends_the_band` (#478) hides the dots, zooms out two levels and shows them, and requires the sample: `city.js` passing the last plan's zoom on a re-plan that is not a move fails it.
 `test_the_flat_toggle_acts_on_points_streamed_before_it` (third review) holds the CSV, wraps `buildFlatOnlyPopupHtml` so the stream itself toggles flat-only on at the 700th flat point and off at the 1,400th, and requires 999 flat points on the map at the 1,000th and none after the load; the second review's `city.js` fails it (300 at the 1,000th, since the toggle did nothing to the points already streamed).
+The rest pin `returnToCityCopy` (#478), and each but the half-world one fails when its call is cut:
+
+- `test_a_drag_onto_another_world_copy_keeps_every_overlay` drags Alpha City one whole world (2,048 px at zoom 3) with the real mouse and compares the centre, the ink of the dot and change-overlay canvases and an open popup's position with their values before the drag, then zooms to 12 and requires ink on those and the street canvas (at zoom 3 the streets are sub-pixel, and Linux Chromium draws none).
+- `test_arrow_keys_onto_another_world_copy_keep_the_dots` goes round the world by 26 presses to the right, or past the antimeridian by 5 to the left with the city still in view, and then drags 300 px; Leaflet's `worldCopyJump` in its place, or measuring the return from longitude 0, fails the second by wrapping the view away from the city, and cutting the call fails the first.
+- `test_a_wheel_zoom_on_the_city_lands_on_its_dots` zooms in on the city from a view centred past the antimeridian and, at zoom 1, with the pointer on the next copy; `worldCopyJump` fails both, and cutting the call fails the second.
+- `test_grabbing_a_map_coasting_onto_another_copy_does_not_jump` grabs a slow coast past half a world and requires the view to stay under the pointer; without the drag guard it jumps back most of a world.
+- `test_the_dense_city_is_planned_once_on_its_own_copy` counts the planner's calls over one move of a world with a popup open, and fires `autopanstart` before another: planning before the move back plans twice, and consuming the freeze flag before it lets that move re-tier.
+- `test_a_press_held_while_a_coast_ends_plans_nothing_on_the_empty_copy` holds the button still while the dense city coasts to rest on another copy, and requires no plan until the release and one, on the city's copy, at it: a click handler without the return plans the empty copy, and a drag guard that returns `false` plans it when the coast ends.
+  Its second half fires `autopanstart` before the coast and requires the freeze gone at the release (a drag guard that does not clear the flag fails it).
+- `test_a_view_exactly_half_a_world_away_comes_to_rest` puts the city's longitude on the pixel grid and the view half a world from it at zooms 0 and 1; acting at 180° rather than 181° overflows the stack.
+
+`test_city_js_returns_to_the_city_copy_where_the_script_cuts_it` (fast suite, `tests/test_measure_world_copy_jump.py`) requires the call in `city.js` twice (the `moveend` and `click` handlers), the only check of it outside the advisory browser job; its neighbour pins which cities `worldCopyJump` would wrap a view away from, and at what zoom.
+Each drag starts at a point checked to be bare map, because one that starts on the legend or a popup does nothing, silently.
 `test_the_dense_city_is_named_by_the_generator_and_holds_what_it_says` (fast suite, `tests/test_e2e_fixture.py`) fails on a hand-built filename and on a city with no contributor district.
+
+## The coverage silhouettes (issue #139)
+
+Every mutation named here was applied and watched to fail its test.
+
+`tests/test_silhouette.py` pins the raster in the per-run JSON, the aggregate's flag and the backfill.
+
+- **Counts**: a census point with three rows counts once, a `NO_DATE`-only point counts, and the totals equal `calculate_coverage_stats` (count rows; treat `OK` alone as present; keep the first row instead of the best, checked in both row orders).
+  A failed request is `no_answer` and `ZERO_RESULTS` is not; a real answer at the same point wins; `FLAT_ONLY` stays out of `pano`.
+- **Levels**: 1, 5, 63 and 64 points of 64 and an empty pixel give `1`, `2`, `e`, `f` and `.`.
+  The 5 is what separates rounding up from rounding to nearest and from flooring, since the clip hides both at the ends.
+- **Geometry**: one covered corner lands at its index on a 5×3 grid (flip an axis; transpose); the dimensions at 1, 24, 64, 65, 128, 129 and 5,279 points; a real lattice from `generate_grid_arrays` at high latitude loses almost no pixel (floor the index); the bounds cover the whole last pixel (take them from the query points); one point is one pixel with real bounds, with numpy errors raised, because a 0/0 cast to an integer happens to be 0 on some CPUs (drop the zero-span guard).
+- **The golden block** `www/js/__tests__/silhouette-golden.json` is what the builder writes, and the node suite spells out its levels by hand: row order and the alphabet are pinned across the two languages there.
+- **Summarizer and aggregate**: a pano 80 m from its point lights nothing, through the real loader; the geometry is the filename's; a census has no radius; a builder that raises costs the block and nothing else; the flag is present or absent, never false.
+- **Backfill**: the dry run writes nothing, `--execute` splices the latest runs and changes no other key, a second pass splices nothing, an in-flight `run-due` or another schema version refuses it, and one unreadable run does not stop the rest.
+  A run with no rows or no CSV is skipped and the pass still exits 0, `--no-publish-json` leaves the aggregate alone, and the narrow read equals the loader's own columns in value and dtype, on a longitude pandas' default parser misreads before 3.1 (from 3.1 on, dropping the exact-float option no longer fails it).
+
+`www/js/__tests__/silhouette.test.js` pins the browser's pure half.
+
+- **Decode**: a wrong length, an unknown character or missing bounds is null, never a wrong shape.
+- **Planner**: enter at 40, leave below 30, 35 keeps its state, flat over 16 px a pixel; each of no flag, out of view, Street coverage and a null value is flat **and asks for nothing** (each gate removed in turn); a value of 0 is a value; a raster that lights nothing under the metric stays flat.
+- **Painter**: every nonzero level at one opacity, the empty footprint, the sentinel transparent, the hatch as lines over the footprint, rows down the canvas.
+- **Legend**: the lit cell's meaning follows the raster's radius, and the hatch has a row only while something is hatched.
+
+`adaptCityRecord` makes `has_silhouette` a boolean on every record version (`streetscape-utils.test.js`).
+
+The browser half is in `tests/e2e/test_smoke.py`, on Alpha City, whose one shape zoom is 14.
+
+- `test_zooming_in_swaps_a_city_for_its_shape_and_back`: nothing is requested before it is big enough, one request in all, the outline moves to the raster's bounds and back, the legend section comes and goes, and only the raster's west column has ink.
+- `test_hover_filter_and_click_act_on_a_swapped_city` uses a real mouse, since the rectangle's own fill is fully transparent by then; each restyling path that bypasses `styleCityRectangle` fails it.
+- `test_a_metric_switch_repaints_from_the_cache`, `test_a_provider_switch_mid_fetch_never_draws_the_old_providers_shape` and `test_leaving_and_returning_mid_fetch_asks_once_and_draws_once` hold the per-run file to order the events.
+- `test_a_city_without_a_shape_keeps_its_rectangle`: no flag means no request, and a file that fails is asked for once, with the popup opened too (drop the flag from the popup's check).
+- `test_an_unanswered_share_is_hatched_and_named_in_the_popup` opens the popup before the file arrives, as the search box does, and requires one request (drop the in-flight check from the popup's); `test_the_popup_names_the_unanswered_share_at_any_zoom_and_metric` opens it where no shape is drawn, with a failed request (line) and without (none), and requires one request.
+- `test_at_most_six_run_files_are_fetched_at_once` serves nine copies of the city, because one city can never reach the bound.
+- `test_a_shape_is_painted_in_the_citys_colour_under_the_metric` compares the canvas's opaque pixels with the rectangle's colour under two metrics.
+- `test_a_city_just_outside_the_view_is_fetched_before_it_is_panned_to` pins the padding.
+- `test_a_focused_legend_row_is_never_under_the_shape_section` tabs both ways through the legend at five window sizes with the charts open and closed (drop the `scroll-padding-bottom`; stick the section always; never stick it; stop observing the panel, or the section).
+- `test_an_old_page_without_the_silhouette_script_still_works` serves an empty `silhouette.js`, a cached page's state, and requires no error and no request (drop either `typeof` guard).
+
+`tests/test_overview_silhouette_analyze.py` pins the sizing study: the request load counts the padded view and the 40 px rule and drops over-coarse rasters from what is drawn, one synthetic run is measured end to end, and every table row of the writeup equals the committed metrics.
 
 ## Generated maps carry the CARTO key
 
@@ -2101,6 +2229,7 @@ Both pages also pin that the default names **no Δ leaf** at any of those counts
 `test_driving_table_still_fits_its_container` keeps the strict assertion on the one page that never needed relaxing, so #350 cannot leak onto it.
 **The docked, collapsible sidebar (#438)** adds nine browser tests and six unit tests.
 `test_every_streets_preset_fits_unscrolled_on_a_large_monitor` (1920px, sidebar open) and `test_collapsing_the_sidebar_fits_every_streets_preset_at_1600px` walk EVERY preset rather than the default, since a layout that fit Overview but not Kilometres would pass a default-only check.
+Since #493 the Best area preset is named as the one that overflows, and the assertion is that EXACTLY it does.
 Their vacuity guard is on the DEFAULT only, and deliberately: each preset is measured in the narrower state too, but in the fixture the Network preset fits at 1440px open, so requiring every preset to overflow there would be unsatisfiable — the guard requires the preset a reader lands on to be one only the new layout makes fit, and the other presets are asserted to fit without being claimed as evidence.
 `test_the_docked_sidebar_collapses_to_a_rail_and_remembers_it` (all three pages) checks `aria-expanded`, focus staying on the toggle, the search box leaving the page, the ≥230px handed to the table, and the state surviving a reload; `test_the_collapsed_preference_is_shared_across_pages_but_not_on_narrow_screens` pins the one shared key and that a stored "collapsed" never hides the filters at 600px; `test_the_collapsed_rail_counts_the_filters_it_hides` pins the badge, including a filter that arrives in the URL (applied after the toggle is first painted — dropping the refresh in `apply()` fails it).
 The sidebar-position tests now assert `position: fixed`, `left == 0` and `top == 44`, and the open-state gap to the table directly (`0 <= gap <= 30`) — the first cut's `aBottom > tTop` could not fail, since a fixed panel's bottom is always the viewport's.
@@ -2124,6 +2253,26 @@ Three smaller pins: a grouped leaf's header button carrying `pickerLabel` as `ar
 `walkChangeCellHtml` rendering an exact zero unsigned and grey, matching `deltaCellHtml` one column over, while still signing a real direction;
 and `updateStreetsCaption` formatting its counts at a scale where the separator shows, since the fixture's own counts are single digits and would pass either way.
 And that aggregate records with no `city_id` stay DISTINCT rows with a warning rather than collapsing into one shared "Unknown" — latent, since the published v3 aggregate always carries one, which is exactly why it needed a test rather than a reader's trust.
+
+### The best area on streets.html and city.html (issue #493)
+
+Each test below was run against the mutation named beside it and went red.
+
+- **The words** (`streetscape-utils.test.js`): each status has its own, an unknown one is not computed, and "6+" follows `capped` rather than the number 6 (test the side instead); a square with no dated imagery prints no age (drop the null branch).
+  A `found` block with a missing or non-numeric side, coverage or length reads as not computed in the words, the five cells, the filters and the outline (drop the finite check; read the pivot's figures without it).
+  `tests/test_best_area.py` reads `BEST_AREA` out of the JS source, and the numbers out of the help paragraph in `streets.html`, and compares both with the module's constants.
+- **The absent block** (`streets.test.js`): the columns, filters, preset ids and Overview title are compared with literal lists from before #493 (fan out over the walking providers; always offer the preset).
+  Its two browser tests strip the block from the fixture's manifest and artifacts, and the helper fails if there was nothing to strip.
+- **The Overview with blocks present** is deep-equal to the one without (put the side group back).
+- **Presence**: a provider that walked but carries no block gets no leaf, and the same build given its block gets all five.
+- **The joint rule**: the row passes side ≥ 3 with fresh ≥ 50 and fails side ≥ 4 with fresh ≥ 50 (answer each filter on its own, which passes the second; read one lead provider only, which fails the side ≥ 4 case under "2+ providers").
+  In `table-controls.test.js`, a joint histogram draws only the readings its siblings admit and ignores its own window (either half dropped).
+- **The order**: city ids are chosen so that an alphabetical tie-break gives a different order from squares, "none ≥ 90%", "no urban area", not computed (drop `missingRank`; swap the two ranks).
+- **The outline** (`street-coverage.test.js`): the artifact's `[w, s, e, n]` reaches Leaflet as `[[s, w], [n, e]]`, unfilled, dashed, on by default and once in the control; the refusals and an unknown status draw nothing, the latter even with bounds; a found block without bounds keeps its line, loses its swatch and leaves the street layer standing.
+  The legend line comes before the mode buttons (put it back at the end of the section).
+- **In a browser**: `test_city_page_outlines_the_best_area_and_toggles_it` compares the rectangle on the live map with the artifact's bounds and toggles it from the keyboard; `test_streets_page_shows_each_walks_best_area` reads all four cell kinds and requires the table to overflow its wrap while the document does not (let the wrap overflow visibly); `test_streets_best_area_filters_ask_about_one_square` pins the scope change clearing the window and the axis starting at 2 km (seed the axis from the unresolved field).
+  `test_the_best_area_axis_spans_every_providers_square` serves a manifest where the SECOND provider holds the larger square, since the fixture's one square belongs to the first and cannot tell (seed from `fields[0]`; key the re-seed on `fields[0]`).
+- **No invisible filter**: `test_a_best_area_filter_never_narrows_rows_while_it_is_out_of_sight` arrives by link, leaves by preset, by the picker and by its reset button, and requires the rows back and the parameter gone (hide without clearing; clear without re-filtering); `test_best_area_filters_withdraw_for_a_provider_with_no_block` does the same by scope (ignore the scope in `offeredFor`).
 
 ### Mapillary's quality prediction on grid.html (issue #321)
 
@@ -2360,6 +2509,33 @@ Added with the second region and the region-agnostic scorer (`scripts/mapillary_
 
 Not pinned by a test, because its inputs are gitignored: the scorer's parity with the committed tranche-3 record (`docs/experiments/mapillary-europe-screen.md`, "Parity").
 
+`tests/test_mapillary_discovery_scheduled.py` holds the scheduled scan (`scripts/mapillary_discovery_scheduled.py`, `deploy/windows/`).
+The one way the script starts a subprocess is replaced by a fake that writes what the real step writes, so no test can make a request.
+
+- **What must make no request**: a list 27 days old (28 scans), a `STOPPED` file (nothing is downloaded either, and the exit is 1 every day), published files that cannot be downloaded (exit 0 at 34 days and 1 at 35), production's token alone or no token (exit 64), a missing `cities500.txt`, and a collection host.
+- **What a stopped fetch means**: a 302, a 403 and an HTML or JSON 200 write `STOPPED` in any letter case; a 429 or 503 with an HTML body, no answer, and no entry at all (the host lock was busy) do not. All of them end the day before the next frame, which is loud if any frame is 35 days old, and none keeps a list. A complete scan that cannot be scored also writes it.
+- **The bound: at most three unfinished fetches of a frame**, each case run over 30 days. The attempt is flushed to disk before the fetch. A collector killed by a signal is tried again, unless it had been refused. A collector that dies after good tiles, an unreadable request log, and a disk that fills before the list is kept are fetched once; the same full disk with `STOPPED` itself unwritable, and a job killed during every fetch, three times; an attempt that cannot be recorded, never. `STOPPED` is in place before the third attempt's fetch and gone after a kept list; deleting it buys one more attempt; a kept list restarts its own frame's count and not the other's.
+- **An earlier scan's tiles are gone before the fetch**, or the collector's cache would answer from last month for 0 requests.
+- **A failed name lookup is harmless**, whether its log ends in a 404 or the step exits nonzero: the list is kept, the report says how many uploaders are shown by number, and names already known are carried forward.
+- **A report that failed is written the next day from the kept list**, with no second fetch, and once. The README's first-run check, a starting list given its metrics beside a `STOPPED` file, writes a page, asks for nothing and exits 1.
+- **Every step gets paths relative to the state directory**, since the scorer's recorded arguments are committed with a tranche.
+- **A second run under way at the same time touches nothing.**
+- **Each frame fetches its own regions**, and a frame with no history is scanned.
+- **New is judged by distance to every earlier list**: a new id 0.4 km from a place only the older of two lists holds is "near" it, one 6 km away is new, and the report puts new places first.
+- **The scan is dated in UTC**, frozen at 16:30 Pacific on the day before.
+- **Storing a round uses local bare repositories, never GitHub.** Only the four small files of each kept round are pushed, once, and a day with nothing to send contacts nothing; no setting means no push. A remote that is away, a push that is refused, and a copy cut off before the commit each exit 3, touch neither `STOPPED` nor the attempts, and are made good on a later day with no second fetch.
+  Someone else's pushed commit is merged, whatever their `merge.ff`, and an edited copy is put back. Only the job's own files are committed, whatever else is staged, and an unpushed commit it did not make stops the push. The privacy question carries no login from `~/.netrc`.
+  Every push address is checked, and one not known to be private gets nothing; private means a github.com address that the API, asked without a credential, answers with a 404 and nothing else.
+- **The shell half is run for real**, in a directory whose name holds a space: a missing interpreter and a failing one pass their status on, all output is in the log, and the scan gets the state directory and its locks.
+- **The Windows half is run in PowerShell on CI's Linux runners**, and skipped on a machine without it; no test here runs on Windows. Stand-ins replace `wsl.exe`, the notice, opening a page and the Task Scheduler commands.
+  `notice.ps1` is run only as far as its message box, since Linux has no notifications.
+  A page the run wrote is opened, whatever the run's status, and an older one is not; a nonzero status is announced with the log's path, and 3 as a report not stored rather than a failed scan; a WSL that fails, hangs or is missing is announced and nothing is scanned;
+  a scan past its time is announced, announced again, and left to finish; a notice nobody answers is closed; the first path to the state directory that resolves is used, and none is announced; a page that does not open is announced.
+- **The task's settings** are pinned through the same stand-ins, which refuse any setting not listed (a retry, a wake): daily, a missed start runs late, never a second instance, no time limit, only while logged on. A state directory under `/mnt` is refused.
+- **The README** puts `STOPPED` in place before it registers the task and removes it only afterwards; its starting history is each frame's committed list under the date its metrics record. The files for Windows are ASCII, which Windows PowerShell 5.1 needs, and hold no token.
+
+The published-file snapshot (`catalog-snapshot --from-published`) is in `tests/test_mapillary_discovery.py`: over the e2e fixture for centres, and over a small record for what that fixture cannot show, a grid that is not square and an `all_public` Mapillary walk; an aggregate with no cities is refused.
+
 `tests/test_mapillary_discovery_europe1_manifest.py` holds `mapillary_discovery_cities_europe1.csv`, the first European tranche (`docs/experiments/mapillary-europe-screen.md`, "First tranche").
 The generator must reproduce the committed manifest and metrics byte for byte, and the selection is re-derived without the generator's `select`: the first 20 places under 100,000 people with at most two per uploader, then the first five of 100,000 or more.
 The advance prediction is recomputed from the out-of-sample record it cites (tranche 3's 20 of 25, floor 13 as the largest count inside a 5% lower tail), and the writeup must quote it.
@@ -2372,6 +2548,17 @@ The same file pins the tranche's outcome (`scripts/mapillary_discovery_tranche3_
 The arm split is read from the metrics' `rows` and refuses a manifest those rows do not cover exactly — a row missing, an extra metrics row, a `geonameid` listed twice in the rows, a manifest that lists one id twice and omits another at the same count, or one whose ids are all unique and equal in count but not the same set (`[A, B, D]` against `{A, B, C}`) — so a place outside the predicted arm can never be scored into it.
 `main --tranche europe1`, re-run over walks rebuilt from the committed outcome's own towns with its own recorded argv, must reproduce that outcome exactly, so the large arm's `outside_arm` keeps no verdict or floor through `main`, not only in the committed file.
 The default `--tranche` stays `tranche3`, because the committed tranche-3 outcome's `generated_by` names none: re-run without the flag over that outcome's own walks, `main` must reproduce 20 of 25, `held`, and write no `outside_arm`.
+
+`tests/test_mapillary_discovery_yield.py` holds the yield record and table (`--yield-record`, #441).
+A tranche with no prediction gets no verdict and no floor, and its unwalked town is not a miss;
+the catalog comparison leaves out discovery towns and calls a city re-walked when its `run_date` moved, even if the result did not;
+V4 at a GeoNames point is the best of the three discs, and a place missing from the features file is refused;
+the committed record agrees with the re-score's earlier pooled count of tranches 1 and 2 (39, 28, 25);
+the writeup's table is parsed and compared cell for cell with the three committed records, and the counts it quotes from the yield record, with the uploader split joined from the tranche-2 record, are held to them, as are the memo's growth rate, its 70 places drawn and its 103 still waiting (its pool percentages and scan costs are not, nor the table's "Selected" dates);
+`yield_record` itself runs over synthetic walks and features: a town from every manifest, round 3 included, stays out of the catalog tally, and V4 counts from exactly 0.7;
+a snapshot in which a tranche 1, 2 or 4 town is unwalked, or walked the day before or after its tranche's recorded first-walk dates, is refused;
+the committed point tallies are recounted from the committed towns;
+and every root `mapillary_discovery_cities*.csv` is a `TRANCHES` row or in `UNWALKED_MANIFESTS`, since a manifest in neither would have its towns counted as catalog cities.
 
 ## The Mapillary candidate probe (#406)
 

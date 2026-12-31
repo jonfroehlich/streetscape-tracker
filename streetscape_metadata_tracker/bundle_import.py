@@ -835,6 +835,7 @@ def _register_walk(
         length_km_covered=walk.row["length_km_covered"],
         length_km_covered_any=walk.row["length_km_covered_any"],
         median_covered_age_years=walk.row["median_covered_age_years"],
+        best_area=db.best_area_block_from_row(walk.row),
         api_requests=walk.row["api_requests"],
         census_fetched_by=walk.row["census_fetched_by"],
         census_fetched_at=walk.row["census_fetched_at"],
@@ -904,7 +905,8 @@ def verify_walk_artifacts(bundle: Bundle) -> list[str]:
             continue  # already reported by check_bundle
         try:
             with gzip.open(path, "rt", encoding="utf-8") as fh:
-                totals = json.load(fh)["properties"]["metadata"]["totals"]
+                meta = json.load(fh)["properties"]["metadata"]
+            totals = meta["totals"]
         except (OSError, EOFError, ValueError, KeyError, TypeError) as e:
             problems.append(f"{name} could not be read as a coverage artifact ({e})")
             continue
@@ -919,7 +921,35 @@ def verify_walk_artifacts(bundle: Bundle) -> list[str]:
                     f"{column}={ours!r}; the row and the artifact are not describing "
                     "the same walk"
                 )
+        problems.extend(_best_area_problems(name, meta.get("best_area"), walk.row))
     return problems
+
+
+def _best_area_problems(name: str, block: Any, row: sqlite3.Row) -> list[str]:
+    """
+    Where a coverage artifact's best-area block and its catalog row disagree
+    (issue #493). No block beside a NULL row is "not computed" and passes.
+
+    A block computed under another definition is refused too: this host's
+    backfill would leave it alone (the row is not NULL), so its figures would
+    sit in the catalog beside ones that mean something else.
+    """
+    try:
+        columns = db.best_area_columns(block)
+    except ValueError as e:
+        return [f"{name} carries an unreadable best_area block ({e})"]
+    if block is not None and block.get("definition") != db.BEST_AREA_DEFINITION:
+        return [
+            f"{name} computed its best_area under definition {block.get('definition')!r}, "
+            f"this host uses {db.BEST_AREA_DEFINITION}; recompute the walk under this host's "
+            "code before importing it"
+        ]
+    return [
+        f"{name} reports {column}={theirs!r} but its catalog row says {row[column]!r}; the row "
+        "and the artifact do not hold the same best-area figure"
+        for column, theirs in columns.items()
+        if not _equalish(theirs, row[column])
+    ]
 
 
 def _equalish(a: Any, b: Any) -> bool:

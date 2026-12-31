@@ -28,9 +28,11 @@
  * Depends on globals from streetscape-utils.js (loaded first): PROVIDERS,
  * STREETSCAPE_DATA_BASE_URL, fetchGzippedJson, fetchStreetwalkManifest,
  * adaptCitiesPayload, escapeHtml, DEFAULT_STREET_NETWORK_TYPE,
- * streetNetworkLabel — from table-utils.js: cityDisplayLabel, sortRowsBy,
+ * streetNetworkLabel, BEST_AREA, isBestAreaSquare, bestAreaText,
+ * bestAreaSentence — from table-utils.js: cityDisplayLabel, sortRowsBy,
  * formatCellNumber, coverageCellHtml, providerShortLabel, deltaCellHtml,
- * providerColumnGroup, rowHtmlFromColumns, createSortableTable — and from
+ * providerColumnGroup, scopedProvider, rowHtmlFromColumns,
+ * createSortableTable — and from
  * table-controls.js: createTableControls.
  */
 
@@ -80,6 +82,22 @@ function walkProviders() {
 function walkProvidersIn(walks) {
   const present = new Set((walks ?? []).map((w) => w.provider));
   return walkProviders().filter((p) => present.has(p));
+}
+
+/**
+ * The providers whose walks here carry a best-area result, in registry order
+ * (issue #493).
+ *
+ * Its own list rather than `walkProvidersIn`'s: the block is absent until a
+ * walk has been collected or backfilled by a build that computes it, so a
+ * provider can have walked every city and still have nothing to show. With no
+ * provider here the page builds no best-area column, preset or filter at all.
+ *
+ * @param {Object[]} walks - Manifest walk records.
+ * @returns {string[]}
+ */
+function bestAreaProvidersIn(walks) {
+  return walkProvidersIn((walks ?? []).filter((w) => bestAreaText(w.best_area) != null));
 }
 
 /**
@@ -274,9 +292,11 @@ function walkProviderLink(provider) {
  * @param {string[]} [providers] - Providers to give a leaf column, in order.
  *   The render path passes the ones the manifest contains; the default is the
  *   whole registry, which is what a caller with no manifest wants.
+ * @param {string[]} [bestAreaProviders] - Providers to give a leaf in the
+ *   best-area groups; see bestAreaProvidersIn.
  * @returns {Object[]}
  */
-function buildStreetColumns(providers = walkProviders()) {
+function buildStreetColumns(providers = walkProviders(), bestAreaProviders = providers) {
   const pair = streetDeltaPair(providers);
   const [ahead, behind] = pair ?? [];
   const pairNames = pair
@@ -368,6 +388,7 @@ function buildStreetColumns(providers = walkProviders()) {
       unit: " yrs",
       digits: 1,
     }),
+    ...bestAreaColumns(bestAreaProviders),
     // Walk-to-walk change (issue #101): each provider against ITS OWN previous
     // walk. Deliberately no Δ leaf — a difference between two providers' own
     // improvements is not a quantity anyone asked for.
@@ -475,6 +496,96 @@ function buildStreetColumns(providers = walkProviders()) {
 }
 
 /**
+ * How a side leaf orders the cells that hold no side: a dense city with no
+ * well-covered square, then a place with too few streets, then not computed.
+ */
+const BEST_AREA_MISSING_RANK = { below_threshold: 0, no_urban_area: 1 };
+
+/**
+ * The best-area groups (issue #493): the largest square, 2 to 6 km a side, in
+ * which at least 90% of the street-km has 360° imagery, and that square's own
+ * figures.
+ *
+ * The side cell says in WORDS why there is no square, because the reasons are
+ * different facts and neither is a 0. The other four groups describe a square,
+ * so without one they are blank.
+ *
+ * No Δ leaf: two providers' squares are usually different places, so their
+ * difference describes neither.
+ *
+ * @param {string[]} providers - From bestAreaProvidersIn; [] builds nothing.
+ * @returns {Object[]} Column descriptors.
+ */
+function bestAreaColumns(providers) {
+  const { thresholdPct, minSideKm, maxSideKm, freshYears } = BEST_AREA;
+  const figure = (id, groupLabel, groupTitle, rest) =>
+    providerColumnGroup({
+      providers,
+      id,
+      groupLabel,
+      groupTitle,
+      keyFor: (p) => `${id}_${p}`,
+      linkFor: walkProviderLink,
+      initial: "desc",
+      digits: 1,
+      ...rest,
+    });
+  const plain = (id, unit) => (p) => (row) => ({
+    html: row[`${id}_${p}`] == null ? "—" : `${num(row[`${id}_${p}`], 1)}${unit}`,
+  });
+  return [
+    ...providerColumnGroup({
+      providers,
+      id: "bestArea",
+      groupLabel: "Best area (km)",
+      groupTitle:
+        `Side of the largest square, ${minSideKm} to ${maxSideKm}+ km, with 360° imagery on at least ` +
+        `${thresholdPct}% of its street-km (motorways left out). Whole-city coverage can be low ` +
+        "while one area is covered almost completely.",
+      keyFor: (p) => `bestAreaSide_${p}`,
+      cellFor: (p) => (row) => {
+        const block = row[`bestArea_${p}`];
+        const sentence = bestAreaSentence(block);
+        return {
+          html: escapeHtml(bestAreaText(block) ?? "—"),
+          title: sentence == null ? undefined : escapeHtml(sentence),
+        };
+      },
+      missingRankFor: (p) => (row) =>
+        BEST_AREA_MISSING_RANK[row[`bestArea_${p}`]?.status] ?? 2,
+      linkFor: walkProviderLink,
+      initial: "desc",
+      unit: " km",
+    }),
+    ...figure(
+      "bestAreaCov",
+      "Best area: 360° (%)",
+      "Share of the best area's street-km covered by 360° imagery",
+      { cellFor: (p) => (row) => coverageCellParts(row[`bestAreaCov_${p}`], { compact: true }), unit: "%" }
+    ),
+    ...figure(
+      "bestAreaKm",
+      "Best area: street km",
+      "Kilometres of street inside the best area, motorways left out",
+      { cellFor: plain("bestAreaKm", " km"), unit: " km" }
+    ),
+    ...figure(
+      "bestAreaAge",
+      "Best area: median age (yrs)",
+      "Median age of the dated imagery covering the best area's streets, weighted by street length",
+      { cellFor: plain("bestAreaAge", " yrs"), unit: " yrs", initial: "asc" }
+    ),
+    ...figure(
+      "bestAreaFresh",
+      `Best area: ≤ ${freshYears} yrs old (%)`,
+      `Share of the best area's covered street-km captured within ${freshYears} years of the walk. ` +
+        "Undated imagery counts as not captured within them.",
+      { cellFor: plain("bestAreaFresh", "%"), unit: "%" }
+    ),
+  ];
+}
+
+/**
  * The full-registry build: what the page would render if every registered
  * provider had walked something. The static vocabulary — `?sort=` keys,
  * `?cols=` names — is taken from here, and it is the default for callers with
@@ -569,6 +680,25 @@ function buildStreetPresets(columns = STREET_COLUMNS) {
       },
       columns
     ),
+    // The best area's one home: four more leaves would push the Overview past a
+    // 1920px window (#493). Offered only when some walk carries the block, or
+    // it would be a preset of nothing but the city names.
+    ...(groupKeys("bestArea").length === 0
+      ? []
+      : [
+          {
+            id: "bestarea",
+            label: "Best area",
+            title: "The largest well-covered square of each walk, and that square's own figures",
+            columns: [
+              ...groupKeys("bestArea"),
+              ...groupKeys("bestAreaCov"),
+              ...groupKeys("bestAreaKm"),
+              ...groupKeys("bestAreaAge"),
+              ...groupKeys("bestAreaFresh"),
+            ],
+          },
+        ]),
     {
       id: "kilometres",
       label: "Kilometres",
@@ -609,9 +739,11 @@ function buildStreetPresets(columns = STREET_COLUMNS) {
  *
  * @param {string[]} [providers] - Providers to offer as scopes, in order.
  *   The render path passes the ones the manifest contains.
+ * @param {string[]} [bestAreaProviders] - Providers whose best areas the
+ *   best-area filters read; [] offers none of them.
  * @returns {Object[]}
  */
-function buildStreetFilters(providers = walkProviders()) {
+function buildStreetFilters(providers = walkProviders(), bestAreaProviders = providers) {
   return [
     {
       // FIRST in the sidebar, and a page-level selector rather than an ordinary
@@ -672,6 +804,7 @@ function buildStreetFilters(providers = walkProviders()) {
       unit: " km",
       digits: 1,
     },
+    ...bestAreaFilters(bestAreaProviders),
     {
       key: "changed",
       label: "Has Δ since last walk",
@@ -696,6 +829,61 @@ function buildStreetFilters(providers = walkProviders()) {
           : "Has Δ since last walk — any provider";
       },
     },
+  ];
+}
+
+/**
+ * The best-area filters (issue #493), one per figure of the square.
+ *
+ * They are JOINT (table-controls.js): under "Any provider" a row passes when
+ * some ONE provider's square meets every one that is set. "At least 3 km" and
+ * "at least 50% recent" are a question about one place, and answering them
+ * from two providers' squares would list a city that has no such place.
+ *
+ * They are offered only while a best-area column is shown, and only for a
+ * provider that has a block to read: five sliders over the default view would
+ * ask about columns it does not have.
+ *
+ * @param {string[]} providers - From bestAreaProvidersIn; [] offers none.
+ * @returns {Object[]}
+ */
+function bestAreaFilters(providers) {
+  if (providers.length === 0) return [];
+  const filter = (key, base, label, rest) => ({
+    key,
+    label,
+    type: "histogram-range",
+    min: 0,
+    digits: 1,
+    joint: "bestArea",
+    // A bar counts squares: a city can have one per provider.
+    countNoun: "square",
+    offeredFor: (values, visibleKeys) => {
+      const provider = scopedProvider(values);
+      return (
+        visibleKeys.some((k) => k.startsWith("bestArea")) &&
+        (provider == null || providers.includes(provider))
+      );
+    },
+    fieldsFor: (values) => {
+      const provider = scopedProvider(values);
+      return (provider ? [provider] : providers).map((p) => `${base}_${p}`);
+    },
+    labelFor: (values) => {
+      const provider = scopedProvider(values);
+      return `${label} — ${provider ? providerShortLabel(provider) : "any one provider"}`;
+    },
+    ...rest,
+  });
+  return [
+    filter("bside", "bestAreaSide", "Best area side", { unit: " km", digits: 0, step: 1 }),
+    filter("bcov", "bestAreaCov", "Best area 360° street-km %", { unit: "%", max: 100 }),
+    filter("bkm", "bestAreaKm", "Best area street km", { unit: " km" }),
+    filter("bage", "bestAreaAge", "Best area median age", { unit: " yrs" }),
+    filter("bfresh", "bestAreaFresh", `Best area ≤ ${BEST_AREA.freshYears} yrs old %`, {
+      unit: "%",
+      max: 100,
+    }),
   ];
 }
 
@@ -800,6 +988,12 @@ function pivotStreetWalks(walks, index) {
         row[`changeDelta_${p}`] = null;
         row[`fullyCovered_${p}`] = null;
         row[`filename_${p}`] = null;
+        row[`bestArea_${p}`] = null;
+        row[`bestAreaSide_${p}`] = null;
+        row[`bestAreaCov_${p}`] = null;
+        row[`bestAreaKm_${p}`] = null;
+        row[`bestAreaAge_${p}`] = null;
+        row[`bestAreaFresh_${p}`] = null;
       }
       byKey.set(rowKey, row);
     }
@@ -822,6 +1016,18 @@ function pivotStreetWalks(walks, index) {
     row[`change_${provider}`] = walk.change ?? null;
     row[`changeDelta_${provider}`] = walk.change?.coverage_pct_by_length_delta ?? null;
     row[`fullyCovered_${provider}`] = walk.edges_fully_covered ?? null;
+    // The best area (issue #493). The block is absent when not computed, and
+    // figures are read only from a square the page can show, so every one of
+    // them stays null otherwise; the block is kept for the cell's wording.
+    const best = walk.best_area ?? null;
+    const square = isBestAreaSquare(best) ? best : null;
+    const finite = (v) => (Number.isFinite(v) ? v : null);
+    row[`bestArea_${provider}`] = best;
+    row[`bestAreaSide_${provider}`] = square?.side_km ?? null;
+    row[`bestAreaCov_${provider}`] = square?.coverage_pct ?? null;
+    row[`bestAreaKm_${provider}`] = square?.length_km ?? null;
+    row[`bestAreaAge_${provider}`] = finite(square?.median_age_years);
+    row[`bestAreaFresh_${provider}`] = finite(square?.fresh_pct);
     // ONLY the provider-keyed entry, never the bare-city_id name fallback:
     // city.html derives its provider from the run filename, so a
     // cross-provider link opens the wrong series entirely.
@@ -924,7 +1130,8 @@ function renderStreetWalks(manifest, rawCities) {
   // registered-but-unwalked provider would otherwise contribute a leaf to
   // every metric group (nine more columns for KartaView alone), all of them
   // em-dashes, plus a scope option that matches no rows.
-  const columns = buildStreetColumns(providers);
+  const bestAreaProviders = bestAreaProvidersIn(walks);
+  const columns = buildStreetColumns(providers, bestAreaProviders);
   streetsTable ??= createSortableTable({
     columns,
     defaultSort: DEFAULT_SORT,
@@ -938,11 +1145,14 @@ function renderStreetWalks(manifest, rawCities) {
     table: streetsTable,
     columns,
     presets: buildStreetPresets(columns),
-    filters: buildStreetFilters(providers),
+    filters: buildStreetFilters(providers, bestAreaProviders),
     searchFields: STREET_SEARCH_FIELDS,
     onChange: (shown, all, state) => updateStreetsCaption(shown, all, manifest, state),
   });
   streetsControls.setRows(rows);
+  // The help text describes columns that exist only with a best area to show.
+  const helpEl = document.getElementById("streets-best-area-help");
+  if (helpEl) helpEl.hidden = bestAreaProviders.length === 0;
 
   statusEl.hidden = true;
   wrapEl.hidden = false;
@@ -1017,6 +1227,7 @@ if (typeof module !== "undefined" && module.exports) {
     pivotStreetWalks,
     walkProviders,
     walkProvidersIn,
+    bestAreaProvidersIn,
     buildStreetColumns,
     buildStreetPresets,
     buildStreetFilters,

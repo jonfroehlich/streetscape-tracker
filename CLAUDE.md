@@ -127,6 +127,7 @@ Every script in this table is catalog/disk-only (no API calls), dry-run by defau
 | `repair_streetwalk_names.py` | One-time rename of road-walk artifacts collected before streetwalk filenames carried a provider token |
 | `backfill_streetwalk_coverage.py` | Backfill `street_walks.coverage_by_highway` (schema v11, #101) from artifacts on disk |
 | `backfill_streetwalk_length.py` | Backfill the schema v12 `street_walks` columns; exits nonzero if an artifact's lengths contradict the row's cataloged coverage (wrong artifact matched) |
+| `backfill_streetwalk_best_area.py [--limit N]` | Fill the schema v24 `best_area_*` columns and the artifact block (#493) on walks whose `best_area_status` is NULL; each refusal is counted by reason and left NULL; rewrites thousands of published artifacts, so follow the runbook in `docs/operations.md` |
 | `backfill_history_json.py` | Write the capture-history summary JSON beside every harvested `_gsv_history_` CSV (#109); then `regenerate-aggregate --publish` |
 | `prefreeze_street_networks.py --config config/scheduler.makelab1.toml [--nights N \| --all-enabled] [--limit N]` | Freeze tonight's walk cities' OSM networks after the night's tail (#341), serially and paced, through the same host lock and probe a walk uses — a walk on a frozen network never contacts Overpass, so a mid-night refusal then strands nothing; refuses while `run-due` is in flight; `--all-enabled` drains the whole catalog's cold backlog stalest-first, 20 per pass (#381). **Makes Overpass requests** (moved earlier, never added); chained from the collection unit's `OnSuccess=`/`OnFailure=` (#355, #389), so it tracks the night's end at any `max_batch_hours`, starts no fetch later than 1 h 15 min before the next fire, normally 00:45 Pacific (so a late night's pass cannot reach the next one), and asks a fail-closed Overpass probe before its first fetch |
 | `build_gsv_history_worklist.py --city C \| --all [--limit N]` | Write a city's #442 work list from its latest GSV walk on the catalog host: samples re-derived from the FROZEN network (a missing GraphML is refused, never fetched; a network refreshed since the walk is refused by the same three checks `recompute_streetwalk_stats.py` makes), anchors under the walk's own `match_dist_m` rule; opens the catalog read-only, never migrates it |
@@ -135,6 +136,7 @@ Every script in this table is catalog/disk-only (no API calls), dry-run by defau
 | `reparse_gsv_history_raw.py --raw R --worklist W --out-dir D [--force]` | Rebuild a #442 history crawl's parsed files from its raw store under the current parser — zero requests, byte-identical once decompressed, a cut final member left out and reported; the raw body is the irreplaceable copy and the parsed CSVs are a view of it |
 | `gsv_history_pilot_analyze.py --results-dir R --worklist W [--spot-check J] --out M` | Summarize a #442 crawl for its `docs/experiments/` writeup: per-pass and per-edge figures over the parsed files read through `load_sample_history` (one answer per key), the spot check's totals and per-year split copied in |
 | `recompute_run_stats.py --provider gsv --regenerate-json` | Re-derive every run's stored stats from its CSV under the current analysis definitions — the repair handle whenever a stats definition moves (#213); a definition change is applied to the WHOLE series in one pass |
+| `recompute_run_stats.py --regenerate-json-silhouette` | A separate mode: splice the coverage raster (#139) into the latest run's JSON per (city, provider) that lacks it; reads the catalog read-only, refuses `--execute` while `run-due` is in flight |
 | `recompute_streetwalk_stats.py` | Re-derive every walk's `street_walks` stats, coverage artifact and diffs from its CSV + frozen GraphML under the current definition (#262); whole series or none, refuses a series on a missing GraphML (**never fetches Overpass**) or a sample-frame mismatch; `--catalog-only` leaves the site mixed |
 | `recompute_run_diffs.py --provider gsv --city C --regenerate-json` | Re-derive existing `run_diffs` rows and their detail files from both CSVs under the current reader (#245; #394's re-diff); updates in place so `diff_id` never moves, deletes only a diff-shaped file no other row names, heals stale per-run JSON on a re-run, refuses `--execute` while `run-due` is in flight |
 | `sweep_orphan_diff_details.py [--min-age-hours 24]` | List (and with `--execute` remove) diff detail files no `run_diffs`/`street_walk_diffs` row points at (#265); reads the catalog read-only, never deletes a file younger than the window, refuses `--execute` while `run-due` is in flight or against a catalog older than the disk; a local removal does not reach the web server, since the publish never passes `--delete` |
@@ -177,7 +179,7 @@ Each area below states its rules here and keeps its evidence in a `docs/` file.
 
 **Data model, pipeline and naming → [`docs/architecture.md`](docs/architecture.md).**
 Every run is an immutable dated snapshot on the city's **frozen grid geometry** (never re-geocoded, shared by all providers, so diffs are meaningful); **no filename provider token means gsv**, so all pre-provider names and published URLs are unchanged.
-The SQLite catalog `data/streetscape_tracker.db` (schema v23, auto-migrated on connect) is the operational source of truth and is **local-only, never rsynced**.
+The SQLite catalog `data/streetscape_tracker.db` (schema v24, auto-migrated on connect) is the operational source of truth and is **local-only, never rsynced**.
 `schedule_state.member` (v13, #248) is the one column where **NULL does not mean "not measured"** — it means "use `scheduler.CHANNEL_DEFAULT_MEMBERSHIP[channel]`", which is code-side so a new provider token cannot silently enrol the catalog (a missing entry is a `KeyError`, never a permissive default).
 Each provider is an independent run series on the same grid: GSV is a *sample* (nearest pano per grid point), Mapillary and KartaView are *censuses* — so coverage rates are cross-provider comparable and raw pano counts are not.
 **GSV "covered" means a present pano within `analysis.GSV_QUERY_RADIUS_M` (50 m — Google's `radius` is a hint, not a bound, #367)**, applied at the loader seam (`fileutils.load_city_csv_file`) and mirrored in `city.js`; the CSV keeps the far pano, and `scripts/recompute_run_stats.py` is the repair handle.
@@ -309,6 +311,7 @@ Drive manual batches into a file (`>> logs/x.log 2>&1`), never a pipe.
 `systemctl stop` is a real wind-down, not a kill (and a bare `systemctl kill` is ignored in the nightly's tail, #389, so the emergency stop is `kill -s SIGKILL`); the unit's `TimeoutStopSec` must stay above the tail's measured components and below `max_batch_hours`.
 **The weekly growth screen (`screen-provider`, #316) is scheduled but is NOT part of a night** — its own weekly timer (Mon 23:00 Pacific), pinned after the night's latest end and ≥ 1 h clear of the next 02:00 because both take the same Panoramax host lock, and it publishes its own artifact (the nightly tail does not rebuild it, since nothing else changes its inputs).
 Deployment lives in `deploy/` (8 systemd units + its README); the #442 crawler's deployment — a system unit, its queue runner and a README — is `deploy/crawler/`, and **names no host** (`tests/test_deploy_crawler.py` refuses a provider, region, instance type or id, or address there and in the harvester's docs).
+The Mapillary discovery scan (#383) is scheduled from a Windows DESKTOP (`deploy/windows/`, every 28 days per frame), **never from a collection host**: it registers nothing, and after a tile refusal its `STOPPED` file is removed only by a person.
 **A makelab2 reboot brought every user timer back enabled but INACTIVE (#369)** — most likely the user manager scanned `~/.config/systemd/user/` before the NFS home was mounted — so the re-arm lives in a user crontab on local disk (`deploy/cron/`, `timer-status --rearm --alert`), `backup-status` gates on its heartbeat, and a timer is paused with `disable --now`, never `stop`, or the watchdog re-arms it within a day.
 
 **Operator commands and publishing → [`docs/operations.md`](docs/operations.md).**
@@ -334,6 +337,7 @@ That join lives once in `streetscape_street_analyzer/census_walk.py`, parameteri
 Reuse the provider's grid-run date function rather than rewriting it, or one city's grid and street artifacts disagree about the same picture.
 `panoramax` is the third caller (#331), and `panoramax_streets` is a scheduler channel since #335 — **opt-in and enrolled separately from `panoramax`**, so enrolling only the walk pays a full census where enrolling both makes the walk free.
 **A scheduled walk is handed `min(the scheduler's lane share, the provider's own socket ceiling)`** (`download_common.WALK_CONNECTION_LIMITS`; kartaview has none, its sweep being serial): a flag the scheduler passes UNCONDITIONALLY makes the child's own default dead code, which is how `panoramax_streets` held 50 sockets — ten times its number — against a volunteer-run host for its whole first release.
+**The best-area figure (#493) has one seam, `streetscape_street_analyzer/best_area.py`**: `best_area_status` NULL means not computed, never "no urban area" (a status of its own), and its frame check is never loosened to make a walk pass.
 Artifact names carry the provider token, and per-network ones the network token — generators in `naming.py` only.
 
 **Google's driving plan → [`docs/driving-plan.md`](docs/driving-plan.md).**
@@ -345,6 +349,7 @@ The raw feed archive lives outside `data/` (mirroring a vendor's file is not our
 Static vanilla JS + Leaflet + Chart.js 4 in `www/`, no build step, fetching the published `data/`.
 `city.html` has ONE legend (the top-right Leaflet control) and ONE layer control (top-left `L.control.layers`); street coverage renders into them and into the bottom-right chart stack, never into a second control cluster (#104).
 Over `RENDER_CAP` the pano dots are view-dependent (#77): a view whose PADDED drawn area (the map plus `DRAWN_AREA_PAD`, with hysteresis) holds at most the cap draws every pano in it, a wider one the stride sample, so no threshold on the visible count is ever promised; the planner and the slippy-map-aligned index are `www/js/pano-overview.js`, and the diff overlay still stride-samples at every zoom.
+**On the overview map a big enough city is drawn as the shape of its latest run's coverage (#139)**, from the optional `silhouette` block of its per-run JSON: a lit pixel says WHERE, never how much (one covered point lights it), a failed request is hatched rather than read as absence, and every restyle of a city rectangle goes through `styleCityRectangle` in `index.js`, or a hover paints the flat fill back over the shape.
 `www/js/streetscape-utils.js` holds the provider registry and `adaptCityRecord`, which flattens v1/v2/v3 aggregate records into one normalized shape.
 It also holds `addBasemapLayer` and the CARTO key, which is **the one place the key is spelled and the browser's one tile-URL builder** (generated Python maps build theirs through `streetscape_metadata_tracker/basemap.py`, which reads it) — because CARTO enforces its key by watermarking the tile rather than by refusing the request: a keyless request, a wrong key and the right key under the wrong parameter name all return HTTP 200 and a byte-identical PNG stamped "API KEY REQUIRED", so no error handling anywhere can see it and a duplicated call site renders perfectly, watermarked.
 The key is bearer-style (the issuing domain is measurably not enforced), so exposure is unavoidable but abuse is not; the detection path is `tests/e2e/test_basemap_key.py`, which compares a keyed tile against a keyless one by bytes.
@@ -363,6 +368,7 @@ What must hold is the OVERLAP, and it is pinned across the language boundary by 
 **There is no width to find**: a leaf is as wide as the PROVIDER NAME in its header, never as its values (GSV 95px → Panoramax 113px measured live at four), so compacting cells buys nothing and the "Walked" group alone costs 375px against a container the two other groups already fill exactly.
 **The DOCUMENT must still never scroll sideways** — the width stays inside `.streets-table-wrap`, which needs its `position: relative` or the header's absolutely-positioned `.visually-hidden` span escapes and drags the page along; `driving.html` keeps the strict fits-its-container gate, having no provider fan-out to grow.
 **The city column is pinned** (`position: sticky; left: 0`), or a scrolled row has no name — and it needs an opaque background, the row hover repainted on it, and `box-shadow` rather than `border-right`, since `border-collapse: collapse` paints a sticky cell's borders in the grid it left behind.
+**The best area (#493) renders only where a walk's `best_area` block is published**, in words and never as 0, and its five filters are JOINT: under "Any provider" ONE provider's square must meet all of them; a filter withdrawn with its columns is CLEARED, never left narrowing rows unseen (`docs/frontend.md`).
 **Neither default names a Δ leaf**, on the `isGroupDelta` flag rather than the "Δ" glyph — not for width, but because a Δ compares two named providers while a group carries every one of them; `grid.html` has to say so explicitly, or retiring the trim silently hands back three columns it has not shown since #334.
 **A default preset's title is assembled from `titleParts` rather than spelled** (`withPresetTitle`), or it promises a column that is not there — the same way #295's group titles enumerated providers and went stale; clause order matches the order the HEADER renders (the column registry's), not the preset's.
 Two #334 lessons outlive its rule, both about tests: a layout gate is only as wide as its fixture — prod ran a provider ahead of it twice, so `tests/test_e2e_fixture.py` now fails in the FAST suite unless the committed fixture carries a run and a walk for every `KNOWN_PROVIDERS` entry on one city, omissions named with a reason in `build_fixture.FIXTURE_OMITTED_PROVIDERS` (#354) — and **"fits" is not "says anything"** — that gate stayed green the whole time a date group was missing, because a trimmed table fits by construction.
@@ -390,9 +396,11 @@ Keep any list a doc enumerates **alphabetical**, so two branches adding an entry
   Existing writeups — keep this list alphabetical, and answer "should we sample finer or differently?" from them before re-running anything:
 
   - `belgium-screen.md`
+  - `capped-grid-centers.md`
   - `capture-date-precision.md`
   - `carto-basemap-key.md`
   - `city-map-viewport-dots.md`
+  - `city-map-world-copy-jump.md`
   - `csv-float-parse.md`
   - `e2e-fixture-determinism.md`
   - `grid-density.md`
@@ -410,6 +418,8 @@ Keep any list a doc enumerates **alphabetical**, so two branches adding an entry
   - `mapillary-europe-screen.md`
   - `mapillary-image-quality.md`
   - `mapillary-user-activity.md`
+  - `night-length.md`
+  - `overview-silhouette-artifact.md`
   - `pano-spacing-cities.md`
   - `pano-spacing.md`
   - `panoramax-feasibility.md`

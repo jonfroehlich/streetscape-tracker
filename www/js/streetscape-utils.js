@@ -94,15 +94,12 @@ function addBasemapLayer(map) {
  * count the pano dots are view-dependent (planMapView, pano-overview.js): a
  * view whose padded area holds at most this many draws every pano in it, and a
  * wider view draws a deterministic spatial subsample (spatialStrideSample).
- * Once a view has entered that every-pano tier it stays in it up to
- * TIER_LEAVE_FACTOR (1.25) × this count, so a pan across the threshold does
- * not flicker; that band is the one way more than this many are drawn without
- * "Render all" (plus a selected date's panos, which are always drawn). A zoom
- * does not reset it, by design: a city of at most 1.25 × this count that a
- * zoom-in brought into the every-pano tier keeps it on zooming back out, and
- * then draws all of its panos at every zoom for the session. Only a tier no
- * view earned (a year filter or "Render all" drawing the whole population)
- * leaves no band behind.
+ * Once a view has entered that every-pano tier it stays in it, until the next
+ * zoom, up to TIER_LEAVE_FACTOR (1.25) × this count, so a pan across the
+ * threshold does not flicker; that band is the one way more than this many are
+ * drawn without "Render all" (plus a selected date's panos, which are always
+ * drawn). A zoom ends it (issue #478), and a tier no view earned (a year filter
+ * or "Render all" drawing the whole population) leaves none behind.
  * "Render all" stays as the opt-in override. The diff overlay (diff-overlay.js)
  * still stride-samples, at a quarter of this cap, at every zoom. Reported
  * stats/counts/plot always use the FULL in-memory set — only the drawn dots are
@@ -1109,6 +1106,98 @@ function lookupStreetwalk(
 }
 
 /**
+ * The best-area definition's numbers that the pages put into words (issue
+ * #493). No published block carries them, so they are mirrored from
+ * streetscape_street_analyzer/best_area.py, and a test in
+ * tests/test_best_area.py fails if either side moves alone.
+ */
+const BEST_AREA = {
+  thresholdPct: 90,
+  minSideKm: 2,
+  maxSideKm: 6,
+  freshYears: 2,
+};
+
+/**
+ * Is this block a square the pages can show? Its status must be `found` and
+ * the three figures every reader prints must be numbers; a block that fails is
+ * read as not computed. The writer publishes all three with every square, so
+ * this only keeps one malformed row from blanking the page for every city.
+ *
+ * @param {?Object} block - A walk's `best_area`.
+ * @returns {boolean}
+ */
+function isBestAreaSquare(block) {
+  return (
+    block?.status === "found" &&
+    [block.side_km, block.coverage_pct, block.length_km].every(Number.isFinite)
+  );
+}
+
+/**
+ * A walk's best area in a few words: the side of its largest square with at
+ * least 90% street coverage, or which of the two reasons there is none.
+ *
+ * Null means NOT COMPUTED, which is a different fact from "no urban area" and
+ * is left to the caller to draw as nothing or as an em dash. A status this
+ * build does not know is read the same way, not as one of the two it does.
+ *
+ * @param {?Object} block - A walk's `best_area`, from the manifest or from the
+ *   coverage artifact's metadata.
+ * @returns {?string} Plain text; escape it like any other data.
+ * @example
+ *   bestAreaText({ status: "below_threshold" }); // "none ≥ 90%"
+ */
+function bestAreaText(block) {
+  switch (block?.status) {
+    case "found":
+      if (!isBestAreaSquare(block)) return null;
+      return `${block.side_km}${block.capped ? "+" : ""} km`;
+    case "below_threshold":
+      return `none ≥ ${BEST_AREA.thresholdPct}%`;
+    case "no_urban_area":
+      return "no urban area";
+    default:
+      return null;
+  }
+}
+
+/**
+ * The sentence behind `bestAreaText`: a found square's figures, or what the
+ * status means. Null when not computed.
+ *
+ * @param {?Object} block - As for bestAreaText.
+ * @returns {?string} Plain text.
+ */
+function bestAreaSentence(block) {
+  const { thresholdPct, minSideKm, freshYears } = BEST_AREA;
+  switch (block?.status) {
+    case "found": {
+      if (!isBestAreaSquare(block)) return null;
+      const parts = [
+        `${block.coverage_pct.toFixed(1)}% of ${block.length_km.toFixed(1)} km of street covered`,
+      ];
+      if (block.median_age_years == null) parts.push("no dated imagery");
+      else if (Number.isFinite(block.median_age_years)) {
+        parts.push(`median age ${block.median_age_years.toFixed(1)} yrs`);
+      }
+      if (Number.isFinite(block.fresh_pct) && Number.isFinite(block.median_age_years)) {
+        parts.push(
+          `${block.fresh_pct.toFixed(1)}% captured within ${freshYears} years of the walk`
+        );
+      }
+      return parts.join("; ");
+    }
+    case "below_threshold":
+      return `No square of ${minSideKm} km or more has ${thresholdPct}% of its streets covered`;
+    case "no_urban_area":
+      return `No square of ${minSideKm} km or more has enough streets to measure`;
+    default:
+      return null;
+  }
+}
+
+/**
  * Attach each city's road-walk record from the manifest, in place.
  *
  * Adapted city records carry the canonical `city_id` and `provider`, which is
@@ -1326,6 +1415,8 @@ function adaptCityRecord(rec, provider = "gsv") {
       latest_run_date: rec.latest_run_date ?? null,
       // A v1 record predates #508's census window and never carries it.
       latest_observed_from: null,
+      // ...and #139's coverage silhouette.
+      has_silhouette: false,
       copyright_info_available: rec.copyright_info_available ?? true,
       // v1 is gsv-only; any-imagery coverage equals the 360° rate there.
       any_imagery_coverage_rate_percent: rec.coverage_rate_percent ?? null,
@@ -1426,6 +1517,9 @@ function adaptCityRecord(rec, provider = "gsv") {
     // it is earlier than the run date; null otherwise. Each runs[] entry
     // carries its own `observed_from` the same way.
     latest_observed_from: latest.observed_from ?? null,
+    // Issue #139: the latest run's JSON (`json_file`) carries a coverage
+    // silhouette. The aggregate omits the key otherwise; always a boolean here.
+    has_silhouette: latest.has_silhouette === true,
     runs: block.runs || [],
     change: block.change || null,
     // False for archival GSV runs that never captured copyright_info
@@ -1967,6 +2061,10 @@ if (typeof module !== "undefined" && module.exports) {
     DEFAULT_STREET_NETWORK_TYPE,
     STREET_NETWORK_LABELS,
     streetNetworkLabel,
+    BEST_AREA,
+    isBestAreaSquare,
+    bestAreaText,
+    bestAreaSentence,
     isKnownStreetNetworkType,
     lookupStreetwalk,
     mergeStreetwalkStats,

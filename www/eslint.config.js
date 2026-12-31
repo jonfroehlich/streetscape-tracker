@@ -57,6 +57,10 @@ const sharedGlobals = {
   DEFAULT_STREET_NETWORK_TYPE: "readonly",
   STREET_NETWORK_LABELS: "readonly",
   streetNetworkLabel: "readonly",
+  BEST_AREA: "readonly",
+  isBestAreaSquare: "readonly",
+  bestAreaText: "readonly",
+  bestAreaSentence: "readonly",
   isKnownStreetNetworkType: "readonly",
   mergeStreetwalkStats: "readonly",
   fetchProviderScreen: "readonly",
@@ -280,6 +284,17 @@ module.exports = [
     rules: browserRules,
   },
   {
+    // Coverage shapes on the overview map (issue #139): pure decode, planner
+    // and painter, no globals consumed. Node export shim (`module`).
+    files: ["js/silhouette.js"],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: "script",
+      globals: { ...globals.browser, module: "readonly" },
+    },
+    rules: browserRules,
+  },
+  {
     // Harvested capture-history legend section (issue #109): consumes
     // streetscape-utils.js globals (escapeHtml, getColor,
     // buildFilledHistogram) and Chart.js, and defines the section's builders
@@ -298,7 +313,18 @@ module.exports = [
     // above. Flat config merges this into its entry.
     files: ["js/index.js"],
     languageOptions: {
-      globals: { module: "readonly" },
+      globals: {
+        module: "readonly",
+        // silhouette.js (issue #139), loaded by index.html only.
+        SILHOUETTE_CELL: "readonly",
+        SILHOUETTE_MAX_IN_FLIGHT: "readonly",
+        SILHOUETTE_PAINT_PX: "readonly",
+        decodeSilhouette: "readonly",
+        silhouetteCells: "readonly",
+        planSilhouette: "readonly",
+        paintSilhouette: "readonly",
+        silhouetteLegendHtml: "readonly",
+      },
     },
   },
   {

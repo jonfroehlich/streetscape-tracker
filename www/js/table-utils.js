@@ -41,6 +41,11 @@
  * and non-Latin city names order the way a reader expects rather than by code
  * point ("Ávila" next to "Avila", not after "Zurich").
  *
+ * A column whose missing values are not all the same fact may order them with
+ * `missingRank(row)` (issue #493: "no square qualifies" is a finding, "not
+ * computed" is not). They still all sink below every real value, in both
+ * directions; lower ranks come first.
+ *
  * @param {Object[]} columns - Column descriptors ({key, type, initial}); an
  *   unknown `key` falls back to the first column rather than throwing.
  * @param {Object[]} rows - Flat row models.
@@ -56,7 +61,10 @@ function sortRowsBy(columns, rows, key, dir = "desc", tieKey = "cityId") {
   return [...rows].sort((a, b) => {
     const av = a[column.key];
     const bv = b[column.key];
-    if (av == null && bv == null) return collator.compare(a[tieKey], b[tieKey]);
+    if (av == null && bv == null) {
+      const rank = column.missingRank ? column.missingRank(a) - column.missingRank(b) : 0;
+      return rank || collator.compare(a[tieKey], b[tieKey]);
+    }
     if (av == null) return 1;
     if (bv == null) return -1;
     const cmp = column.type === "number" ? av - bv : collator.compare(String(av), String(bv));
@@ -231,6 +239,8 @@ function deltaCellHtml(value, { digits = 1, unit = "" } = {}) {
  *   "(Mapillary)" while carrying the largest flat count in the payload
  *   (#295). The group HEADER keeps `groupTitle`, which is why that string
  *   should say what the group measures rather than who is in it.
+ * @param {(provider: string) => Function} [spec.missingRankFor] - Factory for a
+ *   leaf's `missingRank(row)`; see sortRowsBy.
  * @param {string} [spec.type="number"]
  * @param {string} spec.initial - First-click sort direction.
  * @param {string} [spec.unit]
@@ -250,6 +260,7 @@ function providerColumnGroup({
   linkFor,
   leafLabel,
   leafTitle,
+  missingRankFor,
   type = "number",
   initial,
   unit,
@@ -270,6 +281,7 @@ function providerColumnGroup({
       digits,
       title: leafTitle?.(provider) ?? groupTitle,
       group,
+      ...(missingRankFor && { missingRank: missingRankFor(provider) }),
       cell: (row) => providerCellHtml(render(row), link?.(row)),
     };
   });

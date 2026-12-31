@@ -24,6 +24,31 @@ Two constraints that shape what a new page may do: there is **no pagination or v
 — every keystroke re-renders all matching rows via `innerHTML`, and the largest page is `driving.html` at ~3,800 rows (`grid.html` fell from 1,501 to ~1,190 when it pivoted to one row per city)
 — and `createTableControls` **owns the whole query string**, so two instances on one page would fight over it (which is why `driving.html` renders unmatched plan areas as a summary section rather than a second table).
 
+## A big enough city is drawn as the shape of its coverage (issue #139)
+
+On the overview map a city's flat rectangle becomes the shape of its latest run's coverage once it is big enough to read.
+`www/js/silhouette.js` holds the pure half (decode, planner, painter, legend text; node-tested) and `index.js` fetches, caches and places.
+
+- **When.** The rectangle's long side reaches 40 CSS px (it leaves again below 30, so a zoom step cannot flicker), and one raster pixel is at most 16 CSS px, so coarse blocks never sit over a street-level basemap as if they were precise.
+  Never under Street coverage (a grid shape under a street-length figure mixes two denominators), never for a city with no value under the metric, and never when nothing would be lit, since that would erase the city from the map.
+- **What is fetched.** The latest run's own summary JSON, only for cities whose aggregate record says `has_silhouette`, in the view padded by a quarter on each side, at most 6 at once.
+  There is no queue: every move and every arriving file re-plans from scratch, so a city that left the view is just not asked for.
+  A file is asked for once a session, also when it fails, so a city whose file failed stays flat until the page is reloaded; the cache is keyed by filename, so another provider's late answer can never be drawn for this one.
+- **How a pixel is drawn.** Lit when at least one of its points has imagery, in the city's own colour at one opacity; a faint footprint where the grid was sampled and nothing found; a white hatch where nothing was found **and** something went unanswered; nothing where the raster holds no grid point.
+  Opacity never carries the share: the coverage ramp runs dark to bright on this basemap, so a faded pixel would read as another legend bucket.
+  The hatch is never grey, which already means "no data" here.
+  Flat-only imagery is lit under "Any imagery" alone, as in the city's number.
+- **A lit pixel overstates a sparse city**, because one covered point lights the whole pixel ([measured](experiments/overview-silhouette-artifact.md)).
+  The popup's percentage is how much; the shape is only where.
+- **`styleCityRectangle` is the one place a rectangle is restyled.**
+  A swapped rectangle keeps its outline, hover, popup and click with its own fill at zero, and hands its fill opacity to the canvas under it; a direct `setStyle({ fillOpacity })` paints the flat rectangle back over the shape on the first hover.
+- **The legend says what lit means for this provider**, from the raster's own `query_radius_m`: GSV answers a sampled point with a panorama up to 50 m away, a census assigns each image to its nearest point, so two providers' shapes are not comparable.
+  The section exists only while a shape is drawn, and sticks to the bottom of the legend, whose age rows alone overflow it on a laptop screen.
+  The section sticks only while the panel is at least twice its height, because in a shorter panel (a low window with the charts open) it would cover every row; there it ends the list instead.
+  While it sticks, the legend's `scroll-padding-bottom` is its height, or a row reached with Tab lands underneath it; a `ResizeObserver` keeps both current.
+- **The popup gains a "No answer" line** only when the run had failed requests.
+  The figure is in the run's own JSON, so opening the popup of a flagged city asks for that file whatever the zoom or metric, and the line appears when it lands.
+
 ## The two data-table pages are pivoted: one row per city (issue #250)
 
 *Written after the split.*
@@ -77,9 +102,10 @@ Every lever short of scrolling was measured and none closes a 375px gap: the 12p
 
 So the wrap's `overflow-x` becomes the desktop layout rather than the narrow-viewport safety net it was.
 But only where the window is actually too narrow: until [#438](https://github.com/jonfroehlich/streetscape-tracker/issues/438) the page itself was centred and capped at 1500px, so the wrap was 1160px at ANY window width and a 27" monitor scrolled the default beside ~1000px of empty screen.
-The filters are now docked to the window's left edge and the content sits left-aligned beside them, each block capped at 1760px — sized to the widest preset on ANY of the three pages, which is driving.html's Plan (~1640px measured live), not a streets one (at four providers: Overview 1373px, Kilometres 1489px, Change 1360px, Network 1160px).
+The filters are now docked to the window's left edge and the content sits left-aligned beside them, each block capped at 1760px — sized to what was then the widest preset on ANY of the three pages, driving.html's Plan (~1640px measured live), not a streets one (at four providers: Overview 1373px, Kilometres 1489px, Change 1360px, Network 1160px).
+The streets Best area preset ([#493](https://github.com/jonfroehlich/streetscape-tracker/issues/493)) is wider than the cap and scrolls at any window width.
 It stays a cap rather than `none` because the table is `width: 100%`, so past the widest preset extra width only stretches leaves.
-Every preset fits unscrolled from a 1920px window with the sidebar open (`test_every_streets_preset_fits_unscrolled_on_a_large_monitor`) and from 1600px with it collapsed (`test_collapsing_the_sidebar_fits_every_streets_preset_at_1600px`); at 1440px the tables still scroll, which the pinned-column test below depends on.
+Every other preset fits unscrolled from a 1920px window with the sidebar open (`test_every_streets_preset_fits_unscrolled_on_a_large_monitor`) and from 1600px with it collapsed (`test_collapsing_the_sidebar_fits_every_streets_preset_at_1600px`); at 1440px the tables still scroll, which the pinned-column test below depends on.
 ADR 0001 is untouched — this is horizontal scrolling of one element, not pagination or virtualization.
 What does NOT change is that **the document itself must never scroll sideways**: the table's width has to stay inside `.streets-table-wrap`, which needs `position: relative` or the header's absolutely-positioned `.visually-hidden` span escapes the scroll container and drags the page with it.
 `test_the_page_itself_never_scrolls_sideways` pins that on all three pages, and `driving.html` — one row per PLACE, no provider fan-out, so its width does not grow — keeps the strict fits-its-container assertion in `test_driving_table_still_fits_its_container`.
@@ -254,7 +280,8 @@ The top-left street panel it replaced was deleted, not hidden, and its contents 
 
 - **The legend** gains a "Street coverage" section between the flat-only toggle and the year filter: the headline, the Color-by modes, Highlight gaps, and the per-mode chips.
   The year list is the only unbounded section, so it stays last.
-- **The layer control** lists Panoramas and Streets, and only exists when a street layer was drawn — a one-entry control on a city without a walk would be noise.
+  Since [#493](https://github.com/jonfroehlich/streetscape-tracker/issues/493) the best-area line (below) sits directly under the headline.
+- **The layer control** lists Panoramas and Streets, plus Best area when the walk has one, and only exists when a street layer was drawn — a one-entry control on a city without a walk would be noise.
 - **The street-type chart** moved to `#street-chart-container`, a panel stacked ABOVE the capture-date chart in `#bottom-right-panels`, so the capture-date chart keeps its corner.
 
 Why the section is rebuilt from state, never patched in place: `updateLegend` rewrites the whole legend with `innerHTML` on every interaction, so a section that is not re-derivable is wiped by the next year toggle.
@@ -268,6 +295,48 @@ Its container is deliberately NOT `.gsv-mode-toggle`: that class means "this run
 The pano dots are reconciled individually (`reconcile()`), not held in a LayerGroup, and the reconcile model hides them in work proportional to what is drawn, never to the city's whole pano count.
 So `panoVisibilityLayer(setVisible)` is an empty `L.layerGroup()` whose `add`/`remove` events drive `panoDotsHidden` through `applyDesired()`; re-showing respects the mode, year, date and the view (see the next section).
 Hiding the dots never hides the flat-only points: those have their own legend toggle.
+
+## The best area on streets.html and city.html (issue #493)
+
+Written after the split.
+A walk's **best area** is the largest square, 2 to 6 km a side, in which at least 90% of the street-km has 360° imagery ([`street-coverage.md`](street-coverage.md) has the definition).
+The manifest carries its figures and the coverage artifact also its `bounds`; both leave the `best_area` block out when it was never computed.
+
+**The block's presence is the gate, not the provider's.**
+`bestAreaProvidersIn` lists the providers whose walks carry a block, which can be fewer than the ones that walked, since old walks have none until the backfill reaches them.
+With no block in the manifest, `streets.html` builds no column, preset, filter or help text, and `city.html` adds no line, outline or checkbox: both pages render as they did before.
+
+**There are four readings, all in words, and none is 0.**
+`bestAreaText` in `streetscape-utils.js` is the one place they are spelled: "3 km" (or "6+ km" when `capped`), "none ≥ 90%", "no urban area", and null for not computed, which the table draws as an em dash and the city page as nothing.
+A status the page does not know reads as not computed, and so does a `found` block whose side, coverage or length is not a number (`isBestAreaSquare`), in the words, the figures, the filters and the outline alike: one malformed row must not blank the table.
+`bestAreaSentence` beside it gives a square's figures, or the reason there is none; it is the cell's tooltip and the legend's second line.
+The definition's numbers in those words are mirrored in `BEST_AREA`, because no published block carries them, and `tests/test_best_area.py` fails if they and `best_area.py` differ.
+
+**`streets.html`.**
+Five provider groups follow the age group: the side, then the square's coverage, street-km, median age and fresh share.
+None has a Δ leaf: two providers' squares are usually different places, so a difference describes neither.
+The side column sorts "none ≥ 90%", then "no urban area", then not computed, below every square in both directions (`missingRank`, an opt-in of `sortRowsBy`).
+They live in the "Best area" preset only.
+With the side group in it the Overview was 1779px wide at four providers and no longer fitted a 1920px window, so it stays as it was; putting the group there is one line in `buildStreetPresets` and a `titleParts` clause.
+The Best area preset is 2012px in the e2e fixture and scrolls inside the wrap.
+
+**The five filters are joint.**
+Under "Any provider" a row passes when some ONE provider's square meets every best-area filter that is set.
+Take a city where GSV's square is 3 km and 80% fresh and Mapillary's is 5 km and 10% fresh.
+"At least 3 km and 50% fresh" lists it; "at least 4 km and 50% fresh" does not, though each half is true of some provider.
+The chassis expresses this with two descriptor fields: filters sharing a `joint` name, whose `fieldsFor(values)` returns parallel lists of row keys, one position per provider.
+A joint histogram counts squares rather than rows, and only those the other best-area filters admit, so its bars never show a square the table refused.
+A slider at full range keeps the rows with no square and a narrowed one drops them, as on every other filter.
+
+**They are offered only while a best-area column is shown**, and only when the "Collected by" provider has a block to read.
+**A filter that is not on offer is cleared, not just hidden**, so rows are never narrowed by a control the reader cannot see: a link that carries `bside` without the columns opens every row and drops it from the URL, and so does leaving the preset, unchecking the last best-area column, or scoping to a provider with no block.
+The chassis hook is `offeredFor(values, visibleKeys)` on a range filter, applied by `withdrawFilters` in one place.
+
+**`city.html`.**
+The square is a white, long-dashed, unfilled rectangle in the street pane, on by default, with its own entry in the one layer control.
+The dash tells it apart without colour: the bounds polygon is solid and an uncovered street's dash is much shorter.
+It has no tooltip, because the pano dots' canvas lies over the street pane and takes every pointer event; the legend line carries the figures instead.
+The two refusals get the legend line without a swatch, since there is no outline to key.
 
 ## Every pano in view is drawn on a city over the render cap (issue #77)
 
@@ -283,12 +352,15 @@ The dot tier is now **view-dependent** for such a city.
 
 Rules that must survive without a read:
 
-- **Hysteresis.** Leaving complete needs `TIER_LEAVE_FACTOR` (1.25) × the budget; entering needs the budget. Without the band a view near 40,000 flips tier on every small pan.
+- **Hysteresis.** Leaving complete needs `TIER_LEAVE_FACTOR` (1.25) × the budget while the zoom is unchanged; entering needs the budget. Without the band a view near 40,000 flips tier on every small pan.
   **The band holds only a "complete" a view earned** (`completeFromView`): mode "all" is also "complete", but it drew the whole population because the population fit (a year filter, "Render all"), so after it the next view-dependent plan enters at the budget like a first one.
   Banding it drew all 45,000 panos of the dense Mapillary city at every zoom once a year filter had been toggled on and off, and more than the cap with no "Render all" (review 3 of the PR).
-  **Only the year-filter and "Render all" routes were closed.**
-  A zoom round trip reaches the same end state by design: zoom in until a view earns "complete", zoom back out, and the band holds it, so a city of at most 1.25 × the cap (40,001–50,000 panos) then draws every pano at every zoom for the session, with a truthful "Showing all N panoramas in view." (review 4 of the PR).
-  The band is anti-flicker, and a view did earn the tier; holding it only while the zoom is unchanged is a possible follow-up, not a fix this PR makes.
+  **A zoom ends the band** (issue #478): each plan records its zoom, and a plan at another zoom than the previous plan's re-enters at the budget.
+  Held across zooms, a city of 40,001–50,000 panos drew every one of them at every zoom for the rest of the session once a zoom-in had earned "complete".
+  A hidden plan carries the zoom of the plan it hid, not the current one: moves are not planned while the Panoramas layer is off but a date click is, so recording the current zoom would let hide, zoom out, click a date, show keep the band.
+  The freeze below is not zoom-gated, since an auto-pan never zooms.
+  **One route to more than the cap remains, by design**: at one zoom, pan away until the drawn area holds at most the cap and pan back, and the band holds (45,000 drawn on the dense Mapillary city), with a truthful notice, until the next zoom.
+  That is the anti-flicker band doing its job; dropping it there too would bring the flicker back.
   So without "Render all" the map draws more than `RENDER_CAP` pano dots only inside that band, at most 1.25 × the cap, plus a selected date's panoramas and an open popup's.
 - **An open popup's auto-pan never re-tiers** (`autopanstart` freezes the tier for that move), and the open popup's pano is kept in the drawn set on **every** re-plan while it is open — a move, a date, the flat toggle, Render all — because removing a Leaflet marker closes its popup.
   The planner drops it only when it leaves the population (a year or imagery mode that excludes it) or the Panoramas layer goes off.
@@ -305,6 +377,24 @@ Rules that must survive without a read:
   The legend's notice `#map-drawn-notice` is patched in place on every move, without rebuilding the legend.
 - **The first plan runs after `fitBounds`** (non-animated) on the fitted view, so a dense city is never counted at Leaflet's default view and re-tiered a frame later.
 - **"Render all" stays** as the opt-in override (its label back is "Limit to view"), and the diff overlay is untouched: it still stride-samples at `RENDER_CAP / 4` at every zoom.
+
+**A view on another copy of the world comes back to the city's (issue #478).**
+Leaflet repeats the basemap across world copies but draws an overlay on one copy only, so a view one world over showed an empty map, and the dot tier truthfully counted 0 panoramas in it.
+`returnToCityCopy` (`city.js`) runs first in the `moveend` handler: a view that ended more than half a world (and a degree) from the fitted one moves by whole worlds to the same place on the city's copy, whichever way it got there (a drag, the arrow keys, a wheel-zoom, a fling).
+Four rules in it:
+
+- **Before anything is planned**, and before the popup's freeze flag is consumed: the move back fires `moveend` again, and that is the one plan the reader gets.
+  Planned first, a dense city would earn "complete" from a count of 0 on the empty copy and announce it.
+- **Measured from the city, not from longitude 0.**
+  Leaflet's own `worldCopyJump` keeps the centre within ±180°, so it wraps a view that still shows the city onto a copy with no overlays, and leaves its drag wrap stale after the arrow keys; it was tried and dropped ([`docs/experiments/city-map-world-copy-jump.md`](experiments/city-map-world-copy-jump.md)).
+- **Not at exactly half a world.**
+  `setView` fires `moveend` within the call, and with the city's longitude on the pixel grid a view 180° away was as far one way as the other, so at zooms 0 and 1 it bounced until the stack overflowed; the extra degree is what stops that.
+- **Never while a drag has hold of the map** (`L.Draggable._dragging`, private to Leaflet, and read as "no drag" if it ever goes away).
+  Grabbing a coasting map ends the coast after Leaflet has recorded where the drag started, so moving the view there makes it jump; the drag's own `moveend` brings it back.
+  A press that never moves ends in no `moveend` of its own, so the map's `click` handler asks for the return too, before it re-plans: a coast that ended on another copy during the press would otherwise leave a dense city "complete" there from a count of 0.
+
+While a drag is still held the other copy shows no overlays; they appear when it ends.
+Each return reprojects every drawn dot, as a zoom does: about 0.2 s at the 40,000-dot cap on a real 501,479-pano run, once per crossing.
 
 **The index is the slippy-map pyramid, not an extent grid.**
 Each pano's cell is its Web Mercator tile at the index level (`mercatorCell`, a floor of Leaflet's own projection), Morton-coded so a cell is one contiguous id range after a sort.

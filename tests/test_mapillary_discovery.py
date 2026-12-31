@@ -7,10 +7,12 @@ sample lands in), and a place to "already tracked" (distance to a centre is not
 grid membership). These tests pin those, plus the sampling frame itself.
 """
 
+import gzip
 import json
 import math
 import random
 import sqlite3
+from pathlib import Path
 
 import mapbox_vector_tile
 import numpy as np
@@ -205,8 +207,14 @@ def _log(tmp_path):
 
 @pytest.mark.parametrize(
     "response",
-    [_FakeResponse(302, "text/html"), _FakeResponse(200, "text/html"), _FakeResponse(403, "")],
-    ids=["302-login-redirect", "200-but-html", "403"],
+    [
+        _FakeResponse(302, "text/html"),
+        _FakeResponse(200, "text/html"),
+        _FakeResponse(200, "Text/HTML; charset=UTF-8"),
+        _FakeResponse(200, "Application/JSON"),
+        _FakeResponse(403, ""),
+    ],
+    ids=["302-login-redirect", "200-but-html", "200-but-Text/HTML", "200-but-JSON", "403"],
 )
 def test_fetcher_stops_at_the_first_refusal_and_logs_it(tmp_path, monkeypatch, response):
     f = _fetcher(tmp_path, monkeypatch, [_FakeResponse(200), response, _FakeResponse(200)])
@@ -290,6 +298,58 @@ def test_catalog_snapshot_exports_each_citys_latest_drive_walk(tmp_path):
     walks = snap[snap.table == "walk"]
     assert walks.run_date.tolist() == ["2026-06-01"]
     assert walks.coverage_pct_by_length.tolist() == [60.0]
+
+
+def _published_snapshot(folder, out):
+    mdcol.main(["catalog-snapshot", "--from-published", str(folder), "--out", str(out)])
+    return mds.load_catalog(str(out))
+
+
+def test_snapshot_from_the_published_files_reads_the_aggregates_centres_and_grids(tmp_path):
+    fixture = Path(__file__).parent / "e2e" / "fixture"
+    cat, walks = _published_snapshot(fixture, tmp_path / "snap.csv")
+    cat = cat.set_index("city_id")
+    alpha, core = "alpha-city--alphastate--testland", "core-city--corestate--testland"
+    assert cat.loc[alpha, ["lat", "lon"]].tolist() == pytest.approx([44.0015, -121.0])
+    assert cat.loc[core, ["grid_width_m", "grid_height_m"]].tolist() == [2550, 2550]
+    assert len(cat) == 4 and alpha in set(walks.city_id)
+
+
+def test_snapshot_from_the_published_files_keeps_grid_sides_apart_and_only_drive_walks(tmp_path):
+    # the fixture's grids are square and it has no Mapillary all_public walk
+    grid = {"width_meters": 3000, "height_meters": 1000}
+    city = {
+        "city_id": "a",
+        "city": {"center": {"latitude": 1.0, "longitude": 2.0}},
+        "providers": {"mapillary": {"latest": {"grid": grid}}},
+    }
+
+    def walk(provider, network, coverage):
+        return {
+            "city_id": "a",
+            "provider": provider,
+            "network_type": network,
+            "run_date": "2026-06-01",
+            "coverage_pct_by_length": coverage,
+            "median_covered_age_years": 0.5,
+            "length_km": 5.0,
+        }
+
+    walks = [walk("gsv", "drive", 98), walk("mapillary", "all_public", 99)]
+    walks.append(walk("mapillary", "drive", 60))
+
+    def publish(cities):
+        for name, body in (("cities", {"cities": cities}), ("streetwalks", {"walks": walks})):
+            (tmp_path / f"{name}.json.gz").write_bytes(gzip.compress(json.dumps(body).encode()))
+
+    publish([city])
+    cat, kept = _published_snapshot(tmp_path, tmp_path / "snap.csv")
+    assert cat[["grid_width_m", "grid_height_m"]].values.tolist() == [[3000, 1000]]
+    row = ["run_date", "coverage_pct_by_length", "median_covered_age_years", "length_km"]
+    assert kept[row].values.tolist() == [["2026-06-01", 60.0, 0.5, 5.0]]
+    publish([])  # read as "nothing is tracked", every tracked place would be listed
+    with pytest.raises(SystemExit, match="no cities"):
+        _published_snapshot(tmp_path, tmp_path / "snap.csv")
 
 
 # ── The analyzer's selection rules, where they are applied ──

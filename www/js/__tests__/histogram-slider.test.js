@@ -275,3 +275,15 @@ test("createHistogramSlider: destroy() detaches every listener it attached", () 
   slider.destroy();
   assert.equal(signal.aborted, true);
 });
+
+test("createHistogramSlider: a descriptor's own step and noun win over the defaults", () => {
+  // A ladder of whole kilometres (#493): 0.04 km steps would leave the thumb
+  // announcing "2 km" at 2.36, and a bar there counts squares, not table rows.
+  const { slider, rootEl } = fakeSlider({ label: "Side", unit: " km", digits: 0, step: 1, countNoun: "square" });
+  assert.deepEqual(slider.setDomain({ min: 2, max: 6 }), { min: 2, max: 6, step: 1 });
+  slider.setHistogram({ buckets: [{ from: 2, to: 6, count: 2 }] });
+  assert.match(rootEl.els[".hist-bars"].innerHTML, /2 km–6 km: 2 squares/);
+  // A bar narrower than the printed precision names one value, not "3 km–3 km".
+  slider.setHistogram({ buckets: [{ from: 2.8, to: 3, count: 1 }] });
+  assert.match(rootEl.els[".hist-bars"].innerHTML, /title="3 km: 1 square"/);
+});

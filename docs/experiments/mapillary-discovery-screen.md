@@ -13,7 +13,8 @@ Ranked candidates are in [`mapillary-discovery-screen_candidates.csv`](mapillary
 - **The coarsest sequence-layer zoom (z6) is a sufficient discovery instrument.** 97 tiles cover the contiguous US, southern Canada, Hawaii and two Alaskan regions, and the score they produce predicts measured street coverage (below).
 - **Score places, not clusters.** Each GeoNames place gets the recent-360° sequence length within 2 km of its point, per km² of that disc.
 - **25 uncatalogued towns were registered on production the same day, and enabled that afternoon** (see "What was done on production").
-- The screen is worth building as a standing `screen-provider mapillary` subcommand (#383's second acceptance item); that design is a separate plan.
+- **The screen runs on a schedule, from a desktop and never from production** (decided 2026-12-30, #383's second acceptance item).
+  A scheduled `screen-provider mapillary` had been recommended against, in favour of on-demand laptop scans ("Should the screen run on a schedule?", below).
 
 ## The instrument
 
@@ -205,6 +206,12 @@ the screened tranches were already selected on V0 ≥ 3, while tranche 3 was sel
 and among *catalog* cities the same threshold gave only 9 strict hits of 30.
 The three re-gridded towns are scored on their fitted grids, since those are what will be walked.
 
+**Note added 2026-12-30: the 20 of 23 was not scored where the screen scores.**
+`v4_threshold` took V4 at each town's frozen grid centre, which is known only after geocoding; the screen ranks a place at its GeoNames point, and tranche 3 was selected there.
+At the GeoNames points, from the same scan, the same 39 towns give **24 strict hits of 34 at V4 ≥ 0.7, and 27 of 34 at ≥ 50% coverage** (`point_scores.tranches_1_and_2` in [`mapillary-discovery-screen_yield.json`](mapillary-discovery-screen_yield.json)), so the threshold never had the clean 23 of 23 on coverage that the paragraph above suggests.
+The prediction and its record are left as written.
+The outcome below stands on either basis: the point-scored rate is lower, so it could only have lowered the floor.
+
 ### Outcome (2026-11-25): the prediction held, 20 of 25
 
 Every number here traces to [`mapillary-discovery-screen_tranche3_outcome.json`](mapillary-discovery-screen_tranche3_outcome.json) (`generated_by`: `scripts/mapillary_discovery_tranche3_outcome.py`, over a read-only production snapshot labelled `makelab2-prod-9cd70ec-2026-11-25`).
@@ -294,6 +301,103 @@ From [`mapillary-discovery-screen_tranche4_overlaps.json`](mapillary-discovery-s
 The nearest catalog centre to any row is Como's, 4.61 km from Lake Geneva's GeoNames point, which is why the runbook registers at `--overlap-km 3`.
 That catalog omits the two cities registered between 2026-11-05 and 2026-11-19 outside tranche 3 (neither in Wisconsin or Minnesota), so the production dry run is the authoritative reuse check.
 
+## Yield by tranche (2026-12-30, #441)
+
+What each discovery tranche's first Mapillary drive walk found.
+Strict is the bar used throughout: at least 50% of street-km covered by 360° imagery, at a median age of at most two years.
+
+| Tranche | Selected | Walked | ≥ 50% covered | Strict |
+|---|---|---|---|---|
+| 1 | 2026-10-02 | 25 | 21 | 21 |
+| 2 | 2026-10-04 and 10-05 | 14 | 7 | 4 |
+| 3 | 2026-11-05 | 25 | 22 | 20 |
+| 4 | 2026-11-19, curated, unscored | 6 | 0 | 0 |
+| Europe 1, small places | 2026-11-25 | 20 | 19 | 17 |
+| Europe 1, large places | 2026-11-25 | 5 | 2 | 2 |
+| All |  | 95 | 71 | 64 |
+
+Tranches 1, 2 and 4, and every number in this section without another link, are in or counted from [`mapillary-discovery-screen_yield.json`](mapillary-discovery-screen_yield.json) (`generated_by`: `scripts/mapillary_discovery_tranche3_outcome.py --yield-record`, over read-only production snapshots of 2026-10-02 and 2026-12-16; zero requests).
+Tranche 3 is from [its outcome record](mapillary-discovery-screen_tranche3_outcome.json) and Europe 1 from [its own](mapillary-europe-screen_tranche1_outcome.json).
+
+**"First walk" is counted for tranche 3 and Europe 1 and inferred for the other three.**
+A snapshot holds only each city's latest walk.
+For tranches 1, 2 and 4 nobody counted walks on the catalog host; each town was unwalked in one snapshot and its latest walk is dated within a week of it (`first_walk_basis`).
+The script refuses a snapshot whose walks fall outside those dates.
+
+**#441's table gives tranche 2 as 8 of 13; it is 7 of 14.**
+The issue's count appears to be a slip: the re-score's own pooled count of tranches 1 and 2 (`v4_threshold`: 39 towns, 28 at ≥ 50%, 25 strict), made from an earlier snapshot, leaves tranche 2 the same 14, 7 and 4.
+
+### Against walking the cities already tracked
+
+#441 starts from the claim that walking cities already in the catalog has stopped producing sites.
+Between the two snapshots, leaving out every discovery town (`catalog_outside_discovery`):
+
+- **695 of the 1,223 cities already walked were walked again, and none became strict.**
+  One stopped being strict (Montpelier, VT) and one newly reached 50% (San Francisco).
+- **17 cities got a first walk**, having been added for other reasons: 4 reached 50% and 1 is strict (Waterloo, IA).
+- The stock of strict cities was 15 on both dates, but not the same 15.
+- An earlier hand-made list, `mapillary_360_cities.csv`, has 3 of its 14 cities at ≥ 50% and none strict at their latest walk; it overlaps the 17.
+
+On 2026-12-16, 64 of the catalog's 79 strict cities were discovery towns (the 64 above and the stock of 15).
+That says where the strict cities came from, and is not a comparison of rates: the screen leaves out places inside catalog grids, catalog cities are read at their latest walk and can age out, and discovery towns are read at their first.
+#441's row for the 09-26 to 09-30 backlog walks is not carried over, because the snapshots cannot separate its first walks from its re-walks.
+
+### Tranche 2's misses
+
+**Nothing known before registration separates tranche 2's hits from its misses, and 14 towns are too few to establish that anything does.**
+Seven towns missed on coverage (8.8% to 34.3%): Atwater, Buffalo, Fergus Falls, Keene, Phoenixville, Reno and Toms River.
+Three met coverage and missed on age alone: Woodland (2.03 years), Galesburg (2.39) and Payson (4.18).
+Why those three read old after a recent sweep is unknown.
+From the [tranche-2 record](mapillary-discovery-screen_tranche2.csv)'s scores, uploaders and populations:
+
+- **Score.** Reno missed at 10.3 km/km², the second-highest score in the tranche, and Como hit at 3.9, the second-lowest.
+  V4 would not have avoided the misses either: 11 of the 14 are at V4 ≥ 0.7 at their GeoNames points, and of those 6 reached 50% and 3 are strict (`point_scores.tranche2`).
+- **Uploader.** The eight towns from uploaders with more than one town in the tranche (`marker_geo1`, `rking`, and `GIS_ISG` with its sibling `UAS_ISG`) reached 50% in 6 cases, the six from single-town uploaders in 1.
+  That grouping was made after the walks, and towns that share an uploader are not independent.
+- **Place size.** Of the four places over 60,000 people, Tracy and Perris hit both bars, and Reno and Toms River missed on coverage.
+
+Tranche 2 differs from tranche 1 in several ways at once, which these data cannot separate: lower scores (3.5 to 13.3, against 7.4 to 17.4 for the 24 tranche-1 towns in the candidate record), four places above tranche 1's population cap, and three rows admitted by operator exception.
+
+**The scorer is close to untested on large places.**
+Europe 1's large arm, 100,000 people or more, is 2 of 5, and tranche 2's four places over 60,000 are 2 of 4.
+Tranches 1 and 3 were capped at 60,000, and tranche 4's one larger place, Duluth, was not scored.
+
+## Should the screen run on a schedule? Recommended no; decided yes (2026-12-30, #383, #441)
+
+**Decision: yes.**
+The maintainer chose scheduled scans over the recommendation below.
+What was built is a job on a Windows desktop (moved from a laptop on 2026-12-31, before it had run), not a `screen-provider mapillary`: `scripts/mapillary_discovery_scheduled.py`, run daily in WSL by Task Scheduler ([`deploy/windows/`](../../deploy/windows/README.md)), scans the US and Europe frames when each one's newest list is 28 days old, compares the new list with every earlier one, opens a report, and can store each round in a private repository.
+It makes no request from the production address, and it registers, enables and collects nothing.
+Why not production is in [`docs/provider-access.md`](../provider-access.md), "The scheduled discovery scan runs from a desktop".
+Reason 1 below still holds: the scan was never the expensive step, and everything after it stays manual.
+
+**What had been recommended: no, not now.**
+The recommendation was to keep the committed collector and scorer as an on-demand laptop scan, and to scan again before building a tranche's manifest if the last scan was more than about 90 days old.
+The 90 days was a judgment, not a measurement, and it no longer applies: the job's own cadence replaces it for the US and Europe.
+
+The reasons given, most durable first:
+
+1. **The scan is the cheap step.**
+   One US pass is 97 z6 tiles (325.6 MB) plus 34 to 89 uploader lookups ([`_round3_us_metrics.json`](mapillary-discovery-round3_us_metrics.json), and "Requests, pacing and the per-IP question" above); Europe is 104 tiles.
+   Fetching took 3.8 minutes for the US frame and 4.2 for round 3's 125 tiles, decoding a frame for the first time 80 s (US, 2026-12-16) and 113 s (Europe, 2026-11-25), and re-scoring from the decoded samples 15 to 44 s (from those scans' logs and re-scores; this replaces an earlier figure of about 25 minutes, which had not been re-measured).
+   Selecting, vetting, fixing grids and enabling stay manual whether or not a timer runs the scan.
+2. **Ranked places are already waiting.**
+   [Round 3](mapillary-discovery-round3.md) lists 128 places that pass every rule and draws 25 of them; none was in the catalog on 2026-12-16.
+3. **The list grew slowly over the one interval measured.**
+   The US re-scan 75 days after the first listed 32 places the 2026-11-05 list did not have, but only **19 had newly reached V4 ≥ 0.7**: about 1.8 a week, or 20% of the re-scan's 93 US places.
+   The other 13 were already there in the first scan, and 8 of those are over 60,000 people, which the earlier list's population cap excluded (`point_scores.round3_us_places_not_listed_2026_11_05`).
+   Tranches 1 to 4 drew 70 places in the first seven weeks of that interval; one interval cannot show whether either rate is typical.
+4. **A laptop run gives the same list without adding load to the production address.**
+   All 678 requests of the four scans so far returned 200 (195 here, 198 for Europe, 131 and 154 in round 3), none of them from the production host.
+   On production, one US pass would be 97 of the tile pool's 1,200 requests a night (8%), or 1.3% of its six-night week; under the 1,500 that #495 proposes, 6.5% and 1.1%.
+   What Mapillary's undocumented per-IP limit counts is unknown (#444).
+
+The recommendation added that a scheduled screen would also need a vendored cities500, a second host for the lookups, a published artifact with a reader, and a timer clear of the nightly batch, the tile CDN's rest day and the Panoramax screen.
+That list described a screen on production; the desktop job needs none of it.
+
+As of 2026-12-30, registering round 3 was itself waiting on #495.
+The recommendation does not depend on that: if #495 is deployed the pool cost falls, and once round 3 is registered 103 of the 128 ranked places still wait.
+
 ## Caveats
 
 - **Screening signal, never coverage.** z6 geometry is simplified, so lengths are approximate, and length says nothing about which streets were driven. A walk is the only measurement.
@@ -301,6 +405,7 @@ That catalog omits the two cities registered between 2026-11-05 and 2026-11-19 o
 - **The 2 km disc fits a town, not a city.** Large places are scored on their core only, small ones are penalized for area they do not have.
 - **"Recent" is a fixed cutoff** (2024-10-02); a re-run later must move it, or old sweeps age into the score.
 - **cities500 was downloaded on the day**, not vendored; `data_sources/` holds only cities15000, which omits towns like Laurens.
+  The scheduled scan reads a local copy too, which it never downloads and git never holds.
 - **The validation's walk table is a production snapshot**, label `makelab2-prod-f1885f5`, exported read-only.
 - **Uploader identities are what the Graph API returns** for one sample image each; nothing here establishes who an account belongs to.
 
@@ -323,6 +428,7 @@ python scripts/mapillary_discovery_analyze.py ...   # exact arguments: metrics _
 python scripts/mapillary_discovery_collect.py resolve-creators --out-dir experiments/mapillary-discovery-383 \
     --ids-from docs/experiments/mapillary-discovery-screen_candidates.csv:top_creator:200
 python scripts/mapillary_discovery_analyze.py ...   # again, to attach usernames
+python scripts/mapillary_discovery_tranche3_outcome.py --yield-record ...   # the yield section; exact arguments: _yield.json _about.generated_by
 ```
 
 `tests/test_mapillary_discovery.py` pins the sampling frame (97 tiles), the y-up tile-coordinate mapping, length conservation through sample splitting, the disc membership and weighted median of the score, grid-rectangle membership, the manifest's name and geocode overrides, every candidate and tranche rule where `apply_rules` applies it, the validation population's tile membership (tile edges, zero-sample cities, walked cities only, and the "good" thresholds), `grid_rule_effect`'s counts under a thinning cascade, the analyzer's refusal of a scan that stopped early and `collect scan` recording that stop, strict JSON with NaN as null, and the fetcher's stop rules and request cap.

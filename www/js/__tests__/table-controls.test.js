@@ -32,6 +32,7 @@ const {
   serializeTableState,
   histogramAxisDomain,
   histogramBuckets,
+  filterReadings,
   controlsHtml,
   syncSidebarDisclosure,
   wireSidebarDisclosure,
@@ -905,4 +906,47 @@ test("resolveFilters: a scoped boolean resolves its TEST, not just its wording",
     applyFilters(rows, { filters: resolveFilters([changed], gsvValues), values: gsvValues, query: "", searchFields: [] }).map((r) => r.rowKey),
     ["x"]
   );
+});
+
+// --- joint filters: several readings per row (issue #493) --------------------
+
+const JOINT_FILTERS = [
+  { key: "size", type: "histogram-range", joint: "square", fieldsFor: () => ["size_a", "size_b"] },
+  { key: "fresh", type: "histogram-range", joint: "square", fieldsFor: () => ["fresh_a", "fresh_b"] },
+  { key: "km", type: "histogram-range", field: "km" },
+];
+const JOINT_ROWS = [
+  { id: "x", size_a: 3, fresh_a: 80, size_b: 5, fresh_b: 10, km: 1 },
+  { id: "y", size_a: null, fresh_a: null, size_b: 4, fresh_b: 60, km: 9 },
+  { id: "z", size_a: null, fresh_a: null, size_b: null, fresh_b: null, km: 5 },
+];
+const jointCfg = (values) => ({
+  filters: resolveFilters(JOINT_FILTERS, values),
+  values,
+  query: "",
+  searchFields: [],
+});
+const jointIds = (values) => applyFilters(JOINT_ROWS, jointCfg(values)).map((r) => r.id).join("");
+
+test("applyFilters: joint filters must all be met by the SAME reading", () => {
+  assert.equal(jointIds({}), "xyz");
+  assert.equal(jointIds({ size: { min: 4, max: null } }), "xy");
+  assert.equal(jointIds({ size: { min: 3, max: null }, fresh: { min: 50, max: null } }), "xy");
+  // x has a 5 and an 80, but not on one reading.
+  assert.equal(jointIds({ size: { min: 4, max: null }, fresh: { min: 50, max: null } }), "y");
+  // And they still compose with the ordinary filters.
+  assert.equal(jointIds({ size: { min: 3, max: null }, km: { min: null, max: 5 } }), "x");
+});
+
+test("filterReadings: a joint histogram draws only the readings its siblings admit", () => {
+  const values = { size: { min: 4, max: null }, fresh: { min: 50, max: null } };
+  const cfg = jointCfg(values);
+  const [size, fresh, km] = cfg.filters;
+  // Freshness bars under size >= 4: x contributes its 5 km square's 10, never
+  // the 80 of the square the size filter refused. Its own window is ignored.
+  assert.deepEqual(filterReadings(JOINT_ROWS, cfg, fresh), [10, 60]);
+  assert.deepEqual(filterReadings(JOINT_ROWS, cfg, size), [3, 4]);
+  // An ordinary filter reads one value per row the joint ones left.
+  assert.deepEqual(filterReadings(JOINT_ROWS, cfg, km), [9]);
+  assert.deepEqual(filterReadings(JOINT_ROWS, jointCfg({}), km), [1, 9, 5]);
 });

@@ -2360,3 +2360,80 @@ test("adaptCityRecord: passes observed_from through, null when absent", () => {
   assert.equal(m.runs[0].observed_from, "2026-12-16");
   assert.equal(adaptCityRecord(rec, "gsv").latest_observed_from, null);
 });
+
+// --- the best area (issue #493) ---------------------------------------------
+
+test("bestAreaText: the four readings, and an unknown status is not computed", () => {
+  const { bestAreaText } = require("../streetscape-utils.js");
+  const found = (o) => ({ status: "found", coverage_pct: 95, length_km: 50, ...o });
+  assert.equal(bestAreaText(found({ side_km: 2, capped: false })), "2 km");
+  assert.equal(bestAreaText(found({ side_km: 6, capped: true })), "6+ km");
+  // `capped` decides, not the number: a ladder that grew past 6 would still
+  // publish an uncapped 6.
+  assert.equal(bestAreaText(found({ side_km: 6, capped: false })), "6 km");
+  assert.equal(bestAreaText({ status: "below_threshold" }), "none ≥ 90%");
+  assert.equal(bestAreaText({ status: "no_urban_area" }), "no urban area");
+  for (const absent of [undefined, null, {}, { status: "someday" }]) {
+    assert.equal(bestAreaText(absent), null);
+  }
+});
+
+test("bestAreaSentence: the square's figures, or why there is none", () => {
+  const { bestAreaSentence } = require("../streetscape-utils.js");
+  const found = {
+    status: "found", side_km: 3, capped: false, coverage_pct: 99.6, length_km: 126.04,
+    median_age_years: 2.34, fresh_pct: 11.2, dated_pct: 100,
+  };
+  assert.equal(
+    bestAreaSentence(found),
+    "99.6% of 126.0 km of street covered; median age 2.3 yrs; 11.2% captured within 2 years of the walk"
+  );
+  // Undated coverage, as the writer publishes it (no median, 0.0% fresh): no
+  // "null yrs", and no "0.0% captured within 2 years" of dates nobody knows.
+  assert.equal(
+    bestAreaSentence({ ...found, median_age_years: null, fresh_pct: 0, dated_pct: 0 }),
+    "99.6% of 126.0 km of street covered; no dated imagery"
+  );
+  assert.match(bestAreaSentence({ status: "below_threshold" }), /2 km .* 90%/);
+  assert.match(bestAreaSentence({ status: "no_urban_area" }), /enough streets/);
+  assert.equal(bestAreaSentence(undefined), null);
+});
+
+test("a found block missing a figure is not computed, and never throws", () => {
+  const { bestAreaText, bestAreaSentence, isBestAreaSquare } = require("../streetscape-utils.js");
+  const whole = { status: "found", side_km: 3, coverage_pct: 99.6, length_km: 126 };
+  assert.equal(isBestAreaSquare(whole), true);
+  for (const key of ["side_km", "coverage_pct", "length_km"]) {
+    for (const value of [null, undefined, NaN, "3"]) {
+      const block = { ...whole, [key]: value };
+      assert.equal(isBestAreaSquare(block), false, key);
+      assert.equal(bestAreaText(block), null, key);
+      assert.equal(bestAreaSentence(block), null, key);
+    }
+  }
+  // The two optional figures are left out when unusable; the square stands.
+  for (const bad of ["2.3", NaN]) {
+    assert.equal(
+      bestAreaSentence({ ...whole, median_age_years: bad, fresh_pct: 10 }),
+      "99.6% of 126.0 km of street covered"
+    );
+    assert.equal(
+      bestAreaSentence({ ...whole, median_age_years: 2.3, fresh_pct: bad }),
+      "99.6% of 126.0 km of street covered; median age 2.3 yrs"
+    );
+  }
+  assert.equal(isBestAreaSquare({ ...whole, status: "someday" }), false);
+  assert.equal(isBestAreaSquare(null), false);
+});
+
+test("adaptCityRecord: has_silhouette is a boolean on every record version (#139)", () => {
+  const latest = { run_date: "2026-12-28", json_file: "x.json.gz" };
+  const v4 = (extra) => ({
+    city_id: "x", city: {}, providers: { gsv: { latest: { ...latest, ...extra } } },
+  });
+  assert.equal(adaptCityRecord(v4({ has_silhouette: true })).has_silhouette, true);
+  assert.equal(adaptCityRecord(v4({})).has_silhouette, false);
+  const v2 = { city_id: "x", city: {}, latest: { ...latest, has_silhouette: true } };
+  assert.equal(adaptCityRecord(v2).has_silhouette, true);
+  assert.equal(adaptCityRecord({ city: "X" }).has_silhouette, false);
+});
