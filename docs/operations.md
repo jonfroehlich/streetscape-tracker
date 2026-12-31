@@ -836,6 +836,7 @@ python scripts/register_frame.py --manifest panoramax_360_cities.csv \
 
 - `--overlap-km 5`, not the default 25, because the default silently ALIASES a genuine neighbour onto an existing city instead of registering it (PR #298's lesson: Johns Creek and Sandusky were 16–17 km from cities already registered).
   The manifest's own test already holds every row more than 25 km from every other row and every city registered since the screen, so a nonzero `reused-existing` in the dry run means the catalog holds a city this record does not know about; stop and find it.
+  A nonzero `already-registered` on a first dry run means a row already resolves by name: read its line, because `same city/admin/country` or `via row` (counted in the `Merged by name` line, #467) may be a different place that needs its own city column.
 - `--max-center-km 10` because the vetting split cleanly there: every row's geocode landed within 7.5 km of its GeoNames point.
   `--center-from-geonames` is deliberately NOT passed — a row that geocodes differently on the day should be skipped and listed for review, not quietly recentered.
 - `--notes-label` is what makes the batch selectable later: without it all 40 claim to be worldwide-frame cities in `cities.notes`.
