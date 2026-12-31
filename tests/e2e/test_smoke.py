@@ -3896,6 +3896,23 @@ def test_a_popup_survives_zooming_out_to_the_squares(page: Page, base_url, dense
     assert errors == []
 
 
+# Bottom to top: what the wide view lies over and under on a city with a road walk.
+_WIDE_VIEW_PANES = ["tilePane", "panoSquares", "streetCoverage", "overlayPane"]
+
+
+def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
+    """On a city with streets the squares are stacked as documented (#77)."""
+    _route_render_cap(page, 1)
+    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
+    page.wait_for_function("streetController !== null")
+    expect(page.locator(".pano-squares canvas").first).to_be_visible()
+    z = page.evaluate(
+        "(names) => names.map((n) => Number(getComputedStyle(map.getPane(n)).zIndex))",
+        _WIDE_VIEW_PANES,
+    )
+    assert z == sorted(set(z)), dict(zip(_WIDE_VIEW_PANES, z, strict=True))
+
+
 def test_the_squares_follow_the_imagery_mode_the_layer_and_the_date(
     page: Page, base_url, dense_cities
 ):
