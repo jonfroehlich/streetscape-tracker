@@ -2360,3 +2360,15 @@ test("adaptCityRecord: passes observed_from through, null when absent", () => {
   assert.equal(m.runs[0].observed_from, "2026-12-16");
   assert.equal(adaptCityRecord(rec, "gsv").latest_observed_from, null);
 });
+
+test("adaptCityRecord: has_silhouette is a boolean on every record version (#139)", () => {
+  const latest = { run_date: "2026-12-28", json_file: "x.json.gz" };
+  const v4 = (extra) => ({
+    city_id: "x", city: {}, providers: { gsv: { latest: { ...latest, ...extra } } },
+  });
+  assert.equal(adaptCityRecord(v4({ has_silhouette: true })).has_silhouette, true);
+  assert.equal(adaptCityRecord(v4({})).has_silhouette, false);
+  const v2 = { city_id: "x", city: {}, latest: { ...latest, has_silhouette: true } };
+  assert.equal(adaptCityRecord(v2).has_silhouette, true);
+  assert.equal(adaptCityRecord({ city: "X" }).has_silhouette, false);
+});

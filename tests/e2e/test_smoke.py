@@ -3637,3 +3637,267 @@ def test_the_flat_toggle_acts_on_points_streamed_before_it(page: Page, base_url,
     s = _dense_state(page)
     assert s["flatsOnMap"] == 0, s
     assert errors == []
+
+
+# ── Coverage shapes on the overview (issue #139) ──────────────────────────────
+
+# Alpha City is 0.003 degrees tall with a 6x6 raster: 49 CSS px at zoom 14 (over
+# the 40 px a swap needs), 24 at 13 (under the 30 it is kept to), and 19 px a
+# raster cell at 15 (over the 16 a cell may be). So 14 is its one shape zoom.
+_SHAPE_ZOOM = 14
+
+
+def _go_to(page: Page, lat, lon, zoom=_SHAPE_ZOOM):
+    page.evaluate("([a, b, z]) => map.setView([a, b], z, { animate: false })", [lat, lon, zoom])
+
+
+def _alpha_view(page: Page, zoom=_SHAPE_ZOOM):
+    _go_to(page, 44.0015, -121.0, zoom)
+
+
+def _open_overview(page: Page, base_url, query=""):
+    page.goto(f"{base_url}/index.html{query}")
+    page.wait_for_function("() => mapRectangles.length > 0")
+
+
+def _expect_shapes(page: Page, count: int):
+    """Exactly ``count`` shapes drawn, and the legend section iff there is one."""
+    expect(page.locator(".leaflet-silhouettes-pane canvas")).to_have_count(count)
+    expect(page.locator("#silhouette-legend")).to_have_count(1 if count else 0)
+
+
+# A city's rectangle, as [its own fill opacity, the canvas's (null: flat), the
+# opacity the city should have, its outline's south edge].
+_ALPHA_STYLE_JS = """() => {
+  const r = mapRectangles.find((m) => m.city.city_id.startsWith("alpha"));
+  return [r.options.fillOpacity, r.silhouette && r.silhouette.getElement().style.opacity,
+          r.cityFillOpacity, r.getBounds().getSouth()];
+}"""
+
+
+def _record_run_requests(page: Page):
+    """Collect every per-run summary JSON the page asks for."""
+    seen = []
+    page.on(
+        "request",
+        lambda r: (
+            seen.append(r.url.split("/data/")[-1])
+            if re.search(r"_step_20[^/]*\.json\.gz$", r.url)
+            else None
+        ),
+    )
+    return seen
+
+
+def _hold_run_json(page: Page, pattern: str):
+    """Hold matching per-run JSONs; returns (held, release)."""
+    held = []
+    page.route(re.compile(pattern), lambda route: held.append(route))
+
+    def release():
+        while held:
+            held.pop().fallback()
+
+    return held, release
+
+
+def test_zooming_in_swaps_a_city_for_its_shape_and_back(page: Page, base_url):
+    errors = _capture_errors(page)
+    requests = _record_run_requests(page)
+    _open_overview(page, base_url)
+    _alpha_view(page, 13)
+    _expect_shapes(page, 0)
+    fill, opacity, _, south = page.evaluate(_ALPHA_STYLE_JS)
+    assert (fill, opacity, south) == (0.6, None, 44.0)
+    assert requests == [], "nothing is fetched before a city is big enough"
+
+    _alpha_view(page)
+    _expect_shapes(page, 1)
+    fill, opacity, _, south = page.evaluate(_ALPHA_STYLE_JS)
+    # The outline sits on the raster's own bounds, half a grid step further out.
+    assert (fill, opacity) == (0, "0.6")
+    assert south < 44.0
+    assert requests == [ALPHA_LATEST.replace(".csv.gz", ".json.gz")]
+    expect(page.locator("#silhouette-legend")).to_contain_text(
+        "panorama within 50 m of a sampled point"
+    )
+    # Ink: only the west column of the 6x6 raster holds points.
+    lit = page.evaluate("""() => {
+      const c = document.querySelector('.leaflet-silhouettes-pane canvas');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const columns = new Set();
+      for (let i = 3; i < d.length; i += 4) if (d[i]) columns.add((i >> 2) % c.width);
+      return [c.getAttribute('aria-hidden'), Math.min(...columns), Math.max(...columns)];
+    }""")
+    assert lit == ["true", 0, 3]
+
+    _alpha_view(page, 15)
+    _expect_shapes(page, 0)
+    _alpha_view(page)
+    _expect_shapes(page, 1)
+    _alpha_view(page, 13)
+    _expect_shapes(page, 0)
+    assert page.evaluate(_ALPHA_STYLE_JS) == [0.6, None, 0.6, 44.0]
+    assert len(requests) == 1, "the second visit draws from the cache"
+    assert errors == []
+
+
+def test_hover_filter_and_click_act_on_a_swapped_city(page: Page, base_url):
+    """The three restyling paths keep the shape: none may paint the flat fill back."""
+    errors = _capture_errors(page)
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    _expect_shapes(page, 1)
+
+    # The chart drawer covers the middle of the map at this viewport size.
+    page.locator("#chart-drawer-toggle").click()
+    # A real mouse, on the rectangle whose own fill is now fully transparent.
+    box = page.evaluate("""() => {
+      const r = mapRectangles.find((m) => m.silhouette);
+      const p = map.latLngToContainerPoint(r.getBounds().getCenter());
+      const m = map.getContainer().getBoundingClientRect();
+      return [m.x + p.x, m.y + p.y];
+    }""")
+    page.mouse.move(*box)
+    page.wait_for_function(f"() => ({_ALPHA_STYLE_JS})()[1] === '0.8'")
+    assert page.evaluate(_ALPHA_STYLE_JS)[0] == 0
+    page.mouse.move(box[0] + 200, box[1])
+    page.wait_for_function(f"() => ({_ALPHA_STYLE_JS})()[1] === '0.6'")
+    assert page.evaluate(_ALPHA_STYLE_JS)[0] == 0
+
+    page.mouse.click(*box)
+    expect(page.locator(".leaflet-popup-content")).to_contain_text("Alpha City")
+    page.keyboard.press("Escape")
+    page.mouse.move(box[0] + 200, box[1])
+
+    # Filtered out by the legend: the shape fades, and the flat fill stays off.
+    page.evaluate("() => { filterRange = { min: 90, max: 95 }; applyFilterStyles(); }")
+    assert page.evaluate(_ALPHA_STYLE_JS)[:2] == [0, "0.1"]
+    _expect_shapes(page, 1)
+    assert errors == []
+
+
+def test_a_metric_switch_repaints_from_the_cache(page: Page, base_url):
+    requests = _record_run_requests(page)
+    _open_overview(page, base_url, "?provider=mapillary")
+    _alpha_view(page)
+    _expect_shapes(page, 1)
+    expect(page.locator("#silhouette-legend")).to_contain_text("360° imagery assigned")
+
+    page.locator('input[name="metric"][value="coverage_any"]').check()
+    _expect_shapes(page, 1)
+    expect(page.locator("#silhouette-legend")).to_contain_text("Lit: imagery assigned")
+    # A share of street length has no grid shape.
+    page.locator('input[name="metric"][value="streets"]').check()
+    _expect_shapes(page, 0)
+    page.locator('input[name="metric"][value="age"]').check()
+    _expect_shapes(page, 1)
+    assert len(requests) == 1
+
+
+def test_a_provider_switch_mid_fetch_never_draws_the_old_providers_shape(page: Page, base_url):
+    errors = _capture_errors(page)
+    held, release = _hold_run_json(page, r"alpha-city[^/]*_step_20_2026-04-15\.json\.gz$")
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    page.wait_for_function("() => silhouettesInFlight.size === 1")
+    page.locator('input[name="provider"][value="mapillary"]').check()
+    _expect_shapes(page, 1)
+
+    painted = "() => document.querySelector('.leaflet-silhouettes-pane canvas').toDataURL()"
+    before = page.evaluate(painted)
+    assert len(held) == 1
+    release()
+    page.wait_for_function("() => silhouettesInFlight.size === 0 && silhouetteCache.size === 2")
+    _expect_shapes(page, 1)
+    assert page.evaluate(painted) == before
+    expect(page.locator("#silhouette-legend")).to_contain_text("360° imagery assigned")
+    assert errors == []
+
+
+def test_leaving_and_returning_mid_fetch_asks_once_and_draws_once(page: Page, base_url):
+    requests = _record_run_requests(page)
+    held, release = _hold_run_json(page, r"alpha-city[^/]*_step_20_2026-04-15\.json\.gz$")
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    page.wait_for_function("() => silhouettesInFlight.size === 1")
+    _go_to(page, 10, 10)
+    _alpha_view(page)
+    assert len(requests) == 1 and len(held) == 1
+    # Released while the city is out of view: kept, not drawn, until it is back.
+    _go_to(page, 10, 10)
+    release()
+    page.wait_for_function("() => silhouetteCache.size === 1")
+    _expect_shapes(page, 0)
+    _alpha_view(page)
+    _expect_shapes(page, 1)
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("missing", ["flag", "file"])
+def test_a_city_without_a_shape_keeps_its_rectangle(page: Page, base_url, missing):
+    """No flag: nothing is requested. A flagged file that 404s: asked once, never again."""
+
+    def unflagged(route):
+        with gzip.open(os.path.join(FIXTURE_DIR, "cities.json.gz")) as f:
+            payload = json.load(f)
+        for city in payload["cities"]:
+            for block in city["providers"].values():
+                block["latest"].pop("has_silhouette", None)
+        route.fulfill(
+            status=200,
+            body=gzip.compress(json.dumps(payload).encode()),
+            headers={"Access-Control-Allow-Origin": "*"},
+        )
+
+    requests = _record_run_requests(page)
+    if missing == "flag":
+        page.route(re.compile(r"/data/cities\.json\.gz"), unflagged)
+    else:
+        page.route(
+            re.compile(r"alpha-city[^/]*_step_20_2026-04-15\.json\.gz$"),
+            lambda r: r.fulfill(status=404, headers={"Access-Control-Allow-Origin": "*"}),
+        )
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    if missing == "file":
+        page.wait_for_function("() => silhouetteCache.size === 1")
+    _alpha_view(page, 13)
+    _alpha_view(page)
+    page.wait_for_timeout(300)
+    _expect_shapes(page, 0)
+    assert page.evaluate(_ALPHA_STYLE_JS) == [0.6, None, 0.6, 44.0]
+    assert len(requests) == (0 if missing == "flag" else 1)
+
+
+def test_an_unanswered_share_is_hatched_and_named_in_the_popup(page: Page, base_url):
+    """Popup opened before the file lands (the search box does this): filled in then."""
+    name = ALPHA_LATEST.replace(".csv.gz", ".json.gz")
+    with gzip.open(os.path.join(FIXTURE_DIR, name)) as f:
+        run = json.load(f)
+    block = run["silhouette"]
+    points = [i for i, c in enumerate(block["pano"]) if c != "."]
+    empty = [i for i in points if block["pano"][i] == "0"]
+    assert empty, "precondition: a sampled pixel with nothing found"
+    block["no_answer"] = "".join(
+        "f" if i == empty[0] else ("0" if i in points else ".") for i in range(len(block["pano"]))
+    )
+    run["coverage"]["num_points_with_errors"] = 1
+    run["search_grid"]["total_search_points"] = 40
+    held = []
+    page.route(re.compile(re.escape(name) + "$"), lambda route: held.append(route))
+
+    _open_overview(page, base_url)
+    _alpha_view(page)
+    page.wait_for_function("() => silhouettesInFlight.size === 1")
+    page.evaluate("() => mapRectangles.find((m) => m.city.city_id.startsWith('alpha')).openPopup()")
+    popup = page.locator(".leaflet-popup-content")
+    expect(popup).to_be_visible()
+    expect(popup).not_to_contain_text("No answer")
+    held.pop().fulfill(
+        status=200,
+        body=gzip.compress(json.dumps(run).encode()),
+        headers={"Access-Control-Allow-Origin": "*"},
+    )
+    expect(popup).to_contain_text("No answer: 2.5% of search points")
+    expect(page.locator("#silhouette-legend")).to_contain_text("Hatched")
