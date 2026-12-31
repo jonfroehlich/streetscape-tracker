@@ -57,7 +57,7 @@ A wider map moves these out: each doubling of its width adds one zoom level.
 
 ## 3. What this cannot say
 
-- **Synthetic input, one browser, one machine.** Touch was not driven; Leaflet handles a one-finger drag through the same code, which was read and not measured.
+- **Synthetic input, one browser, one machine.** Ink counts are that machine's (macOS): at zoom 3 the fixture's streets are sub-pixel, 14 px here and none in Linux Chromium in CI, so compare off with on, not one platform with another. Touch was not driven; Leaflet handles a one-finger drag through the same code, which was read and not measured.
 - Whether readers use world zoom on a city page at all is not known: the page opens fitted to the city.
 - The script is a one-off protocol. The e2e tests (`docs/testing.md`) guard the behaviour.
 
