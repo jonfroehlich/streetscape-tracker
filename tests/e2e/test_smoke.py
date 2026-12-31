@@ -1632,6 +1632,8 @@ def test_streets_best_area_filters_ask_about_one_square(page: Page, base_url):
     expect(legend).to_have_text("Best area ≤ 2 yrs old % — any one provider")
     side = page.locator('.control-histogram[data-histogram="bside"]')
     expect(side.locator(".hist-lo")).to_have_attribute("step", "1")
+    # The axis starts at the smallest square there is, not at a default 0 to 1.
+    expect(side.locator(".hist-lo")).to_have_attribute("min", "2")
     # One square in the fixture, so one bar, and it counts squares.
     expect(side.locator('.hist-bar[title*="1 square"]')).to_have_count(1)
 

@@ -2143,7 +2143,8 @@ Both pages also pin that the default names **no Δ leaf** at any of those counts
 `test_driving_table_still_fits_its_container` keeps the strict assertion on the one page that never needed relaxing, so #350 cannot leak onto it.
 **The docked, collapsible sidebar (#438)** adds nine browser tests and six unit tests.
 `test_every_streets_preset_fits_unscrolled_on_a_large_monitor` (1920px, sidebar open) and `test_collapsing_the_sidebar_fits_every_streets_preset_at_1600px` walk EVERY preset rather than the default, since a layout that fit Overview but not Kilometres would pass a default-only check.
-Their vacuity guard is on the DEFAULT only, and deliberately: each preset is measured in the narrower state too, but in the fixture the Network preset fits at 1440px open, so requiring every preset to overflow there would be unsatisfiable — the guard requires the preset a reader lands on to be one only the new layout makes fit, and the other presets are asserted to fit without being claimed as evidence.
+Since #493 the two presets with best-area columns, Overview and Best area, are named as the ones that overflow, and the assertion is that EXACTLY those do.
+Their vacuity guard is on Kilometres only (it was on the default until the default outgrew the window), and deliberately: each preset is measured in the narrower state too, but in the fixture the Network preset fits at 1440px open, so requiring every preset to overflow there would be unsatisfiable — the guard requires one preset that only the new layout makes fit, and the others are asserted to fit without being claimed as evidence.
 `test_the_docked_sidebar_collapses_to_a_rail_and_remembers_it` (all three pages) checks `aria-expanded`, focus staying on the toggle, the search box leaving the page, the ≥230px handed to the table, and the state surviving a reload; `test_the_collapsed_preference_is_shared_across_pages_but_not_on_narrow_screens` pins the one shared key and that a stored "collapsed" never hides the filters at 600px; `test_the_collapsed_rail_counts_the_filters_it_hides` pins the badge, including a filter that arrives in the URL (applied after the toggle is first painted — dropping the refresh in `apply()` fails it).
 The sidebar-position tests now assert `position: fixed`, `left == 0` and `top == 44`, and the open-state gap to the table directly (`0 <= gap <= 30`) — the first cut's `aBottom > tTop` could not fail, since a fixed panel's bottom is always the viewport's.
 From the review of #439: `test_a_stored_collapse_applies_before_the_data_loads` (no heading jump, on all three pages, with a load whose data never arrives), `test_the_toggle_stays_reachable_when_the_filter_list_scrolls` (grid.html, panel scrolled to the bottom, guarded on the panel actually scrolling), `test_the_content_is_capped_on_an_ultrawide` (the 1760px cap — `max-width: none` used to keep every test green) and `test_a_printout_carries_no_sidebar` (open and collapsed).
@@ -2166,6 +2167,21 @@ Three smaller pins: a grouped leaf's header button carrying `pickerLabel` as `ar
 `walkChangeCellHtml` rendering an exact zero unsigned and grey, matching `deltaCellHtml` one column over, while still signing a real direction;
 and `updateStreetsCaption` formatting its counts at a scale where the separator shows, since the fixture's own counts are single digits and would pass either way.
 And that aggregate records with no `city_id` stay DISTINCT rows with a warning rather than collapsing into one shared "Unknown" — latent, since the published v3 aggregate always carries one, which is exactly why it needed a test rather than a reader's trust.
+
+### The best area on streets.html and city.html (issue #493)
+
+Each test below was run against the mutation named beside it and went red.
+
+- **The words** (`streetscape-utils.test.js`): each status has its own, an unknown one is not computed, and "6+" follows `capped` rather than the number 6 (test the side instead); a square with no dated imagery prints no age (drop the null branch).
+  `tests/test_best_area.py` reads `BEST_AREA` out of the JS source and compares it with the module's constants.
+- **The absent block** (`streets.test.js`): the columns, filters, preset ids and Overview title are compared with literal lists from before #493 (fan out over the walking providers; always offer the preset).
+  Its two browser tests strip the block from the fixture's manifest and artifacts, and the helper fails if there was nothing to strip.
+- **Presence**: a provider that walked but carries no block gets no leaf, and the same build given its block gets all five.
+- **The joint rule**: the row passes side ≥ 3 with fresh ≥ 50 and fails side ≥ 4 with fresh ≥ 50 (answer each filter on its own, which passes the second; read one lead provider only, which fails the side ≥ 4 case under "2+ providers").
+  In `table-controls.test.js`, a joint histogram draws only the readings its siblings admit and ignores its own window (either half dropped).
+- **The order**: city ids are chosen so that an alphabetical tie-break gives a different order from squares, "none ≥ 90%", "no urban area", not computed (drop `missingRank`; swap the two ranks).
+- **The outline** (`street-coverage.test.js`): the artifact's `[w, s, e, n]` reaches Leaflet as `[[s, w], [n, e]]`, unfilled, dashed, on by default and once in the control; the refusals and an unknown status draw nothing, the latter even with bounds; a found block without bounds keeps its line, loses its swatch and leaves the street layer standing.
+- **In a browser**: `test_city_page_outlines_the_best_area_and_toggles_it` compares the rectangle on the live map with the artifact's bounds and toggles it from the keyboard; `test_streets_page_shows_each_walks_best_area` reads all four cell kinds and requires the table to overflow its wrap while the document does not (let the wrap overflow visibly); `test_streets_best_area_filters_ask_about_one_square` pins the scope change clearing the window and the axis starting at 2 km (seed the axis from the unresolved field).
 
 ### Mapillary's quality prediction on grid.html (issue #321)
 

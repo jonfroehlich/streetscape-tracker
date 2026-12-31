@@ -368,6 +368,8 @@ A change to the definition is the recompute's job, over the whole series, never 
 
 **Caveat.** The 10 km/km² floor was calibrated on `drive` walks; on `all_public` the same floor is easier to reach, so its values are not comparable to `drive`'s.
 
+The pages that show it are described in [`frontend.md`](frontend.md), "The best area on streets.html and city.html".
+
 ## Overpass is on the critical path of every first road walk (issue #209)
 
 **Written after the split.** The frozen OSM network behind every walk comes from Overpass, which is
