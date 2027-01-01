@@ -56,7 +56,8 @@ not just large cities. Tooling and inputs live in [`../cities/`](../cities/)
 - **Method:** for each state, take the **capital** + the **largest city**, then
   **randomly sample 5 cities from each of 4 population quartiles**; skip states
   with < 22 qualifying cities.
-- **Output:** `cities/selected_cities.txt` (886 cities).
+- **Output:** `cities/selected_cities.txt` (1,008 cities in 46 states).
+  The file held only 886 from 2025-01-23 until January 2027, because a commit deleted its first 122 lines, apparently as those cities were collected; the full list is now restored.
 - **Caveat:** the quartile sampling is **not seeded**, so the checked-in file —
   not a re-run — is the frozen study list.
 

@@ -9,7 +9,7 @@ For the full picture of every way a city ends up in the catalog (this US sample,
 archival baseline imports, ad-hoc partner requests, and the proposed worldwide
 frame), see [`../docs/city_sampling.md`](../docs/city_sampling.md).
 
-> **⚠️ Caveat.** Appearing on this study list (886 cities) does **not** mean a
+> **⚠️ Caveat.** Appearing on this study list (1,008 cities) does **not** mean a
 > city has been collected — selection and collection are separate steps.
 > Catalog-wide "cities tracked" counts are currently **provisional and under
 > investigation** ([#112](https://github.com/jonfroehlich/gsv-tracker/issues/112));
@@ -21,7 +21,7 @@ frame), see [`../docs/city_sampling.md`](../docs/city_sampling.md).
 |------|------------|
 | `us_census_city_analyzer.py` | The selection script. |
 | `SUB-IP-EST2023-POP.xlsx` | Input: US Census Bureau **Subcounty Resident Population Estimates** (Vintage 2023), covering 2020–2023 population for incorporated places and minor civil divisions. |
-| `selected_cities.txt` | Output: the selected study list, one `City, State` per line (currently **886 cities**), sorted by state then city. |
+| `selected_cities.txt` | Output: the selected study list, one `City, State` per line (**1,008 cities** in 46 states), sorted by state then city. |
 | `us_census_city_selection.log` | Run log (created on execution; parsing warnings, per-state notes). |
 
 ## Selection methodology
@@ -55,6 +55,16 @@ become `City="Albany", State="New York"`.
   checked-in file as the source of truth, not something to regenerate casually.
   (If exact reproducibility is ever needed, thread a `--seed` through
   `select_study_cities()` → `.sample(random_state=seed)`.)
+- **Never delete lines from `selected_cities.txt`**, not even for cities already collected.
+  Commit 95c081f (2025-01-23) removed the first 122 (Alabama through Las Animas, Colorado), apparently because they had been collected, so until the list was restored in January 2027 it held 886 cities and this file quoted that number.
+  `tests/test_us_city_list.py` now pins the whole list.
+- **The list keeps the parser's mistakes**, because it records what was drawn:
+  - `balance` is a Census suffix, not a place.
+    The four entries are Milford (`balance, Connecticut`), Indianapolis (`balance, Indiana`), Louisville (`balance, Kentucky`) and Nashville (`balance, Tennessee`).
+  - Alaska, Idaho, Indiana and Tennessee have 21 cities rather than 22, because their capital's Census name did not match the hardcoded one.
+    Juneau is therefore missing; the other three capitals are present as their state's largest city.
+  - Hawaii, Nevada, New Hampshire and Rhode Island have too few places and were skipped.
+  - `# Anchorage, Alaska` was drawn, then commented out by hand the same day; `run_cities.py` skips that line.
 - The capital list is **hardcoded** in `map_state_to_capital`; it covers the 50
   states (no DC / territories).
 - Population is a **Vintage 2023** snapshot; refreshing the study list means
