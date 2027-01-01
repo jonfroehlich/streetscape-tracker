@@ -376,13 +376,13 @@ What such a city draws is now **view-dependent**: a dot per panorama close in, a
 - **Nothing published is behind it.** It is binned in the browser from the columns the page holds, so it follows every filter.
 - **A tile is painted before `createTile` returns it**, so none can arrive late for a filter that has changed.
   `setSquares` redraws only when the filter changes (`squaresKey`: mode, year, date); a pan adds the tiles it uncovers and keeps the rest.
-- **They lie over the covered streets**, so the view a city with a road walk opens on shows capture age; under the lines, the street layer hid 90% of Seattle's squares there.
+- **They lie over the covered streets**, so the view a city with a road walk opens on shows capture age; under the lines, the street layer hid 90% of Seattle's lit pixels there.
   While squares are drawn a covered street keeps a third of its width and two thirds of its opacity (`STREET_UNDER_SQUARES`).
-  At full width its green edges stuck out on both sides of every row of squares, worst at zoom 12 to 13, and the two mixed into noise; thinned, a street shows only where no square is.
+  At full width its edges stuck out on both sides of every row of squares and the two mixed into noise, worst at zoom 13 (ink worth 29% of Seattle's lit pixels, 4% thinned); thinned, a street shows mostly where no square is ([`docs/experiments/city-map-wide-view.md`](experiments/city-map-wide-view.md)).
   The street canvas's hit tolerance makes up the lost width, so hovering is no harder.
   Dots, or the Panoramas layer off, bring back the full lines.
 - **The streets with no imagery stay over the squares**, unchanged, in a pane of their own (`streetGaps`), at every zoom and in every city with a street layer.
-  In the covered streets' pane, 54% to 80% of their drawn length in Seattle was under a square at zooms 11 to 14, since a panorama of a nearby street lights the square a gap runs through.
+  In the covered streets' pane, 49% to 78% of their drawn length in Seattle was under a square at zooms 11 to 14: one panorama of a nearby street is enough to light the square a gap runs through.
 - **A question about the streets brings them all on top** at full width and fades the squares to 30%: "Highlight gaps", and pointing at or pinning a bar of the street-type chart.
   Color-by is not such a question, since one mode is always on: its colors show with Panoramas off, which the legend's notice says.
 - **The pane order**, bottom to top: basemap (200), covered streets (230), squares (240), covered streets when asked about or among dots (250), streets with no imagery (255), best-area outline (260), dots (400), change dots (420).

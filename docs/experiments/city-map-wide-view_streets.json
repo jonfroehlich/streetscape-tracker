@@ -1,0 +1,163 @@
+{
+ "generated_by": "python scripts/measure_street_stack.py --data-dir data --city seattle=seattle--wa_width_17689_height_28145_step_20.csv.gz --city corvallis=corvallis--oregon--united-states_width_8355_height_9702_step_20_2026-07-06.csv.gz:8000 --out docs/experiments/city-map-wide-view_streets.json",
+ "commit": "098af1336867fe39f39701c3aff8a72fb0e5402a",
+ "www_tree": "e0b005bc5548a3b7ba19d4572492e19d8a8b57fe",
+ "www_dirty": false,
+ "platform": "Darwin 24.5.0 arm64",
+ "viewport": {
+  "width": 1440,
+  "height": 900
+ },
+ "cities": {
+  "seattle": {
+   "csv": "seattle--wa_width_17689_height_28145_step_20.csv.gz",
+   "render_cap": 40000,
+   "panos": 280466,
+   "streets": 33597,
+   "zooms": [
+    {
+     "zoom": 11,
+     "lit_px": 98932,
+     "squares_under_full_streets": 0.9024,
+     "edge_full": 0.074,
+     "edge_thin": 0.0146,
+     "gaps": {
+      "streets": 162,
+      "length_px": 713,
+      "share_in_lit_squares": 0.6381,
+      "streets_wholly_in_lit_squares": 106
+     }
+    },
+    {
+     "zoom": 12,
+     "lit_px": 244696,
+     "squares_under_full_streets": 0.8887,
+     "edge_full": 0.1713,
+     "edge_thin": 0.0247,
+     "gaps": {
+      "streets": 101,
+      "length_px": 472,
+      "share_in_lit_squares": 0.4915,
+      "streets_wholly_in_lit_squares": 51
+     }
+    },
+    {
+     "zoom": 13,
+     "lit_px": 272304,
+     "squares_under_full_streets": 0.7696,
+     "edge_full": 0.2915,
+     "edge_thin": 0.0383,
+     "gaps": {
+      "streets": 41,
+      "length_px": 205,
+      "share_in_lit_squares": 0.6341,
+      "streets_wholly_in_lit_squares": 20
+     }
+    },
+    {
+     "zoom": 14,
+     "lit_px": 375032,
+     "squares_under_full_streets": 0.6208,
+     "edge_full": 0.0799,
+     "edge_thin": 0.0105,
+     "gaps": {
+      "streets": 13,
+      "length_px": 72,
+      "share_in_lit_squares": 0.7778,
+      "streets_wholly_in_lit_squares": 10
+     }
+    }
+   ],
+   "swap_ms": {
+    "n": 20,
+    "min": 0,
+    "p25": 19.4,
+    "p50": 19.9,
+    "p75": 20.5,
+    "p90": 22.8,
+    "p95": 23.1,
+    "max": 23.1
+   },
+   "hover_zoom": 16,
+   "hover_ms": {
+    "n": 100,
+    "min": 4.4,
+    "p25": 4.6,
+    "p50": 4.8,
+    "p75": 4.93,
+    "p90": 5.11,
+    "p95": 5.4,
+    "max": 6.6
+   }
+  },
+  "corvallis": {
+   "csv": "corvallis--oregon--united-states_width_8355_height_9702_step_20_2026-07-06.csv.gz",
+   "render_cap": 8000,
+   "panos": 29297,
+   "streets": 5006,
+   "zooms": [
+    {
+     "zoom": 13,
+     "lit_px": 62672,
+     "squares_under_full_streets": 0.8572,
+     "edge_full": 0.5405,
+     "edge_thin": 0.0874,
+     "gaps": {
+      "streets": 62,
+      "length_px": 702,
+      "share_in_lit_squares": 0,
+      "streets_wholly_in_lit_squares": 0
+     }
+    },
+    {
+     "zoom": 14,
+     "lit_px": 185248,
+     "squares_under_full_streets": 0.6291,
+     "edge_full": 0.1474,
+     "edge_thin": 0.027,
+     "gaps": {
+      "streets": 28,
+      "length_px": 786,
+      "share_in_lit_squares": 0,
+      "streets_wholly_in_lit_squares": 0
+     }
+    },
+    {
+     "zoom": 15,
+     "lit_px": 324320,
+     "squares_under_full_streets": 0.3666,
+     "edge_full": 0.0228,
+     "edge_thin": 0.0037,
+     "gaps": {
+      "streets": 0,
+      "length_px": 0,
+      "share_in_lit_squares": null,
+      "streets_wholly_in_lit_squares": 0
+     }
+    }
+   ],
+   "swap_ms": {
+    "n": 20,
+    "min": 0,
+    "p25": 1.9,
+    "p50": 2.0,
+    "p75": 2.1,
+    "p90": 2.6,
+    "p95": 3.2,
+    "max": 3.9
+   },
+   "hover_zoom": 16,
+   "hover_ms": {
+    "n": 100,
+    "min": 1.3,
+    "p25": 1.4,
+    "p50": 1.5,
+    "p75": 1.6,
+    "p90": 1.8,
+    "p95": 1.91,
+    "max": 2.5
+   }
+  }
+ },
+ "chromium": "149.0.7827.55"
+}

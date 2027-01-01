@@ -4041,8 +4041,8 @@ def _serve_with_a_gap(page: Page) -> None:
 
 
 def test_a_street_with_no_imagery_is_drawn_over_the_squares(page: Page, base_url):
-    """A panorama of a nearby street lights the square a gap runs through, so below
-    the squares most gaps could not be found (#77)."""
+    """A panorama of a nearby street can light the square a gap runs through, and below
+    the squares most of Seattle's gaps could not be found (#77)."""
     errors = _capture_errors(page)
     _route_render_cap(page, 1)
     _serve_with_a_gap(page)

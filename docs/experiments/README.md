@@ -66,9 +66,10 @@ It is a one-off protocol, so it cannot catch a later regression; the e2e tests a
 
 ### `city-map-wide-view.md`
 
-Issue #77 — what a dense city's zoomed-out map costs as squares coloured by capture year, against the 40,000-dot sample they replace, and how small a square can be before a covered street breaks into dots.
+Issue #77 — what a dense city's zoomed-out map costs as squares coloured by capture year, against the 40,000-dot sample they replace, how small a square can be before a covered street breaks into dots, and how squares and street lines share the map.
 The fitted view of a 1,000,000-pano city takes 85 ms against 320, and a pan there under 1 ms against 72; load is 9–12% faster and memory unchanged, since every pano is still a marker.
 Squares need about 14 m for GSV and 3.5 m for the census providers, read from five runs on disk.
+Full-width street lines on top hid 90% of Seattle's lit pixels at its fitted view, so covered streets go under the squares, thinned, and streets with no imagery over them.
 Generalizes: **a cell size that protects a ground distance has to be set in metres**, because one slippy-map level is 14.5 m at 40°N and 9.2 m at 61°N, which took neighbours that do not touch from 2% to 24%.
 
 ### `city-map-world-copy-jump.md`
