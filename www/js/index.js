@@ -1003,7 +1003,9 @@ function createTooltip(city) {
       ` data-no-answer-for="${escapeHtml(city.json_file)}"${pct == null ? " hidden" : ""}`);
   }
 
-  // Change since the last run (schema v2), colored by direction
+  // Change since the last run (schema v2), colored by direction. A sample keeps
+  // the nearest pano to each grid point, so what it gains and loses is mostly the
+  // same street seen from another pano; only its coverage compares between runs.
   let changeHtml = "";
   const change = formatChangeSummary(city.change);
   const sampled = PROVIDERS[city.provider]?.panoCountingModel === "sample";
@@ -1108,10 +1110,23 @@ function citiesText(n) {
   return `${n.toLocaleString()} ${n === 1 ? "city" : "cities"}`;
 }
 
-/** Height of the legend's tallest bar, and the least a bucket with a city gets:
- *  more than the 3px ramp the bars stand on, which an empty bucket has too. */
+/** Height of the legend's tallest bar, and the least a bucket with a city gets. */
 const LEGEND_BAR_PX = 44;
-const LEGEND_BAR_MIN_PX = 5;
+const LEGEND_BAR_MIN_PX = 2;
+
+/**
+ * Height of a bucket's bar. It grows with the square root of the count: one or two
+ * buckets hold most cities, and next to 400 a straight scale draws 1 and 35 alike.
+ *
+ * @param {number} n - Cities in the bucket.
+ * @param {number} maxCount - Cities in the fullest bucket.
+ * @returns {number} Pixels; 0 for an empty bucket only.
+ * @example legendBarHeight(35, 405) // 13
+ */
+function legendBarHeight(n, maxCount) {
+  if (n === 0) return 0;
+  return Math.max(LEGEND_BAR_MIN_PX, Math.round(LEGEND_BAR_PX * Math.sqrt(n / maxCount)));
+}
 
 /**
  * One bucket of the legend: a bar in the bucket's colour, as tall as the bucket
@@ -1126,7 +1141,7 @@ const LEGEND_BAR_MIN_PX = 5;
 function legendBucketHtml(metric, bucket, maxCount) {
   const n = bucketCounts.get(bucket) ?? 0;
   const color = metric.bucketColor(bucket, currentProvider);
-  const bar = n > 0 ? Math.max(LEGEND_BAR_MIN_PX, Math.round((LEGEND_BAR_PX * n) / maxCount)) : 0;
+  const bar = legendBarHeight(n, maxCount);
   return `
       <button type="button" class="legend-column" data-bucket="${bucket}" aria-pressed="false"
               aria-label="${metric.label} ${metric.bucketLabel(bucket)}: ${n > 0 ? citiesText(n) : "no cities"}">
@@ -2724,6 +2739,7 @@ if (typeof module !== "undefined" && module.exports) {
     layoutMode,
     legendAxisTicks,
     dotRadius,
+    legendBarHeight,
     logTickText,
     nearestCopy,
     openingCenter,

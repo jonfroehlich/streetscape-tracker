@@ -745,8 +745,11 @@ def test_every_bar_has_its_bucket_s_colour_and_stands_on_the_whole_ramp(landing)
     for name, bar, ramp, own in columns:
         assert own and ramp == 3, name
         assert (bar == 0) == name.endswith("no cities"), (name, bar)
-        assert bar == 0 or bar > ramp, (name, bar)
     assert any(name.endswith(": 1 city") for name, *_ in columns)
+    # A fuller bucket is never lower, and a few cities look fewer than dozens.
+    counts = {int(re.search(r"(\d+) cit", name)[1]): bar for name, bar, *_ in columns if bar}
+    heights = [counts[n] for n in sorted(counts)]
+    assert heights == sorted(heights) and len(set(heights)) >= 4, counts
     gaps = page.evaluate("""() => {
       const r = [...document.querySelectorAll(".legend-ramp")].map((e) => e.getBoundingClientRect());
       return Math.max(...r.slice(1).map((b, i) => b.left - r[i].right));
@@ -974,9 +977,6 @@ def test_a_large_screen_shows_the_whole_popup_and_no_more(landing, viewport):
     assert wrapper <= content + rest, "and the popup is no taller than what it holds"
 
 
-def test_only_our_own_code_moves_the_map_for_a_popup(landing):
-    """Leaflet's autopan knows nothing of what floats, and would move it a second time."""
-    page = landing(DESKTOP)
 @pytest.mark.parametrize("provider", ["gsv", "mapillary"])
 def test_a_phone_s_popup_counts_changes_for_a_census_only(landing, provider):
     page = landing(PHONE, query=f"?provider={provider}")
@@ -994,6 +994,9 @@ def test_a_phone_s_popup_counts_changes_for_a_census_only(landing, provider):
     expect(row).to_have_text(want)
 
 
+def test_only_our_own_code_moves_the_map_for_a_popup(landing):
+    """Leaflet's autopan knows nothing of what floats, and would move it a second time."""
+    page = landing(DESKTOP)
     assert page.evaluate("() => mapRectangles.every((r) => r.getPopup().options.autoPan === false)")
 
 

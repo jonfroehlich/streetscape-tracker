@@ -54,7 +54,8 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   A popup reached from the search box takes the focus, and Escape gives it back.
 - **The attribution rides on the sheet** (`liftAttribution`), because CARTO's, OpenStreetMap's and the providers' terms all want it visible.
 - **The legend has one form for every metric**: a bar per bucket in the bucket's colour, standing on the whole ramp.
-  A bar is never under 5px for a bucket that has a city, and an empty bucket has none.
+  Its height follows the square root of the count (`legendBarHeight`), because one or two buckets hold most cities and a straight scale would draw 1 and 35 alike beside 400.
+  A bucket with a city gets at least 2px and an empty one has no bar; the exact count is in the line below and in the button's name.
   Each column is a button, which on a phone can be narrower than a fingertip; the slider under it does the same job.
   The line below reads out the bar pointed at, or the filter, and is otherwise empty.
 - **A city is one mark at a time** (`CityMark`): a dot until its area is 40px across, then the area, or its coverage shape (#139).

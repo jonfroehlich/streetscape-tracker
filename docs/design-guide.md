@@ -106,6 +106,7 @@ The ramps are functions in `streetscape-utils.js`, shared by the map, the legend
 - Show a pale ramp on the map's own tone, in the legend and the charts too; yellow on white cannot be read.
 - Colour is never the only sign of something: the legend has numbers, and the popup gives the value in text.
 - The legend's bars have their bucket's colour and stand on the whole ramp, so an empty bucket keeps its place and its colour but has no bar.
+  Their heights are on a square-root scale, so a few cities can be told from dozens beside a bucket of hundreds.
 - Point at one thing with one look everywhere: on the map a large ringed dot with its name, in a plot the same ring.
   If it is out of sight, point to it from the edge; never move the map for a hover.
 

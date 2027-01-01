@@ -52,6 +52,7 @@ const {
   legendAxisTicks,
   logTickText,
   dotRadius,
+  legendBarHeight,
   nearestCopy,
   openingCenter,
   pointToward,
@@ -230,7 +231,6 @@ test("createTooltip: an archival GSV run has no Google subset either — and mus
   }
 });
 
-// --- createTooltip: any-imagery and the "(360°)" suffix --------------------
 // --- createTooltip: what changed since the last run -------------------------
 
 const CHANGE = { from: "2026-07-01", panos_added: 46659, panos_removed: 46967 };
@@ -265,6 +265,7 @@ test("createTooltip: a census counts what came and went", () => {
   }
 });
 
+// --- createTooltip: any-imagery and the "(360°)" suffix --------------------
 
 test("createTooltip: the any-imagery line follows the widening, not the provider name", () => {
   const restore = withFakeDocument();
@@ -558,6 +559,13 @@ const PHONE_VIEW = {
   world: { top: 0, bottom: 800 },
 };
 const at = (...xs) => xs.map((x) => ({ x, y: 300 }));
+
+test("legendBarHeight: small counts differ, one city shows, none has no bar", () => {
+  const heights = [0, 1, 4, 10, 35, 405].map((n) => legendBarHeight(n, 405));
+  assert.deepEqual(heights, [0, 2, 4, 7, 13, 44]);
+  assert.equal(legendBarHeight(1, 1335), 2);
+  assert.equal(legendBarHeight(1, 1), 44);
+});
 
 test("dotRadius: small in a crowd of world size, and never larger than 4", () => {
   assert.deepEqual([0, 2, 2.5, 4, 5, 18].map(dotRadius), [2.5, 2.5, 2.75, 3.5, 4, 4]);
