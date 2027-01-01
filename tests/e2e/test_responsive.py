@@ -933,6 +933,21 @@ def test_a_popup_does_not_zoom_where_no_zoom_makes_it_room(landing, viewport):
         _assert_no_band(page, name)
 
 
+@pytest.mark.parametrize("viewport", [TABLET, DESKTOP, LARGE, VERY_LARGE], ids=_ids)
+def test_a_large_screen_shows_the_whole_popup_and_no_more(landing, viewport):
+    page = landing(viewport)
+    page.evaluate("() => openCityPopup(mapRectangles.find((r) => r.city.city === 'Made 310'))")
+    _assert_popup_in_the_open(page, "opened")
+    content, shown, wrapper, rest = page.evaluate("""() => {
+      const scroll = document.querySelector(".popup-scroll");
+      const box = document.querySelector(".leaflet-popup-content-wrapper").getBoundingClientRect();
+      return [scroll.scrollHeight, scroll.clientHeight, box.height,
+              document.querySelector(".popup-actions").offsetHeight + 30];
+    }""")
+    assert content <= shown, "the chart is on screen without scrolling"
+    assert wrapper <= content + rest, "and the popup is no taller than what it holds"
+
+
 def test_only_our_own_code_moves_the_map_for_a_popup(landing):
     """Leaflet's autopan knows nothing of what floats, and would move it a second time."""
     page = landing(DESKTOP)

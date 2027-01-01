@@ -147,6 +147,9 @@ const POPUP_ENDS_PX = 70;
 /** A popup's content is at most this wide. */
 const POPUP_MAX_PX = 340;
 
+/** The most height it may take; what it holds needs about 430. */
+const POPUP_TALL_PX = 520;
+
 /** A popup's content never gets less height than this. */
 const POPUP_MIN_PX = 160;
 
@@ -187,7 +190,7 @@ function prefersReducedMotion() {
  *
  * @example
  *   popupPanPadding({ mode: "wide", size: { width: 1280, height: 800 }, chrome });
- *   // { topLeft: [344, 56], bottomRight: [56, 80], maxWidth: 340, maxHeight: 440 }
+ *   // { topLeft: [344, 56], bottomRight: [56, 80], maxWidth: 340, maxHeight: 520 }
  */
 function popupPanPadding({ mode, size, chrome, besideCharts = true }) {
   const gap = CHROME_GAP_PX;
@@ -212,7 +215,7 @@ function popupPanPadding({ mode, size, chrome, besideCharts = true }) {
   return {
     ...padding,
     maxWidth: Math.min(POPUP_MAX_PX, width - POPUP_SIDES_PX),
-    maxHeight: Math.min(440, Math.max(POPUP_MIN_PX, height - POPUP_ENDS_PX)),
+    maxHeight: Math.min(POPUP_TALL_PX, Math.max(POPUP_MIN_PX, height - POPUP_ENDS_PX)),
   };
 }
 
@@ -897,19 +900,21 @@ function createPopupHistogram(histogramData, currentYear) {
       datasets: [{
         data: counts,
         backgroundColor: ages.map((a) => getColor(a, currentProvider)),
-        borderColor: "rgba(0,0,0,0.2)",
-        borderWidth: 1,
       }],
     },
+    plugins: [plotSurfacePlugin], // or the ramp's pale end cannot be seen
     options: {
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
         legend: { display: false },
-        title: { display: true,
+        title: { display: true, padding: { top: 2, bottom: 4 },
                  text: `${PROVIDERS[currentProvider].panoNoun.replace(" Panoramas", " panoramas")} by year` },
       },
-      scales: { y: { beginAtZero: true } },
+      scales: {
+        x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 8 } },
+        y: { beginAtZero: true, grid: PLOT_GRID, ticks: { maxTicksLimit: 4, format: { notation: "compact" } } },
+      },
     },
   });
 
@@ -1850,6 +1855,8 @@ function logTickText(value) {
     .format(value);
 }
 
+const PLOT_GRID = { color: "rgb(255 255 255 / 0.1)", drawTicks: false };
+
 /**
  * Paint the plot area in the basemap's tone. The ramps are built for that
  * background: on white the newest ages, pale yellow, are nearly invisible.
@@ -1940,7 +1947,6 @@ function createScatterPlot(cities) {
 
   Chart.defaults.font.family = cssToken("--font-ui");
   Chart.defaults.color = cssToken("--ink-muted");
-  const grid = { color: "rgb(255 255 255 / 0.1)", drawTicks: false };
   const options = {
     responsive: true,
     maintainAspectRatio: false,
@@ -1988,7 +1994,7 @@ function createScatterPlot(cities) {
       // and sub-km² villages.
       x: {
         type: "logarithmic",
-        grid,
+        grid: PLOT_GRID,
         ticks: { callback: logTickText, maxRotation: 0, autoSkip: false, padding: 6 },
         title: { display: true, text: axis.title },
       },
@@ -1997,7 +2003,7 @@ function createScatterPlot(cities) {
         // Coverage is a percentage — pin the top at 100 so a 40%-max
         // provider view doesn't stretch to look like full coverage
         max: metric.yMax ?? undefined,
-        grid,
+        grid: PLOT_GRID,
         ticks: { padding: 6, maxTicksLimit: 6 },
         title: { display: true, text: metric.axisTitle },
       },

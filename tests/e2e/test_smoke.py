@@ -4888,6 +4888,11 @@ def test_an_unanswered_share_is_hatched_and_named_in_the_popup(page: Page, base_
     popup = page.locator(".leaflet-popup-content")
     expect(popup).to_be_visible()
     expect(popup.locator("[data-no-answer-for]")).to_be_hidden()
+    page.evaluate("""() => {
+      window.pans = 0;
+      const pan = panPopupIntoView;
+      window.panPopupIntoView = (...args) => { window.pans++; pan(...args); };
+    }""")
     held.pop().fulfill(
         status=200,
         body=gzip.compress(json.dumps(run).encode()),
@@ -4896,6 +4901,7 @@ def test_an_unanswered_share_is_hatched_and_named_in_the_popup(page: Page, base_
     line = popup.locator("[data-no-answer-for]")
     expect(line).to_be_visible()
     expect(line).to_contain_text("2.5% of grid points")
+    assert page.evaluate("() => window.pans") == 1, "a taller popup is fitted in again"
     # The popup waited for the request already in flight.
     assert len(requests) == 1
     expect(page.locator("#silhouette-legend")).to_contain_text("Request failed")

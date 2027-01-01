@@ -419,7 +419,7 @@ test("popupPanPadding: on a desktop, between the panel, the zoom bar and the cha
   assert.deepEqual(above({ besideCharts: false }).bottomRight, [56, 72]);
   assert.deepEqual(above({}, box(739, 740, 1268, 776)).bottomRight, [56, 72]);
   assert.equal(padding.maxWidth, 340);
-  assert.equal(padding.maxHeight, 440);
+  assert.equal(padding.maxHeight, 520);
   // Sideways on a phone the height is what runs out, and never below 160px.
   const short = popupPanPadding({
     mode: "short", size: { width: 844, height: 280 }, chrome: { ...chrome, charts: null,

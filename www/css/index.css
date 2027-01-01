@@ -20,7 +20,7 @@
   /* Set by index.js on the map: the phone sheet's height, and a popup's size. */
   --map-bottom-inset: 0px;
   --popup-w: 340px;
-  --popup-max-h: 440px;
+  --popup-max-h: 520px;
 }
 
 @media (pointer: coarse) {
@@ -758,7 +758,7 @@ body > #city-search-reset {
 .popup-stats > div {
   display: grid;
   grid-template-columns: 116px 1fr;
-  padding: 2px 0;
+  padding: 1px 0;
 }
 
 .popup-stats > [hidden] {
@@ -777,7 +777,7 @@ body > #city-search-reset {
 
 .popup-chart-container {
   position: relative;
-  height: 150px;
+  height: 116px;
   margin-top: var(--space-2);
 }
 
