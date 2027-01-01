@@ -650,10 +650,10 @@ def test_the_sheet_keeps_its_place_when_its_contents_grow(landing):
     _settle(page)
     assert page.evaluate(_SHEET_JS)[1] == before
     # Nor does it cover more than half of a window that gets lower.
-    page.set_viewport_size({"width": PHONE[0], "height": 640})
+    page.set_viewport_size({"width": PHONE[0], "height": 560})
     _settle(page)
     place, top = page.evaluate(_SHEET_JS)
-    assert place == "half" and top >= 319
+    assert place == "half" and top >= 279
 
 
 def test_the_sheet_jumps_for_those_who_asked_for_less_motion(landing):
