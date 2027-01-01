@@ -965,19 +965,32 @@ def test_targets_are_sized_for_a_finger(landing, viewport):
     assert thumb >= 24
 
 
-def _touch_scroll(page, selector, distance):
-    """Scroll with one finger from the middle of an element, through the browser."""
+def _touch(page, *fingers, steps=10):
+    """Drag fingers over the page, each a ((x, y), (x, y)) from start to end.
+
+    Raw touches, which the browser itself turns into a scroll or a pinch. The
+    protocol's ready-made gestures do nothing from Chromium 161 on.
+    """
+    cdp = page.context.new_cdp_session(page)
+    for step in range(steps + 1):
+        points = [
+            {
+                "x": x0 + (x1 - x0) * step / steps,
+                "y": y0 + (y1 - y0) * step / steps,
+                "id": i,
+            }
+            for i, ((x0, y0), (x1, y1)) in enumerate(fingers)
+        ]
+        kind = "touchMove" if step else "touchStart"
+        cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+        page.wait_for_timeout(20)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+
+def _middle(page, selector):
+    page.locator(selector).evaluate("(e) => e.scrollIntoView({ block: 'center' })")
     box = page.locator(selector).bounding_box()
-    page.context.new_cdp_session(page).send(
-        "Input.synthesizeScrollGesture",
-        {
-            "x": box["x"] + box["width"] / 2,
-            "y": box["y"] + box["height"] / 2,
-            "yDistance": distance,
-            "gestureSourceType": "touch",
-            "preventFling": True,
-        },
-    )
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
 
 
 @pytest.mark.parametrize("canvas", ["#panoScatter", "#areaScatter"])
@@ -986,24 +999,17 @@ def test_a_finger_on_a_plot_scrolls_the_sheet_and_two_still_zoom(landing, canvas
     page.locator("#map-panel-toggle").click()
     page.locator("#chart-drawer-toggle").click()
     _settle(page)
-    page.locator(canvas).evaluate("(c) => c.scrollIntoView({ block: 'center' })")
     scrolled = "() => document.querySelector('#map-panel .panel-scroll').scrollTop"
-    before = page.evaluate(scrolled)
-    _touch_scroll(page, canvas, 100)
-    assert before - page.evaluate(scrolled) == pytest.approx(100, abs=20)
+    # A line of text first: if a touch does not scroll there, the test is what is broken.
+    for start in ("#stats", canvas):
+        x, y = _middle(page, start)
+        before = page.evaluate(scrolled)
+        _touch(page, ((x, y), (x, y + 120)))
+        page.wait_for_function(f"(from) => from - ({scrolled})() >= 80", arg=before, timeout=3000)
 
+    x, y = _middle(page, canvas)
     key = "pano" if canvas == "#panoScatter" else "area"
-    page.locator(canvas).evaluate("(c) => c.scrollIntoView({ block: 'center' })")
-    box = page.locator(canvas).bounding_box()
-    page.context.new_cdp_session(page).send(
-        "Input.synthesizePinchGesture",
-        {
-            "x": box["x"] + box["width"] / 2,
-            "y": box["y"] + box["height"] / 2,
-            "scaleFactor": 2,
-            "gestureSourceType": "touch",
-        },
-    )
+    _touch(page, ((x - 20, y), (x - 80, y)), ((x + 20, y), (x + 80, y)))
     page.wait_for_function("(key) => charts[key].isZoomedOrPanned()", arg=key)
     assert page.evaluate("() => visualViewport.scale") == 1
 
