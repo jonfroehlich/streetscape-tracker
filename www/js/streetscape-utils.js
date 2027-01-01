@@ -491,7 +491,7 @@ function coverageColor(pct) {
 /**
  * "Color by" metric registry for the overview map. Each metric supplies
  * everything the UI needs to render one scalar per city consistently
- * across the map rectangles, legend buckets, and scatter plots — so adding
+ * across the map's marks, the legend's bars and the scatter plot — so adding
  * a metric (e.g. street coverage, #102) is one new entry here.
  *
  * Contract per metric:

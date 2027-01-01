@@ -21,19 +21,20 @@ A city is "in the open" when its centre is on screen and under no floating part.
 | 360x740 | 313 | 9 | 262 + 222 | 1,275 | 0 | 0 + 0 | 1.54 |
 | 390x844 | 39 | 9 | 314 + 274 | 1,269 | 0 | 0 + 0 | 1.73 |
 | 844x390 | 8 | 8 | 0 + 0 | 1,335 | 0 | 0 + 0 | 0.62 |
-| 768x1024 | 1,307 | 4 | 296 + 216 | 1,225 | 0 | 0 + 0 | 2.01 |
-| 1024x768 | 1,299 | 3 | 0 + 0 | 1,331 | 0 | 0 + 0 | 1.59 |
-| 1280x800 | 1,309 | 1 | 0 + 0 | 1,335 | 0 | 0 + 0 | 1.65 |
+| 768x1024 | 1,307 | 4 | 296 + 216 | 1,314 | 0 | 0 + 0 | 2.01 |
+| 1024x768 | 1,299 | 3 | 0 + 0 | 1,335 | 0 | 0 + 0 | 2 |
+| 1280x800 | 1,309 | 1 | 0 + 0 | 1,332 | 0 | 0 + 0 | 1.65 |
 | 1440x900 | 1,323 | 0 | 19 + 0 | 1,335 | 0 | 0 + 0 | 2 |
 | 1920x1080 | 1,329 | 0 | 109 + 0 | 1,335 | 0 | 0 + 0 | 2.5 |
 
-**After, five of the nine sizes no longer show every city; a phone held upright shows 95% to 96% of them.**
+**After, five of the nine sizes do not show every city; a phone held upright shows 95% to 96% of them.**
 The world is as tall as it is wide, so a map that fills a tall window is wider than it.
 The first version of the redesign kept all 1,335 in view at every size and left dark bands above and below the map on phones and tablets.
 That was changed on review: the map alone should fill the window, so the page now opens where the most cities fit.
 At 390x844 that leaves out 66: about half are in Alaska and Hawaii, the rest in Asia, Oceania and the east of Europe and Africa.
-At 768x1024 it leaves out 110, Europe and Africa among them, because the open panel covers the left 320px.
-Zooming out cannot bring them back; dragging sideways, the search box and the tables can.
+At 768x1024 it leaves out 21, and the panel has to start closed for that: open, it covered the left 320px and 110 cities were out of view.
+At 1280x800 the scatter plot covers the three in Australia.
+Zooming out cannot bring the others back; dragging sideways, the search box and the tables can.
 
 At the four smallest sizes some parts were also partly outside the window, the scatter plots at all four.
 On a laptop (1280x800) the dataset banner lay over the provider buttons.
@@ -49,7 +50,8 @@ The short side of a city on screen at the first view, in px:
 | 2 (1024 and wider) | 1,335 | 0.15 | 0.67 | 1.81 |
 
 So what showed was each rectangle's 1px outline, and its fill, the colour the legend explains, hardly at all.
-After the change every city is at least 5px (the floor grows with zoom, so 5.5 at 1920x1080).
+After the change every city is a dot of 5px (5.5 at 1920x1080, where the map opens closer) until its own area is large enough to see.
+An earlier version drew squares of that size, and they looked like areas, which they were not.
 
 ## 3. How many cities a fingertip covers
 
@@ -96,15 +98,16 @@ With only the font and header changed, "after" is within 30px of them everywhere
 ## Decisions
 
 - One panel, placed four ways, instead of five boxes.
-- The map fills the window at every size, at the cost of 4 to 110 cities out of the first view at the three phone sizes held upright, 768x1024 and 1024x768.
-- A 5px floor for a city, and a tap rule that zooms into a crowd.
+- The map fills the window at every size, at the cost of 21 to 66 cities out of the first view on phones and tablets held upright.
+- A 5px dot for a city, and a tap rule that zooms into a crowd.
 - The freshness ramp re-stepped; the other two kept.
 
 ## Caveats
 
 - Chromium only, headless. Safari and Firefox were not measured, and neither was a real phone.
+- A city counts once, on whichever copy of the world it is in the open.
 - One provider (Google Street View), one metric (median age) for sections 1 to 3.
-- "In the open" looks at a city's centre, not at whether its neighbours hide it: in the eastern United States many squares overlap at every size.
+- "In the open" looks at a city's centre, not at whether its neighbours hide it: in the eastern United States many dots overlap at every size.
 
 ## Replicate
 

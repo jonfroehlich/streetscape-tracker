@@ -5,8 +5,8 @@ Measure how the site's pages are laid out at nine window sizes (#526).
 Opens the landing page and the three table pages in headless Chromium
 (Playwright) with a real published payload, before and after a change, and
 records what a visitor sees first: which floating parts of the landing page
-overlap, how much of the window has no map, how many cities are in the open, how big the smallest one is drawn, and
-how far down a table's first row sits. It also records each colour ramp's
+overlap, how much of the window has no map, how many cities are in the open, how
+big the cities are drawn, and how far down a table's first row sits. It also records each colour ramp's
 contrast with the basemap, and how many cities a finger could mean at each zoom.
 
 **Offline except for the pages' own libraries**, which load from cdnjs as in the
@@ -74,12 +74,20 @@ LANDING_JS = """() => {
   });
   const sizes = [];
   let open = 0, onScreen = 0;
+  // A page that repeats its cities with the map shows a city on any copy of the world.
+  const world = map.getPixelWorldBounds().getSize().x;
+  const copies = typeof nearestCopy === "undefined" ? [0] : [-2, -1, 0, 1, 2];
   mapRectangles.forEach((r) => {
-    const p = map.latLngToContainerPoint(toLatLngBounds(r.city.bounds).getCenter());
-    const dot = { left: p.x - 1, right: p.x + 1, top: p.y - 1, bottom: p.y + 1 };
-    const inWindow = p.x >= 0 && p.y >= 0 && p.x <= innerWidth && p.y <= innerHeight;
-    if (inWindow) onScreen += 1;
-    if (inWindow && !parts.some(([, box]) => meet(dot, box))) open += 1;
+    const home = map.latLngToContainerPoint(toLatLngBounds(r.city.bounds).getCenter());
+    const seen = copies.map((k) => ({ x: home.x + k * world, y: home.y }))
+      .filter((p) => p.x >= 0 && p.y >= 0 && p.x <= innerWidth && p.y <= innerHeight);
+    if (seen.length) onScreen += 1;
+    const dot = (p) => ({ left: p.x - 1, right: p.x + 1, top: p.y - 1, bottom: p.y + 1 });
+    if (seen.some((p) => !parts.some(([, box]) => meet(dot(p), box)))) open += 1;
+    if (r.isDot) {
+      sizes.push(2 * dotRadius(map.getZoom()));
+      return;
+    }
     const b = r.getBounds();
     const nw = map.project(b.getNorthWest()), se = map.project(b.getSouthEast());
     sizes.push(Math.min(se.x - nw.x, se.y - nw.y));

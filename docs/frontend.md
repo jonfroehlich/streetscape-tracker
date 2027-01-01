@@ -29,53 +29,74 @@ Two constraints that shape what a new page may do: there is **no pagination or v
 Look and shared rules are in [`design-guide.md`](design-guide.md); this is how the landing page is put together.
 Five separate floating boxes became one panel, because on a phone they lay on top of each other ([measured](experiments/www-responsive-layout.md)).
 
-- **`#map-panel` holds everything that says what the map shows**: provider, metric, the chosen option's description, legend, filter and the dataset line.
-  Its head is a button that names the provider and metric, and closed it also shows the ramp with its end values and the city count, so a closed panel is still a legend.
+- **`#map-panel` holds everything that says what the map shows**: provider, metric, legend, filter and the date of the data.
+  Closed, its head names the provider and metric and shows the ramp with its end values, so a closed panel is still a legend.
+  Open, the head keeps saying that wherever something scrolls under it; in the `wide` layout nothing does, and it is the first label, "Imagery".
+  What a provider or metric means is behind one (i) button (`initInfo`).
 - **Four layouts** (`layoutMode`): `sheet`, `short`, `side`, `wide`.
-  The CSS places the parts; `applyLayout` does only what CSS cannot: open or close the panel for the new layout, and move the scatter plots between the panel and the bottom-right corner (Chart.js resizes them itself).
-- **The plots start open from 1440px wide**, where they fit beside an open popup.
+  The CSS places the parts; `applyLayout` does only what CSS cannot: open or close the panel for the new layout, and move the scatter plot between the panel and the bottom-right corner (Chart.js resizes it itself).
+  Only `wide` starts with the panel open.
+- **The phone's sheet has three places**: closed, half and full (`sheetHeights`).
+  It opens half way, with the imagery and color choices in reach and at least half the window above them, so a choice can be seen to change the map.
+  Dragging its head moves it, with a flick or to the nearest place (`sheetRest`), and a button switches half and full.
+  Only the head drags, so the sheet's own scrolling, the plot and the slider keep their gestures.
+  Where half and full would be under 64px apart, as on a small phone on its side, there are two places and no button.
+- **One scatter plot with a switch for its x axis** (`SCATTER_X`): city size first, or panoramas; the y axis follows the metric.
+  The choice outlasts a change of provider, metric or filter.
+  Docked, it starts open from 1280x700, where it covers at most 3 of 1,335 cities at the first view (Australia's, at 1280x800).
   `streetscape-overview-charts-collapsed` is written only when someone clicks the toggle; a default written there would follow them to another window size.
 - **Popups open in the space the floating parts leave.**
   `popupPanPadding` turns the live rectangles of those parts into the popup's largest size and the free part of the map, which the opening view uses too.
   The map cannot move past its own top or bottom, so `popupSide` puts the popup **below** a city that has no room above it, which is most of the north at the first view.
   `panPopupIntoView` then does the panning: Leaflet's `autoPan` is off, because it knows neither a popup below its city nor the map's edge.
-  The details button's wrapper is sticky, so it is on screen however long the popup is.
+  A popup is as tall as what it holds if there is room; if not, its rows and chart scroll and the details button stays.
   A popup reached from the search box takes the focus, and Escape gives it back.
-- **The attribution rides on the sheet** (`--map-bottom-inset`, kept by a `ResizeObserver`), because CARTO's, OpenStreetMap's and the providers' terms all want it visible.
-- **The legend is a strip for an ordered range and rows for named buckets** (`METRICS.*.legendForm`).
-  A strip gives every bucket an equal column of colour, empty ones too, with a count bar above it that is never under 2px for a bucket that has a city.
-  Each column is a button narrower than a fingertip; the slider under it does the same job.
-- **A city is never drawn smaller than about 5px** (`flooredBoundsPx`, growing to 9px with zoom).
-  At the first view the largest city's short side is under 2px, so without a floor the map is empty.
-  A city at the floor is a symbol rather than an extent: its fill is 0.9 instead of 0.6, and its outline is the map's own tone, which keeps the squares of a crowd apart.
-  `updateCityFootprints` runs on every zoom and `applyCityBounds` is the only place a rectangle's bounds are set, the coverage shapes of #139 included.
+- **The attribution rides on the sheet** (`liftAttribution`), because CARTO's, OpenStreetMap's and the providers' terms all want it visible.
+- **The legend has one form for every metric**: a bar per bucket in the bucket's colour, standing on the whole ramp.
+  A bar is never under 5px for a bucket that has a city, and an empty bucket has none.
+  Each column is a button, which on a phone can be narrower than a fingertip; the slider under it does the same job.
+  The line below reads out the bar pointed at, or the filter, and is otherwise empty.
+- **A city is one mark at a time** (`CityMark`): a dot until its area is 40px across, then the area, or its coverage shape (#139).
+  It goes back to a dot under 30px, so a zoom step cannot flicker.
+  A dot is 5px across at the first view and grows to 8px (`dotRadius`), the same for every city: the largest city's short side is under 2px there, so its real size says nothing.
+  `styleMark` is the only place a mark is styled; a filter only adds the class `out`, which fades the mark whole.
+- **The cities repeat with the map**, which has no end sideways.
+  A city's mark is one SVG path that holds every copy of it in view, so a window wider than the world is full to both ends, and the number of elements, the handlers and the fading do not change.
+  `worldCopyJump` would show a jump and would leave those ends empty; a layer per copy would triple the elements.
+  Use `boundsNear` or `copyInView` for where a city is on screen, never its record's own longitude.
+- **One highlight** (`placeHighlight`), whichever of the map, the plot, the search or the keyboard it comes from: an element of its own over all cities, while their layer fades as one.
+  So a hover restyles none of the 1,335 marks: about 1 ms of script, where it was 50 when every mark was restyled.
+  A city that is off screen or under a panel gets an arrow at the edge instead, and the map stays where it is.
 - **Common values are drawn first and rare ones on top** (`cityDrawOrder`), or the few old cities hide under hundreds of new ones.
   A filter brings its matches forward and clearing it restores the order.
 - **A finger gets help aiming, a mouse does not.**
   A tap opens the nearest city within 22px; with more than three in reach it zooms in instead, because at a phone's first view a fingertip covers hundreds.
-- **A finger that starts on a plot scrolls the sheet.**
+  On the plot the first tap does what a hover does and a second one goes to the city.
+- **A finger that starts on the plot scrolls the sheet.**
   The zoom plugin sets `touch-action: none` on the canvas, so `index.css` overrides it with `pan-y`; two fingers still zoom the plot.
 - **`index.html` names its own files with `?v=`.**
   The web server sends no cache lifetime, so a browser guesses one from the file's age and can run a weeks-old `index.js` on a new page, whose elements it does not know.
   Change the number whenever the page and its scripts or styles have to change together.
   The other way round, an old page with new scripts, cannot be prevented from here, so `isStalePage` reloads such a page once and then says to reload it.
+  The browser says whether a page is a reload, so this needs no storage, which a browser can refuse.
 - **The map fills the window top to bottom, always.**
   The world is a square of 256 x 2^zoom px, so the window's height sets `minZoom` (`worldFillZoom`), and `maxBounds` stops a pan at the top and bottom and leaves east and west open.
-  It is not rounded to the map's half zoom steps: the next step up would cost a phone up to a quarter of the world's width, and the tiles are drawn for twice the density anyway.
+  It is not rounded to the map's half zoom steps: the next step up could cost 29% of the world's width, and the tiles are drawn for twice the density anyway.
+  Leaflet does round, and then clamps, which opened half of all window heights on the wrong step; `FilledMap` counts the smallest zoom as a step of its own.
+  It also holds the map's edges during a pinch, which Leaflet does only after one.
   Until the review of #526 the rule was "every city at the first view", which left dark bands above and below the map on a phone; both cannot hold, because the world is then wider than the screen.
 - **The opening view is the closest one with every city in the open, or else the one with the most** (`showOpeningView`, `openingCenter`).
   It counts the cities, so there is no longitude to keep up to date as cities are added; on a phone it shows the Americas, western Europe and west Africa.
   The reset button goes back to it, and a resized or rotated window gets a new one **only if the visitor has not moved the map**.
   Opening or closing the panel never moves the map.
 - **Set `minZoom` through `updateMinZoom`**, which moves the map at once: Leaflet's own `setMinZoom` starts an animation, and ignores any view set before that ends.
-- **`worldCopyJump` is not used here either**, for the reasons measured for the city map ([writeup](experiments/city-map-world-copy-jump.md)).
 
 ## A big enough city is drawn as the shape of its coverage (issue #139)
 
-On the overview map a city's flat rectangle becomes the shape of its latest run's coverage once it is big enough to read.
+On the overview map a city's flat area becomes the shape of its latest run's coverage once it is big enough to read.
 `www/js/silhouette.js` holds the pure half (decode, planner, painter, legend text; node-tested) and `index.js` fetches, caches and places.
 
-- **When.** The rectangle's long side reaches 40 CSS px (it leaves again below 30, so a zoom step cannot flicker), and one raster pixel is at most 16 CSS px, so coarse blocks never sit over a street-level basemap as if they were precise.
+- **When.** The city is drawn as its area rather than a dot, and one raster pixel is at most 16 CSS px, so coarse blocks never sit over a street-level basemap as if they were precise.
   Never under Street coverage (a grid shape under a street-length figure mixes two denominators), never for a city with no value under the metric, and never when nothing would be lit, since that would erase the city from the map.
 - **What is fetched.** The latest run's own summary JSON, only for cities whose aggregate record says `has_silhouette`, in the view padded by a quarter on each side, at most 6 at once.
   There is no queue: every move and every arriving file re-plans from scratch, so a city that left the view is just not asked for.
@@ -86,8 +107,8 @@ On the overview map a city's flat rectangle becomes the shape of its latest run'
   Flat-only imagery is lit under "Any imagery" alone, as in the city's number.
 - **A lit pixel overstates a sparse city**, because one covered point lights the whole pixel ([measured](experiments/overview-silhouette-artifact.md)).
   The popup's percentage is how much; the shape is only where.
-- **`styleCityRectangle` is the one place a rectangle is restyled.**
-  A swapped rectangle keeps its outline, hover, popup and click with its own fill at zero, and hands its fill opacity to the canvas under it; a direct `setStyle({ fillOpacity })` paints the flat rectangle back over the shape on the first hover.
+- **`styleMark` is the one place a mark is restyled.**
+  A swapped rectangle keeps its hover, popup and click with its own fill at zero, and the canvas under it has the area's opacity; a direct `setStyle({ fillOpacity })` paints the flat rectangle back over the shape on the first hover.
 - **The legend says what lit means for this provider**, from the raster's own `query_radius_m`: GSV answers a sampled point with a panorama up to 50 m away, a census assigns each image to its nearest point, so two providers' shapes are not comparable.
   The section exists only while a shape is drawn, and sticks to the bottom of the panel's scrolling part.
   The section sticks only while the panel is at least twice its height, because in a shorter panel (a low window) it would cover every row; there it ends the list instead.

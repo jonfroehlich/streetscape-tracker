@@ -6,7 +6,7 @@
  },
  "snap_radius_px": 22,
  "before_commit": "4322836478851b32d76376dcddad7bd477108ed9",
- "after_commit": "a11e79f40b308d9bc714e7ffd993a10eb63b07b4",
+ "after_commit": "7f539160b933b8afe96667545f2d914a741fb710",
  "after_www_dirty": false,
  "chromium": "149.0.7827.55",
  "before": {
@@ -582,13 +582,13 @@
     "outside_the_window": [],
     "city_short_side_px": {
      "n": 1335,
-     "min": 5.0,
+     "min": 5,
      "p25": 5.0,
      "p50": 5.0,
      "p75": 5.0,
      "p90": 5.0,
      "p95": 5.0,
-     "max": 5.0
+     "max": 5
     }
    },
    "360x740": {
@@ -604,13 +604,13 @@
     "outside_the_window": [],
     "city_short_side_px": {
      "n": 1335,
-     "min": 5.0,
+     "min": 5,
      "p25": 5.0,
      "p50": 5.0,
      "p75": 5.0,
      "p90": 5.0,
      "p95": 5.0,
-     "max": 5.0
+     "max": 5
     }
    },
    "390x844": {
@@ -626,13 +626,13 @@
     "outside_the_window": [],
     "city_short_side_px": {
      "n": 1335,
-     "min": 5.0,
+     "min": 5,
      "p25": 5.0,
      "p50": 5.0,
      "p75": 5.0,
      "p90": 5.0,
      "p95": 5.0,
-     "max": 5.0
+     "max": 5
     }
    },
    "844x390": {
@@ -648,20 +648,20 @@
     "outside_the_window": [],
     "city_short_side_px": {
      "n": 1335,
-     "min": 5.0,
+     "min": 5,
      "p25": 5.0,
      "p50": 5.0,
      "p75": 5.0,
      "p90": 5.0,
      "p95": 5.0,
-     "max": 5.0
+     "max": 5
     }
    },
    "768x1024": {
     "zoom": 2.01,
     "cities": 1335,
-    "cities_on_screen": 1225,
-    "cities_in_the_open": 1225,
+    "cities_on_screen": 1314,
+    "cities_in_the_open": 1314,
     "empty_band_px": [
      0,
      0
@@ -680,29 +680,7 @@
     }
    },
    "1024x768": {
-    "zoom": 1.59,
-    "cities": 1335,
-    "cities_on_screen": 1331,
-    "cities_in_the_open": 1331,
-    "empty_band_px": [
-     0,
-     0
-    ],
-    "overlaps": [],
-    "outside_the_window": [],
-    "city_short_side_px": {
-     "n": 1335,
-     "min": 5.0,
-     "p25": 5.0,
-     "p50": 5.0,
-     "p75": 5.0,
-     "p90": 5.0,
-     "p95": 5.0,
-     "max": 5.0
-    }
-   },
-   "1280x800": {
-    "zoom": 1.65,
+    "zoom": 2,
     "cities": 1335,
     "cities_on_screen": 1335,
     "cities_in_the_open": 1335,
@@ -714,13 +692,35 @@
     "outside_the_window": [],
     "city_short_side_px": {
      "n": 1335,
-     "min": 5.0,
+     "min": 5,
      "p25": 5.0,
      "p50": 5.0,
      "p75": 5.0,
      "p90": 5.0,
      "p95": 5.0,
-     "max": 5.0
+     "max": 5
+    }
+   },
+   "1280x800": {
+    "zoom": 1.65,
+    "cities": 1335,
+    "cities_on_screen": 1335,
+    "cities_in_the_open": 1332,
+    "empty_band_px": [
+     0,
+     0
+    ],
+    "overlaps": [],
+    "outside_the_window": [],
+    "city_short_side_px": {
+     "n": 1335,
+     "min": 5,
+     "p25": 5.0,
+     "p50": 5.0,
+     "p75": 5.0,
+     "p90": 5.0,
+     "p95": 5.0,
+     "max": 5
     }
    },
    "1440x900": {
@@ -736,13 +736,13 @@
     "outside_the_window": [],
     "city_short_side_px": {
      "n": 1335,
-     "min": 5.0,
+     "min": 5,
      "p25": 5.0,
      "p50": 5.0,
      "p75": 5.0,
      "p90": 5.0,
      "p95": 5.0,
-     "max": 5.0
+     "max": 5
     }
    },
    "1920x1080": {

@@ -2684,8 +2684,8 @@ async function loadData() {
     const [cities, manifest] = await Promise.all([
       fetchGzippedJson(STREETSCAPE_DATA_BASE_URL + "cities.json.gz"),
       fetchStreetwalkManifest(),
-      // Canvas text does not repaint when a late font arrives, so the plots
-      // wait for it, up to a second.
+      // Canvas text does not repaint when a late font arrives, so the plot
+      // waits for it, up to a second.
       Promise.race([
         document.fonts.load("14px Mulish").catch(() => {}),
         new Promise((resolve) => setTimeout(resolve, 1000)),

@@ -313,9 +313,9 @@ Two method points generalize.
 ### `www-responsive-layout.md`
 
 Issue #526 — what a visitor to the site sees first at nine window sizes, before and after the landing page was redesigned.
-With the 1,335 cities of 2026-12-31, a 320px phone showed **none** of them in the open and a 390px one 39, under up to 12 pairs of overlapping panels; after, 1,269 to 1,288 on a phone held upright and all 1,335 on a laptop.
+With the 1,335 cities of 2026-12-31, a 320px phone showed **none** of them in the open and a 390px one 39, under up to 12 pairs of overlapping panels; after, 1,269 to 1,288 on a phone held upright and at least 1,332 on a laptop.
 Two things generalize.
-**(1) At the first view every city was under 2px on its short side (median 0.15px at zoom 2)**, so what a visitor saw was outlines, and a map of small places needs a size floor before it needs colours.
+**(1) At the first view every city was under 2px on its short side (median 0.15px at zoom 2)**, so what a visitor saw was outlines, and a map of small places needs dots before it needs colours.
 **(2) A fingertip covers a median of 935 cities at zoom 0 and 2 at zoom 6**, so a tap can mean a city only once the map is zoomed in.
 
 The generating code is `scripts/{topic}_{collect,analyze,common}.py` (kept so the result can be reproduced, not because it runs routinely) and its test pins the sampling invariant.
