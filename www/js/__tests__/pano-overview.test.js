@@ -23,6 +23,11 @@ const {
   createPanoColumns,
   dayNumber,
   populationFilter,
+  populationIds,
+  idsOnDay,
+  createModeTally,
+  POPUP_ROW_FIELDS,
+  createPanoDetails,
   SQUARE_FLOOR_M,
   SQUARE_ALPHA,
   SQUARE_DIM_ALPHA,
@@ -818,4 +823,92 @@ test("drawnNoticeText says, in words, which state the map is in", () => {
   assert.equal(drawnNoticeText({ mode: "view", population: 250000, visible: 1234, dateSelected: true }), view);
   assert.match(drawnNoticeText({ mode: "all", population: 50001, renderAll: true }), /all 50,001.*slow/);
   assert.match(drawnNoticeText({ mode: "hidden" }), /hidden/);
+});
+
+// --- what is kept per pano instead of a marker ---------------------------------
+
+test("populationIds is the brute-force population, oldest year first, file order within a year", () => {
+  const cols = seededColumns(3000, { south: 47, west: -123, north: 48, east: -122 }, 77);
+  for (const officialOnly of [true, false]) {
+    for (const year of [null, 2012, 1999]) {
+      const want = [];
+      for (let id = 0; id < cols.length; id++) {
+        if (officialOnly && cols.official[id] !== 1) continue;
+        if (year != null && cols.year[id] !== year) continue;
+        want.push(id);
+      }
+      want.sort((a, b) => cols.year[a] - cols.year[b] || a - b);
+      const got = populationIds(cols, { officialOnly, year });
+      assert.deepEqual([...got], want, `officialOnly ${officialOnly}, year ${year}`);
+      assert.equal(want.length > 0, year !== 1999, "precondition: only 1999 is empty");
+    }
+  }
+});
+
+test("idsOnDay holds one capture day's panos in the mode, whatever the year filter", () => {
+  const b = createPanoColumns(2);
+  b.push(1, 1, 2019, true, 20190704);
+  b.push(1, 1, 2019, true, 20190705); // the same year, another day
+  b.push(1, 1, 2019, false, 20190704); // a contributor's
+  b.push(1, 1, 2019, true, 20190704);
+  const cols = b.finish();
+  assert.deepEqual(idsOnDay(cols, { officialOnly: true }, 20190704), [0, 3]);
+  assert.deepEqual(idsOnDay(cols, { officialOnly: false }, 20190704), [0, 2, 3]);
+  assert.deepEqual(idsOnDay(cols, { officialOnly: false }, 20180101), []);
+});
+
+test("a mode tally counts official and all panos, right after each add", () => {
+  // Read after every add: the legend can be rebuilt while the run streams.
+  const t = createModeTally();
+  assert.deepEqual([t.total(true), t.total(false), t.count(2019, false)], [0, 0, 0]);
+  t.add(2019, true);
+  assert.deepEqual([t.count(2019, true), t.count(2019, false)], [1, 1]);
+  t.add(2019, false);
+  assert.deepEqual([t.count(2019, true), t.count(2019, false)], [1, 2]);
+  t.add(2008, false);
+  assert.deepEqual([t.total(true), t.total(false)], [1, 3]);
+  assert.deepEqual([...t.keys()], [2019, 2008]);
+});
+
+test("a date tally keeps each date string its own key and leaves out what the mode has none of", () => {
+  const t = createModeTally();
+  t.add("2019-07", true); // month precision, as legacy runs carry it
+  t.add("2019-07-01", true);
+  t.add("2019-07-01", false);
+  t.add("2020-02-03", false);
+  assert.deepEqual(t.entries(true), [["2019-07", 1], ["2019-07-01", 1]]);
+  assert.deepEqual(t.entries(false), [["2019-07", 1], ["2019-07-01", 2], ["2020-02-03", 1]]);
+});
+
+test("every row field a provider's links read is kept for its popups", () => {
+  for (const [token, provider] of Object.entries(PROVIDERS)) {
+    const read = new Set();
+    // Truthy for every field, so no builder takes an early exit before its later reads.
+    const row = new Proxy({}, { get: (_, field) => { read.add(field); return "1"; } });
+    provider.viewerUrl("id", row);
+    provider.fallbackViewerUrl?.(row);
+    const fromTheMarker = ["pano_lat", "pano_lon"];
+    assert.deepEqual(
+      [...read].filter((f) => !fromTheMarker.includes(f)).sort(),
+      [...(POPUP_ROW_FIELDS[token] ?? [])].sort(),
+      `${token}: POPUP_ROW_FIELDS must name what its link builders read`
+    );
+  }
+});
+
+test("pano details give back each row's own values, falsy ones included", () => {
+  const details = createPanoDetails(["sequence_id", "sequence_index"]);
+  const rows = [
+    ["a", "Google", "2019-07-01", { sequence_id: "9", sequence_index: "0" }],
+    ["b", "Someone", "2019-07", { sequence_id: "", sequence_index: 0 }],
+    ["c", "Google", "2019-07-01", {}],
+    ["d", "", "2020-01-01", { sequence_id: "7", sequence_index: "3", other: "not kept" }],
+  ];
+  for (const r of rows) details.push(...r);
+  rows.forEach(([pano_id, credit, capture_date, row], id) => {
+    assert.deepEqual(details.rowFor(id), {
+      pano_id, credit, capture_date,
+      sequence_id: row.sequence_id, sequence_index: row.sequence_index,
+    });
+  });
 });
