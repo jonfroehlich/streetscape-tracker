@@ -616,6 +616,23 @@ def test_a_fast_mouse_can_drag_the_sheet_too(landing):
     assert page.evaluate(_SHEET_JS)[0] == "full"
 
 
+def test_selected_text_does_not_stop_a_drag_of_the_sheet(landing):
+    """A slow press on selected text starts a drag of the text, which ends ours."""
+    page = landing((390, 844, False))
+    page.locator("#map-panel-toggle").click()
+    _settle(page)
+    page.evaluate("() => getSelection().selectAllChildren(document.body)")
+    y = page.locator(".panel-head").bounding_box()["y"] + 20
+    page.mouse.move(120, y)
+    page.mouse.down()
+    page.wait_for_timeout(400)
+    page.mouse.move(120, 250, steps=8)
+    page.wait_for_timeout(120)
+    page.mouse.up()
+    _settle(page)
+    assert page.evaluate(_SHEET_JS)[0] == "full"
+
+
 def test_only_the_head_moves_the_sheet(landing):
     """What it holds scrolls and has a slider and a plot, each with its own gesture."""
     page = landing(PHONE)
