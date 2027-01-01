@@ -715,17 +715,24 @@ _STREET_POINT_JS = """() => {
 }"""
 
 
-# The unit vector across that street, in screen pixels.
-_STREET_NORMAL_JS = """() => {
+# A whole-pixel client point on that street's drawn line near its middle, but more than
+# 0.7 px from its centre: on a 3 px line, off a 1 px one.
+_STREET_EDGE_JS = """([x, y]) => {
+  const box = map.getContainer().getBoundingClientRect();
   let best = null;
   streetController.layer.eachLayer((l) => {
     const [a, b] = l.getLatLngs().flat(Infinity);
     const length = a.distanceTo(b);
     if (!best || length > best.length) best = { a, b, length };
   });
-  const d = map.latLngToContainerPoint(best.b).subtract(map.latLngToContainerPoint(best.a));
-  const n = Math.hypot(d.x, d.y);
-  return [-d.y / n, d.x / n];
+  const [a, b] = [best.a, best.b].map((p) => map.latLngToLayerPoint(p));
+  for (let dx = -4; dx <= 4; dx++) for (let dy = -4; dy <= 4; dy++) {
+    const at = [Math.round(x) + dx, Math.round(y) + dy];
+    const p = map.containerPointToLayerPoint([at[0] - box.left, at[1] - box.top]);
+    const d = L.LineUtil.pointToSegmentDistance(p, a, b);
+    if (d > 0.7 && d < 1.4) return at;
+  }
+  return null;
 }"""
 
 
@@ -3934,7 +3941,8 @@ _STREET_STACK_JS = """(names) => {
   const z = (n) => Number(getComputedStyle(map.getPane(n)).zIndex);
   const widths = new Set();
   streetController.layer.eachLayer((l) => widths.add(l.options.weight));
-  return { order: [...names].sort((a, b) => z(a) - z(b)), widths: [...widths] };
+  return { order: [...names].sort((a, b) => z(a) - z(b)), widths: [...widths],
+           squares: Number(getComputedStyle(map.getPane("panoSquares")).opacity) };
 }"""
 
 
@@ -3947,6 +3955,7 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
     page.wait_for_function("streetController !== null")
     expect(page.locator(".pano-squares canvas").first).to_be_visible()
     notice = page.locator("#map-drawn-notice")
+    gaps = page.locator("#street-gaps-toggle")
     over_streets = re.compile("turn off Panoramas to see those streets' colors")
     below, thin = ["streetCoverage", "panoSquares"], [1]
 
@@ -3955,21 +3964,23 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
         rest = [n for n in s["order"] if n not in below]
         assert rest == ["tilePane", "streetGaps", "bestArea", "overlayPane"], s
         assert s["order"][1:3] in (below, below[::-1]), s
+        asked = gaps.is_checked() or page.evaluate("streetController.selection !== null")
+        assert s["squares"] == (0.3 if asked else 1), s
         return s["order"][1:3], s["widths"]
 
     under, on_top = (below, thin), (below[::-1], [3])
     assert stack() == under
     expect(notice).to_have_text(over_streets)
 
-    # A street still says its type, over its whole drawn width: 1.3 px off its middle
-    # is past the edge of the thinned line.
+    # A street still says its type over its whole usual width, which is past the edge of
+    # the thinned line.
     at = page.evaluate(_STREET_POINT_JS)
-    offset = page.evaluate(_STREET_NORMAL_JS)
+    edge = page.evaluate(_STREET_EDGE_JS, [at["x"], at["y"]])
     page.mouse.move(at["x"], at["y"] - 40)
-    page.mouse.move(at["x"] + 1.3 * offset[0], at["y"] + 1.3 * offset[1])
+    page.wait_for_timeout(100)
+    page.mouse.move(*edge)
     expect(page.locator(".leaflet-tooltip")).to_have_text(re.compile(r" · covered \d+%"))
 
-    gaps = page.locator("#street-gaps-toggle")
     gaps.check()
     assert stack()[0] == on_top[0]
     expect(notice).not_to_have_text(over_streets)
