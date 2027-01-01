@@ -3051,12 +3051,13 @@ def test_the_runbooks_adoption_block_brings_paused_crawls_back(
         _runbook("What opens this step", [toml, listing])
         return capsys.readouterr().out
 
-    assert still_waiting() == f"WAITING {paused} [mapillary]\n1 of 1 still waiting\n"
+    none_skipped = "; 0 skipped in cities that do not fit the fill\n"
+    assert still_waiting() == f"WAITING {paused} [mapillary]\n1 of 1 still waiting{none_skipped}"
 
     ran, _ = _run_night(monkeypatch, conn, _grid_cfg(**cycle))
     assert (paused, "mapillary") in ran
     monkeypatch.setattr(sched.db, "connect", _REAL_CONNECT)
-    assert still_waiting() == "0 of 1 still waiting\n"
+    assert still_waiting() == f"0 of 1 still waiting{none_skipped}"
     # The runbook's side effect: gsv re-run two days after its last success.
     assert (paused, "gsv") in ran
 
@@ -3067,7 +3068,10 @@ def test_the_runbooks_adoption_block_names_a_city_the_fill_cannot_take(
     """A resumed grid is priced whole and its walk again, so a city over half the fill's
     ceiling is declined every night, its paused KartaView with it. The block says so for
     Big and not for Small, and a night agrees with it. Killed by pricing the grid alone,
-    by dropping the ceiling test, and by pricing a walk the city (Grid) is excluded from."""
+    by dropping the ceiling test, and by pricing a walk the city (Grid) is excluded from.
+
+    Step 5's reading then opens once Small is collected: killed by counting the pairs of
+    a flagged city, which no night clears before they fall due."""
     channels = ("gsv", "gsv_streets", "mapillary", "mapillary_streets", "kartaview")
     toml = tmp_path / "big.toml"
     toml.write_text(
@@ -3091,17 +3095,32 @@ def test_the_runbooks_adoption_block_names_a_city_the_fill_cannot_take(
     tiles = sched.estimate_requests(db.resolve_city(conn, big), "mapillary")
     assert tiles < 600 < 2 * tiles, "the grid alone would fit"
     _live_checkpoints(
-        monkeypatch, {(c, p) for c in (big, small, grid) for p in ("mapillary", "kartaview")}
+        monkeypatch,
+        {(c, p) for c in (big, small, grid) for p in ("mapillary", "kartaview")}
+        | {(big, "mapillary_streets")},
     )
+    db.set_city_enabled(conn, grid, False)  # it runs on no night below, so it is not waited for
+    listing = tmp_path / "adopt.txt"
+    listing.write_text(_adopt(toml, capsys), encoding="utf-8")
+    db.set_city_enabled(conn, grid, True)
     out = _adopt(toml, capsys, "--execute")
     flagged = [line for line in out.splitlines() if "DOES NOT FIT" in line]
     assert len(flagged) == 1
     assert flagged[0].startswith(f"{big}: DOES NOT FIT the fill, {2 * tiles} Mapillary requests")
 
+    def still_waiting():
+        _runbook("What opens this step", [toml, listing])
+        return capsys.readouterr().out
+
+    skipped = "; 2 skipped in cities that do not fit the fill\n"  # Big's grid and its walk
+    assert still_waiting() == f"WAITING {small} [mapillary]\n1 of 1 still waiting{skipped}"
+
     db.set_city_enabled(conn, grid, False)
     ran, _ = _run_night(monkeypatch, conn, load_scheduler_config(str(toml)))
     assert {city for city, _ in ran} == {small}
     assert (small, "kartaview") in ran
+    monkeypatch.setattr(sched.db, "connect", _REAL_CONNECT)
+    assert still_waiting() == f"0 of 1 still waiting{skipped}"
 
 
 # ---------------------------------------------------------------------------

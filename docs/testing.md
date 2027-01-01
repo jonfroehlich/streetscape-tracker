@@ -783,6 +783,7 @@ A night first shows the hazard (a Mapillary crawl 100 days old and paused is not
 The reading that opens step 5 is run too: waiting before that night, none after.
 The eight others each fail one condition of the block: due, due from this very midnight, held, failing, disabled, no checkpoint, already attempted, on a channel this config does not run.
 `test_the_runbooks_adoption_block_names_a_city_the_fill_cannot_take` runs it on a city whose grid fits the ceiling and whose grid plus walk does not: the block flags it, and the night then resumes only the small one.
+Step 5's reading skips the flagged city's two Mapillary pairs, so it opens after that night instead of waiting for a city no fill takes; killed by counting them.
 
 **The equivalent mutant**: dropping `CHANNEL_METERED_HOST.get(channel) is None` from the resume's free extras (the reviewers' M21) changes nothing, because the coverage gate admits extras only when every usable metered member channel is already in the resume — so no metered channel is left for the extras loop to add. The check stays as the statement of intent.
 

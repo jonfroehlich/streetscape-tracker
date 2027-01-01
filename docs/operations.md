@@ -1555,22 +1555,27 @@ Keep the line, and run it only before the next night.
 **5. Register and enable round 3's 25 places (enabling needs approval).**
 **Not until the adopted Mapillary crawls have finished**: these places are 635 Mapillary tiles of due work, which leaves the fill (at most 600 in 24 h, due work included) no room that night, nor the next while those tiles are still inside the 24 h.
 Admission prices the adopted Mapillary crawls at 964 requests together (without the two cities of step 1b), so they take at least two nights, usually with an empty one between.
-What opens this step is this reading `0 of N still waiting`, where N is the Mapillary pairs step 3 listed; `0 of 0` means the saved listing is empty or was overwritten, and opens nothing:
+What opens this step is this reading `0 of N still waiting`, where N is the Mapillary pairs step 3 listed, less those of cities it flagged `DOES NOT FIT`.
+**A flagged city does not hold round 3 back**: the fill declines it every night, so it clears only when it falls due (2027-03-30 for the two cities of step 1b, if they were not finished first), and the query prints how many such pairs it skipped.
+`0 of 0` with 0 skipped means the saved listing is empty or was overwritten, and opens nothing:
 
 ```bash
 $PY - "$CFG" logs/adopt_refresh180.txt <<'EOF'
 import re, sqlite3, sys
 from streetscape_metadata_tracker import scheduler as sched
 c = sqlite3.connect(f"file:{sched.load_scheduler_config(sys.argv[1]).db_path}?mode=ro", uri=True)
-pairs = re.findall(r"^(.+) \[(mapillary\w*)\]: last success ([\d-]+)", open(sys.argv[2]).read(), re.M)
+listing = open(sys.argv[2]).read()
+too_big = set(re.findall(r"^(.+): DOES NOT FIT the fill", listing, re.M))     # no fill ever clears these
+listed = re.findall(r"^(.+) \[(mapillary\w*)\]: last success ([\d-]+)", listing, re.M)
+pairs = [pair for pair in listed if pair[0] not in too_big]
 waiting = 0
-for city, channel, listed in pairs:     # collected since, its last success has moved
+for city, channel, last in pairs:     # collected since, its last success has moved
     stamp = c.execute("SELECT last_success_at FROM schedule_state WHERE city_id = ? AND provider = ?",
                       (city, channel)).fetchone()[0]
-    if stamp.startswith(listed):
+    if stamp.startswith(last):
         waiting += 1
         print(f"WAITING {city} [{channel}]")
-print(f"{waiting} of {len(pairs)} still waiting")
+print(f"{waiting} of {len(pairs)} still waiting; {len(listed) - len(pairs)} skipped in cities that do not fit the fill")
 EOF
 ```
 
