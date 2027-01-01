@@ -21,10 +21,11 @@ const SILHOUETTE_LEVELS = "0123456789abcdef";
 /** A pixel that holds no grid point. Mirrors silhouette.py's NO_POINT. */
 const SILHOUETTE_NO_POINT = ".";
 
-/** A city swaps to its shape once its long side reaches this many CSS px... */
+/** A city is drawn as its area once its long side is this many CSS px, several
+ *  times a dot's, so that the two can never be mistaken for each other... */
 const SILHOUETTE_ENTER_PX = 40;
 
-/** ...and back below this many. The gap stops a flicker at the threshold. */
+/** ...and as a dot again below this many. The gap stops a flicker at the threshold. */
 const SILHOUETTE_LEAVE_PX = 30;
 
 /**
@@ -123,13 +124,23 @@ function silhouetteCells(raster, metric) {
 }
 
 /**
+ * Whether a city is drawn as its area rather than as a dot.
+ *
+ * @param {number} sizePx - The area's long side on screen, CSS px.
+ * @param {boolean} isArea - It is drawn as its area now (hysteresis).
+ * @returns {boolean}
+ */
+function drawsArea(sizePx, isArea) {
+  return sizePx >= (isArea ? SILHOUETTE_LEAVE_PX : SILHOUETTE_ENTER_PX);
+}
+
+/**
  * Decide how one city is drawn right now.
  *
  * @param {Object} s
  * @param {boolean} s.available - The aggregate says a silhouette exists.
  * @param {boolean} s.inView - The city is in the padded view.
- * @param {number} s.sizePx - The rectangle's long side on screen, CSS px.
- * @param {boolean} s.isShape - It is drawn as a shape now (hysteresis).
+ * @param {boolean} s.isArea - It is drawn as its area now, not as a dot.
  * @param {string} s.metric - Active METRICS key.
  * @param {?number} s.value - The city's value under it.
  * @param {?Object} [s.raster] - From decodeSilhouette; undefined before it is
@@ -137,12 +148,12 @@ function silhouetteCells(raster, metric) {
  * @param {number} [s.cellPx] - One raster pixel's long side on screen, CSS px.
  * @returns {"flat"|"fetch"|"shape"} "fetch" also draws flat, meanwhile.
  */
-function planSilhouette({ available, inView, sizePx, isShape, metric, value, raster, cellPx }) {
+function planSilhouette({ available, inView, isArea, metric, value, raster, cellPx }) {
   if (!available || !inView) return "flat";
   // Street coverage is a share of street length: a grid shape under it would
   // put one denominator's picture on the other's number.
   if (metric === "streets" || value == null) return "flat";
-  if (sizePx < (isShape ? SILHOUETTE_LEAVE_PX : SILHOUETTE_ENTER_PX)) return "flat";
+  if (!isArea) return "flat";
   if (raster === undefined) return "fetch";
   if (raster === null || cellPx > SILHOUETTE_MAX_CELL_PX) return "flat";
   // Nothing lit would erase the city from the map, so it keeps its rectangle.
@@ -197,8 +208,8 @@ function paintSilhouette(ctx, raster, metric, color) {
 function silhouetteLegendHtml({ color, queryRadiusM, metric, hatched }) {
   const imagery = metric === "coverage_any" ? "imagery" : "360° imagery";
   const lit = queryRadiusM != null
-    ? `panorama within ${queryRadiusM} m of a sampled point`
-    : `${imagery} assigned to a sampled point`;
+    ? `Panorama within ${queryRadiusM} m`
+    : `Has ${imagery}`;
   const row = (style, text) => `
     <div class="legend-item">
       <span class="legend-color silhouette-chip" aria-hidden="true"><i style="${style}"></i></span>
@@ -206,16 +217,16 @@ function silhouetteLegendHtml({ color, queryRadiusM, metric, hatched }) {
     </div>`;
   const hatch = `background:repeating-linear-gradient(135deg,${SILHOUETTE_HATCH_COLOR} 0 1.5px,transparent 1.5px 5px)`;
   return `
-    <h4>Coverage shape</h4>
-    ${row(`background:${color}`, `Lit: ${lit}`)}
-    ${row(`background:${color};opacity:${SILHOUETTE_FOOTPRINT_ALPHA}`, "Faint: sampled, none found")}
-    ${hatched ? row(hatch, "Hatched: requests failed, unknown") : ""}
-    <div class="legend-hint">Not comparable between providers.</div>`;
+    ${row(`background:${color}`, lit)}
+    ${row(`background:${color};opacity:${SILHOUETTE_FOOTPRINT_ALPHA}`, "None found")}
+    ${hatched ? row(hatch, "Request failed") : ""}
+    <div class="control-hint">Not comparable between providers.</div>`;
 }
 
 // Node/CommonJS export shim for the unit tests. No-op in the browser.
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    drawsArea,
     SILHOUETTE_CELL,
     SILHOUETTE_ENTER_PX,
     SILHOUETTE_FOOTPRINT_ALPHA,

@@ -30,7 +30,10 @@ const map = L.map("map", {
   maxBoundsViscosity: 1,
   bounceAtZoomLimits: false,
 }).setView([0, 0], 2);
-const charts = { pano: null, area: null };
+let scatterChart = null;
+
+/** What the scatter plot's horizontal axis shows: a SCATTER_X key. */
+let scatterX = "area";
 const mapRectangles = [];
 let allCityBounds = null;
 let rawCitiesData = null; // the fetched cities.json.gz payload (all providers)
@@ -38,10 +41,8 @@ let rawCitiesData = null; // the fetched cities.json.gz payload (all providers)
 // The streetwalks.json.gz sidecar (issue #155), or null when absent/unreadable
 // — road-walk street coverage is optional and most cities have none, so every
 // read of this is null-tolerant. Merged onto the adapted city records each
-// render by mergeStreetwalkStats(); `walkedCityCount` is what the stats line
-// reports so a near-empty streets view explains itself.
+// render by mergeStreetwalkStats().
 let streetwalkManifest = null;
-let walkedCityCount = 0;
 let adaptedCityCount = 0; // cities in the active provider's view
 
 // The one live popup histogram. Popups are content-functions (built on
@@ -52,7 +53,7 @@ map.on("popupclose", () => {
   activePopupChart?.destroy();
   activePopupChart = null;
   popupIsOpen = false;
-  // A tap or a search leaves its city highlighted; a mouse has mouseout.
+  popupCity = null;
   resetHighlights();
 });
 
@@ -83,25 +84,11 @@ const NO_DATA_COLOR = "#666666";
 // The dark basemap's tone, as --map-surface in streetscape-shared.css.
 const MAP_SURFACE_COLOR = "#0f0f0f";
 
-/**
- * Baseline fill opacity for a city rectangle under the active metric: the one
- * place it is decided, so no restyle can bring back another.
- *
- * Normally 0.6. Two exceptions:
- * - Street coverage: cities are road-walked over a collection cycle, so until
- *   one completes, painting the not-yet-walked ones at full opacity buries the
- *   walked ones. They fade back instead.
- * - A city drawn at the size floor (applyCityBounds) is a few pixels across, so
- *   it is nearly opaque: at 0.6 the dark ends of the ramps fall under 2:1.
- *
- * @param {L.Rectangle} rect - One of mapRectangles.
- * @returns {number} fillOpacity in [0, 1].
- */
-function baseFillOpacity(rect) {
-  const value = METRICS[currentMetric].valueOf(rect.city);
-  if (value == null && currentMetric === "streets") return 0.2;
-  return rect.floored ? 0.9 : 0.6;
-}
+/** Radius of a city's dot, in CSS px, without its thin separator. */
+const DOT_RADIUS_PX = 4;
+
+/** Fill of a city drawn as its area or its coverage shape: the map shows through. */
+const AREA_OPACITY = 0.7;
 
 addBasemapLayer(map);
 
@@ -118,8 +105,8 @@ const LAYOUT_QUERIES = [
   ["side", "(width < 1100px)"],
 ];
 
-/** From here the scatter plots fit beside an open popup, so they start open. */
-const CHARTS_OPEN_QUERY = "(width >= 1440px) and (height > 500px)";
+/** From here the scatter plot starts open: of 1,335 cities it covers 6 at most. */
+const CHARTS_OPEN_QUERY = "(width >= 1280px) and (height >= 700px)";
 
 /** Gap kept between a popup (or the first view) and anything floating. */
 const CHROME_GAP_PX = 12;
@@ -128,6 +115,9 @@ const CHROME_GAP_PX = 12;
  *  and bottom margins plus the tip. */
 const POPUP_SIDES_PX = 44;
 const POPUP_ENDS_PX = 70;
+
+/** A popup's content is at most this wide. */
+const POPUP_MAX_PX = 340;
 
 /** A popup's content never gets less height than this. */
 const POPUP_MIN_PX = 160;
@@ -160,6 +150,8 @@ function prefersReducedMotion() {
  *   while they live in the panel. In the sheet mode `panel` is the collapsed
  *   sheet and `attribution` sits on top of it, because opening a popup
  *   collapses the sheet.
+ * @param {boolean} [layout.besideCharts=true] - Keep left of the docked plot,
+ *   where there is a popup's width, and use the full height; else stay above it.
  * @returns {{topLeft: number[], bottomRight: number[], maxWidth: number,
  *   maxHeight: number}} Padding as [x, y], and the popup content's size.
  *
@@ -167,17 +159,20 @@ function prefersReducedMotion() {
  *   popupPanPadding({ mode: "wide", size: { width: 1280, height: 800 }, chrome });
  *   // { topLeft: [344, 56], bottomRight: [56, 80], maxWidth: 340, maxHeight: 440 }
  */
-function popupPanPadding({ mode, size, chrome }) {
+function popupPanPadding({ mode, size, chrome, besideCharts = true }) {
   const gap = CHROME_GAP_PX;
   const sheet = mode === "sheet";
-  const bottomChrome = [chrome.attribution, sheet ? chrome.panel : chrome.charts];
+  const left = sheet ? gap : Math.max(chrome.search.right, chrome.panel.right) + gap;
+  const beside = besideCharts && chrome.charts &&
+    chrome.charts.left - gap - left >= POPUP_MAX_PX + POPUP_SIDES_PX;
+  const bottomChrome = [chrome.attribution, sheet ? chrome.panel : !beside && chrome.charts];
   const top = sheet
     ? Math.max(chrome.search.bottom, chrome.zoom.bottom)
     : chrome.search.top - gap; // the column beside it is clear up to the header
   const padding = {
-    topLeft: [sheet ? gap : Math.max(chrome.search.right, chrome.panel.right) + gap, top + gap],
+    topLeft: [left, top + gap],
     bottomRight: [
-      sheet ? gap : size.width - chrome.zoom.left + gap,
+      sheet ? gap : size.width - (beside ? chrome.charts : chrome.zoom).left + gap,
       size.height - Math.min(...bottomChrome.filter(Boolean).map((box) => box.top)) + gap,
     ],
   };
@@ -185,13 +180,13 @@ function popupPanPadding({ mode, size, chrome }) {
   const height = size.height - padding.topLeft[1] - padding.bottomRight[1];
   return {
     ...padding,
-    maxWidth: Math.min(340, width - POPUP_SIDES_PX),
+    maxWidth: Math.min(POPUP_MAX_PX, width - POPUP_SIDES_PX),
     maxHeight: Math.min(440, Math.max(POPUP_MIN_PX, height - POPUP_ENDS_PX)),
   };
 }
 
 /** popupPanPadding for what is on screen now; the opening view keeps clear of the same parts. */
-function currentChromePadding() {
+function currentChromePadding(besideCharts = true) {
   const box = (selector) => document.querySelector(selector).getBoundingClientRect();
   const mode = layoutMode();
   const size = { width: map.getSize().x, height: map.getSize().y };
@@ -208,7 +203,7 @@ function currentChromePadding() {
     chrome.panel = { top };
     chrome.attribution = { top: top - chrome.attribution.height };
   }
-  return popupPanPadding({ mode, size, chrome });
+  return popupPanPadding({ mode, size, chrome, besideCharts });
 }
 
 /** The same padding, as the options Leaflet's fitBounds and flyToBounds take. */
@@ -311,7 +306,7 @@ let openingView = null;
  */
 function showOpeningView(animate) {
   if (!allCityBounds) return;
-  const padding = currentChromePadding();
+  const padding = currentChromePadding(false);
   const zoom = map.getBoundsZoom(allCityBounds, false,
     L.point(padding.topLeft).add(L.point(padding.bottomRight)));
   const { x, y } = openingCenter({
@@ -340,64 +335,60 @@ function onMapResize() {
   if (untouched) showOpeningView(false);
 }
 
-// ── City footprints ───────────────────────────────────────────
+// ── City marks ────────────────────────────────────────────────
 //
-// At world zoom a city is under a pixel wide. Each is drawn at least a few
-// pixels across, so it can be seen and its colour read.
+// One mark per city (docs/design-guide.md): a dot of one size until its area is
+// several times larger than the dot, then the area itself, or its coverage
+// shape. Colour is all that either encodes.
 
 /**
- * On-screen size a city is drawn at, given its true size.
- *
- * @param {{width: number, height: number}} size - True size in CSS px.
- * @param {number} zoom - Map zoom; the floor grows with it, from 4 to 8 px of
- *   colour, plus the outline, whose inner half covers half a pixel each side.
- * @returns {{width: number, height: number, floored: boolean}} `floored` when
- *   the whole drawing is the floor's, not when only its short side is.
- *
- * @example
- *   flooredBoundsPx({ width: 0.5, height: 2 }, 2); // { width: 5, height: 5, floored: true }
- *   flooredBoundsPx({ width: 0.5, height: 9 }, 2); // { width: 5, height: 9, floored: false }
+ * A rectangle that is drawn as a dot at its centre while `isDot`. One layer, so
+ * the popup, the handlers and the draw order do not depend on the form.
+ * `_update`, `_empty` and `_updateCircle` are Leaflet internals, as its own
+ * CircleMarker uses them; index.html pins the version.
  */
-function flooredBoundsPx({ width, height }, zoom) {
-  const floor = Math.min(8, Math.max(4, zoom + 2)) + 1;
-  return {
-    width: Math.max(width, floor),
-    height: Math.max(height, floor),
-    floored: width < floor && height < floor,
-  };
-}
+const CityMark = L.Rectangle.extend({
+  isDot: true,
 
-/**
- * The ONE place a city rectangle's bounds are set: its coverage shape's while
- * one is shown, else its own, enlarged about the centre to the size floor.
- * `rect.city.bounds` stays true; only the drawing grows.
- *
- * @param {L.Rectangle} rect - One of mapRectangles.
- */
-function applyCityBounds(rect) {
-  const wasFloored = rect.floored;
-  let bounds = toLatLngBounds(rect.silhouette ? rect.silhouetteBounds : rect.city.bounds);
-  rect.floored = false;
-  if (!rect.silhouette) {
-    const size = sizeOnScreen(bounds);
-    const drawn = flooredBoundsPx(size, map.getZoom());
-    if (drawn.width > size.width || drawn.height > size.height) {
-      const nw = map.project(bounds.getNorthWest());
-      const center = nw.add(map.project(bounds.getSouthEast())).divideBy(2);
-      const half = L.point(drawn.width, drawn.height).divideBy(2);
-      bounds = L.latLngBounds(
-        map.unproject(center.subtract(half)), map.unproject(center.add(half)));
+  _update() {
+    if (!this.isDot) {
+      L.Rectangle.prototype._update.call(this);
+      return;
     }
-    rect.floored = drawn.floored;
-  }
-  rect.setBounds(bounds);
-  // The floor decides the baseline opacity, so the two change together.
-  if (rect.floored !== wasFloored) styleCityRectangle(rect, rectangleStyle(rect));
+    if (!this._map) return;
+    this._point = this._map.latLngToLayerPoint(toLatLngBounds(this.city.bounds).getCenter());
+    this._radius = DOT_RADIUS_PX;
+    this._renderer._updateCircle(this);
+  },
+
+  _empty() {
+    return this.isDot
+      ? !this._renderer._bounds.contains(this._point)
+      : L.Rectangle.prototype._empty.call(this);
+  },
+});
+
+/** Give a mark the style of the form it has now: the ONE place that is done. */
+function styleMark(rect) {
+  const plain = { fillColor: rect.cityColor, color: MAP_SURFACE_COLOR, weight: 1 };
+  // A dot's separator keeps a crowd countable; an area needs none. A shape is on
+  // the canvas below, and its rectangle stays as the thing to hover and click:
+  // SVG hit-tests a fill whatever its opacity.
+  if (rect.isDot) rect.setStyle({ ...plain, stroke: true, fillOpacity: 1 });
+  else rect.setStyle({ ...plain, stroke: false, fillOpacity: rect.silhouette ? 0 : AREA_OPACITY });
 }
 
-/** Re-size every city for the current zoom. */
-function updateCityFootprints() {
-  mapRectangles.forEach(applyCityBounds);
+/** Choose each city's form for the current zoom. */
+function updateCityMarks() {
+  if (typeof drawsArea === "undefined") return; // the old page of updateSilhouettes
+  mapRectangles.forEach((rect) => {
+    const { width, height } = sizeOnScreen(toLatLngBounds(rect.city.bounds));
+    const isDot = !drawsArea(Math.max(width, height), !rect.isDot);
+    if (isDot === rect.isDot) return;
+    rect.isDot = isDot;
+    styleMark(rect);
+    rect.redraw();
+  });
 }
 
 /**
@@ -418,7 +409,7 @@ function citiesWithin(centers, point, radius) {
 
 /**
  * The order to draw cities in, bottom first: those with no value, then bucket
- * by bucket from the fullest. At world zoom most city squares overlap another,
+ * by bucket from the fullest. At world zoom most dots overlap another,
  * so this decides what is seen, and the rare values are the interesting ones.
  *
  * @param {Object[]} cities - Adapted city records.
@@ -441,7 +432,7 @@ function cityDrawOrder(cities, metric) {
 
 // ── Taps ──────────────────────────────────────────────────────
 //
-// A finger covers about 44 px and a city may be drawn 4 px wide, so a tap asks
+// A finger covers about 44 px and a dot is 9 px wide, so a tap asks
 // what is near it. A mouse is precise and keeps plain clicks.
 
 /** Half a finger: how far from a city's centre a tap still means it. */
@@ -508,9 +499,11 @@ function panPopupIntoView(popup, free) {
  * Open a city's popup, placed clear of everything floating over the map.
  *
  * @param {L.Rectangle} rect - One of mapRectangles.
- * @param {L.LatLng} [latlng] - Where to anchor it; the city's centre if absent.
+ * @param {L.LatLng} [latlng] - Where to anchor it on an area; a dot's popup, or
+ *   one without this, is at the centre.
  */
 function openCityPopup(rect, latlng) {
+  if (rect.isDot) latlng = undefined;
   if (layoutMode() === "sheet") setPanelOpen(false);
   const padding = currentChromePadding();
   const free = freeArea(padding);
@@ -534,6 +527,7 @@ function openCityPopup(rect, latlng) {
   const popup = rect.getPopup().getElement();
   popup.classList.toggle("popup-below", side.below);
   panPopupIntoView(popup, free);
+  popupCity = rect.city;
   highlightCity(rect.city);
 }
 
@@ -549,8 +543,8 @@ function onMapClick(e, rect) {
     return;
   }
   if (press.popupWasOpen) return; // this tap only closed it
-  // A city drawn at its true size is big enough to mean itself.
-  if (rect && !rect.floored) {
+  // A city drawn as its area is big enough to mean itself.
+  if (rect && !rect.isDot) {
     openCityPopup(rect, e.latlng);
     return;
   }
@@ -581,9 +575,9 @@ function initTaps() {
 
 // ── Coverage shapes (issue #139) ──────────────────────────────
 //
-// A city big enough on screen swaps its flat fill for the shape of its
-// coverage: a small raster in its latest run's JSON, painted on a canvas under
-// the rectangle, which keeps its outline, hover, popup and click. The rules are
+// A city drawn as its area swaps its flat fill for the shape of its coverage: a
+// small raster in its latest run's JSON, painted on a canvas under the
+// rectangle, which keeps its hover, popup and click. The rules are
 // in silhouette.js; this section fetches, caches and places.
 
 /** How far beyond the view shapes are prepared, as a share of its size. */
@@ -599,28 +593,6 @@ const silhouetteCache = new Map();
 const silhouettesInFlight = new Set();
 // Watches the panel's scroller and the shape section; made by initSilhouettes.
 let silhouetteLegendFit;
-
-/**
- * The ONE place a city rectangle is restyled.
- *
- * A swapped city's fill is its shape: the opacity goes to the canvas and the
- * rectangle's own fill goes to zero (still hoverable, since SVG hit-tests a
- * painted fill whatever its opacity). A caller that set the fill directly would
- * paint a flat rectangle back over the shape on the first hover.
- *
- * @param {L.Rectangle} rect - One of mapRectangles.
- * @param {Object} style - Leaflet path options; `fillOpacity` is what the city
- *   should have whether or not it is swapped.
- */
-function styleCityRectangle(rect, style) {
-  if (style.fillOpacity != null) rect.cityFillOpacity = style.fillOpacity;
-  if (!rect.silhouette) {
-    rect.setStyle({ ...style, fillOpacity: rect.cityFillOpacity });
-    return;
-  }
-  rect.silhouette.setOpacity(rect.cityFillOpacity);
-  rect.setStyle({ ...style, fillOpacity: 0 });
-}
 
 /** @returns {L.LatLngBounds} for a {min_lat, max_lat, min_lon, max_lon} record. */
 function toLatLngBounds(b) {
@@ -643,14 +615,15 @@ function showSilhouette(rect, raster) {
   canvas.setAttribute("aria-hidden", "true");
   paintSilhouette(canvas.getContext("2d"), raster, currentMetric, rect.cityColor);
   // The raster's pixels cover a little more than the sampled points, so the
-  // outline moves to the same bounds as the image.
+  // rectangle moves to the same bounds as the image.
   const bounds = toLatLngBounds(raster.bounds);
   // svgOverlay is Leaflet's overlay for an element you already have; nothing in
   // it is specific to SVG, and it saves encoding the canvas to a data URL.
   rect.silhouette = L.svgOverlay(canvas, bounds, { pane: "silhouettes" }).addTo(map);
-  rect.silhouetteBounds = raster.bounds;
-  applyCityBounds(rect);
-  styleCityRectangle(rect, {});
+  rect.silhouette.setOpacity(AREA_OPACITY);
+  rect.silhouette.getElement().classList.toggle("out", isFilteredOut(rect.city));
+  rect.setBounds(bounds);
+  styleMark(rect);
 }
 
 /** Return one rectangle to its flat fill. No-op when it is not swapped. */
@@ -658,8 +631,8 @@ function hideSilhouette(rect) {
   if (!rect.silhouette) return;
   rect.silhouette.remove();
   rect.silhouette = null;
-  applyCityBounds(rect);
-  styleCityRectangle(rect, {});
+  rect.setBounds(toLatLngBounds(rect.city.bounds));
+  styleMark(rect);
 }
 
 /**
@@ -684,13 +657,11 @@ function updateSilhouettes() {
       continue;
     }
     const raster = silhouetteCache.get(city.json_file)?.raster;
-    const size = sizeOnScreen(toLatLngBounds(city.bounds));
     const pixels = raster && sizeOnScreen(toLatLngBounds(raster.bounds));
     const plan = planSilhouette({
       available,
       inView,
-      sizePx: Math.max(size.width, size.height),
-      isShape: Boolean(rect.silhouette),
+      isArea: !rect.isDot,
       metric: currentMetric,
       value: METRICS[currentMetric].valueOf(city),
       raster,
@@ -732,7 +703,7 @@ async function fetchSilhouette(file) {
   // A popup opened by the search box is on screen before its file arrives.
   document.querySelectorAll("[data-no-answer-for]").forEach((line) => {
     if (line.dataset.noAnswerFor !== file || entry.noAnswerPct == null) return;
-    line.textContent = noAnswerText(entry.noAnswerPct);
+    line.querySelector("dd").textContent = noAnswerText(entry.noAnswerPct);
     line.hidden = false;
     // One line taller: it may now reach under the search box.
     const popup = line.closest(".leaflet-popup");
@@ -743,7 +714,7 @@ async function fetchSilhouette(file) {
 
 /** The popup's words for a run's unanswered share, which is over zero. */
 function noAnswerText(pct) {
-  return `No answer: ${pct < 0.1 ? "under 0.1" : pct.toFixed(1)}% of search points (requests failed)`;
+  return `${pct < 0.1 ? "under 0.1" : pct.toFixed(1)}% of grid points (requests failed)`;
 }
 
 /** Show the legend's shape section while a shape is drawn, and only then. */
@@ -833,12 +804,9 @@ function createPopupHistogram(histogramData, currentYear) {
       plugins: {
         legend: { display: false },
         title: { display: true,
-                 text: `${PROVIDERS[currentProvider].panoNoun} by Capture Year` },
+                 text: `${PROVIDERS[currentProvider].panoNoun.replace(" Panoramas", " panoramas")} by year` },
       },
-      scales: {
-        y: { beginAtZero: true, title: { display: true, text: "Panoramas" } },
-        x: { title: { display: true, text: "Capture Year" } },
-      },
+      scales: { y: { beginAtZero: true } },
     },
   });
 
@@ -855,6 +823,7 @@ function createPopupHistogram(histogramData, currentYear) {
  */
 function createTooltip(city) {
   const container = document.createElement("div");
+  container.className = "popup";
 
   const panoStats = city.panorama_counts;
   const ageStats = city.pano_age_stats;
@@ -876,17 +845,21 @@ function createTooltip(city) {
   // taking the whole popup with it. The flag is the right question for a
   // LABEL (see the "(360°)" suffix below, which has no value to test); a
   // value that may or may not be present is still a data test.
-  let panoLinesHtml = `<li>Total Panoramas: ${panoStats.unique_panos.toLocaleString()}</li>`;
+  let panosHtml = panoStats.unique_panos.toLocaleString();
   if (panoStats.unique_google_panos != null) {
     // googleSharePercent guards the 0-pano divide-by-zero "Infinity%" (#69).
     const googlePct = googleSharePercent(
       panoStats.unique_google_panos, panoStats.unique_panos);
-    panoLinesHtml += `<li>Google Panoramas: ${panoStats.unique_google_panos.toLocaleString()} (${googlePct}%)</li>`;
+    panosHtml += ` <span class="popup-note">${googlePct}% by Google</span>`;
   }
+
+  const row = (name, value, attributes = "") =>
+    `<div${attributes}><dt>${name}</dt><dd>${value}</dd></div>`;
+  const percent = (value) => `${value.toFixed(1)}%`;
 
   // Any-imagery coverage line (issue #116): shown when flat imagery actually
   // widens the footprint beyond the 360° panos — otherwise it would just
-  // repeat the Grid Coverage number. The widening IS the condition, so no
+  // repeat the Coverage number. The widening IS the condition, so no
   // provider test is needed: adaptCityRecord falls the any-imagery rate back
   // to the 360° rate for providers that emit no flat imagery, which makes the
   // difference exactly zero for them.
@@ -897,21 +870,19 @@ function createTooltip(city) {
     city.coverage_rate_percent != null &&
     anyRate - city.coverage_rate_percent > 0.05
   ) {
-    anyImageryHtml = `<li>Any Imagery: ${anyRate.toFixed(1)}% (incl. flat)</li>`;
+    anyImageryHtml = row("Any imagery", percent(anyRate));
   }
 
   // Road-walk street coverage (issue #99/#155), when this city has been
   // walked. Shown in EVERY metric mode, not just the streets view — the
-  // popup is where most people will discover the modality exists at all.
-  // A different denominator from Grid Coverage above (street-km driven vs.
-  // grid points with imagery), so it's labeled to keep the two apart.
+  // popup is where most people will discover the modality exists at all. Its
+  // date is its own: a walk and a grid run can be months apart.
   let streetCoverageHtml = "";
   const walk = city.street_walk;
   if (walk && walk.coverage_pct_by_length != null) {
-    const spacing = walk.spacing_m != null ? `${walk.spacing_m}&nbsp;m spacing, ` : "";
-    streetCoverageHtml = `
-      <li>Street Coverage: ${walk.coverage_pct_by_length.toFixed(1)}% of street-km
-        <span class="popup-note">(road-walk, ${spacing}${escapeHtml(walk.run_date ?? "")})</span></li>`;
+    const date = walk.run_date && walk.run_date !== city.latest_run_date
+      ? ` <span class="popup-note">on ${escapeHtml(walk.run_date)}</span>` : "";
+    streetCoverageHtml = row("Street coverage", percent(walk.coverage_pct_by_length) + date);
   }
 
   // Unanswered requests (issue #139), known only once the run's own JSON is
@@ -920,58 +891,58 @@ function createTooltip(city) {
   let noAnswerHtml = "";
   if (city.has_silhouette) {
     const pct = silhouetteCache.get(city.json_file)?.noAnswerPct;
-    noAnswerHtml = `<li data-no-answer-for="${escapeHtml(city.json_file)}"${pct == null ? " hidden" : ""}>${pct == null ? "" : noAnswerText(pct)}</li>`;
+    noAnswerHtml = row("No answer", pct == null ? "" : noAnswerText(pct),
+      ` data-no-answer-for="${escapeHtml(city.json_file)}"${pct == null ? " hidden" : ""}`);
   }
 
-  // Snapshot history line (schema v2): "3 snapshots since 2025-01-17"
-  let snapshotsHtml = "";
-  if (city.runs && city.runs.length > 0) {
-    const n = city.runs.length;
-    snapshotsHtml = `<li>Snapshots: ${n} (since ${escapeHtml(city.runs[0].run_date)})</li>`;
-  }
-
-  // Change-since-last-run line (schema v2), colored by direction
+  // Change since the last run (schema v2), colored by direction
   let changeHtml = "";
   const change = formatChangeSummary(city.change);
   if (change) {
-    changeHtml = `
-      <div class="popup-section"><strong>Since ${escapeHtml(change.from)}:</strong></div>
-      <ul class="popup-stats-list">
-        <li><span class="change-added">${change.added}</span> /
-            <span class="change-removed">${change.removed}</span> panoramas</li>
-        ${change.redated ? `<li>${change.redated}</li>` : ""}
-        ${change.coverage ? `<li>Coverage: ${change.coverage}</li>` : ""}
-      </ul>`;
+    const lines = [
+      `<span class="change-added">${change.added}</span>, ` +
+        `<span class="change-removed">${change.removed}</span>`,
+      change.redated,
+      change.coverage && `Coverage ${change.coverage}`,
+    ];
+    changeHtml = row(`Since ${escapeHtml(change.from)}`, lines.filter(Boolean).join("<br>"));
   }
+
+  const collected = escapeHtml(city.latest_run_date) || (city.collection_info?.end_time
+    ? new Date(city.collection_info.end_time).toLocaleDateString() : "on an unknown date");
+  const snapshots = city.runs?.length > 1
+    ? ` · ${city.runs.length} snapshots since <span class="nowrap">${escapeHtml(city.runs[0].run_date)}</span>` : "";
+
+  const years = (value) => (value != null ? `${value.toFixed(1)} years` : "No data");
+  const day = (value) => panoDateOrNull(value)?.toLocaleDateString();
+  const [oldest, newest] = [day(ageStats.oldest_pano_date), day(ageStats.newest_pano_date)];
+  const spread = ageStats.avg_pano_age_years != null && ageStats.stdev_pano_age_years != null
+    ? ` <span class="popup-note">SD ${ageStats.stdev_pano_age_years.toFixed(1)}</span>` : "";
 
   // City/state/country names come from OSM/Nominatim (publicly editable
   // third-party data) — escape everything data-derived entering innerHTML.
-  container.innerHTML = `
+  const body = document.createElement("div");
+  body.className = "popup-scroll";
+  body.innerHTML = `
     <h3>${escapeHtml(getCityLabel(city))}</h3>
-    <p class="popup-collected">Collected
-      <strong>${escapeHtml(city.latest_run_date) || (city.collection_info?.end_time ? new Date(city.collection_info.end_time).toLocaleDateString() : "Unknown")}</strong></p>
-    <strong>Coverage Statistics:</strong>
-    <ul class="popup-stats-list">
-      ${snapshotsHtml}
-      <li>Area: ${city.search_area_km2.toFixed(1)} km²</li>
-      <li>Grid Coverage: ${city.coverage_rate_percent != null
-        ? `${city.coverage_rate_percent.toFixed(1)}% of search points${PROVIDERS[city.provider]?.hasFlatImagery ? " (360°)" : ""}`
-        : "No data"}</li>
+    <p class="popup-collected">Collected ${collected}${snapshots}</p>
+    <dl class="popup-stats">
+      ${row("Coverage", city.coverage_rate_percent != null
+        ? percent(city.coverage_rate_percent) +
+          (PROVIDERS[city.provider]?.hasFlatImagery ? ' <span class="popup-note">360°</span>' : "")
+        : "No data")}
       ${anyImageryHtml}
       ${noAnswerHtml}
       ${streetCoverageHtml}
-      ${panoLinesHtml}
-    </ul>
-    <div class="popup-section"><strong>Age Statistics:</strong></div>
-    <ul class="popup-stats-list">
-      <li>Median Age: ${ageStats.median_pano_age_years != null ? ageStats.median_pano_age_years.toFixed(1) + " years" : "No data"}</li>
-      <li>Average Age: ${ageStats.avg_pano_age_years != null ? ageStats.avg_pano_age_years.toFixed(1) + " years" : "No data"}
-        ${ageStats.stdev_pano_age_years != null ? ` (SD=${ageStats.stdev_pano_age_years.toFixed(1)})` : ""}</li>
-      <li>Newest: ${panoDateOrNull(ageStats.newest_pano_date)?.toLocaleDateString() ?? "No data"}</li>
-      <li>Oldest: ${panoDateOrNull(ageStats.oldest_pano_date)?.toLocaleDateString() ?? "No data"}</li>
-    </ul>
-    ${changeHtml}
+      ${row("Median age", years(ageStats.median_pano_age_years))}
+      ${row("Average age", years(ageStats.avg_pano_age_years) + spread)}
+      ${oldest && newest ? row("Captured", `${oldest} – ${newest}`) : ""}
+      ${row("Panoramas", panosHtml)}
+      ${row("Area", `${city.search_area_km2.toFixed(1)} km²`)}
+      ${changeHtml}
+    </dl>
   `;
+  container.appendChild(body);
 
   // Histogram chart
   const chartContainer = document.createElement("div");
@@ -986,9 +957,9 @@ function createTooltip(city) {
   const filledHistogram = buildFilledHistogram(rawHistogram, currentYear);
 
   chartContainer.appendChild(createPopupHistogram(filledHistogram, currentYear));
-  container.appendChild(chartContainer);
+  body.appendChild(chartContainer);
 
-  // "View Detailed Analysis" button
+  // Outside the part that scrolls, so it is always on screen.
   const btnWrap = document.createElement("div");
   btnWrap.className = "popup-actions";
 
@@ -997,7 +968,7 @@ function createTooltip(city) {
   link.target = "_blank";
   link.rel = "noopener";
   link.className = "btn btn--primary view-details-btn";
-  link.textContent = "View Detailed Analysis";
+  link.textContent = "View details";
   btnWrap.appendChild(link);
   container.appendChild(btnWrap);
 
@@ -1007,7 +978,7 @@ function createTooltip(city) {
 // ── Legend ─────────────────────────────────────────────────────
 
 /**
- * Which columns of a strip legend carry an axis label: the first, every fifth
+ * Which columns of the legend carry an axis label: the first, every fifth
  * and the last, leaving out a fifth that would touch the last.
  *
  * @param {number} n - Number of columns.
@@ -1018,7 +989,7 @@ function createTooltip(city) {
  */
 function legendAxisTicks(n) {
   const ticks = [0];
-  for (let i = 5; i < n - 2; i += 5) ticks.push(i);
+  for (let i = 5; i < n - 3; i += 5) ticks.push(i);
   if (n > 1) ticks.push(n - 1);
   return ticks;
 }
@@ -1028,54 +999,44 @@ function citiesText(n) {
   return `${n.toLocaleString()} ${n === 1 ? "city" : "cities"}`;
 }
 
-/** Tallest bar of a strip legend, and the least a bucket with a city gets. */
-const LEGEND_BAR_PX = 40;
-const LEGEND_BAR_MIN_PX = 2;
+/** Height of the legend's tallest bar, and the least a bucket with a city gets:
+ *  more than the 3px ramp the bars stand on, which an empty bucket has too. */
+const LEGEND_BAR_PX = 44;
+const LEGEND_BAR_MIN_PX = 5;
 
 /**
- * One bucket of the legend, as a real <button>: native Enter and Space, native
- * focus, with aria-pressed carrying the filter state.
+ * One bucket of the legend: a bar in the bucket's colour, as tall as the bucket
+ * has cities, on its piece of the ramp. A real <button>: native Enter and Space,
+ * native focus, with aria-pressed carrying the filter state.
  *
  * @param {Object} metric - Active METRICS entry.
  * @param {number} bucket - Bucket id.
  * @param {number} maxCount - Cities in the fullest bucket, for the bar height.
- * @returns {string} HTML: a column of a strip, or a labelled row.
+ * @returns {string} HTML.
  */
 function legendBucketHtml(metric, bucket, maxCount) {
   const n = bucketCounts.get(bucket) ?? 0;
   const color = metric.bucketColor(bucket, currentProvider);
-  const text = metric.bucketLabel(bucket);
-  const count = n > 0 ? citiesText(n) : "no cities";
-  const attrs = `type="button" data-bucket="${bucket}" aria-pressed="false"
-              aria-label="Filter to cities with ${metric.label.toLowerCase()} ${text} (${count})"`;
-  if (metric.legendForm === "rows") {
-    return `
-      <button ${attrs} class="legend-item legend-row">
-        <span class="legend-color" style="background:${color}" aria-hidden="true"></span>
-        <span>${text}</span> <span class="legend-count">${count}</span>
-      </button>`;
-  }
   const bar = n > 0 ? Math.max(LEGEND_BAR_MIN_PX, Math.round((LEGEND_BAR_PX * n) / maxCount)) : 0;
   return `
-      <button ${attrs} class="legend-item legend-column">
-        <span class="legend-bar" style="height:${bar}px"></span>
-        <span class="legend-swatch" style="background:${color}"></span>
-        <span class="visually-hidden">${text} (${count})</span>
+      <button type="button" class="legend-column" data-bucket="${bucket}" aria-pressed="false"
+              aria-label="${metric.label} ${metric.bucketLabel(bucket)}: ${n > 0 ? citiesText(n) : "no cities"}">
+        <span class="legend-bar" style="height:${bar}px;background:${color}"></span>
+        <span class="legend-ramp" style="background:${color}"></span>
       </button>`;
 }
 
 /**
- * Fill the legend: what the colours mean, how many cities have each, and the
- * filter over them. An ordered range is a strip of columns, a few named buckets
- * are rows (`legendForm`); both are buttons that filter to their bucket, beside
- * a min-max slider. Ends with a "No data" row when any city lacks a value.
+ * Fill the legend: a histogram whose bars are the map's colours, which is also
+ * the filter. Each bar is a button that filters to its bucket, over a min-max
+ * slider; the line below has the cities without a value and the filter's count.
  *
  * @param {Object[]} cities - Array of city records.
  */
 function createLegend(cities) {
   const metric = METRICS[currentMetric];
   const legend = document.getElementById("legend");
-  legend.setAttribute("aria-label", `${metric.legendTitle} legend`);
+  legend.setAttribute("aria-label", `${metric.label} legend`);
 
   const values = [];
   let noDataCount = 0;
@@ -1126,33 +1087,25 @@ function createLegend(cities) {
                aria-label="Maximum ${metric.sliderLabel}">
       </div>` : "";
 
-  let html = `
-    <h4>${metric.legendTitle}</h4>
-    <div class="legend-filter-readout">
-      <span>Filter: <span id="legend-filter-label" aria-live="polite"></span></span>
-      <span id="legend-filter-count"></span>
-    </div>`;
-  if (metric.legendForm === "rows") {
-    html += `${sliderHtml}<div class="legend-rows">${bucketsHtml}</div>`;
-  } else {
-    const ticks = legendAxisTicks(buckets.length).map((i) =>
-      `<span style="--i:${i}">${metric.axisLabel(buckets[i])}</span>`).join("");
-    html += `
-    <div class="legend-strip" style="--n:${buckets.length}">
-      <div class="legend-columns">${bucketsHtml}</div>
-      <div class="legend-axis" aria-hidden="true">${ticks}</div>
-      ${sliderHtml}
+  const n = buckets.length;
+  const ticks = metric.axisTicks ?? legendAxisTicks(n).map((i) =>
+    [i, i === n - 1 ? metric.rampEnds(buckets)[1] : String(buckets[i])]);
+  legend.innerHTML = `
+    <div class="legend-columns">${bucketsHtml}</div>
+    <div class="legend-axis${n < 8 ? " few" : ""}" aria-hidden="true">
+      ${ticks.map(([at, text]) => `<span style="--i:${at}">${text}</span>`).join("")}
     </div>
-    <p class="control-hint">Bars show cities per bucket. Pick one, or drag the handles, to filter.</p>`;
-  }
-  if (noDataCount > 0) {
-    html += `
-      <div class="legend-item legend-row">
-        <span class="legend-color" style="background:${NO_DATA_COLOR}" aria-hidden="true"></span>
-        No data (${noDataCount})
-      </div>`;
-  }
-  legend.innerHTML = html;
+    ${sliderHtml}
+    <div class="legend-foot">
+      ${noDataCount > 0 ? `
+      <span class="legend-nodata"><span class="legend-color" style="background:${NO_DATA_COLOR}"></span>
+        ${metric.noDataLabel ?? "No data"} ${noDataCount.toLocaleString()}</span>` : ""}
+      <span class="legend-readout">
+        <span id="legend-filter-label" aria-live="polite"></span>
+        <span id="legend-filter-count"></span>
+      </span>
+    </div>`;
+  legend.style.setProperty("--n", n);
 
   legendFilterEls = hasSlider ? {
     lo: legend.querySelector("#legend-slider-lo"),
@@ -1215,22 +1168,20 @@ function createLegend(cities) {
     sliderEl.addEventListener("pointercancel", endWindowDrag);
   }
 
-  // Row clicks snap the filter to that single bucket, or clear it when the
-  // row is already the sole selection. (The "No data" row is a plain div
-  // and stays non-interactive; buttons handle keyboard activation natively.)
-  legend.querySelectorAll("button.legend-item").forEach((item) => {
+  // A click filters to that one bucket, or clears the filter when it is already
+  // the sole selection. (Buttons handle keyboard activation natively.)
+  legend.querySelectorAll(".legend-column").forEach((item) => {
+    const bucket = parseInt(item.dataset.bucket, 10);
     item.addEventListener("click", () => {
-      const bucket = parseInt(item.dataset.bucket, 10);
       const isSoleSelection = filterRange != null &&
         filterRange.min === bucket && filterRange.max === bucket;
       setFilterRange(isSoleSelection ? null : { min: bucket, max: bucket });
     });
     // Pointing at a bucket, or tabbing to it, reads out its own count.
-    const bucket = parseInt(item.dataset.bucket, 10);
     ["pointerenter", "focus"].forEach((type) =>
-      item.addEventListener(type, () => updateLegendCount(bucket)));
+      item.addEventListener(type, () => updateLegendReadout(bucket)));
     ["pointerleave", "blur"].forEach((type) =>
-      item.addEventListener(type, () => updateLegendCount()));
+      item.addEventListener(type, () => updateLegendReadout()));
   });
 
   updateLegendFilterUI();
@@ -1246,22 +1197,27 @@ function countInRange({ min, max }) {
 }
 
 /**
- * Write the legend's city count: one bucket's while it is pointed at, else that
- * of the current filter.
+ * Write the line under the legend: one bucket's count while it is pointed at,
+ * else the filter and its count, else nothing.
  *
  * @param {number} [bucket] - The bucket pointed at or focused.
  */
-function updateLegendCount(bucket) {
-  const el = document.getElementById("legend-filter-count");
-  if (!el) return;
-  el.textContent = bucket == null
-    ? citiesText(filterRange ? countInRange(filterRange) : adaptedCityCount)
-    : `${METRICS[currentMetric].bucketLabel(bucket)}: ${citiesText(bucketCounts.get(bucket) ?? 0)}`;
+function updateLegendReadout(bucket) {
+  const label = document.getElementById("legend-filter-label");
+  if (!label) return;
+  const metric = METRICS[currentMetric];
+  // Hidden, not emptied: it is a live region, and only a new filter is news.
+  label.hidden = bucket != null;
+  let count = filterRange ? citiesText(countInRange(filterRange)) : "";
+  if (bucket != null) {
+    count = `${metric.bucketLabel(bucket)}: ${citiesText(bucketCounts.get(bucket) ?? 0)}`;
+  }
+  document.getElementById("legend-filter-count").textContent = count;
 }
 
 /**
  * Sync the legend's filter UI — slider thumbs, filled track, readout, and
- * row selected/dimmed states — to the current filterRange.
+ * which bars are faded — to the current filterRange.
  */
 function updateLegendFilterUI() {
   const metric = METRICS[currentMetric];
@@ -1270,8 +1226,8 @@ function updateLegendFilterUI() {
 
   document.getElementById("legend-filter-label").textContent = filterRange
     ? metric.rangeLabel(range.min, range.max)
-    : "all cities";
-  updateLegendCount();
+    : "";
+  updateLegendReadout();
   updatePanelHead();
 
   if (legendFilterEls) {
@@ -1296,11 +1252,10 @@ function updateLegendFilterUI() {
     fill.style.width = `${hiPct - loPct}%`;
   }
 
-  legend.querySelectorAll("button.legend-item").forEach((item) => {
+  legend.querySelectorAll(".legend-column").forEach((item) => {
     const bucket = parseInt(item.dataset.bucket, 10);
     const inRange = filterRange != null &&
       bucket >= filterRange.min && bucket <= filterRange.max;
-    item.classList.toggle("selected", inRange);
     item.classList.toggle("dimmed", filterRange != null && !inRange);
     item.setAttribute("aria-pressed", String(inRange));
   });
@@ -1319,7 +1274,7 @@ function updateFilterUrl() {
 
 /**
  * Set (or clear, with null) the active metric filter and update every
- * dependent surface: URL, legend UI, map rectangles, and scatter plots.
+ * dependent surface: URL, legend UI, map, and scatter plot.
  *
  * @param {?{min: number, max: number}} range - Inclusive bucket range.
  */
@@ -1332,13 +1287,7 @@ function setFilterRange(range) {
   filterRange = range;
   updateFilterUrl();
   updateLegendFilterUI();
-  if (filterRange) {
-    lastHighlightedCity = FILTER_HIGHLIGHT;
-    applyFilterStyles();
-  } else {
-    lastHighlightedCity = null;
-    applyDefaultStyles();
-  }
+  applyFilter();
 }
 
 // ── Highlighting helpers ──────────────────────────────────────
@@ -1352,116 +1301,150 @@ function isInFilterRange(city) {
   return bucket >= filterRange.min && bucket <= filterRange.max;
 }
 
-/**
- * Restyle both scatter plots.
- *
- * @param {?function(Object): boolean} isEmphasized - Cities to ring, with the
- *   rest faded; null for the plain state.
- */
-function styleCharts(isEmphasized) {
-  // Charts are null while a provider with no cities is shown
-  [charts.pano, charts.area].forEach((chart) => {
-    if (!chart) return;
-    const ds = chart.data.datasets[0];
-    const pick = (on, off, plain) => ds.data.map((pt) =>
-      (isEmphasized ? (isEmphasized(pt.city) ? on(pt) : off(pt)) : plain(pt)));
-    ds.pointBackgroundColor = pick(
-      (pt) => withAlpha(pt.backgroundColor, 1),
-      (pt) => withAlpha(pt.backgroundColor, 0.3),
-      (pt) => pt.backgroundColor);
-    ds.pointRadius = pick(() => 6, () => 3, () => 3);
-    ds.borderWidth = pick(() => 1.5, () => 0, () => 0);
-    ds.borderColor = pick(() => "#ffffff", () => "transparent", () => "transparent");
-    chart.update();
-  });
-}
-
-/**
- * The style a city rectangle has in a highlight state. Nothing emphasized is
- * ever fainter than its own baseline, or a hover would dim a small city.
- *
- * @param {L.Rectangle} rect - One of mapRectangles.
- * @param {null|Object|symbol} [state] - As lastHighlightedCity.
- * @returns {Object} Leaflet path options.
- */
-function rectangleStyle(rect, state = lastHighlightedCity) {
-  const baseline = baseFillOpacity(rect);
-  const color = rect.cityColor;
-  const emphasized = { color, fillOpacity: Math.max(0.8, baseline), weight: 2, opacity: 1 };
-  if (state === null) {
-    // Squares at the size floor overlap in crowds. Outlined in the map's own
-    // tone they stay countable, where their own colour would run together.
-    return { color: rect.floored ? MAP_SURFACE_COLOR : color, fillOpacity: baseline, weight: 1, opacity: 1 };
-  }
-  if (state === FILTER_HIGHLIGHT) {
-    return isInFilterRange(rect.city)
-      ? emphasized
-      : { color, fillOpacity: 0.1, weight: 0.1, opacity: 0.2 };
-  }
-  return rect.city === state ? emphasized : { color, fillOpacity: 0.2, weight: 1, opacity: 1 };
+/** Whether the active filter leaves a city out. */
+function isFilteredOut(city) {
+  return filterRange !== null && !isInFilterRange(city);
 }
 
 // True once a filter has brought its cities to the front of the draw order.
 let drawOrderChanged = false;
 
 /**
- * Restyle the map and both scatter plots for the active filterRange: cities
- * inside the range go opaque with a ring, everything else fades. Callers
- * own lastHighlightedCity bookkeeping.
+ * Show the active filter on the map and the plot: cities outside it fade as a
+ * whole, the ones inside keep their look and come to the front.
  */
-function applyFilterStyles() {
-  styleCharts(isInFilterRange);
+function applyFilter() {
   mapRectangles.forEach((rect) => {
-    styleCityRectangle(rect, rectangleStyle(rect, FILTER_HIGHLIGHT));
-    if (isInFilterRange(rect.city)) rect.bringToFront();
+    const out = isFilteredOut(rect.city);
+    rect.getElement().classList.toggle("out", out);
+    rect.silhouette?.getElement().classList.toggle("out", out);
+    // mapRectangles is in draw order (cityDrawOrder), so this also restores it.
+    if (!out && (filterRange || drawOrderChanged)) rect.bringToFront();
   });
-  drawOrderChanged = true;
+  drawOrderChanged = filterRange !== null;
+  if (!scatterChart) return;
+  const [dots] = scatterChart.data.datasets;
+  dots.backgroundColor = plotDotColors(dots.data);
+  scatterChart.update("none");
 }
 
-// The current highlight state: null (defaults), a city record (hover), or
-// FILTER_HIGHLIGHT (range filter baseline). Hover events fire per mousemove;
-// restyling ~1,100 rectangles and updating two charts on every one froze
-// the map, so highlightCity/resetHighlights no-op when nothing changed.
-const FILTER_HIGHLIGHT = Symbol("metric-filter");
-let lastHighlightedCity = null;
+// ── The highlighted city ──────────────────────────────────────
+//
+// One look wherever it comes from (a dot on the map or the plot, the search, an
+// open popup): a large ringed mark over everything, with the city's name. It is
+// an element of its own, and the other cities fade as one layer, so pointing at
+// a city restyles none of the 1,300 marks.
+
+/** Diameter of the highlighted dot, ring included. */
+const HIGHLIGHT_PX = 24;
+
+let highlightedCity = null;
+let popupCity = null; // the open popup's, which a passing hover gives way to
 
 /**
- * Highlight a single city across both scatter charts and the map.
+ * Where the highlight goes for a city at a point: there while it can be seen,
+ * else at the edge of the open map, turned toward it. Pure.
  *
- * @param {Object} city - The city record to highlight.
+ * @param {{x: number, y: number}} at - The city, in container px.
+ * @param {{left: number, top: number, right: number, bottom: number}} free -
+ *   Part of the map that nothing covers.
+ * @param {Object[]} covers - Rectangles of everything over the map, with null
+ *   for a part that is not there.
+ * @param {{width: number, height: number}} size - Of the map.
+ * @returns {{x: number, y: number, angle: ?number}} `angle` in degrees from
+ *   pointing right, clockwise; null when the city itself is in view.
+ *
+ * @example
+ *   pointToward({ x: -50, y: 300 }, { left: 10, top: 10, right: 790, bottom: 590 }, [],
+ *     { width: 800, height: 600 }); // { x: 10, y: 300, angle: 180 }
+ */
+function pointToward(at, free, covers, size) {
+  const inside = (box) =>
+    at.x >= box.left && at.x <= box.right && at.y >= box.top && at.y <= box.bottom;
+  const onMap = inside({ left: 0, top: 0, right: size.width, bottom: size.height });
+  if (onMap && !covers.filter(Boolean).some(inside)) return { x: at.x, y: at.y, angle: null };
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const x = clamp(at.x, free.left, free.right);
+  const y = clamp(at.y, free.top, free.bottom);
+  return { x, y, angle: (Math.atan2(at.y - y, at.x - x) * 180) / Math.PI };
+}
+
+/** Draw, move or remove the highlight for `highlightedCity`. */
+function placeHighlight() {
+  const el = document.getElementById("city-highlight");
+  el.hidden = highlightedCity === null;
+  map.getContainer().classList.toggle("has-highlight", !el.hidden);
+  if (el.hidden) return;
+  const rect = mapRectangles.find((r) => r.city === highlightedCity);
+  const bounds = toLatLngBounds(highlightedCity.bounds);
+  const at = map.latLngToContainerPoint(bounds.getCenter());
+  const size = { width: map.getSize().x, height: map.getSize().y };
+  const box = (selector) => document.querySelector(selector)?.getBoundingClientRect() ?? null;
+  const [header, search, panel, zoom, charts, attribution] = [".site-header",
+    "#city-search-input", "#map-panel", ".leaflet-control-zoom", "#map ~ .chart-container",
+    ".leaflet-control-attribution"].map(box);
+  const sheet = layoutMode() === "sheet";
+  // The arrow is round its point, so it stays half its size from the edge.
+  const gap = CHROME_GAP_PX + HIGHLIGHT_PX / 2;
+  const free = {
+    left: (sheet ? 0 : Math.max(search.right, panel.right)) + gap,
+    top: (sheet ? search.bottom : header.bottom) + gap,
+    right: zoom.left - gap,
+    bottom: Math.min(attribution.top, sheet ? panel.top : size.height, charts?.top ?? size.height) - gap,
+  };
+  const area = rect.isDot ? null : sizeOnScreen(rect.getBounds());
+  let spot = pointToward(at, free, [header, search, panel, zoom, charts], size);
+  if (area && Math.abs(at.x - spot.x) < area.width / 2 && Math.abs(at.y - spot.y) < area.height / 2) {
+    spot = { x: at.x, y: at.y, angle: null }; // the middle is covered, the rest is not
+  }
+  const away = spot.angle !== null;
+  const ring = away || !area ? { width: HIGHLIGHT_PX, height: HIGHLIGHT_PX } : area;
+  el.classList.toggle("away", away);
+  el.classList.toggle("area", !away && area !== null);
+  el.classList.toggle("named-left", spot.x > (free.left + free.right) / 2);
+  el.classList.toggle("unnamed", popupCity === highlightedCity); // the popup says it
+  el.style.setProperty("--w", `${ring.width}px`);
+  el.style.setProperty("--h", `${ring.height}px`);
+  el.style.setProperty("--city-color", rect.cityColor);
+  el.style.setProperty("--angle", `${spot.angle ?? 0}deg`);
+  el.style.setProperty("--name-max",
+    `${Math.max(spot.x - free.left, free.right - spot.x) - HIGHLIGHT_PX / 2}px`);
+  el.querySelector(".city-name").textContent = getCityLabel(highlightedCity);
+  L.DomUtil.setPosition(el, map.containerPointToLayerPoint([spot.x, spot.y]));
+}
+
+/** Highlight a city on the map only. */
+function showHighlight(city) {
+  clearTimeout(plotLeaveTimer);
+  if (city === highlightedCity) return;
+  highlightedCity = city;
+  placeHighlight();
+}
+
+/**
+ * Highlight a city on the map and in the plot.
+ *
+ * @param {?Object} city - The city record; null for none.
  */
 function highlightCity(city) {
-  if (city === lastHighlightedCity) return;
-  lastHighlightedCity = city;
-
-  styleCharts((other) => other === city);
-  mapRectangles.forEach((rect) => styleCityRectangle(rect, rectangleStyle(rect, city)));
+  if (city === null && highlightedCity === null) return;
+  showHighlight(city);
+  highlightPlotDot(city);
 }
 
-/** Restyle the map and both scatter plots to their unfiltered defaults. */
-function applyDefaultStyles() {
-  styleCharts(null);
-  mapRectangles.forEach((rect) => styleCityRectangle(rect, rectangleStyle(rect, null)));
-  // mapRectangles is in draw order (cityDrawOrder); put the map back in it.
-  if (drawOrderChanged) mapRectangles.forEach((rect) => rect.bringToFront());
-  drawOrderChanged = false;
-}
-
-/**
- * Return chart and map highlights to the baseline view: the filtered state
- * while a range filter is active (so a hover can't silently wipe the
- * filter dimming), otherwise the defaults.
- */
+/** Back to the open popup's city, or to none. */
 function resetHighlights() {
-  if (filterRange) {
-    if (lastHighlightedCity === FILTER_HIGHLIGHT) return;
-    lastHighlightedCity = FILTER_HIGHLIGHT;
-    applyFilterStyles();
-  } else {
-    if (lastHighlightedCity === null) return;
-    lastHighlightedCity = null;
-    applyDefaultStyles();
-  }
+  highlightCity(popupCity);
+}
+
+/** Make the highlight's layer: over the cities, under the popups. */
+function initHighlight() {
+  const pane = map.createPane("highlight");
+  pane.style.zIndex = 620;
+  pane.append(document.getElementById("city-highlight"));
+  map.on("move zoomend resize", () => {
+    if (highlightedCity) placeHighlight();
+  });
 }
 
 // ── City search ──────────────────────────────────────────────
@@ -1486,7 +1469,7 @@ function getCityLabel(city) {
 let pendingSelection = null;
 
 /**
- * Select a city: highlight it on map & charts, zoom to it, and open
+ * Select a city: highlight it on the map and the plot, zoom to it, and open
  * its popup, which takes the keyboard focus.
  * @param {Object} city
  */
@@ -1713,13 +1696,13 @@ function initCitySearch(cities) {
     matches = [];
     showDropdown(false);
     setFilterRange(null);
-    resetHighlights();
     map.closePopup();
+    resetHighlights();
     showOpeningView(!prefersReducedMotion());
   });
 }
 
-// ── Scatter plots ─────────────────────────────────────────────
+// ── Scatter plot ─────────────────────────────────────────────
 
 /** A design token's value, for the canvases CSS cannot reach. */
 function cssToken(name) {
@@ -1750,71 +1733,97 @@ const plotSurfacePlugin = {
   },
 };
 
-/** Show a plot's "Reset zoom" button exactly while it is zoomed or panned. */
-function updateChartZoomReset(key) {
-  const button = document.querySelector(`.chart-zoom-reset[data-chart="${key}"]`);
-  button.hidden = !charts[key]?.isZoomedOrPanned();
+/** Show the "Reset zoom" button exactly while the plot is zoomed or panned. */
+function updateChartZoomReset() {
+  document.querySelector(".chart-zoom-reset").hidden = !scatterChart?.isZoomedOrPanned();
+}
+
+/** What the plot can have on its horizontal axis. */
+const SCATTER_X = {
+  area: { valueOf: (city) => city.search_area_km2, title: "City size (km², log scale)", noun: "city size" },
+  panos: { valueOf: (city) => city.pano_count, title: "Panoramas (log scale)", noun: "panorama count" },
+};
+
+/** How long the plot keeps its last city once the pointer is between two dots. */
+const PLOT_LEAVE_MS = 80;
+let plotLeaveTimer = null;
+
+/** Show the city of the dot pointed at, or after a moment without one, none. */
+function onPlotHover(elements) {
+  clearTimeout(plotLeaveTimer);
+  if (elements.length > 0) showHighlight(elements[0].element.$context.raw.city);
+  // A finger leaves at once, and its city has to outlast closing the sheet.
+  else if (!plotPress.touch) plotLeaveTimer = setTimeout(resetHighlights, PLOT_LEAVE_MS);
+}
+
+/** Chart.js's own onHover is silent once the pointer leaves the axes. */
+const plotHoverPlugin = {
+  id: "plotHover",
+  afterEvent(chart, { event }) {
+    if (event.type !== "click") onPlotHover(chart.getActiveElements());
+  },
+};
+
+// The city already shown when a finger went down on the plot; null for a mouse.
+let plotPress = { touch: false, city: null };
+
+/**
+ * Go to the city of a clicked dot. A finger cannot point first, so its first
+ * tap shows the city, as pointing does, and the next one goes there.
+ */
+function onPlotClick(_event, elements) {
+  if (elements.length === 0) {
+    resetHighlights();
+    return;
+  }
+  const { city } = elements[0].element.$context.raw;
+  if (plotPress.touch && plotPress.city !== city) highlightCity(city);
+  else selectCity(city);
 }
 
 /**
- * Create the two scatter plots: pano count vs. the active
- * metric and city area vs. the active metric (y-axis and point colors
- * both follow the "color by" toggle).
+ * Create the scatter plot of the active metric against `scatterX`, one dot per
+ * city in the map's colours. Replaces the one before it.
  *
  * @param {Object[]} cities - Array of city records.
  */
-function createScatterPlots(cities) {
+function createScatterPlot(cities) {
   const metric = METRICS[currentMetric];
+  const axis = SCATTER_X[scatterX];
 
   // Cities without a metric value have no y value to plot — they stay on
-  // the map (greyed) but are omitted from the scatters.
-  const valuedCities = cities.filter((c) => metric.valueOf(c) != null);
-
-  // 75%-opaque points: with ~1,300 overlapping dots, slight translucency
-  // shows density instead of a solid mass (hover/legend selection bumps the
-  // highlighted points back to full opacity).
-  const panoData = valuedCities.map((city) => ({
-    x: city.pano_count,
+  // the map (greyed) but are omitted here. In the map's order, rare values on
+  // top. 75%-opaque: with ~1,300 overlapping dots, slight translucency shows
+  // density instead of a solid mass.
+  const data = cities.filter((c) => metric.valueOf(c) != null).map((city) => ({
+    x: axis.valueOf(city),
     y: metric.valueOf(city),
     city,
-    backgroundColor: withAlpha(metric.color(metric.valueOf(city), currentProvider), 0.75),
+    color: metric.color(metric.valueOf(city), currentProvider),
   }));
 
-  const areaData = valuedCities.map((city) => ({
-    x: city.search_area_km2,
-    y: metric.valueOf(city),
-    city,
-    backgroundColor: withAlpha(metric.color(metric.valueOf(city), currentProvider), 0.75),
-  }));
-
-  // Canvas aria-labels track the active metric (the static HTML defaults
-  // describe the default age view)
-  document.getElementById("panoScatter").setAttribute("aria-label",
-    `Scatter plot of total panorama count versus ${metric.label.toLowerCase()} for each city`);
-  document.getElementById("areaScatter").setAttribute("aria-label",
-    `Scatter plot of city area versus ${metric.label.toLowerCase()} for each city`);
+  document.getElementById("cityScatter").setAttribute("aria-label",
+    `Scatter plot: ${metric.label.toLowerCase()} by ${axis.noun}. ` +
+    "Arrow keys move between cities, Enter goes to one.");
 
   Chart.defaults.font.family = cssToken("--font-ui");
   Chart.defaults.color = cssToken("--ink-muted");
   const grid = { color: "rgb(255 255 255 / 0.1)", drawTicks: false };
-  const title = (text) => ({
-    display: true, text, color: cssToken("--ink"), font: { size: 13, weight: 700 },
-    padding: { top: 2, bottom: 8 },
-  });
-  const logAxis = (text) => ({
-    // Auto-ranged: a fixed minimum hid every city with fewer than 100 panos,
-    // and sub-km² villages.
-    type: "logarithmic",
-    grid,
-    ticks: { callback: logTickText, maxRotation: 0, autoSkip: false, padding: 6 },
-    title: { display: true, text },
-  });
-
-  const sharedOptions = (key) => ({
+  const options = {
     responsive: true,
     maintainAspectRatio: false,
+    animation: false,
+    // No touch events: a finger that starts here is usually scrolling. A tap
+    // still arrives, as a mouse move and a click.
+    events: ["mousemove", "mouseout", "click"],
+    // One city at a time, however many dots lie under the pointer.
+    interaction: { mode: "nearest", intersect: true },
     plugins: {
+      legend: { display: false },
       tooltip: {
+        displayColors: false,
+        caretPadding: 10,
+        filter: (_item, i) => i === 0,
         callbacks: {
           label: (ctx) => [
             getCityLabel(ctx.raw.city),
@@ -1826,15 +1835,15 @@ function createScatterPlots(cities) {
       // double-click resets — wired in initChartZoomReset). ~1,300 overlapping
       // dots need zoom to disambiguate. `limits: original` stops
       // panning/zooming out beyond the data extent. No drag pan for a finger:
-      // it takes the gesture that scrolls the panel the plots are in.
+      // it takes the gesture that scrolls the panel the plot is in.
       zoom: {
         zoom: {
           wheel: { enabled: true }, pinch: { enabled: true }, mode: "xy",
-          onZoomComplete: () => updateChartZoomReset(key),
+          onZoomComplete: updateChartZoomReset,
         },
         pan: {
           enabled: window.matchMedia("(pointer: fine)").matches, mode: "xy",
-          onPanComplete: () => updateChartZoomReset(key),
+          onPanComplete: updateChartZoomReset,
         },
         limits: {
           x: { min: "original", max: "original" },
@@ -1843,6 +1852,14 @@ function createScatterPlots(cities) {
       },
     },
     scales: {
+      // Auto-ranged: a fixed minimum hid every city with fewer than 100 panos,
+      // and sub-km² villages.
+      x: {
+        type: "logarithmic",
+        grid,
+        ticks: { callback: logTickText, maxRotation: 0, autoSkip: false, padding: 6 },
+        title: { display: true, text: axis.title },
+      },
       y: {
         beginAtZero: true,
         // Coverage is a percentage — pin the top at 100 so a 40%-max
@@ -1853,68 +1870,110 @@ function createScatterPlots(cities) {
         title: { display: true, text: metric.axisTitle },
       },
     },
-    onHover: (_event, elements) => {
-      if (elements.length > 0) {
-        highlightCity(elements[0].element.$context.raw.city);
-      } else {
-        resetHighlights();
-      }
-    },
-    onClick: (_event, elements) => {
-      if (elements.length === 0) return;
-      const c = elements[0].element.$context.raw.city;
-      const bounds = [
-        [c.bounds.min_lat, c.bounds.min_lon],
-        [c.bounds.max_lat, c.bounds.max_lon],
-      ];
-      const latSpan = c.bounds.max_lat - c.bounds.min_lat;
-      const lonSpan = c.bounds.max_lon - c.bounds.min_lon;
-      const padding = Math.max(latSpan, lonSpan) * 5.5;
-      // On a phone the plots are in the sheet, over the map they point at.
-      if (layoutMode() === "sheet") setPanelOpen(false);
-      map.fitBounds([
-        [bounds[0][0] - padding, bounds[0][1] - padding],
-        [bounds[1][0] + padding, bounds[1][1] + padding],
-      ], { ...chromeFitOptions(), animate: !prefersReducedMotion() });
-    },
-  });
-
-  const scatter = (key, canvasId, data, titleText, xTitle) => {
-    const options = sharedOptions(key);
-    return new Chart(document.getElementById(canvasId), {
-      type: "scatter",
-      plugins: [plotSurfacePlugin],
-      data: {
-        datasets: [{
-          data,
-          backgroundColor: data.map((d) => d.backgroundColor),
-          pointRadius: 3,
-          pointHoverRadius: 6,
-          borderWidth: 0, // the ring appears only on hover/bucket highlight
-          // Let marks at the scale extremes (100% coverage, rightmost pano
-          // counts) draw their full circle instead of being cut by the plot
-          // edge; 8px covers pointHoverRadius + highlight border.
-          clip: 8,
-        }],
-      },
-      options: {
-        ...options,
-        plugins: { ...options.plugins, legend: { display: false }, title: title(titleText) },
-        scales: { ...options.scales, x: logAxis(xTitle) },
-      },
-    });
+    onClick: onPlotClick,
   };
-  charts.pano = scatter("pano", "panoScatter", panoData,
-    `Pano Count vs ${metric.titleNoun}`, "Total Panos (log scale)");
-  charts.area = scatter("area", "areaScatter", areaData,
-    `City Size (km²) vs ${metric.titleNoun}`, "Area (km², log scale)");
-  Object.keys(charts).forEach(updateChartZoomReset);
+
+  scatterChart?.destroy();
+  scatterChart = new Chart(document.getElementById("cityScatter"), {
+    type: "scatter",
+    plugins: [plotSurfacePlugin, plotHoverPlugin],
+    data: {
+      datasets: [{
+        data,
+        backgroundColor: plotDotColors(data),
+        borderWidth: 0,
+        pointRadius: 3,
+        pointHitRadius: window.matchMedia("(pointer: coarse)").matches ? 14 : 4,
+        // The highlighted city, drawn over the others: the map's ring, smaller.
+        pointHoverRadius: 7,
+        pointHoverBorderWidth: 2,
+        hoverBorderColor: "#ffffff",
+        hoverBackgroundColor: data.map((d) => d.color),
+        // Let marks at the scale extremes (100% coverage, rightmost pano
+        // counts) draw their full circle instead of being cut by the plot
+        // edge; 8px covers pointHoverRadius + border.
+        clip: 8,
+      }],
+    },
+    options,
+  });
+  updateChartZoomReset();
+}
+
+/** Each dot's fill: a filter fades the ones outside it. */
+function plotDotColors(data) {
+  return data.map(({ city, color }) =>
+    withAlpha(color, filterRange && !isInFilterRange(city) ? 0.12 : 0.75));
+}
+
+/** Ring one city's dot, or none. Cheap: no other dot is restyled. */
+function highlightPlotDot(city, withTooltip = false) {
+  if (!scatterChart) return;
+  const index = scatterChart.data.datasets[0].data.findIndex((d) => d.city === city);
+  const active = index < 0 ? [] : [{ datasetIndex: 0, index }];
+  scatterChart.setActiveElements(active);
+  scatterChart.tooltip.setActiveElements(withTooltip ? active : [], { x: 0, y: 0 });
+  scatterChart.draw();
+}
+
+/**
+ * Step through the plot's cities from the keyboard, left to right, staying
+ * inside the filter when there is one.
+ *
+ * @param {number} step - 1 or -1; Infinity and -Infinity are the two ends.
+ */
+function stepPlotCity(step) {
+  const cities = scatterChart.data.datasets[0].data
+    .filter((d) => !filterRange || isInFilterRange(d.city))
+    .sort((a, b) => a.x - b.x || a.y - b.y)
+    .map((d) => d.city);
+  if (cities.length === 0) return;
+  const at = cities.indexOf(highlightedCity);
+  const next = at < 0 && Math.abs(step) === 1
+    ? (step > 0 ? 0 : cities.length - 1)
+    : Math.max(0, Math.min(cities.length - 1, at + step));
+  const city = cities[next];
+  showHighlight(city);
+  highlightPlotDot(city, true);
+  const metric = METRICS[currentMetric];
+  document.getElementById("plot-status").textContent =
+    `${getCityLabel(city)}, ${metric.label.toLowerCase()} ${metric.formatValue(metric.valueOf(city))}`;
+}
+
+const PLOT_KEYS = {
+  ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, End: Infinity, Home: -Infinity,
+};
+
+/** Wire the axis switch, and the plot's presses and keys. */
+function initScatterPlot() {
+  document.querySelectorAll('input[name="scatter-x"]').forEach((radio) => {
+    radio.checked = radio.value === scatterX; // a browser may restore the last one
+    radio.addEventListener("change", () => {
+      scatterX = radio.value;
+      if (scatterChart) createScatterPlot(mapRectangles.map((rect) => rect.city));
+    });
+  });
+  const canvas = document.getElementById("cityScatter");
+  canvas.addEventListener("pointerdown", (e) => {
+    plotPress = { touch: e.pointerType !== "mouse", city: highlightedCity };
+  });
+  canvas.addEventListener("keydown", (e) => {
+    if (!scatterChart) return;
+    plotPress = { touch: false, city: null };
+    if (e.key in PLOT_KEYS) stepPlotCity(PLOT_KEYS[e.key]);
+    else if (e.key === "Enter" && highlightedCity) selectCity(highlightedCity);
+    else return;
+    e.preventDefault();
+  });
+  canvas.addEventListener("blur", () => {
+    if (!plotPress.touch) resetHighlights();
+  });
 }
 
 // ── Provider toggle & rendering ───────────────────────────────
 
 /**
- * Render everything (banner, legend, rectangles, scatter plots, search)
+ * Render everything (legend, marks, scatter plot, search)
  * for the current provider and color-by metric from the already-fetched
  * payload.
  *
@@ -1929,33 +1988,25 @@ function renderProvider(fitMap = false) {
   // Attach road-walk coverage from the sidecar manifest (issue #155). It is
   // NOT in the aggregate — folding it in is #102 — so METRICS.streets reads
   // what this merge writes onto each record.
-  walkedCityCount = mergeStreetwalkStats(cities, streetwalkManifest);
+  mergeStreetwalkStats(cities, streetwalkManifest);
   adaptedCityCount = cities.length;
 
   // Clear previous provider's view
   map.closePopup();
+  resetHighlights();
   mapRectangles.forEach((rect) => {
     rect.silhouette?.remove();
     rect.remove();
   });
   mapRectangles.length = 0;
-  [charts.pano, charts.area].forEach((chart) => chart?.destroy());
-  charts.pano = charts.area = null;
+  scatterChart?.destroy();
+  scatterChart = null;
 
   // Provider attribution (Mapillary's terms require visible attribution)
   Object.values(PROVIDERS).forEach((p) =>
     map.attributionControl.removeAttribution(p.attribution));
   map.attributionControl.addAttribution(providerInfo.attribution);
 
-  // Stats line. In streets mode much of the map is "no data": the street
-  // channels are scheduled like the grid ones, so cities fill in over a
-  // collection cycle rather than all at once. Say so outright rather than let
-  // a sparse render read as a broken one.
-  const streetsNote = currentMetric === "streets"
-    ? `<span class="stats-note">Road-walk street coverage: ${walkedCityCount.toLocaleString()}
-       of ${cities.length.toLocaleString()} ${providerInfo.label} cities walked
-       (<a href="streets.html">see all</a>)</span>`
-    : "";
   // This map is one provider's view, so a city collected only by ANOTHER
   // provider has no rectangle, is unfindable in search, and is outside the
   // count — which was fine while every collected city had a GSV run, and is
@@ -1965,23 +2016,18 @@ function renderProvider(fitMap = false) {
   // "we collect nothing there".
   const totalCollected = Array.isArray(rawCitiesData?.cities) ? rawCitiesData.cities.length : 0;
   const elsewhereCount = Math.max(0, totalCollected - cities.length);
-  // Phrased as a scope note, not an anomaly, and suppressed once it would
-  // dwarf the view it annotates: on the Mapillary view "950 further cities are
-  // collected only by other providers" is literally true and reads as an
-  // outage. Below the view's own count it is the #301-shaped case this exists
-  // for (a handful of cities missing from an otherwise complete GSV map).
+  // Suppressed once it would dwarf the view it annotates: on the Mapillary view
+  // "950 more cities" is literally true and reads as an outage. Below the view's
+  // own count it is the #301-shaped case this exists for (a handful of cities
+  // missing from an otherwise complete GSV map).
   const elsewhereNote =
     elsewhereCount && elsewhereCount < cities.length
-      ? `<span class="stats-note">${elsewhereCount}
-         ${elsewhereCount === 1 ? "city is" : "cities are"} not in this provider's series
-         — switch provider above, or see <a href="grid.html">all cities</a></span>`
+      ? ` · <a href="grid.html">${elsewhereCount} more without ${providerInfo.label}</a>`
       : "";
-  document.getElementById("stats").innerHTML = `
-    ${citiesText(cities.length)} analyzed. Updated
-    ${new Date(meta.generatedAt).toLocaleDateString([], { dateStyle: "medium" })}.
-    ${streetsNote}${elsewhereNote}
-  `;
-  document.getElementById("provider-help").textContent = providerInfo.description ?? "";
+  document.getElementById("stats").innerHTML = `Updated ${
+    new Date(meta.generatedAt).toLocaleDateString([], { dateStyle: "medium" })}${elsewhereNote}`;
+  document.getElementById("provider-help").textContent =
+    `${providerInfo.label}: ${providerInfo.description}.`;
   document.getElementById("metric-help").textContent = metric.description;
 
   if (cities.length === 0) {
@@ -1989,21 +2035,18 @@ function renderProvider(fitMap = false) {
     // provider, and its URL param)
     filterRange = null;
     legendFilterEls = null;
-    lastHighlightedCity = null;
     bucketCounts = new Map();
     updateFilterUrl();
     updatePanelHead();
     document.getElementById("legend").innerHTML =
-      `<h4>No ${providerInfo.label} data yet</h4>`;
+      `<p>No ${providerInfo.label} data yet</p>`;
     return;
   }
 
   // Legend
   createLegend(cities);
 
-  // Map rectangles, rarest values on top
-  drawOrderChanged = false;
-  lastHighlightedCity = null; // the styles below are the plain ones
+  // The marks, rarest values on top
   cityDrawOrder(cities, metric).forEach((city) => {
     const bounds = [
       [city.bounds.min_lat, city.bounds.min_lon],
@@ -2012,12 +2055,12 @@ function renderProvider(fitMap = false) {
 
     const value = metric.valueOf(city);
     const color = value != null ? metric.color(value, currentProvider) : NO_DATA_COLOR;
-    const rect = L.rectangle(bounds, { color, fillColor: color }).addTo(map);
-
+    const rect = new CityMark(bounds, { className: "city" });
     rect.city = city;
     rect.cityColor = color;
     rect.silhouette = null;
-    styleCityRectangle(rect, rectangleStyle(rect));
+    rect.addTo(map);
+    styleMark(rect);
     // Content function: the popup DOM (including its Chart.js histogram)
     // is built on OPEN, not eagerly for all ~1,100 cities at render time —
     // and rebuilt each open, so a provider toggle can't leak stale charts.
@@ -2027,7 +2070,7 @@ function renderProvider(fitMap = false) {
     // fixed chrome. Instead openCityPopup measures the chrome and pans the map
     // until the popup sits clear of it. bindPopup's own click handler would
     // open it without that, and without the tap rules.
-    rect.bindPopup(() => createTooltip(city), { minWidth: 0, maxWidth: 340, autoPan: false });
+    rect.bindPopup(() => createTooltip(city), { minWidth: 0, maxWidth: POPUP_MAX_PX, autoPan: false });
     rect.off("click");
     rect.on("click", (e) => {
       L.DomEvent.stopPropagation(e);
@@ -2047,16 +2090,10 @@ function renderProvider(fitMap = false) {
     rect.on("mouseout", () => resetHighlights());
   });
 
-  createScatterPlots(cities);
-
-  // A filter seeded from the URL (first render only — createLegend clears
-  // it otherwise) dims the freshly built rectangles and charts
-  if (filterRange) {
-    lastHighlightedCity = FILTER_HIGHLIGHT;
-    applyFilterStyles();
-  } else {
-    lastHighlightedCity = null;
-  }
+  createScatterPlot(mapRectangles.map((rect) => rect.city));
+  // A filter seeded from the URL (first render only: createLegend clears it
+  // otherwise) fades the marks just made.
+  if (filterRange) applyFilter();
 
   initCitySearch(cities);
 
@@ -2066,7 +2103,7 @@ function renderProvider(fitMap = false) {
   ]);
   // At once: the first view is where the page starts, not a move from somewhere.
   if (fitMap) showOpeningView(false);
-  updateCityFootprints();
+  updateCityMarks();
   updateSilhouettes();
 }
 
@@ -2110,15 +2147,12 @@ function setProvider(provider) {
  */
 function providerToggleHtml(providers, current) {
   return Object.entries(providers).map(([key, p]) => {
-    // Registry values are code rather than fetched data, but they land in an
-    // attribute, so they go through escapeHtml like every other interpolation
-    // on this page. An entry with no description gets no tooltip at all rather
-    // than an empty one, which some screen readers announce.
-    const title = p.description ? ` title="${escapeHtml(p.description)}"` : "";
+    // Registry values are code rather than fetched data, but they go through
+    // escapeHtml like every other interpolation on this page.
     return `
     <label>
       <input type="radio" name="provider" value="${escapeHtml(key)}"${key === current ? " checked" : ""}>
-      <span${title}>${escapeHtml(p.label)}</span>
+      <span>${escapeHtml(p.label)}</span>
     </label>`;
   }).join("");
 }
@@ -2161,30 +2195,29 @@ function setMetric(metric) {
 function initMetricToggle() {
   document.querySelectorAll('input[name="metric"]').forEach((radio) => {
     radio.checked = radio.value === currentMetric;
-    // What the option means, before it is picked; the chosen one's is on screen.
-    radio.closest("label").title = METRICS[radio.value].description;
     radio.addEventListener("change", () => {
       if (radio.checked) setMetric(radio.value);
     });
   });
 }
 
-// ── The panel, the charts and the layout mode ─────────────────
+// ── The panel, the plot and the layout mode ─────────────────
 
 /**
- * Write the panel's always-visible head: what is shown, its colour ramp with
- * the values at each end, and how many cities. On a phone this is all of the
- * legend that shows until the sheet is opened, so it names an active filter too.
+ * Write the closed panel's head: what is shown, its colour ramp with the values
+ * at each end, and an active filter's count. On a phone this is all of the
+ * legend that shows until the sheet is opened.
  */
 function updatePanelHead() {
   const metric = METRICS[currentMetric];
   const head = document.getElementById("map-panel-toggle");
-  head.querySelector(".panel-title").textContent =
-    `${PROVIDERS[currentProvider].label} · ${metric.label}`;
+  const title = `${PROVIDERS[currentProvider].label} · ${metric.label}`;
+  head.querySelector(".panel-title").textContent = title;
+  head.setAttribute("aria-label", `Imagery and colors: ${title}`);
   const shown = adaptedCityCount;
   head.querySelector(".panel-count").textContent = filterRange
     ? `${countInRange(filterRange).toLocaleString()} of ${citiesText(shown)}`
-    : citiesText(shown);
+    : "";
 
   const ramp = document.getElementById("panel-ramp");
   ramp.hidden = shown === 0;
@@ -2206,6 +2239,28 @@ function setPanelOpen(open) {
   document.getElementById("map-panel-toggle").setAttribute("aria-expanded", String(open));
 }
 
+/** Show or hide what the metric and the imagery mean. */
+function setInfoOpen(open) {
+  document.getElementById("info").hidden = !open;
+  document.getElementById("info-toggle").setAttribute("aria-expanded", String(open));
+}
+
+/** Wire the (i) button. Escape closes its text before it closes anything else. */
+function initInfo() {
+  const info = document.getElementById("info");
+  const button = document.getElementById("info-toggle");
+  button.addEventListener("click", () => setInfoOpen(info.hidden));
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || info.hidden) return;
+    // Safari does not focus a clicked button, so the key may come from <body>.
+    const from = document.activeElement;
+    if (from !== document.body && !document.getElementById("map-panel").contains(from)) return;
+    e.stopPropagation();
+    setInfoOpen(false);
+    button.focus();
+  }, true);
+}
+
 /** Wire the panel's head, and keep the attribution above the phone's sheet. */
 function initMapPanel() {
   const panel = document.getElementById("map-panel");
@@ -2222,19 +2277,20 @@ function initMapPanel() {
   new ResizeObserver(() => {
     map.getContainer().style.setProperty("--map-bottom-inset",
       layoutMode() === "sheet" ? `${panel.offsetHeight}px` : "0px");
+    placeHighlight();
   }).observe(panel);
 }
 
 const CHARTS_COLLAPSED_KEY = "streetscape-overview-charts-collapsed";
 
-/** Show or collapse the scatter plots. */
+/** Show or collapse the docked scatter plot; in the panel it is always shown. */
 function setChartsCollapsed(collapsed) {
   document.querySelector(".chart-container").classList.toggle("collapsed", collapsed);
   document.getElementById("chart-drawer-toggle").setAttribute("aria-expanded", String(!collapsed));
 }
 
 /**
- * Put the plots in the state the visitor last chose, or without a choice in
+ * Put the plot in the state the visitor last chose, or without a choice in
  * what this window has room for. Never stores anything: a default written down
  * would read as a choice on the next, wider window.
  */
@@ -2248,7 +2304,7 @@ function applyChartDefault() {
     : stored === "true");
 }
 
-/** Wire the plots' head; a click is the only thing that stores the choice. */
+/** Wire the plot's toggle; a click is the only thing that stores the choice. */
 function initChartDrawer() {
   const container = document.querySelector(".chart-container");
   document.getElementById("chart-drawer-toggle").addEventListener("click", () => {
@@ -2292,21 +2348,14 @@ function initLayout() {
   map.on("resize", onMapResize);
 }
 
-/**
- * Reset a plot's zoom from its button, or by double-clicking it. Wired once on
- * the (static) elements; routed through the live `charts.*` handles because the
- * Chart instances are destroyed and rebuilt on every provider/metric switch.
- */
+/** Reset the plot's zoom from its button, or by double-clicking it. */
 function initChartZoomReset() {
-  document.querySelectorAll(".chart-zoom-reset").forEach((button) => {
-    const key = button.dataset.chart;
-    const reset = () => {
-      charts[key]?.resetZoom("none");
-      updateChartZoomReset(key);
-    };
-    button.addEventListener("click", reset);
-    button.parentElement.querySelector("canvas").addEventListener("dblclick", reset);
-  });
+  const reset = () => {
+    scatterChart?.resetZoom("none");
+    updateChartZoomReset();
+  };
+  document.querySelector(".chart-zoom-reset").addEventListener("click", reset);
+  document.getElementById("cityScatter").addEventListener("dblclick", reset);
 }
 
 // ── Data loading ──────────────────────────────────────────────
@@ -2333,7 +2382,7 @@ function isStalePage() {
   if (!reloaded) window.location.reload();
   else {
     document.getElementById("loading").textContent =
-      "This page has been updated. Please reload it.";
+      "Page updated. Please reload it.";
   }
   return true;
 }
@@ -2345,14 +2394,17 @@ async function loadData() {
   // recorded (setProvider/setMetric defer the render until data arrives).
   initProviderToggle();
   initMetricToggle();
+  initInfo();
   initMapPanel();
   initChartDrawer();
+  initScatterPlot();
   initLayout();
   initChartZoomReset();
   initSilhouettes();
+  initHighlight();
   initTaps();
   initPopupKeyboard();
-  map.on("zoomend", updateCityFootprints);
+  map.on("zoomend", updateCityMarks);
   try {
     // The manifest is small (a few hundred bytes) and optional — fetch it
     // alongside the aggregate rather than serially, and let its own error
@@ -2374,7 +2426,7 @@ async function loadData() {
   } catch (error) {
     console.error("Error loading data:", error);
     document.getElementById("loading").textContent =
-      "Error loading city data. Please check the console for details.";
+      "Could not load the cities. Please reload.";
   }
 }
 
@@ -2392,12 +2444,12 @@ if (typeof module !== "undefined" && module.exports) {
     citiesWithin,
     cityDrawOrder,
     createTooltip,
-    flooredBoundsPx,
     initProviderToggle,
     layoutMode,
     legendAxisTicks,
     logTickText,
     openingCenter,
+    pointToward,
     popupPanPadding,
     popupSide,
     providerToggleHtml,

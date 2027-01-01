@@ -70,8 +70,16 @@
     </svg>
   </button>
 
+  <!-- index.js moves it into the map; decoration, as the name is also said where
+       it is pointed at. -->
+  <div id="city-highlight" aria-hidden="true" hidden>
+    <span class="city-ring"></span>
+    <svg class="city-arrow" viewBox="0 0 24 24"><path d="M22 12 6 4v16z" /></svg>
+    <span class="city-name"></span>
+  </div>
+
   <div id="loading" class="loading panel" role="status" aria-live="polite">
-    Loading city data…
+    Loading…
   </div>
 
   <!-- Every control of the map in one panel: docked at the left on a wide
@@ -79,7 +87,9 @@
        panel"). index.js opens, closes and fills it. -->
   <section id="map-panel" class="panel" aria-label="Map controls and legend">
     <button id="map-panel-toggle" type="button" aria-expanded="true" aria-controls="map-panel-body">
+      <!-- Closed, the panel's name is what the map shows; open, its first label. -->
       <span class="panel-title"></span>
+      <span class="panel-label">Imagery</span>
       <span class="panel-summary">
         <span id="panel-ramp" aria-hidden="true">
           <span class="ramp-end"></span><span class="ramp-strip"></span><span class="ramp-end"></span>
@@ -96,14 +106,24 @@
              day a third provider is registered, because ?provider= is validated
              against the registry and would select one no radio carries. -->
         <div class="panel-section">
-          <div id="provider-label" class="panel-label">Imagery from</div>
-          <fieldset id="provider-toggle" class="seg" aria-labelledby="provider-label"
+          <fieldset id="provider-toggle" class="seg" aria-label="Imagery"
                     aria-describedby="provider-help"></fieldset>
-          <p id="provider-help" class="control-hint"></p>
         </div>
 
         <div class="panel-section">
-          <div id="metric-label" class="panel-label">Color cities by</div>
+          <div class="panel-label-row">
+            <span id="metric-label" class="panel-label">Color by</span>
+            <button id="info-toggle" class="info-button" type="button"
+                    aria-label="What the map shows" aria-expanded="false" aria-controls="info">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.5" /><path d="M8 7.5v3.5M8 5v.01" />
+              </svg>
+            </button>
+          </div>
+          <div id="info" hidden>
+            <p id="metric-help" class="control-hint"></p>
+            <p id="provider-help" class="control-hint"></p>
+          </div>
           <fieldset id="metric-toggle" class="seg" aria-labelledby="metric-label"
                     aria-describedby="metric-help">
             <label><input type="radio" name="metric" value="age" checked><span>Median age</span></label>
@@ -112,34 +132,36 @@
             <label><input type="radio" name="metric" value="streets"><span>Street coverage</span></label>
             <label><input type="radio" name="metric" value="freshness"><span>Freshness</span></label>
           </fieldset>
-          <p id="metric-help" class="control-hint"></p>
+          <div id="legend" class="legend" role="group" aria-label="Median age legend"></div>
         </div>
-
-        <div id="legend" class="legend panel-section" role="group" aria-label="Median age legend"></div>
 
         <div id="stats" class="panel-section" aria-live="polite"></div>
       </div>
     </div>
   </section>
 
-  <!-- Docked at the bottom right from 1100px wide. Below that index.js moves it
-       to the end of the panel, so there is one thing to open, not two. -->
-  <section class="chart-container panel" aria-label="City scatter plots">
-    <button type="button" id="chart-drawer-toggle" aria-expanded="true" aria-controls="chart-drawer-body">
-      <span>City scatter plots</span>
-      <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4" /></svg>
-    </button>
+  <!-- Docked at the bottom right from 1100px wide, where it can be closed. Below
+       that index.js moves it to the end of the panel. -->
+  <section class="chart-container panel" aria-label="Scatter plot of the cities">
+    <div class="chart-head">
+      <fieldset id="scatter-toggle" class="seg" aria-label="Horizontal axis">
+        <label><input type="radio" name="scatter-x" value="area" checked><span>City size</span></label>
+        <label><input type="radio" name="scatter-x" value="panos"><span>Panoramas</span></label>
+      </fieldset>
+      <button type="button" id="chart-drawer-toggle" aria-label="Scatter plot"
+              aria-expanded="true" aria-controls="chart-drawer-body">
+        <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+        <svg class="chart-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2 2v12h12" />
+          <path class="dots" d="M5.5 10.5v.01M7.5 6.5v.01M10 8.5v.01M12.5 4v.01" />
+        </svg>
+      </button>
+    </div>
     <div id="chart-drawer-body">
-      <div class="scatter-plot-container">
-        <canvas id="panoScatter" role="img"
-                aria-label="Scatter plot of total panorama count versus median age for each city"></canvas>
-        <button type="button" class="btn chart-zoom-reset" data-chart="pano" hidden>Reset zoom</button>
-      </div>
-      <div class="scatter-plot-container">
-        <canvas id="areaScatter" role="img"
-                aria-label="Scatter plot of city area versus median age for each city"></canvas>
-        <button type="button" class="btn chart-zoom-reset" data-chart="area" hidden>Reset zoom</button>
-      </div>
+      <!-- A focusable widget: index.js steps through the cities with the arrow keys. -->
+      <canvas id="cityScatter" role="application" tabindex="0"></canvas>
+      <div id="plot-status" class="visually-hidden" aria-live="polite"></div>
+      <button type="button" class="btn chart-zoom-reset" hidden>Reset zoom</button>
     </div>
   </section>
 

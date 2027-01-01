@@ -167,7 +167,7 @@ const PROVIDERS = {
     // "Panoramas" leaves, which is the one place the two numbers sit side by
     // side and most invite being subtracted.
     panoCountingModel: "sample",
-    description: "Official Google Street View metadata, sampled at each grid point",
+    description: "the nearest panorama to each grid point",
     panoNoun: "Google Panoramas",
     launchDate: new Date("2007-05-25"),
     earliestPlausibleCapture: new Date(2007, 0, 1), // local midnight; see above
@@ -200,7 +200,7 @@ const PROVIDERS = {
     label: "Mapillary",
     shortLabel: "Mapillary",
     panoCountingModel: "census",
-    description: "Crowdsourced Mapillary imagery: a census of every 360° panorama",
+    description: "every 360° panorama, crowdsourced",
     panoNoun: "Mapillary Panoramas",
     launchDate: new Date("2014-01-01"),
     earliestPlausibleCapture: new Date(2004, 0, 1), // local midnight; see above
@@ -232,8 +232,7 @@ const PROVIDERS = {
     // label stopping a reader from subtracting KartaView's 52,224 panos at
     // Krabi from GSV's sampled 18,784.
     panoCountingModel: "census",
-    description:
-      "Crowdsourced KartaView imagery: a census of every 360° panorama, mostly Grab fleet capture",
+    description: "every 360° panorama, mostly from Grab's fleet",
     panoNoun: "KartaView Panoramas",
     // KartaView launched as OpenStreetView in 2016. The ramp anchor only.
     launchDate: new Date("2016-01-01"),
@@ -313,8 +312,7 @@ const PROVIDERS = {
     // Mapillary's and KartaView's are, and must not be subtracted from GSV's
     // sampled one.
     panoCountingModel: "census",
-    description:
-      "Crowdsourced Panoramax imagery: a census of every picture in the open federation, 360° and flat",
+    description: "every picture, 360° and flat, crowdsourced",
     panoNoun: "Panoramax Panoramas",
     // Panoramax (IGN + OSM France) dates from 2022. The ramp anchor only:
     // imported older imagery (Paris reaches back to 2015) clamps to the dark
@@ -499,10 +497,10 @@ function coverageColor(pct) {
  * Contract per metric:
  *   valueOf(city)  → the adapted city record's value, or null when absent
  *                    (null renders as the no-data gray and joins the
- *                    "No data" legend row)
+ *                    "No data" legend entry)
  *   color(value, provider) → fill color for a value
  *   bucketOf(value) → integer legend-bucket id for a (non-null) value
- *   bucketLabel/bucketColor(bucket[, provider]) → legend row text/swatch
+ *   bucketLabel/bucketColor(bucket[, provider]) → legend text and colour
  *   legendBuckets(values) → bucket ids in display order (given the
  *                    non-null values present, for data-driven ranges)
  *   rangeLabel(minBucket, maxBucket) → filter-readout text for an inclusive
@@ -511,19 +509,17 @@ function coverageColor(pct) {
  *                    e.g. "Minimum median age (years)"
  *   formatValue(value) → tooltip text, e.g. "4.2 years" / "51.2%"
  *   yMax           → scatter y-axis cap (null = auto)
- *   description    → one sentence shown under the "Color cities by" control
- *   legendForm     → "strip" (one column per bucket, for an ordered range) or
- *                    "rows" (one labelled row each, for a few named buckets)
- *   axisLabel(bucket) → the strip's short axis text; strip metrics only
+ *   description    → one sentence behind the map panel's (i) button
+ *   axisTicks      → [column, text] pairs under the legend's bars, where the
+ *                    bucket ids themselves would not read well
+ *   noDataLabel    → what having no value means, where it is not "No data"
  *   rampEnds(buckets) → [low, high] text at the ends of the collapsed panel's
  *                    color ramp, where the lowest and highest bucket ids are
  */
 const METRICS = {
   age: {
     label: "Median age",
-    legendTitle: "Median Age (years)",
-    titleNoun: "Median Age",
-    axisTitle: "Median Age (years)",
+    axisTitle: "Median age (years)",
     yMax: null,
     valueOf: (city) => city.pano_age_stats?.median_pano_age_years ?? null,
     color: (value, provider) => getColor(value, provider),
@@ -539,17 +535,13 @@ const METRICS = {
       ? `${min} year${min !== 1 ? "s" : ""}`
       : `${min}–${max} years`,
     sliderLabel: "median age (years)",
-    description: "Median age of each city's 360° panoramas. Pale is new, dark red is old.",
-    legendForm: "strip",
-    axisLabel: (bucket) => String(bucket),
+    description: "Median age of a city's 360° panoramas.",
     rampEnds: (buckets) => [String(Math.min(...buckets)), `${Math.max(...buckets)} yr`],
     formatValue: (v) => `${v.toFixed(1)} years`,
   },
   coverage: {
     label: "Coverage",
-    legendTitle: "Grid Coverage (%)",
-    titleNoun: "Coverage %",
-    axisTitle: "Grid Coverage (%)",
+    axisTitle: "Coverage (%)",
     yMax: 100,
     valueOf: (city) => city.coverage_rate_percent ?? null,
     // Coverage is cross-provider comparable (same frozen grid), so its
@@ -564,10 +556,10 @@ const METRICS = {
     legendBuckets: () => Array.from({ length: 10 }, (_, i) => 9 - i),
     // Decile bucket b spans [10b, 10b+10), so the upper edge is (max+1)*10
     rangeLabel: (min, max) => `${min * 10}–${(max + 1) * 10}%`,
-    sliderLabel: "grid coverage (%)",
-    description: "Share of each city's grid sample points with a 360° panorama. Brighter is more.",
-    legendForm: "strip",
-    axisLabel: (bucket) => METRICS.coverage.bucketLabel(bucket),
+    sliderLabel: "coverage (%)",
+    description: "Share of grid points across the city with a 360° panorama.",
+    // At the edges between deciles, which is where round numbers fall.
+    axisTicks: [[-0.5, "0%"], [4.5, "50%"], [9.5, "100%"]],
     rampEnds: () => ["0%", "100%"],
     formatValue: (v) => `${v.toFixed(1)}%`,
   },
@@ -582,13 +574,11 @@ const METRICS = {
 METRICS.coverage_any = {
   ...METRICS.coverage,
   label: "Any imagery",
-  legendTitle: "Any-Imagery Coverage (%)",
-  titleNoun: "Any-Imagery Coverage %",
-  axisTitle: "Any-Imagery Coverage (%)",
+  axisTitle: "Any imagery (%)",
   valueOf: (city) =>
     city.any_imagery_coverage_rate_percent ?? city.coverage_rate_percent ?? null,
   sliderLabel: "any-imagery coverage (%)",
-  description: "Share of grid sample points with any imagery, 360° or flat. " +
+  description: "Share of grid points with any imagery, 360° or flat. " +
     "Same as Coverage for Google Street View.",
 };
 
@@ -604,12 +594,12 @@ METRICS.coverage_any = {
 METRICS.streets = {
   ...METRICS.coverage,
   label: "Street coverage",
-  legendTitle: "Street Coverage (% of street-km)",
-  titleNoun: "Street Coverage %",
-  axisTitle: "Street Coverage (% of street-km)",
+  axisTitle: "Street coverage (%)",
   valueOf: (city) => city.street_coverage_pct_by_length ?? null,
   sliderLabel: "street coverage (%)",
-  description: "Share of the city's street length with imagery, for cities whose roads we have walked.",
+  description: "Share of street length with imagery, sampled along the streets.",
+  // Cities are walked over a collection cycle, so many have no value yet.
+  noDataLabel: "Not measured yet",
 };
 
 // Data freshness (how recently each city was collected). The distribution is
@@ -645,8 +635,6 @@ function recencyColor(bucket) {
 
 METRICS.freshness = {
   label: "Freshness",
-  legendTitle: "Data Freshness (last collected)",
-  titleNoun: "Data Age",
   axisTitle: "Months since collection",
   yMax: null,
   // Months since the latest run. panoDateOrNull parses the date-only run
@@ -665,9 +653,9 @@ METRICS.freshness = {
     ? FRESHNESS_BUCKETS[min].label
     : `${FRESHNESS_BUCKETS[min].label} – ${FRESHNESS_BUCKETS[max].label.toLowerCase()}`,
   sliderLabel: "data age",
-  description: "How recently we collected each city. Bright is just collected, dark is stale.",
-  legendForm: "rows",
-  rampEnds: () => ["< 3 mo", "> 1.5 yr"],
+  description: "Time since we last collected the city.",
+  axisTicks: [[0, "<3 mo"], [1, "3–6"], [2, "6–12"], [3, "12–18"], [4, ">18 mo"]],
+  rampEnds: () => ["<3 mo", ">18 mo"],
   formatValue: (v) => (v < 1 ? "collected this month" : `collected ${v.toFixed(1)} months ago`),
 };
 

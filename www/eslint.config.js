@@ -321,6 +321,7 @@ module.exports = [
         SILHOUETTE_PAINT_PX: "readonly",
         decodeSilhouette: "readonly",
         silhouetteCells: "readonly",
+        drawsArea: "readonly",
         planSilhouette: "readonly",
         paintSilhouette: "readonly",
         silhouetteLegendHtml: "readonly",

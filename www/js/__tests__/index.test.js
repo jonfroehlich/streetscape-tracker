@@ -34,6 +34,7 @@ const mapStub = {
 global.L = {
   map: () => ({ setView: () => mapStub }),
   tileLayer: () => ({ addTo() {} }),
+  Rectangle: { extend: () => class {} },
 };
 global.window = { location: new URL("https://example.test/index.html") };
 global.history = { replaceState() {} };
@@ -44,12 +45,12 @@ const {
   citiesWithin,
   cityDrawOrder,
   createTooltip,
-  flooredBoundsPx,
   initProviderToggle,
   layoutMode,
   legendAxisTicks,
   logTickText,
   openingCenter,
+  pointToward,
   popupPanPadding,
   popupSide,
   providerToggleHtml,
@@ -90,6 +91,9 @@ function withFakeDocument(extra = {}) {
     global.document = previous;
   };
 }
+
+/** The markup of a popup's scrolling part, its first child. */
+const popupHtml = (city) => createTooltip(city).children[0].innerHTML;
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
 //
@@ -179,9 +183,9 @@ const PANORAMAX_CITY = () =>
 test("createTooltip: a provider that publishes a Google subset gets the Google line", () => {
   const restore = withFakeDocument();
   try {
-    const html = createTooltip(GSV_CITY()).innerHTML;
-    assert.match(html, /Total Panoramas: 100/);
-    assert.match(html, /Google Panoramas: 80 \(80\.0%\)/);
+    const html = popupHtml(GSV_CITY());
+    assert.match(html, /<dt>Panoramas<\/dt><dd>100/);
+    assert.match(html, /80\.0% by Google/);
   } finally {
     restore();
   }
@@ -190,9 +194,9 @@ test("createTooltip: a provider that publishes a Google subset gets the Google l
 test("createTooltip: a census provider publishes no Google subset, so no Google line", () => {
   const restore = withFakeDocument();
   try {
-    const html = createTooltip(MAPILLARY_CITY()).innerHTML;
-    assert.match(html, /Total Panoramas: 250/);
-    assert.doesNotMatch(html, /Google Panoramas/);
+    const html = popupHtml(MAPILLARY_CITY());
+    assert.match(html, /<dt>Panoramas<\/dt><dd>250<\/dd>/);
+    assert.doesNotMatch(html, /by Google/);
   } finally {
     restore();
   }
@@ -212,9 +216,9 @@ test("createTooltip: an archival GSV run has no Google subset either — and mus
 
   const restore = withFakeDocument();
   try {
-    const html = createTooltip(city).innerHTML;
-    assert.match(html, /Total Panoramas: 100/);
-    assert.doesNotMatch(html, /Google Panoramas/);
+    const html = popupHtml(city);
+    assert.match(html, /<dt>Panoramas<\/dt><dd>100/);
+    assert.doesNotMatch(html, /by Google/);
   } finally {
     restore();
   }
@@ -226,12 +230,12 @@ test("createTooltip: the any-imagery line follows the widening, not the provider
   const restore = withFakeDocument();
   try {
     // Mapillary: flat imagery widens the footprint, so the line appears.
-    assert.match(createTooltip(MAPILLARY_CITY()).innerHTML, /Any Imagery: 74\.5% \(incl\. flat\)/);
-    assert.match(createTooltip(PANORAMAX_CITY()).innerHTML, /Any Imagery: 74\.5% \(incl\. flat\)/);
+    assert.match(popupHtml(MAPILLARY_CITY()), /<dt>Any imagery<\/dt><dd>74\.5%<\/dd>/);
+    assert.match(popupHtml(PANORAMAX_CITY()), /<dt>Any imagery<\/dt><dd>74\.5%<\/dd>/);
     // GSV: adaptCityRecord falls the any-imagery rate back to the 360° rate,
     // so the difference is exactly zero and the line would only repeat Grid
     // Coverage.
-    assert.doesNotMatch(createTooltip(GSV_CITY()).innerHTML, /Any Imagery/);
+    assert.doesNotMatch(popupHtml(GSV_CITY()), /Any imagery/);
   } finally {
     restore();
   }
@@ -242,10 +246,10 @@ test("createTooltip: the (360°) coverage suffix is driven by hasFlatImagery", (
   try {
     // The one label with no value to test: it says what the number EXCLUDES,
     // which is a property of the provider rather than of this record.
-    assert.match(createTooltip(MAPILLARY_CITY()).innerHTML, /60\.0% of search points \(360°\)/);
-    assert.match(createTooltip(PANORAMAX_CITY()).innerHTML, /60\.0% of search points \(360°\)/);
-    assert.match(createTooltip(GSV_CITY()).innerHTML, /60\.0% of search points</);
-    assert.doesNotMatch(createTooltip(GSV_CITY()).innerHTML, /\(360°\)/);
+    assert.match(popupHtml(MAPILLARY_CITY()), /60\.0% <span class="popup-note">360°</);
+    assert.match(popupHtml(PANORAMAX_CITY()), /60\.0% <span class="popup-note">360°</);
+    assert.match(popupHtml(GSV_CITY()), /<dt>Coverage<\/dt><dd>60\.0%<\/dd>/);
+    assert.doesNotMatch(popupHtml(GSV_CITY()), /360°/);
   } finally {
     restore();
   }
@@ -281,25 +285,17 @@ test("providerToggleHtml: an unregistered provider is checkable — the defect a
   assert.equal((html.match(/<input /g) || []).length, Object.keys(registry).length);
   assert.equal((html.match(/ checked/g) || []).length, 1);
   assert.match(html, /value="thirdparty" checked/);
-  assert.match(html, /title="A further census provider"/);
 });
 
-test("providerToggleHtml: labels and descriptions are escaped, and an absent description emits no title", () => {
+test("providerToggleHtml: labels are escaped, and nothing is left to a hover title", () => {
   const html = providerToggleHtml(
-    { evil: { label: '<script>alert(1)</script>', description: 'a "quoted" one' }, bare: { label: "Bare" } },
-    "bare"
-  );
+    { evil: { label: '<script>alert(1)</script>', description: "one" } }, "evil");
   assert.doesNotMatch(html, /<script>/);
   assert.match(html, /&lt;script&gt;/);
-  assert.match(html, /title="a &quot;quoted&quot; one"/);
-  // The bare entry gets no tooltip at all rather than title="".
-  assert.doesNotMatch(html, /title=""/);
-  assert.match(html, /<span>Bare<\/span>/);
+  assert.doesNotMatch(html, /title=/);
 });
 
-test("providerToggleHtml: every registered provider carries the description the toggle renders", () => {
-  // A provider registered without one still gets a radio (above), but the
-  // tooltip explaining what its data IS is the toggle's only affordance.
+test("every registered provider says what its data is, for the (i) text", () => {
   for (const [key, p] of Object.entries(PROVIDERS)) {
     assert.equal(typeof p.description, "string", key);
     assert.ok(p.description.length > 0, key);
@@ -411,7 +407,12 @@ test("popupPanPadding: on a desktop, between the panel, the zoom bar and the cha
   };
   const padding = popupPanPadding({ mode: "wide", size: { width: 1280, height: 800 }, chrome });
   assert.deepEqual(padding.topLeft, [344, 56]);
-  assert.deepEqual(padding.bottomRight, [56, 72]);
+  // Left of the plot there is a popup's width, so it may use the full height.
+  assert.deepEqual(padding.bottomRight, [352, 32]);
+  const above = (over, charts = chrome.charts) => popupPanPadding(
+    { mode: "wide", size: { width: 1280, height: 800 }, chrome: { ...chrome, charts }, ...over });
+  assert.deepEqual(above({ besideCharts: false }).bottomRight, [56, 72]);
+  assert.deepEqual(above({}, box(739, 740, 1268, 776)).bottomRight, [56, 72]);
   assert.equal(padding.maxWidth, 340);
   assert.equal(padding.maxHeight, 440);
   // Sideways on a phone the height is what runs out, and never below 160px.
@@ -422,14 +423,18 @@ test("popupPanPadding: on a desktop, between the panel, the zoom bar and the cha
   assert.equal(short.maxHeight, 160);
 });
 
-test("flooredBoundsPx: a size floor that grows with zoom, one side at a time", () => {
-  const at = (width, height, zoom) => flooredBoundsPx({ width, height }, zoom);
-  assert.deepEqual(at(0, 0, 0), { width: 5, height: 5, floored: true });
-  assert.deepEqual(at(0.5, 2, 2), { width: 5, height: 5, floored: true });
-  assert.deepEqual(at(0.5, 2, 4), { width: 7, height: 7, floored: true });
-  assert.deepEqual(at(0.5, 2, 12), { width: 9, height: 9, floored: true });
-  assert.deepEqual(at(0.5, 30, 2), { width: 5, height: 30, floored: false });
-  assert.deepEqual(at(40, 30, 2), { width: 40, height: 30, floored: false });
+test("pointToward: the city itself in view, else the edge of the open map, turned to it", () => {
+  const size = { width: 800, height: 600 };
+  const free = { left: 300, top: 50, right: 790, bottom: 590 };
+  const panel = { left: 10, top: 50, right: 290, bottom: 500 };
+  const at = (x, y, covers = [panel, null]) => pointToward({ x, y }, free, covers, size);
+  assert.deepEqual(at(400, 300), { x: 400, y: 300, angle: null });
+  // Outside the open part, but under nothing: below the panel.
+  assert.deepEqual(at(100, 550), { x: 100, y: 550, angle: null });
+  assert.deepEqual(at(100, 300), { x: 300, y: 300, angle: 180 });
+  assert.deepEqual(at(2000, 300), { x: 790, y: 300, angle: 0 });
+  assert.deepEqual(at(400, 900), { x: 400, y: 590, angle: 90 });
+  assert.deepEqual(at(840, 0), { x: 790, y: 50, angle: -45 });
 });
 
 test("citiesWithin: nearest first, the radius included, by index", () => {
@@ -450,7 +455,8 @@ test("legendAxisTicks: both ends, every fifth between, none crowding the last", 
   assert.deepEqual(legendAxisTicks(1), [0]);
   assert.deepEqual(legendAxisTicks(2), [0, 1]);
   assert.deepEqual(legendAxisTicks(7), [0, 6]);
-  assert.deepEqual(legendAxisTicks(8), [0, 5, 7]);
+  assert.deepEqual(legendAxisTicks(8), [0, 7]);
+  assert.deepEqual(legendAxisTicks(18), [0, 5, 10, 17]);
   assert.deepEqual(legendAxisTicks(21), [0, 5, 10, 15, 20]);
 });
 

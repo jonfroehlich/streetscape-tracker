@@ -1614,7 +1614,7 @@ test("isKnownMetric: real keys yes, prototype members no", () => {
 test("METRICS: every entry carries what the panel needs to show it", () => {
   for (const [key, metric] of Object.entries(METRICS)) {
     assert.ok(metric.description.length > 20, `${key}: description`);
-    assert.ok(["strip", "rows"].includes(metric.legendForm), `${key}: legendForm`);
+    assert.ok(metric.axisTitle, `${key}: axisTitle`);
     assert.equal(metric.rampEnds([0, 20]).length, 2, `${key}: rampEnds`);
   }
 });

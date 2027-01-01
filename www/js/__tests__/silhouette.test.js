@@ -11,6 +11,7 @@ const {
   SILHOUETTE_PAINT_PX,
   decodeSilhouette,
   silhouetteCells,
+  drawsArea,
   planSilhouette,
   paintSilhouette,
   silhouetteLegendHtml,
@@ -77,8 +78,7 @@ test("silhouetteCells: no answer is hatched only where nothing was found", () =>
 const LARGE = {
   available: true,
   inView: true,
-  sizePx: 100,
-  isShape: false,
+  isArea: true,
   metric: "age",
   value: 3,
   raster: raster("0f"),
@@ -91,13 +91,16 @@ test("planSilhouette: a big enough city in view draws its shape, fetching it fir
   assert.equal(plan({ raster: undefined, cellPx: undefined }), "fetch");
 });
 
-test("planSilhouette: enter at 40 px, leave below 30, and keep state in between", () => {
-  assert.equal(plan({ sizePx: 40 }), "shape");
-  assert.equal(plan({ sizePx: 39.9 }), "flat");
-  assert.equal(plan({ sizePx: 35, isShape: false }), "flat");
-  assert.equal(plan({ sizePx: 35, isShape: true }), "shape");
-  assert.equal(plan({ sizePx: 30, isShape: true }), "shape");
-  assert.equal(plan({ sizePx: 29.9, isShape: true }), "flat");
+test("drawsArea: from 40 px on, until below 30", () => {
+  assert.equal(drawsArea(40, false), true);
+  assert.equal(drawsArea(39.9, false), false);
+  assert.equal(drawsArea(30, true), true);
+  assert.equal(drawsArea(29.9, true), false);
+});
+
+test("planSilhouette: a city drawn as a dot has no shape, and asks for none", () => {
+  assert.equal(plan({ isArea: false }), "flat");
+  assert.equal(plan({ isArea: false, raster: undefined }), "flat");
 });
 
 test("planSilhouette: flat again once a raster pixel is over 16 px", () => {
@@ -176,17 +179,17 @@ test("paintSilhouette: rows go down the canvas", () => {
 test("silhouetteLegendHtml: a lit cell is described by the provider's own rule", () => {
   const base = { color: "#123456", metric: "age", hatched: false };
   assert.match(silhouetteLegendHtml({ ...base, queryRadiusM: 50 }),
-    /panorama within 50 m of a sampled point/);
+    /Panorama within 50 m/);
   const census = silhouetteLegendHtml({ ...base, queryRadiusM: null });
-  assert.match(census, /Lit: 360° imagery assigned to a sampled point/);
+  assert.match(census, /Has 360° imagery/);
   assert.doesNotMatch(census, /within/);
   assert.match(silhouetteLegendHtml({ ...base, queryRadiusM: null, metric: "coverage_any" }),
-    /Lit: imagery assigned to a sampled point/);
+    /Has imagery/);
   assert.match(census, /Not comparable between providers/);
 });
 
 test("silhouetteLegendHtml: the hatch has a row only while something is hatched", () => {
   const base = { color: "#123456", metric: "age", queryRadiusM: 50 };
-  assert.match(silhouetteLegendHtml({ ...base, hatched: true }), /Hatched/);
-  assert.doesNotMatch(silhouetteLegendHtml({ ...base, hatched: false }), /Hatched/);
+  assert.match(silhouetteLegendHtml({ ...base, hatched: true }), /Request failed/);
+  assert.doesNotMatch(silhouetteLegendHtml({ ...base, hatched: false }), /Request failed/);
 });
