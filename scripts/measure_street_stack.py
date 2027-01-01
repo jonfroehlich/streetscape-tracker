@@ -20,6 +20,10 @@ and the time one ``mousemove`` takes at street level.
 ``measure_city_map_render.py``: the basemap and analytics are aborted, and no
 imagery provider, Overpass or Nominatim is contacted.
 
+The street layer is whatever the page finds for the run: a road walk, or the
+coverage derived from the run itself. ``street_artifact`` records which, because
+only a walk can call a street uncovered where the run has a panorama near it.
+
 Usage:
     python scripts/measure_street_stack.py --data-dir data \\
         --city seattle=seattle--wa_..._step_20.csv.gz \\
@@ -31,6 +35,7 @@ real cap draws squares too.
 """
 
 import argparse
+import gzip
 import json
 import os
 import platform
@@ -40,7 +45,7 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_PROJECT_ROOT, "scripts"))
 
 from experiment_stats import describe  # noqa: E402
-from measure_city_map_render import VIEWPORT, _git, _serve  # noqa: E402
+from measure_city_map_render import VIEWPORT, _git, _portable, _serve  # noqa: E402
 
 HOVER_ZOOM = 16
 N_SWAPS = 20
@@ -111,6 +116,7 @@ _STACK_JS = """async () => {
 
 _SWAP_JS = """(n) => {
   const ms = [];
+  streetController.setSquaresDrawn(true); // so that the first timed call is a swap too
   for (let i = 0; i < n; i++) {
     const t = performance.now();
     streetController.setSquaresDrawn(i % 2 === 1);
@@ -143,7 +149,9 @@ def _rounded(value):
 
 
 def _measure(browser, base, data_dir, csv, cap):
-    page = browser.new_context(viewport=VIEWPORT).new_page()
+    # One canvas pixel per CSS pixel, which _STACK_JS counts on.
+    page = browser.new_context(viewport=VIEWPORT, device_scale_factor=1).new_page()
+    artifacts = []
 
     def data(route):
         name = route.request.url.split("/data/")[-1].split("?")[0]
@@ -152,6 +160,9 @@ def _measure(browser, base, data_dir, csv, cap):
             return route.fulfill(status=404, body=b"")
         with open(path, "rb") as f:
             body = f.read()
+        if name.endswith(("_streets.json.gz", "_coverage.json.gz")):
+            metadata = json.loads(gzip.decompress(body))["properties"]["metadata"]
+            artifacts.append({"file": name, "kind": metadata.get("kind")})
         route.fulfill(status=200, body=body, headers={"Access-Control-Allow-Origin": "*"})
 
     def lowered(route):
@@ -162,7 +173,7 @@ def _measure(browser, base, data_dir, csv, cap):
         route.fulfill(response=response, body=text.replace(was, f"const RENDER_CAP = {cap};"))
 
     page.route("**/streetscape-tracker/data/**", data)
-    if cap:
+    if cap is not None:
         page.route("**/js/streetscape-utils.js", lowered)
     for host in ("basemaps.cartocdn.com", "googletagmanager.com", "google-analytics.com"):
         page.route(f"**/*{host}/**", lambda r: r.abort())
@@ -173,13 +184,17 @@ def _measure(browser, base, data_dir, csv, cap):
     zooms = []
     while page.evaluate("lastPlan.mode") == "squares":
         zooms.append(_rounded(page.evaluate(_STACK_JS)))
+        if zooms[-1]["zoom"] >= page.evaluate("map.getMaxZoom()"):
+            break  # a cap this low draws squares at every zoom
         page.evaluate("void map.setZoom(map.getZoom() + 1, {animate: false})")
         page.wait_for_timeout(600)
     page.evaluate(f"void map.setZoom({HOVER_ZOOM}, {{animate: false}})")
     page.wait_for_timeout(600)
+    (artifact,) = artifacts
     out = {
         "csv": csv,
-        "render_cap": cap or 40_000,
+        "street_artifact": artifact,
+        "render_cap": 40_000 if cap is None else cap,
         "panos": page.evaluate("totalInMode"),
         "streets": page.evaluate("streetController.layer.getLayers().length"),
         "zooms": zooms,
@@ -205,7 +220,8 @@ def main():
     cities = " ".join(f"--city {c}" for c in args.city)
     doc = {
         "generated_by": (
-            f"python scripts/measure_street_stack.py --data-dir data {cities}"
+            f"python scripts/measure_street_stack.py"
+            f" --data-dir {_portable(os.path.abspath(args.data_dir))} {cities}"
             + (f" --out {os.path.relpath(args.out, _PROJECT_ROOT)}" if args.out else "")
         ),
         "commit": _git("rev-parse", "HEAD"),

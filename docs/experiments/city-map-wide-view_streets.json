@@ -1,7 +1,7 @@
 {
- "generated_by": "python scripts/measure_street_stack.py --data-dir data --city seattle=seattle--wa_width_17689_height_28145_step_20.csv.gz --city corvallis=corvallis--oregon--united-states_width_8355_height_9702_step_20_2026-07-06.csv.gz:8000 --out docs/experiments/city-map-wide-view_streets.json",
- "commit": "098af1336867fe39f39701c3aff8a72fb0e5402a",
- "www_tree": "e0b005bc5548a3b7ba19d4572492e19d8a8b57fe",
+ "generated_by": "python scripts/measure_street_stack.py --data-dir <outside-repo> --city seattle=seattle--wa_width_17689_height_28145_step_20.csv.gz --city corvallis=corvallis--oregon--united-states_width_8355_height_9702_step_20_2026-07-06.csv.gz:8000 --out docs/experiments/city-map-wide-view_streets.json",
+ "commit": "cef4efbef4b0e41cf98694470b126c1eedcaf0b1",
+ "www_tree": "f2b7ff13ed614d0a900cecd53a9d7841e1d1976f",
  "www_dirty": false,
  "platform": "Darwin 24.5.0 arm64",
  "viewport": {
@@ -11,6 +11,10 @@
  "cities": {
   "seattle": {
    "csv": "seattle--wa_width_17689_height_28145_step_20.csv.gz",
+   "street_artifact": {
+    "file": "seattle--washington--united-states_width_17689_height_28145_step_20_streetwalk_sp15_2026-07-22_coverage.json.gz",
+    "kind": "streetwalk_coverage"
+   },
    "render_cap": 40000,
    "panos": 280466,
    "streets": 33597,
@@ -70,28 +74,32 @@
    ],
    "swap_ms": {
     "n": 20,
-    "min": 0,
-    "p25": 19.4,
-    "p50": 19.9,
-    "p75": 20.5,
-    "p90": 22.8,
-    "p95": 23.1,
-    "max": 23.1
+    "min": 17.3,
+    "p25": 17.8,
+    "p50": 18.2,
+    "p75": 18.7,
+    "p90": 20.5,
+    "p95": 21.1,
+    "max": 21.1
    },
    "hover_zoom": 16,
    "hover_ms": {
     "n": 100,
-    "min": 4.4,
-    "p25": 4.6,
-    "p50": 4.8,
-    "p75": 4.93,
-    "p90": 5.11,
-    "p95": 5.4,
-    "max": 6.6
+    "min": 4.1,
+    "p25": 4.3,
+    "p50": 4.4,
+    "p75": 4.52,
+    "p90": 4.8,
+    "p95": 4.9,
+    "max": 6.1
    }
   },
   "corvallis": {
    "csv": "corvallis--oregon--united-states_width_8355_height_9702_step_20_2026-07-06.csv.gz",
+   "street_artifact": {
+    "file": "corvallis--oregon--united-states_width_8355_height_9702_step_20_2026-07-06_streets.json.gz",
+    "kind": "street_coverage"
+   },
    "render_cap": 8000,
    "panos": 29297,
    "streets": 5006,
@@ -138,13 +146,13 @@
    ],
    "swap_ms": {
     "n": 20,
-    "min": 0,
-    "p25": 1.9,
-    "p50": 2.0,
-    "p75": 2.1,
-    "p90": 2.6,
-    "p95": 3.2,
-    "max": 3.9
+    "min": 1.9,
+    "p25": 2.2,
+    "p50": 2.2,
+    "p75": 2.4,
+    "p90": 2.7,
+    "p95": 3.3,
+    "max": 3.4
    },
    "hover_zoom": 16,
    "hover_ms": {
@@ -153,9 +161,9 @@
     "p25": 1.4,
     "p50": 1.5,
     "p75": 1.6,
-    "p90": 1.8,
-    "p95": 1.91,
-    "max": 2.5
+    "p90": 1.81,
+    "p95": 2.0,
+    "max": 2.6
    }
   }
  },
