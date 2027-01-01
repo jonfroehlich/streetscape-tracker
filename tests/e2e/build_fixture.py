@@ -694,6 +694,7 @@ def write_dense_city(
     run_date=date(2026, 4, 15),
     origin=(44.0, -121.0),
     n_flat_only=0,
+    id_width=None,
 ):
     """Write a dense synthetic city run (csv.gz + json.gz) into ``out_dir``.
 
@@ -705,7 +706,8 @@ def write_dense_city(
     imagery (gsv only), one holds no imagery (its points are ZERO_RESULTS),
     and ``DENSE_N_ZERO_RESULTS`` further empty points sit south of the city.
     ``n_flat_only`` (census providers) adds FLAT_ONLY points 5 m off the first
-    lattice points.
+    lattice points. ``id_width`` pads the pano ids to that many characters (GSV's
+    are 22), for a caller that weighs what the page keeps of them.
 
     The frame comes from the shared conftest builders, so it has the real
     column set for the provider; the filename comes from
@@ -759,7 +761,11 @@ def write_dense_city(
             (lat0 - (1 + j // 50) * 30 / m_per_deg_lat, lon0 + (j % 50) * 30 / m_per_deg_lon)
         )
 
-    panos = [(f"dense{i}", f"{y}-{1 + i % 12:02d}-{1 + i % 28:02d}") for i, y in enumerate(years)]
+    digits = 1 if id_width is None else id_width - len("dense")
+    panos = [
+        (f"dense{i:0{digits}d}", f"{y}-{1 + i % 12:02d}-{1 + i % 28:02d}")
+        for i, y in enumerate(years)
+    ]
     n_empty = len(empties)
     if provider == "gsv":
         df = make_city_df(panos, run_date=run_date, grid_origin=origin, n_empty=n_empty)

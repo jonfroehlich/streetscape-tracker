@@ -7,7 +7,9 @@ synthetic city in headless Chromium (Playwright), and records, per page copy and
 per city size:
 
   * load: navigation to the capture-date chart existing, and the JS heap after a
-    forced GC (Chrome DevTools Protocol ``Performance.getMetrics``);
+    forced GC (Chrome DevTools Protocol ``Performance.getMetrics``). That heap
+    leaves out typed arrays, so the bytes of the page's per-pano columns and its
+    index are recorded beside it;
   * the pano index the page builds (the ``pano-index`` performance measure and
     ``indexByteLength``), where the copy has one;
   * three kinds of move, each timed to the end of the synchronous handler and to
@@ -16,6 +18,7 @@ per city size:
   * the wide view: back to the fitted view, two pans there, and the biggest
     capture year switched on and off; each tile of squares built during any move
     is timed on its own, where the copy draws squares;
+  * "Render all" on and off, with the heap after each, on a city over the cap;
   * after every move, the markers on the map, the markers inside the visible
     map, and (where the copy can say) how many panoramas the view truly holds.
 
@@ -24,7 +27,13 @@ street lattice with a panorama every 10 m, so density is constant and a larger
 city is only a wider one. That is synthetic in the way that matters least for
 the dot tier (a street-level view holds about the same number of panoramas at
 every size) and most for load (a real city's CSV has more columns and its
-streets are not a lattice).
+streets are not a lattice). ``--id-width 22`` gives the panoramas ids as long as
+GSV's, and ``--street-sizes`` opens those sizes a second time with a small street
+artifact beside the run, since the street overlay keeps the page's load scope alive.
+
+Markers are counted as Leaflet holds them, so the script drives any copy of the
+page whose pano markers carry ``options.panoIdx``. The copies take turns, load by
+load, so a change in what else the machine is doing falls on all of them.
 
 **Offline except for the page's own libraries.** The page's scripts load from
 cdnjs exactly as in the e2e suite; CARTO basemap tiles and analytics are
@@ -33,13 +42,14 @@ catalog is read.
 
 Usage:
     python scripts/measure_city_map_render.py \\
-        --www before=/path/to/main/www --www after=www \\
+        --www before=/path/to/main/www --www after=www --id-width 22 \\
         --sizes 60000,200000,1000000 --repeats 3 --work-dir /tmp/dense \\
         --out docs/experiments/city-map-wide-view_metrics.json
 """
 
 import argparse
 import functools
+import gzip
 import http.server
 import json
 import os
@@ -64,11 +74,16 @@ PAN_PX = 300
 _STATE_JS = """() => {
   const b = map.getBounds();
   let inView = 0;
-  for (const m of onMap) if (b.contains(m.getLatLng())) inView++;
+  let onMap = 0;
+  map.eachLayer((l) => {
+    if (l.options.panoIdx == null) return;
+    onMap++;
+    if (b.contains(l.getLatLng())) inView++;
+  });
   const plan = typeof lastPlan !== "undefined" ? lastPlan : null;
   return {
     zoom: map.getZoom(),
-    on_map: onMap.size,
+    on_map: onMap,
     drawn_in_view: inView,
     true_in_view: plan && plan.visible != null ? plan.visible : null,
     tier: typeof mapTier !== "undefined" ? mapTier : null,
@@ -83,6 +98,7 @@ _MOVE_JS = """async (move) => {
   const t0 = performance.now();
   if (move.kind === "zoom") map.setZoom(map.getZoom() + move.dz, { animate: false });
   else if (move.kind === "year") toggleYear(move.year);
+  else if (move.kind === "render_all") setRenderAll(move.on);
   else if (move.kind === "view") map.setView(move.center, move.zoom, { animate: false });
   else map.panBy([move.px, 0], { animate: false });
   const t1 = performance.now();
@@ -105,14 +121,21 @@ _TIME_TILES_JS = """() => {
 
 _FITTED_JS = """() => {
   const c = map.getCenter();
-  const years = [...inModeByYear].sort((a, b) => b[1].length - a[1].length);
-  return { center: [c.lat, c.lng], zoom: map.getZoom(), year: years[0][0] };
+  const count = (el) => Number(el.querySelector(".year-count").textContent.replace(/\\D/g, ""));
+  const years = [...document.querySelectorAll(".year-item[data-year]")];
+  const most = years.reduce((a, b) => (count(b) > count(a) ? b : a));
+  return { center: [c.lat, c.lng], zoom: map.getZoom(), year: Number(most.dataset.year),
+           over_cap: document.getElementById("render-all-btn") !== null };
 }"""
 
 _INDEX_JS = """() => {
   const m = performance.getEntriesByName("pano-index")[0];
   const idx = typeof panoIndex !== "undefined" ? panoIndex : null;
+  // Whole buffers, not the views on them: what the page keeps.
+  const columns = typeof panoCols !== "undefined" && panoCols
+    ? Object.values(panoCols).filter(ArrayBuffer.isView) : [];
   return {
+    column_bytes: columns.reduce((sum, c) => sum + c.buffer.byteLength, 0),
     index_ms: m ? m.duration : null,
     index_level: idx ? idx.level : null,
     index_cells: idx ? idx.cellCount : null,
@@ -200,6 +223,8 @@ def _one_load(browser, base, data_dir, city):
     load_ms = page.evaluate("performance.now()")
     # main's fitBounds animates (0.25 s); let any move it started finish.
     page.wait_for_timeout(600)
+    if city["streets"]:
+        page.wait_for_function("streetController !== null")
     record = {
         "load_ms": load_ms,
         "heap_bytes": _heap_bytes(cdp),
@@ -227,6 +252,11 @@ def _one_load(browser, base, data_dir, city):
         timing = page.evaluate(_MOVE_JS, move)
         record["moves"].append({"move": name, **timing, **page.evaluate(_STATE_JS)})
     record["heap_bytes_after_moves"] = _heap_bytes(cdp)
+    if fitted["over_cap"]:
+        for name, on in (("render_all_on", True), ("render_all_off", False)):
+            timing = page.evaluate(_MOVE_JS, {"kind": "render_all", "on": on})
+            record["moves"].append({"move": name, **timing, **page.evaluate(_STATE_JS)})
+            record[f"heap_bytes_{name}"] = _heap_bytes(cdp)
     context.close()
     return record
 
@@ -240,10 +270,20 @@ def _summarize(repeats):
     out = {
         "load_ms": describe([r["load_ms"] for r in repeats], 1),
         "heap_mb": describe([r["heap_bytes"] / 2**20 for r in repeats], 1),
+        "typed_array_mb": describe(
+            [(r["column_bytes"] + (r["index_bytes"] or 0)) / 2**20 for r in repeats], 1
+        ),
+        "heap_mb_after_moves": describe([r["heap_bytes_after_moves"] / 2**20 for r in repeats], 1),
     }
+    for name in ("render_all_on", "render_all_off"):
+        if f"heap_bytes_{name}" in repeats[0]:
+            heaps = [r[f"heap_bytes_{name}"] / 2**20 for r in repeats]
+            out[f"heap_mb_{name}"] = describe(heaps, 1)
     if repeats[0]["index_ms"] is not None:
         out["index_ms"] = describe([r["index_ms"] for r in repeats], 2)
-    single = ("zoom_plus_2", "street_view", "to_fitted", "year_on", "year_off")
+    single = ["zoom_plus_2", "street_view", "to_fitted", "year_on", "year_off"]
+    if "heap_bytes_render_all_on" in repeats[0]:
+        single += ["render_all_on", "render_all_off"]
     wide_pans = [m for r in repeats for m in r["moves"] if m["move"].startswith("wide_pan_")]
     for name, ms in [*((n, moves_named(n)) for n in single), ("wide_pan", wide_pans)]:
         out[name] = {
@@ -266,12 +306,51 @@ def _summarize(repeats):
     return out
 
 
+def _write_street_artifact(out_dir, csv_name):
+    """A small street artifact beside a dense run, by the real scorer and writer.
+
+    Ten blocks of the lattice's first street: enough for the page to draw an
+    overlay and keep its callback, and too few to weigh in the heap themselves.
+    """
+    import geopandas as gpd
+    from shapely.geometry import LineString
+
+    from streetscape_metadata_tracker.fileutils import load_city_csv_file
+    from streetscape_metadata_tracker.naming import streets_filename_for_run
+    from streetscape_street_analyzer.street_coverage import (
+        build_streets_geojson,
+        compute_street_coverage,
+        select_pano_points,
+    )
+
+    panos = load_city_csv_file(os.path.join(out_dir, csv_name)).head(1_000)
+    lat, lon = float(panos["query_lat"].iloc[0]), float(panos["query_lon"].iloc[0])
+    step = 0.00125  # about 100 m of longitude at 44 degrees north
+    lines = [LineString([(lon + i * step, lat), (lon + (i + 1) * step, lat)]) for i in range(10)]
+    edges = gpd.GeoDataFrame({"highway": ["residential"] * 10}, geometry=lines, crs="EPSG:4326")
+    covered = compute_street_coverage(edges, select_pano_points(panos, "gsv"), "2026-04-15")
+    doc = build_streets_geojson(
+        covered,
+        city_id="dense-city",
+        provider="gsv",
+        run_date="2026-04-15",
+        match_dist_m=25.0,
+        source_csv=csv_name,
+    )
+    path = os.path.join(out_dir, streets_filename_for_run(csv_name))
+    with gzip.open(path, "wt", encoding="utf-8") as f:
+        json.dump(doc, f)
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--www", action="append", required=True, metavar="LABEL=DIR")
     ap.add_argument("--sizes", default="60000,200000,1000000")
+    ap.add_argument("--street-sizes", default="", help="sizes also opened with a street artifact")
+    ap.add_argument("--id-width", type=int, help="pad the pano ids to this many characters")
+    ap.add_argument("--note", help="recorded as is: what else the machine was doing")
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--work-dir", required=True, help="where the dense cities are written")
     ap.add_argument("--out", help="JSON output (default: stdout)")
@@ -285,23 +364,30 @@ def main():
     for spec in args.www:
         label, _, directory = spec.partition("=")
         copies.append((label, os.path.abspath(directory)))
-    sizes = [int(x) for x in args.sizes.split(",")]
+    sizes = [(int(x), False) for x in args.sizes.split(",")]
+    sizes += [(int(x), True) for x in args.street_sizes.split(",") if x]
 
     cities = {}
-    for n in sizes:
-        out_dir = os.path.join(args.work_dir, str(n))
+    for n, streets in sizes:
+        out_dir = os.path.join(args.work_dir, f"{n}-streets" if streets else str(n))
         os.makedirs(out_dir, exist_ok=True)
         t0 = time.perf_counter()
-        cities[n] = write_dense_city(out_dir, n_panos=n)
-        cities[n]["write_s"] = round(time.perf_counter() - t0, 1)
-        cities[n]["csv_bytes"] = os.path.getsize(os.path.join(out_dir, cities[n]["csv"]))
-        print(f"wrote {n:,} panos in {cities[n]['write_s']} s", file=sys.stderr, flush=True)
+        city = write_dense_city(out_dir, n_panos=n, id_width=args.id_width)
+        if streets:
+            _write_street_artifact(out_dir, city["csv"])
+        city["streets"] = streets
+        city["dir"] = out_dir
+        city["csv_bytes"] = os.path.getsize(os.path.join(out_dir, city["csv"]))
+        cities[n, streets] = city
+        print(f"wrote {n:,} panos in {time.perf_counter() - t0:.1f} s", file=sys.stderr, flush=True)
 
     www_args = " ".join(f"--www {label}={_portable(d)}" for label, d in copies)
     out_arg = f" --out {_portable(os.path.abspath(args.out))}" if args.out else ""
+    options = f" --street-sizes {args.street_sizes}" if args.street_sizes else ""
+    options += f" --id-width {args.id_width}" if args.id_width else ""
     doc = {
         "generated_by": (
-            f"python scripts/measure_city_map_render.py {www_args} --sizes {args.sizes}"
+            f"python scripts/measure_city_map_render.py {www_args} --sizes {args.sizes}{options}"
             f" --repeats {args.repeats} --work-dir {_portable(os.path.abspath(args.work_dir))}"
             f"{out_arg}"
         ),
@@ -318,38 +404,38 @@ def main():
         "street_zoom": STREET_ZOOM,
         "pans_per_load": N_PANS,
         "pan_px": PAN_PX,
+        "id_width": args.id_width,
+        "note": args.note,
+        "load_average_at_start": [round(x, 1) for x in os.getloadavg()],
         "copies": [{"label": label, "www": _portable(d)} for label, d in copies],
         "results": [],
     }
     with sync_playwright() as p:
         browser = p.chromium.launch()
         doc["chromium"] = browser.version
-        for label, directory in copies:
-            httpd, base = _serve(directory)
-            try:
-                for n in sizes:
-                    city = cities[n]
-                    repeats = []
-                    for k in range(args.repeats):
-                        repeats.append(
-                            _one_load(browser, base, os.path.join(args.work_dir, str(n)), city)
-                        )
-                        print(
-                            f"{label} {n:,} #{k + 1}: {repeats[-1]['load_ms']:.0f} ms",
-                            file=sys.stderr,
-                            flush=True,
-                        )
-                    doc["results"].append(
-                        {
-                            "copy": label,
-                            "n_panos": city["n_panos"],
-                            "csv_bytes": city["csv_bytes"],
-                            "summary": _summarize(repeats),
-                            "repeats": repeats,
-                        }
-                    )
-            finally:
-                httpd.shutdown()
+        servers = [(label, *_serve(directory)) for label, directory in copies]
+        for key in sizes:
+            city = cities[key]
+            repeats = {label: [] for label, _, _ in servers}
+            for k in range(args.repeats):
+                for label, _, base in servers:
+                    repeats[label].append(_one_load(browser, base, city["dir"], city))
+                    ms = repeats[label][-1]["load_ms"]
+                    print(f"{label} {key} #{k + 1}: {ms:.0f} ms", file=sys.stderr, flush=True)
+            for label, _, _ in servers:
+                doc["results"].append(
+                    {
+                        "copy": label,
+                        "n_panos": city["n_panos"],
+                        "streets": city["streets"],
+                        "csv_bytes": city["csv_bytes"],
+                        "summary": _summarize(repeats[label]),
+                        "repeats": repeats[label],
+                    }
+                )
+        for _, httpd, _ in servers:
+            httpd.shutdown()
+        doc["load_average_at_end"] = [round(x, 1) for x in os.getloadavg()]
         browser.close()
 
     text = json.dumps(doc, indent=1) + "\n"

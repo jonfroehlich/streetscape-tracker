@@ -63,6 +63,13 @@ WEST_PX = 400  # puts the centre at about -191 with the city still well in view
 TIMED_MOVES = 10
 KM_PER_DEGREE = 111.32
 
+# The pano markers on the map, as Leaflet holds them, oldest added first.
+_DOTS_JS = """window.__dots = () => {
+  const out = [];
+  map.eachLayer((l) => { if (l.options.panoIdx != null) out.push(l); });
+  return out;
+};"""
+
 _STATE_JS = """() => {
   const ink = (pane) => {
     const c = document.querySelector(`.leaflet-pane.leaflet-${pane}-pane canvas`);
@@ -74,7 +81,7 @@ _STATE_JS = """() => {
   };
   const b = map.getBounds();
   let inView = 0;
-  for (const m of onMap) if (b.contains(m.getLatLng())) inView++;
+  for (const m of window.__dots()) if (b.contains(m.getLatLng())) inView++;
   const popup = document.querySelector(".leaflet-popup");
   return {
     lng: +map.getCenter().lng.toFixed(3),
@@ -167,13 +174,13 @@ def _measure_dense_run(page, base, csv):
     """What coming back one world costs on a real city, beside a plain pan."""
     _open(page, base, csv)
     fitted = page.evaluate("[map.getCenter().lat, map.getCenter().lng]")
-    out = {"csv": csv, "panos": page.evaluate("panoMarkersById.length")}
+    out = {"csv": csv, "panos": page.evaluate("panoCols.length")}
     for name, zoom in (("overview", LOW_ZOOM), ("complete", 16)):
         page.evaluate(
             "([c, zoom]) => { map.setView(c, zoom, { animate: false }); }", [fitted, zoom]
         )
         page.wait_for_timeout(500)
-        view = {"tier": page.evaluate("mapTier"), "dots": page.evaluate("onMap.size")}
+        view = {"tier": page.evaluate("mapTier"), "dots": page.evaluate("__dots().length")}
         for label, worlds in (("pan", 0), ("one_world", 1)):
             moves = [page.evaluate(_TIMED_JS, worlds) for _ in range(TIMED_MOVES)]
             view[label] = {
@@ -212,7 +219,7 @@ def _measure(page, base, dense_csv, repeats):
     page.locator("#diff-overlay-btn").click()
     page.wait_for_timeout(800)
     page.evaluate(f"void map.setZoom({LOW_ZOOM}, {{animate: false}})")
-    page.evaluate("void [...onMap][0].openPopup()")
+    page.evaluate("void __dots()[0].openPopup()")
     page.wait_for_timeout(800)
     before = state()
     _drag_east(page, WORLD_PX)
@@ -240,7 +247,7 @@ def _measure(page, base, dense_csv, repeats):
     _drag_east(page, -WEST_PX)
     west = {"after_drag": state()}
     x, y = page.evaluate("""() => {
-      const c = [...onMap][0].getLatLng();
+      const c = __dots()[0].getLatLng();
       for (const k of [0, 1, -1]) {
         const p = map.latLngToContainerPoint([c.lat, c.lng + 360 * k]);
         if (p.x > 0 && p.x < map.getSize().x) return [p.x, p.y];
@@ -255,7 +262,7 @@ def _measure(page, base, dense_csv, repeats):
     _open(page, base, ALPHA_RUN, zoom=1)
     _drag_east(page, 200)
     x, y = page.evaluate("""() => {
-      const p = map.latLngToContainerPoint([...onMap][0].getLatLng());
+      const p = map.latLngToContainerPoint(__dots()[0].getLatLng());
       return [p.x + 512, p.y];
     }""")
     _wheel_in(page, x, y)
@@ -299,6 +306,7 @@ def _run_variant(browser, base, city_js, data, dense_csv, dense_run, repeats):
     """Every scenario against the page with ``city_js`` served as its city.js."""
     context = browser.new_context(viewport=VIEWPORT)
     page = context.new_page()
+    page.add_init_script(_DOTS_JS)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route("**/streetscape-tracker/data/**", data)

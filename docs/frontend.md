@@ -447,10 +447,26 @@ Because the cells are global tiles, anything built on them (the squares, a pipel
 `countInBounds` is EXACT: interior cells are summed from per-cell counts (one filter with a year and one without cached at a time), and edge cells, plus every cell on the Mercator limit (latitude beyond ±85.05°, longitude 180°), are walked point by point.
 The index is built lazily on the first view-dependent plan and measured as the `pano-index` performance entry.
 
-**What this does not do.**
-Every pano is still an eager Leaflet marker built during streaming, so a large city loads no faster and takes no less memory than before; only what is drawn per view changed.
-The index adds to it: 23 bytes of columns per pano, retained as 23 to 46 (the buffers grow by doubling and `finish()` keeps views), one marker reference per pano in `panoMarkersById`, and the index's own arrays (8 MB at 1,000,000 panos).
-Lazy markers and a pipeline-emitted index are named follow-ups on #77.
+**A marker exists only while its dot is on the map.**
+`reconcile` builds it when a plan first wants the pano and forgets it when a plan drops it, with no cache and no pool; `drawn` maps pano id to marker, and is exactly what is on the map.
+Before, every pano was a marker from the moment it streamed in, about 1.3 KB each, drawn or not ([`docs/experiments/city-map-viewport-dots.md`](experiments/city-map-viewport-dots.md), section 5).
+What is kept per pano instead:
+
+- The columns (`createPanoColumns`): position, year, official or not, and day, 23 bytes of data, retained as 23 to 46 (the buffers grow by doubling and `finish()` keeps views).
+- `panoDetails` (`createPanoDetails`): the id, and references to the credit and the `capture_date` string, which repeat and so are each held once.
+  A provider whose links read more of the row lists those fields in `POPUP_ROW_FIELDS`; a node test fails when a link builder reads one that is not listed.
+- The index's own arrays, on a city over the cap (8 MB at 1,000,000 panos).
+
+Rules for anything that touches it:
+
+- **A popup is built when it opens** (`panoPopupHtml`), from what was stored as the pano streamed in and never from the finished columns, because a dot can be clicked before the run has loaded.
+- **The legend and the chart read counts kept while the run streams** (`yearTally`, `dateTally`; `[official, all]` per key), because the flat-only toggle can rebuild the legend mid-stream.
+- **The whole population is listed oldest year first** (`populationIds`), so where dots overlap the newer one is on top; a run's first load draws in file order, as it always has.
+- **The stream's own structures must not outlive it.**
+  The street overlay keeps the load function's scope alive through its callback, so on a city with a road walk a list of every pano there is never freed; the set of seen ids is cleared when the run ends.
+
+A city at or under the cap draws every dot, so it still builds every marker.
+Flat-only points are still built eagerly.
 
 **The control is `collapsed: false`.**
 Leaflet's collapsed control expands on hover, which is the part keyboard and touch users lose; expanded, each overlay is a natively labelled checkbox.
