@@ -50,7 +50,7 @@
   /* Everything that floats on a map. The text, control and focus colours here
      keep their contrast on it over black and over white (design-guide.md). */
   --surface-float: rgb(244 246 248 / 0.82);
-  --surface-sheet: rgb(244 246 248 / 0.96); /* text that scrolls over the map */
+  --surface-sheet: #f4f6f8; /* opaque: bright dots show through anything less */
   --float-filter: blur(10px) saturate(1.2);
   --well: rgb(31 35 40 / 0.1); /* a control's trough, a hover, on the above */
   --line-float: rgb(31 35 40 / 0.18);
@@ -105,7 +105,6 @@
 @media (prefers-reduced-transparency: reduce) {
   :root {
     --surface-float: #f4f6f8;
-    --surface-sheet: #f4f6f8;
     --float-filter: none;
   }
 }

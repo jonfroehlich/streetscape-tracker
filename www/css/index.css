@@ -69,6 +69,7 @@ body {
 .chevron,
 .chart-icon,
 .info-button svg,
+#map-panel-size svg,
 #city-search-reset svg {
   width: 16px;
   height: 16px;
@@ -130,6 +131,7 @@ body {
 }
 
 #map-panel-toggle,
+#map-panel-size,
 #chart-drawer-toggle,
 .info-button {
   border: none;
@@ -137,10 +139,18 @@ body {
   color: inherit;
   text-align: left;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.panel-head {
+  flex: none;
+  display: flex;
+  position: relative;
 }
 
 #map-panel-toggle {
-  flex: none;
+  flex: 1;
+  min-width: 0;
   display: grid;
   align-items: center;
   grid-template-columns: 1fr auto;
@@ -149,12 +159,17 @@ body {
   padding: 6px var(--space-4);
 }
 
-#map-panel-toggle:hover,
-#chart-drawer-toggle:hover {
-  background: var(--well);
+/* Not on touch, where hover stays after a tap. */
+@media (hover: hover) {
+  #map-panel-toggle:hover,
+  #map-panel-size:hover,
+  #chart-drawer-toggle:hover {
+    background: var(--well);
+  }
 }
 
 #map-panel-toggle:focus-visible,
+#map-panel-size:focus-visible,
 #chart-drawer-toggle:focus-visible,
 .info-button:focus-visible {
   outline: 2px solid var(--focus);
@@ -167,8 +182,9 @@ body {
   font-weight: 700;
 }
 
-#map-panel:not(.collapsed) .panel-title,
-#map-panel.collapsed #map-panel-toggle .panel-label {
+/* What is open scrolls under the head, so the head says what the map shows. */
+#map-panel-toggle .panel-label,
+#map-panel-size {
   display: none;
 }
 
@@ -188,7 +204,7 @@ body {
   gap: 6px;
 }
 
-/* Open, the legend itself says it. */
+/* Open, the legend itself says it; not on a phone, where it may be out of sight. */
 #map-panel:not(.collapsed) .panel-summary,
 #panel-ramp[hidden] {
   display: none;
@@ -783,15 +799,67 @@ body > #city-search-reset {
     bottom: 0;
     left: 0;
     width: 100%;
-    max-height: min(72dvh, 100dvh - 190px);
+    max-height: none;
     padding-bottom: env(safe-area-inset-bottom);
     border-radius: 14px 14px 0 0;
     background: var(--surface-sheet);
     backdrop-filter: none;
   }
 
+  .panel-head {
+    touch-action: none; /* dragging it moves the sheet */
+  }
+
+  .panel-head::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: calc(50% - 18px);
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line-control);
+  }
+
   #map-panel-toggle {
-    min-height: 56px;
+    min-height: 64px;
+    padding-top: 14px;
+  }
+
+  #map-panel-size:not([hidden]) {
+    display: grid;
+    place-items: center;
+    position: absolute; /* beside the chevron, which stays where it was */
+    top: 14px;
+    right: 44px;
+    width: 44px;
+    height: 44px;
+    color: var(--ink-muted);
+  }
+
+  #map-panel:not(.collapsed) #map-panel-toggle {
+    column-gap: 52px;
+  }
+
+  #map-panel:not(.collapsed) .panel-summary {
+    display: flex;
+  }
+
+  /* Its height is one of three, set by index.js (the phone's sheet). */
+  #map-panel-body,
+  #map-panel.collapsed #map-panel-body {
+    display: block;
+    height: var(--sheet-body, 0px);
+    transition: height var(--ease), visibility var(--ease);
+  }
+
+  #map-panel.dragging #map-panel-body {
+    visibility: visible;
+    transition: none;
+  }
+
+  .panel-scroll {
+    height: 100%;
   }
 
   #map-panel:not(.collapsed) #map-panel-toggle .chevron {
@@ -819,6 +887,15 @@ body > #city-search-reset {
 }
 
 @media (width >= 1100px) and (height > 500px) {
+  /* Nothing scrolls away here, so the open panel's head can be its first label. */
+  #map-panel:not(.collapsed) .panel-title {
+    display: none;
+  }
+
+  #map-panel:not(.collapsed) #map-panel-toggle .panel-label {
+    display: inline;
+  }
+
   .chart-container {
     position: fixed;
     right: var(--right);

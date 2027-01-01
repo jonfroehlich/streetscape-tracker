@@ -57,6 +57,8 @@ const {
   popupPanPadding,
   popupSide,
   providerToggleHtml,
+  sheetHeights,
+  sheetRest,
   worldFillZoom,
 } = require("../index.js");
 
@@ -424,6 +426,41 @@ test("popupPanPadding: on a desktop, between the panel, the zoom bar and the cha
       zoom: box(800, 56, 832, 150), attribution: box(500, 260, 844, 280) },
   });
   assert.equal(short.maxHeight, 160);
+});
+
+test("popupPanPadding: a tablet's closed panel leaves the whole width below it", () => {
+  const chrome = {
+    search: box(12, 56, 332, 100), zoom: box(712, 56, 756, 188), charts: null,
+    panel: { ...box(12, 108, 332, 152), closed: true }, attribution: box(300, 990, 768, 1024),
+  };
+  const size = { width: 768, height: 1024 };
+  const closed = popupPanPadding({ mode: "side", size, chrome });
+  assert.deepEqual(closed.topLeft, [12, 200]);
+  assert.deepEqual(closed.bottomRight, [12, 46]);
+  const open = { ...chrome, panel: box(12, 108, 332, 900) };
+  assert.deepEqual(popupPanPadding({ mode: "side", size, chrome: open }).topLeft, [344, 56]);
+});
+
+test("sheetHeights: half shows the choices, and only where it is a place of its own", () => {
+  const sheet = { content: 800, choices: 300, head: 64, window: 844 };
+  assert.deepEqual(sheetHeights(sheet), { half: 300, full: 544 });
+  // At least half the window stays map.
+  assert.equal(sheetHeights({ ...sheet, choices: 400 }).half, 422 - 64);
+  // A small phone on its side has two places, and one short sheet has too.
+  assert.deepEqual(sheetHeights({ ...sheet, window: 375 }), { half: null, full: 121 });
+  assert.deepEqual(sheetHeights({ ...sheet, content: 340 }), { half: null, full: 340 });
+});
+
+test("sheetRest: the nearest place, or the next one a flick points at", () => {
+  const places = [0, 300, 540];
+  assert.equal(sheetRest(places, 130, 0), 0);
+  assert.equal(sheetRest(places, 170, 0.1), 1);
+  assert.equal(sheetRest(places, 30, 0.8), 1);
+  assert.equal(sheetRest(places, 310, 0.8), 2);
+  assert.equal(sheetRest(places, 540, 0.8), 2);
+  assert.equal(sheetRest(places, 520, -0.8), 1);
+  assert.equal(sheetRest(places, 290, -0.8), 0);
+  assert.equal(sheetRest(places, 0, -0.8), 0);
 });
 
 test("pointToward: the city itself in view, else the edge of the open map, turned to it", () => {

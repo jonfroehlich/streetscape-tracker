@@ -491,6 +491,198 @@ def test_the_map_moves_smoothly_unless_asked_not_to(landing, motion):
     assert all(animate == smooth for _, animate in moved)
 
 
+# ── The phone's sheet ─────────────────────────────────────────────────────────
+
+
+def _open_sheet(page, full=True):
+    """Open the phone's sheet: half way, or all the way where that is another place."""
+    page.locator("#map-panel-toggle").click()
+    size = page.locator("#map-panel-size")
+    if full and size.is_visible():
+        size.click()
+    _settle(page)
+
+
+_SHEET_JS = """() => {
+  const panel = document.getElementById("map-panel");
+  const top = panel.getBoundingClientRect().top;
+  return [panel.classList.contains("collapsed") ? "closed"
+            : panel.classList.contains("half") ? "half" : "full", top];
+}"""
+
+
+@pytest.mark.parametrize("viewport", [PHONE, SMALL_PHONE], ids=_ids)
+def test_the_sheet_opens_half_way_with_the_map_answering_above(landing, viewport):
+    page = landing(viewport)
+    page.locator("#map-panel-toggle").tap()
+    _settle(page)
+    place, top = page.evaluate(_SHEET_JS)
+    assert place == "half" and top >= viewport[1] / 2 - 1
+    # Every choice is on screen, and nothing else is under the map's share.
+    for label in page.locator("#provider-toggle label, #metric-toggle label").all():
+        box = label.bounding_box()
+        assert box["y"] > top and box["y"] + box["height"] <= viewport[1], label.inner_text()
+    in_view = """() => mapRectangles.filter((r) => {
+      const b = r.getElement().getBoundingClientRect();
+      return b.left > 0 && b.right < innerWidth && b.bottom > 150 &&
+        b.top < document.getElementById("map-panel").getBoundingClientRect().top;
+    }).map((r) => r.cityColor)"""
+    before = page.evaluate(in_view)
+    assert len(before) > 300
+    page.locator("#metric-toggle label", has_text="Coverage").first.tap()
+    after = page.evaluate(in_view)
+    assert len(after) == len(before) and set(after).isdisjoint(before)
+    assert page.evaluate(_SHEET_JS)[0] == "half"
+    expect(page.locator("#map-panel-toggle .panel-title")).to_have_text(
+        "Google Street View · Coverage"
+    )
+
+
+def test_the_sheet_s_buttons_say_what_they_do_and_work_from_the_keyboard(landing):
+    page = landing(PHONE)
+    toggle = page.locator("#map-panel-toggle")
+    size = page.get_by_role("button", name="Full height")
+    expect(size).to_have_count(0)
+    toggle.focus()
+    page.keyboard.press("Enter")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(size).to_have_attribute("aria-pressed", "false")
+    page.keyboard.press("Tab")
+    expect(size).to_be_focused()
+    page.keyboard.press("Space")
+    _settle(page)
+    expect(size).to_have_attribute("aria-pressed", "true")
+    place, top = page.evaluate(_SHEET_JS)
+    assert place == "full" and top < PHONE[1] * 0.35
+    page.keyboard.press("Space")
+    assert page.evaluate(_SHEET_JS)[0] == "half"
+    page.keyboard.press("Escape")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(toggle).to_be_focused()
+    # It opens half way again, whatever it was before.
+    page.keyboard.press("Enter")
+    assert page.evaluate(_SHEET_JS)[0] == "half"
+
+
+def test_the_sheet_follows_a_finger_on_its_head(landing):
+    page = landing(PHONE)
+    head = page.locator(".panel-head")
+
+    def drag(to, steps=10, hold=True):
+        box = head.bounding_box()
+        y = box["y"] + 20
+        _touch(page, ((120, y), (120, to)), steps=steps, hold=hold)
+        during = page.evaluate(_SHEET_JS)[1]
+        _settle(page)
+        return during, page.evaluate(_SHEET_JS)[0]
+
+    full_top = 844 * 0.28
+    during, place = drag(560)
+    assert place == "half"
+    assert during == pytest.approx(540, abs=60), "it is where the finger left it, then settles"
+    assert drag(300)[1] == "full"
+    assert page.evaluate(_SHEET_JS)[1] == pytest.approx(full_top, abs=8)
+    assert drag(20)[1] == "full", "no further than full"
+    assert drag(500)[1] == "half"
+    assert drag(800)[1] == "closed"
+    # A short flick is enough, and the tap at its end opens nothing by itself.
+    top = head.bounding_box()["y"]
+    assert drag(top - 50, steps=3, hold=False)[1] == "half"
+    top = head.bounding_box()["y"]
+    assert drag(top + 70, steps=3, hold=False)[1] == "closed"
+    # Less than a drag is a tap.
+    page.touchscreen.tap(120, head.bounding_box()["y"] + 20)
+    assert page.evaluate(_SHEET_JS)[0] == "half"
+
+
+def test_only_the_head_moves_the_sheet(landing):
+    """What it holds scrolls and has a slider and a plot, each with its own gesture."""
+    page = landing(PHONE)
+    page.locator("#map-panel-toggle").tap()
+    _settle(page)
+    x, y = _middle(page, "#metric-label")
+    page.locator("#map-panel .panel-scroll").evaluate("(e) => { e.scrollTop = 0; }")
+    _touch(page, ((x, y), (x, y - 120)))
+    _settle(page)
+    assert page.evaluate("() => document.querySelector('.panel-scroll').scrollTop") > 60
+    assert page.evaluate(_SHEET_JS)[0] == "half"
+    _touch(page, ((x, y - 100), (x, y + 60)))
+    _settle(page)
+    assert page.evaluate(_SHEET_JS)[0] == "half"
+
+
+@pytest.mark.parametrize("viewport", [(667, 375, True), (568, 320, True)], ids=_ids)
+def test_a_small_phone_on_its_side_has_two_places(landing, viewport):
+    page = landing(viewport)
+    page.locator("#map-panel-toggle").tap()
+    _settle(page)
+    expect(page.locator("#map-panel-size")).to_be_hidden()
+    chrome = _assert_laid_out(page, "open")
+    assert chrome["panel"][1] < viewport[1] * 0.6
+    page.locator("#map-panel-toggle").tap()
+    _settle(page)
+    assert page.evaluate(_SHEET_JS)[0] == "closed"
+
+
+def test_the_sheet_keeps_its_place_when_its_contents_grow(landing):
+    page = landing(PHONE)
+    _open_sheet(page, full=False)
+    before = page.evaluate(_SHEET_JS)[1]
+    page.locator("#info-toggle").tap()
+    _settle(page)
+    place, top = page.evaluate(_SHEET_JS)
+    assert place == "half" and top < before and top >= PHONE[1] / 2 - 1
+    page.locator("#info-toggle").tap()
+    _settle(page)
+    assert page.evaluate(_SHEET_JS)[1] == before
+
+
+def test_the_sheet_jumps_for_those_who_asked_for_less_motion(landing):
+    page = landing(PHONE, reduced_motion="reduce")
+    top = page.evaluate("""() => {
+      setPanelOpen(true);
+      return document.getElementById("map-panel").getBoundingClientRect().top;
+    }""")
+    _settle(page)
+    assert page.evaluate(_SHEET_JS)[1] == top
+
+
+def test_a_tap_leaves_no_hover_behind(landing):
+    page = landing(PHONE)
+    page.locator("#map-panel-toggle").tap()
+    page.locator("#map-panel-toggle").tap()
+    assert (
+        page.locator("#map-panel-toggle").evaluate("(e) => getComputedStyle(e).backgroundColor")
+        == "rgba(0, 0, 0, 0)"
+    )
+
+
+@pytest.mark.parametrize("viewport", [TABLET, TABLET_SIDEWAYS], ids=_ids)
+def test_a_tablet_starts_on_the_map(landing, viewport):
+    page = landing(viewport)
+    toggle = page.locator("#map-panel-toggle")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    _settle(page)
+    # The view uses the width beside the closed panel too.
+    left = page.evaluate("""() => Math.min(...mapRectangles.map((r) =>
+      map.latLngToContainerPoint(boundsNear(r.city.bounds).getCenter()).x).filter((x) => x > 0))""")
+    assert left < 200
+    toggle.click()
+    expect(page.locator("#legend")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+
+
+def test_what_scrolls_under_the_head_is_not_mislabelled(landing):
+    for viewport in (PHONE, TABLET, PHONE_SIDEWAYS):
+        page = landing(viewport)
+        _open_sheet(page)
+        _middle(page, "#cityScatter")
+        head = page.locator("#map-panel-toggle")
+        assert head.inner_text().startswith("Google Street View · Median age"), viewport
+        assert "Imagery" not in head.inner_text()
+
+
 # ── The legend ────────────────────────────────────────────────────────────────
 
 
@@ -1023,7 +1215,7 @@ def test_a_filter_fades_the_others_whole_and_leaves_its_own_as_they_were(landing
     looks = """() => {
       const look = (r) => {
         const s = getComputedStyle(r.getElement());
-        return [s.opacity, s.fillOpacity, s.stroke, r.getElement().getBoundingClientRect().width];
+        return [s.opacity, s.fillOpacity, s.stroke, r.getElement().getBoundingClientRect().height.toFixed()];
       };
       const view = map.getBounds();
       const sets = { in: new Set(), out: new Set() };
@@ -1370,11 +1562,12 @@ def test_targets_are_sized_for_a_finger(landing, viewport):
     assert thumb >= 24
 
 
-def _touch(page, *fingers, steps=10):
+def _touch(page, *fingers, steps=10, hold=False):
     """Drag fingers over the page, each a ((x, y), (x, y)) from start to end.
 
     Raw touches, which the browser itself turns into a scroll or a pinch. The
-    protocol's ready-made gestures do nothing from Chromium 161 on.
+    protocol's ready-made gestures do nothing from Chromium 161 on. ``hold`` rests
+    before letting go; without it the end is a flick.
     """
     cdp = page.context.new_cdp_session(page)
     for step in range(steps + 1):
@@ -1389,6 +1582,7 @@ def _touch(page, *fingers, steps=10):
         kind = "touchMove" if step else "touchStart"
         cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
         page.wait_for_timeout(20)
+    page.wait_for_timeout(150 if hold else 0)
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
 
 

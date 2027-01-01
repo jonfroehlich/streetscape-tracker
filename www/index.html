@@ -86,18 +86,25 @@
        screen, a bottom sheet on a phone (docs/frontend.md, "The overview's one
        panel"). index.js opens, closes and fills it. -->
   <section id="map-panel" class="panel" aria-label="Map controls and legend">
-    <button id="map-panel-toggle" type="button" aria-expanded="true" aria-controls="map-panel-body">
-      <!-- Closed, the panel's name is what the map shows; open, its first label. -->
-      <span class="panel-title"></span>
-      <span class="panel-label">Imagery</span>
-      <span class="panel-summary">
-        <span id="panel-ramp" aria-hidden="true">
-          <span class="ramp-end"></span><span class="ramp-strip"></span><span class="ramp-end"></span>
+    <div class="panel-head">
+      <button id="map-panel-toggle" type="button" aria-expanded="true" aria-controls="map-panel-body">
+        <!-- What the map shows, except docked and open: there it is the first label. -->
+        <span class="panel-title"></span>
+        <span class="panel-label">Imagery</span>
+        <span class="panel-summary">
+          <span id="panel-ramp" aria-hidden="true">
+            <span class="ramp-end"></span><span class="ramp-strip"></span><span class="ramp-end"></span>
+          </span>
+          <span class="panel-count"></span>
         </span>
-        <span class="panel-count"></span>
-      </span>
-      <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4" /></svg>
-    </button>
+        <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4" /></svg>
+      </button>
+      <!-- The phone's sheet opens half way first; dragging the head does it too. -->
+      <button id="map-panel-size" type="button" aria-label="Full height" aria-pressed="false"
+              aria-controls="map-panel-body">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 5 3-3 3 3M8 2v12M5 11l3 3 3-3" /></svg>
+      </button>
+    </div>
     <div id="map-panel-body">
       <div class="panel-scroll">
         <!-- The options are rendered from the PROVIDERS registry by
