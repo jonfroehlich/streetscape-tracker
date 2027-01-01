@@ -4844,7 +4844,7 @@ def test_an_old_page_without_the_silhouette_script_still_works(page: Page, base_
     """A browser can hold a cached index.html beside a new index.js."""
     errors = _capture_errors(page)
     requests = _record_run_requests(page)
-    page.route("**/js/silhouette.js", lambda r: r.fulfill(body="", content_type="text/javascript"))
+    page.route("**/js/silhouette.js*", lambda r: r.fulfill(body="", content_type="text/javascript"))
     _open_overview(page, base_url)
     _alpha_view(page)
     page.evaluate("() => mapRectangles[0].openPopup()")
