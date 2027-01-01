@@ -307,12 +307,16 @@ def test_a_partial_harvest_says_how_much_was_searched_and_names_the_route_that_a
         "Partial harvest: up to 1 search per street segment; 12,300 of 12,345 segments "
         "searched, out of 98,765 road-walk sample points."
     )
-    caveat = s["source"]["caveat"]
-    assert caveat.startswith("Harvested from an unpublished Google endpoint")
-    assert "between 2026-10-26 and 2026-10-27" in caveat
-    assert "a year with no bar may still have imagery there" in caveat
-    # The legacy sentence is false of a partial harvest, and so is its endpoint.
-    assert "census" not in caveat
+    # Word for word: this is public text, and the legacy caveat ("a census")
+    # and the legacy endpoint are both false of a partial harvest.
+    assert s["source"]["caveat"] == (
+        "Harvested from an unpublished Google endpoint that no documented Google API exposes; "
+        "there is no guarantee it keeps working. A search returns the captures at one point, "
+        "not along a street, so panoramas and capture months between the searched points are "
+        "missing, and a year with no bar may still have imagery there. Counts are distinct "
+        "official Google panoramas found between 2026-10-26 and 2026-10-27, not comparable to "
+        "the sampled counts beside it."
+    )
     assert "MapsJsInternalService" in s["source"]["endpoint"]
 
 

@@ -172,7 +172,7 @@ def find_walk(conn, stem: str):
     return city, walk
 
 
-def _load_sidecar(worklist_dir: str, stem: str) -> dict | None:
+def _load_sidecar(worklist_dir: str, stem: str):
     path = os.path.join(worklist_dir, f"{stem}.worklist.json")
     if not os.path.isfile(path):
         return None
@@ -188,7 +188,11 @@ def prepare(conn, stem: str, args) -> CityImport | None:
         raise ImportRefused(f"no work list {worklist_path}")
     worklist = load_worklist(worklist_path)
     check_worklist_spans_walk(
-        worklist, _load_sidecar(args.worklist_dir, stem), walk["sample_points"]
+        worklist,
+        _load_sidecar(args.worklist_dir, stem),
+        walk["sample_points"],
+        city_id=city.city_id,
+        walk_csv_filename=walk["csv_filename"],
     )
     # By the directory's own stem, never by glob: a directory renamed over
     # another crawl's files must not be read as this one.
@@ -274,7 +278,7 @@ def compare_with_disk(conn, new: CityImport) -> dict[str, str]:
     if os.path.exists(json_path):
         try:
             same = _comparable(json.loads(_read_gz(json_path) or "")) == _comparable(new.summary)
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, TypeError):
             same = False
         state["summary"] = "same" if same else "changed"
     latest = db.get_latest_history_harvest(conn, new.row["city_id"], PROVIDER)
@@ -301,9 +305,14 @@ def write_import(conn, new: CityImport, state: dict[str, str]) -> None:
     """
     if state["CSV"] != "same":
         tmp = new.csv_path + ".tmp"  # a name the publish filter does not ship
-        with gzip.open(tmp, "wt", encoding="utf-8", newline="") as f:
-            f.write(new.csv_text)
-        os.replace(tmp, new.csv_path)
+        try:
+            with gzip.open(tmp, "wt", encoding="utf-8", newline="") as f:
+                f.write(new.csv_text)
+            os.replace(tmp, new.csv_path)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            raise
     if state["CSV"] != "same" or state["summary"] != "same":
         new.summary["data_file"]["size_bytes"] = os.path.getsize(new.csv_path)
         _write_json_gz_atomic(_history_json_filename(new.csv_path), new.summary)
@@ -314,6 +323,9 @@ def describe(new: CityImport) -> None:
     """What the city page would say, for the operator to read before publishing it."""
     panos, years = new.summary["panos"], new.summary["histogram_of_capture_dates_by_year"]
     print(f"    {os.path.basename(new.csv_path)}: {new.summary['data_file']['rows']:,} panos")
+    if not years:
+        print("    no plausibly dated official pano, so the city page shows no section")
+        return
     print(
         f"    {panos['unique_panos']:,} official, {panos['plausibly_dated_panos']:,} plausibly "
         f"dated, {panos['oldest_capture_date']} to {panos['newest_capture_date']}"
@@ -337,8 +349,8 @@ def import_stem(conn, stem: str, args) -> tuple[str, bool]:
         changed = [part for part, found in state.items() if found == "changed"]
         if changed and not args.force:
             raise ImportRefused(
-                f"a harvest dated {new.row['harvest_date']} is already here and its "
-                f"{' and '.join(changed)} differ; --force replaces it"
+                f"a harvest dated {new.row['harvest_date']} is already here and "
+                f"differs in: {', '.join(changed)}; --force replaces it"
             )
     except Exception as exc:  # noqa: BLE001 -- a malformed crawl file must not end the batch
         reason = str(exc) if isinstance(exc, ImportRefused) else f"{type(exc).__name__}: {exc}"

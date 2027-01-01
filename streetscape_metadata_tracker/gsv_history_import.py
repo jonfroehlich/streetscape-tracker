@@ -49,14 +49,20 @@ class DerivedHarvest:
 
 
 def check_worklist_spans_walk(
-    worklist: pd.DataFrame, sidecar: Mapping[str, Any] | None, sample_points: int
+    worklist: pd.DataFrame,
+    sidecar: Any,
+    sample_points: int,
+    *,
+    city_id: str,
+    walk_csv_filename: str,
 ) -> None:
     """
     Refuse a work list that holds only part of its walk.
 
     A whole list has one row per sample of the walk, less the coincident
     samples the builder dropped. When the counts differ only the builder's
-    sidecar can tell "dropped" from "limited", so without one it is refused.
+    sidecar (its parsed JSON, or None) can tell "dropped" from "limited", so
+    without one that names this city and walk it is refused.
     """
     rows = len(worklist)
     if rows == sample_points:
@@ -67,10 +73,15 @@ def check_worklist_spans_walk(
             f"{differs}, and there is no .worklist.json sidecar to say why (a --limit list, or "
             "coincident samples dropped); use the work-list builder's own output directory"
         )
+    if not isinstance(sidecar, Mapping) or (
+        (sidecar.get("city_id"), sidecar.get("walk_csv_filename")) != (city_id, walk_csv_filename)
+    ):
+        raise ImportRefused(f"{differs}, and its sidecar is another work list's")
     if "limit" not in sidecar or sidecar["limit"] is not None:
         raise ImportRefused(f"{differs}: built with limit {sidecar.get('limit', 'unknown')!r}")
     dropped = sidecar.get("coincident_dropped")
-    if sidecar.get("samples") != rows or not isinstance(dropped, int):
+    # `type is int`, because True is an int and would count as one sample.
+    if sidecar.get("samples") != rows or type(dropped) is not int or dropped < 0:
         raise ImportRefused(f"{differs}, and its sidecar does not describe this file")
     if rows + dropped != sample_points:
         raise ImportRefused(f"{differs}; {dropped:,} coincident samples do not explain it")
@@ -104,6 +115,12 @@ def derive_harvest(
         _check_only(worklist, column, expected, "work list")
         if history is not None:
             _check_only(history, column, expected, "history file")
+    if history is not None:
+        for column in ("pano_id", "third_party"):
+            # Either one blank would be published, and counted as official.
+            blank = int(history[column].isna().sum())
+            if blank:
+                raise ImportRefused(f"{blank:,} history rows have no {column}")
 
     pass_rows = worklist.loc[worklist["pass"] == PASS_NO]
     keys = {
@@ -123,11 +140,10 @@ def derive_harvest(
             f"and an import needs {MIN_ANSWERED_PCT}%"
         )
     _check_rows_match_ledger(answers, history)
-    if history is None or history.empty:
-        return None
-
     stamps = [_utc(answer.fetched_at) for answer in answers.values()]
     first, last = min(stamps), max(stamps)
+    if history is None or history.empty:
+        return None
     return DerivedHarvest(
         frame=_one_row_per_pano(history),
         # The LAST answer's day: the summary drops capture dates after the
@@ -166,7 +182,8 @@ def _check_rows_match_ledger(
     answers: Mapping[tuple[str, int], LastAnswer], history: pd.DataFrame | None
 ) -> None:
     """
-    Every answer must have exactly the history rows its ledger row counted.
+    Every answer must have exactly the history rows its ledger row counted,
+    and no history row may belong to a key without an answer.
 
     Per key, never as one sum, which can cancel. This is also what catches a
     damaged row: ``harvested_at`` is the last column, so a row short of a field
@@ -183,6 +200,7 @@ def _check_rows_match_ledger(
         for key, answer in answers.items()
         if answer.panos_dated != found[key]
     ]
+    wrong += [(key, 0, rows) for key, rows in found.items() if key not in answers]
     if wrong:
         key, expected, got = wrong[0]
         missing = " (there is no history file)" if history is None else ""

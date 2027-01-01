@@ -85,7 +85,8 @@ class World:
 
     def sidecar(self, **fields):
         path = self.worklists / f"{self.stem}.worklist.json"
-        path.write_text(json.dumps(fields))
+        named = {"city_id": CITY, "walk_csv_filename": self.stem + ".csv.gz"}
+        path.write_text(json.dumps(named | fields))
 
     def paths(self, pass_no=1, directory=None, stem=None):
         stem = stem or self.stem
@@ -219,6 +220,9 @@ def test_the_harvest_date_is_the_last_answers_day_so_a_month_that_began_mid_craw
     assert s["panos"]["implausible_dates_dropped"] == 0
     assert s["harvest"]["started_at"] == "2026-10-31T23:00:00+00:00"
     assert s["harvest"]["finished_at"] == "2026-11-01T20:00:00+00:00"
+    assert s["coverage"]["first_answer_at"] == s["harvest"]["started_at"]
+    assert s["coverage"]["last_answer_at"] == s["harvest"]["finished_at"]
+    assert "found between 2026-10-31 and 2026-11-01," in s["source"]["caveat"]
 
 
 def test_a_pano_seen_from_two_samples_is_one_row_at_its_closest_sample(world):
@@ -289,6 +293,24 @@ def test_the_catalog_row_equals_the_summarys_panos_block(world):
     )
 
 
+def test_the_csv_is_ordered_by_capture_date_then_pano_id(world):
+    world.answer(0, [pano("z", "2009-01"), pano("a", "2020-01"), pano("m", "2012-01")], DAY1)
+    world.answer(1, [pano("b", "2012-01")], DAY1)
+    world.answer(2, NO_IMAGES, DAY1)
+    world.answer(3, NO_IMAGES, DAY1)
+    assert world.run("--execute") == 0
+    assert list(pd.read_csv(world.csv())["pano_id"]) == ["z", "b", "m", "a"]
+
+
+def test_a_city_with_no_official_pano_says_its_page_shows_nothing(world, capsys):
+    for e in range(4):
+        world.answer(e, [pano(f"u{e}", third=True)], DAY1)
+    assert world.run() == 0
+    out = capsys.readouterr().out
+    assert "no plausibly dated official pano, so the city page shows no section" in out
+    assert "None" not in out
+
+
 def test_pass_2_files_are_reported_and_not_read(world, capsys):
     world.crawl()
     world.answer(0, [pano("only-in-pass-2")], DAY2, pass_no=2)
@@ -353,6 +375,15 @@ def test_a_whole_list_that_dropped_coincident_samples_is_accepted_with_its_sidec
         ({"limit": None, "samples": 12, "coincident_dropped": 1}, "do not explain it"),
         ({"limit": None, "samples": 13, "coincident_dropped": 1}, "does not describe this file"),
         ({"samples": 12, "coincident_dropped": 2}, "built with limit 'unknown'"),
+        ({"limit": None, "samples": 12, "coincident_dropped": "2"}, "does not describe this file"),
+        (
+            {"limit": None, "samples": 12, "coincident_dropped": 2, "city_id": "elsewhere"},
+            "its sidecar is another work list's",
+        ),
+        (
+            {"limit": None, "samples": 12, "coincident_dropped": 2, "walk_csv_filename": "x"},
+            "its sidecar is another work list's",
+        ),
     ],
 )
 def test_a_sidecar_that_does_not_account_for_the_difference_is_refused(
@@ -362,6 +393,91 @@ def test_a_sidecar_that_does_not_account_for_the_difference_is_refused(
     world.crawl()
     world.sidecar(**fields)
     world.refused(capsys, reason)
+
+
+@pytest.mark.parametrize("dropped, samples", [(True, 13), (-1, 11)])
+def test_a_dropped_count_that_is_no_count_is_refused(tmp_path, capsys, dropped, samples):
+    # Each adds up (12 + True == 13, 12 - 1 == 11), and neither is a count.
+    world = World(tmp_path, catalog_samples=samples)
+    world.crawl()
+    world.sidecar(limit=None, samples=12, coincident_dropped=dropped)
+    world.refused(capsys, "does not describe this file")
+
+
+def test_a_sidecar_that_is_not_an_object_is_refused_in_words(tmp_path, capsys):
+    world = World(tmp_path, catalog_samples=14)
+    world.crawl()
+    (world.worklists / f"{world.stem}.worklist.json").write_text("[1]")
+    world.refused(capsys, "its sidecar is another work list's")
+
+
+def test_a_work_list_with_no_pass_1_is_refused(world, capsys):
+    world.worklist(world.stem, **{"pass": 2})
+    world._append(world.paths()["queries"], [], dgh.QUERY_COLUMNS)
+    world.refused(capsys, "0 of 0 keys answered")
+
+
+def test_a_cut_first_member_with_no_rows_expected_is_no_history(world, capsys):
+    for e in range(4):
+        world.answer(e, NO_IMAGES, DAY1)
+    with open(world.paths()["history"], "wb") as f:
+        f.write(gzip.compress(b"cut\n")[:-7])
+    assert world.run("--execute") == 0
+    assert "NO HISTORY FOUND" in capsys.readouterr().out
+
+
+def test_an_unreadable_stamp_is_refused_even_when_nothing_was_found(world, capsys):
+    for e in range(4):
+        world.answer(e, NO_IMAGES, "not a timestamp at all")
+    world.refused(capsys, "unreadable fetched_at")
+
+
+def test_an_unreadable_row_count_is_refused_not_read_as_zero(world, capsys):
+    world.crawl(3)
+    world.answer(3, NO_IMAGES, DAY1, ledger=False)
+    row = next(world.wl[world.wl["edge_id"] == "e003"].iloc[1:2].itertuples(index=False))
+    ledger_row = dgh.query_row(row, NO_IMAGES, 200, f"{DAY1}T12:00:00+00:00")
+    world._append(
+        world.paths()["queries"], [ledger_row | {"panos_dated": "many"}], dgh.QUERY_COLUMNS
+    )
+    world.refused(capsys, "answered None dated panos and has 0 rows")
+
+
+def test_a_naive_stamp_is_read_as_utc(world):
+    world.crawl(3)
+    world.answer(3, NO_IMAGES, f"{DAY2}T01:00:00")
+    assert world.run("--execute") == 0
+    assert world.summary(DAY2)["harvest"]["finished_at"] == f"{DAY2}T01:00:00+00:00"
+
+
+@pytest.mark.parametrize("column", ["pano_id", "third_party"])
+def test_a_row_without_a_pano_id_or_its_flag_is_refused(world, capsys, column):
+    # Blank, the row reached the CSV and was counted as an official pano.
+    world.crawl(3)
+    world.answer(3, [pano("user", third=True)], DAY1)
+    path = world.paths()["history"]
+    with gzip.open(path, "rt") as f:
+        df = pd.read_csv(f, dtype=str)
+    df.loc[df["pano_id"] == "user", column] = None
+    df.to_csv(path, index=False, compression="gzip")
+    world.refused(capsys, f"1 history rows have no {column}")
+
+
+def test_history_rows_of_a_key_the_ledger_does_not_hold_are_refused(world):
+    # The script reads through the ledger, so only a direct caller can pass these.
+    world.crawl()
+    paths = world.paths()
+    answers = dgh.read_last_answers(paths["queries"])
+    del answers[("e003", 1)]
+    worklist = world.wl[world.wl["edge_id"] != "e003"]
+    with pytest.raises(imp.ImportRefused, match="disagree on 1 keys"):
+        imp.derive_harvest(
+            worklist,
+            answers,
+            dgh.load_sample_history(paths["history"]),
+            city_id=CITY,
+            walk={"csv_filename": world.stem + ".csv.gz"},
+        )
 
 
 def test_a_city_whose_every_search_found_nothing_writes_nothing(world, capsys):
@@ -469,6 +585,15 @@ def test_a_walk_the_catalog_does_not_hold_is_refused(world, capsys):
     world.refused(capsys, "this catalog has no road walk")
 
 
+def test_a_directory_named_by_an_alias_is_not_read_as_the_city(world, capsys):
+    conn = db.connect(world.db_path)
+    db.add_alias(conn, "bend--or", CITY)
+    conn.close()
+    alias = world.stem.replace(CITY, "bend--or")
+    os.rename(world.results / world.stem, world.results / alias)
+    world.refused(capsys, "bend--or is not a city in this catalog")
+
+
 def test_other_directories_are_skipped_and_do_not_fail_the_run(world, capsys):
     world.crawl()
     (world.results / (world.stem + ".set-aside")).mkdir()
@@ -537,7 +662,8 @@ def test_city_selects_one_city_and_a_city_without_results_is_refused(world, caps
         grid_width_m=100, grid_height_m=100, step_m=20,
     )  # fmt: skip
     conn.close()
-    assert world.run(who=("--city", CITY)) == 0
+    assert world.run(who=("--city", CITY, "--city", CITY)) == 0
+    assert "1 cities: 1 would import" in capsys.readouterr().out
     assert world.run(who=("--city", other)) == 1
     assert f"{other}: REFUSED (no directory in --results-dir)" in capsys.readouterr().out
 
@@ -610,7 +736,7 @@ def test_a_corrected_coverage_block_is_not_up_to_date(world, capsys):
     conn.execute("UPDATE street_walks SET edges_total = 5")
     conn.commit()
     conn.close()
-    world.refused(capsys, "its summary differ; --force replaces it")
+    world.refused(capsys, "differs in: summary; --force replaces it")
     csv_before = open(world.csv(), "rb").read()
     assert world.run("--execute", "--force") == 0
     assert world.summary()["coverage"]["street_segments_in_walk"] == 5
@@ -621,10 +747,55 @@ def test_changed_content_on_the_same_date_needs_force(world, capsys):
     world.crawl()
     assert world.run("--execute") == 0
     world.answer(3, [pano("p3", lat=44.003), pano("late", "2021-01")], f"{DAY1}T13:00:00+00:00")
-    world.refused(capsys, "a harvest dated 2026-10-26 is already here", "CSV and summary")
+    world.refused(
+        capsys,
+        "a harvest dated 2026-10-26 is already here",
+        "differs in: CSV, summary, catalog row;",
+    )
     assert world.run("--execute", "--force") == 0
     [row] = world.rows()
     assert row["unique_panos"] == 5 and world.summary()["panos"]["unique_panos"] == 5
+
+
+def test_a_changed_catalog_row_needs_force_and_is_repaired_with_it(world, capsys):
+    world.crawl()
+    assert world.run("--execute") == 0
+    [row] = world.rows()
+    conn = sqlite3.connect(world.db_path)
+    conn.execute("UPDATE history_harvests SET unique_panos = 999")
+    conn.commit()
+    conn.close()
+    world.refused(capsys, "differs in: catalog row; --force")
+    assert world.run("--execute", "--force") == 0
+    assert world.rows() == [row]
+
+
+def test_an_unreadable_shape_of_summary_is_changed_content_that_force_replaces(world, capsys):
+    world.crawl()
+    assert world.run("--execute") == 0
+    good = world.summary()
+    with gzip.open(_history_json_filename(world.csv()), "wt") as f:
+        json.dump(good | {"data_file": ["x"]}, f)
+    world.refused(capsys, "differs in: summary; --force")
+    assert world.run("--execute", "--force") == 0
+    assert world.summary() == good
+
+
+def test_a_csv_that_cannot_be_put_in_place_leaves_the_old_one_and_no_temp_file(
+    world, monkeypatch, capsys
+):
+    world.crawl()
+    assert world.run("--execute") == 0
+    before = tree(world.data, skip_db=True)
+    world.answer(3, [pano("late", "2021-01")], f"{DAY1}T13:00:00+00:00")
+
+    def refuse(src, dst):
+        raise OSError("EIO")
+
+    monkeypatch.setattr(imp.os, "replace", refuse)
+    assert world.run("--execute", "--force") == 1
+    assert "FAILED (OSError: EIO)" in capsys.readouterr().out
+    assert tree(world.data, skip_db=True) == before
 
 
 def test_a_harvest_older_than_the_newest_is_refused_even_with_force(world, capsys):

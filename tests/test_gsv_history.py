@@ -1787,6 +1787,14 @@ def test_rows_a_requery_superseded_with_fewer_or_no_panos_are_not_read_back(tmp_
     assert set(answers) == dgh.read_done_keys(paths["queries"])
 
 
+def test_a_history_file_with_no_complete_member_reads_as_no_rows(tmp_path):
+    # A crash in the very first flush leaves one cut member and nothing else.
+    path = tmp_path / "h.csv.gz"
+    path.write_bytes(gzip.compress(b"edge_id\n")[:-7])
+    df = dgh.load_sample_history(str(path))
+    assert df.empty and list(df.columns) == dgh.SAMPLE_HISTORY_COLUMNS
+
+
 # ── The CLI ──────────────────────────────────────────────────────────────────
 
 

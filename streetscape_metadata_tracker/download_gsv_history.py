@@ -1260,8 +1260,9 @@ def load_sample_history(history_path: str, queries_path: str | None = None) -> p
     is kept only when its ``harvested_at`` is the ``fetched_at`` of its key's
     last answered ledger row: the crawl writes one stamp to both. That drops
     the rows of a key the ledger does not hold as done, and the rows a later
-    answer superseded even when that answer wrote fewer rows or none -- where
-    "the greatest ``harvested_at`` on disk" would return the stranded ones.
+    answer superseded, even when that answer found no dated pano and so wrote
+    no row -- the one case where "the greatest ``harvested_at`` on disk" would
+    return the stranded ones.
 
     Without it, only the rows of each key's greatest ``harvested_at`` are
     kept, which cannot see a later answer that found no dated pano. Only
@@ -1269,13 +1270,17 @@ def load_sample_history(history_path: str, queries_path: str | None = None) -> p
     this, never ``pd.read_csv`` directly.
     """
     with open_complete_members(history_path) as (text, _dropped):
-        df = pd.read_csv(
-            text,
-            dtype={"edge_id": str, "pano_id": str, "anchor_pano_id": str, "city_id": str},
-            # The importer publishes these coordinates, and pandas' default
-            # parser reads some one ULP off their own text (#425).
-            float_precision="round_trip",
-        )
+        try:
+            df = pd.read_csv(
+                text,
+                dtype={"edge_id": str, "pano_id": str, "anchor_pano_id": str, "city_id": str},
+                # The importer publishes these coordinates, and pandas' default
+                # parser reads some one ULP off their own text (#425).
+                float_precision="round_trip",
+            )
+        except pd.errors.EmptyDataError:
+            # No complete member: a crash cut the very first flush.
+            df = pd.DataFrame(columns=SAMPLE_HISTORY_COLUMNS)
     if df.empty:
         return df
     if queries_path is None:
