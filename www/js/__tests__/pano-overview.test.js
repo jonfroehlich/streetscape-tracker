@@ -809,6 +809,11 @@ test("drawnNoticeText says, in words, which state the map is in", () => {
   assert.equal(drawnNoticeText({ mode: "squares", population: 3420, visible: null, dateSelected: true }),
     `Showing all ${n(3420)} dated panoramas as squares colored by their median capture year. `
     + "The brighter squares hold the selected date. Zoom in to see each one.");
+  // The squares lie over the streets, whose own legend would otherwise describe colors nobody sees.
+  assert.equal(drawnNoticeText({ mode: "squares", population: 3420, visible: null, overStreets: true }),
+    `Showing all ${n(3420)} dated panoramas as squares colored by their median capture year. `
+    + "They cover the streets with imagery: turn off Panoramas to see those streets' colors. Zoom in to see each one.");
+  assert.equal(drawnNoticeText({ mode: "view", population: 250000, visible: 1234, overStreets: true }), view);
   // ...and among dots there is no square to explain.
   assert.equal(drawnNoticeText({ mode: "view", population: 250000, visible: 1234, dateSelected: true }), view);
   assert.match(drawnNoticeText({ mode: "all", population: 50001, renderAll: true }), /all 50,001.*slow/);

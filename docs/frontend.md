@@ -299,7 +299,8 @@ Hiding the dots never hides the flat-only points: those have their own legend to
 
 **Hovering a street names it, though the dots' canvas is on top.**
 Every canvas pane covers the whole map, so the topmost one takes each pointer event and Leaflet hit-tests only what that canvas draws: the tooltip bound to each street (its type, coverage and date) never opened until this was fixed in #77's wide-view PR.
-`relayHoverToStreets` (`street-coverage.js`) hands each `mousemove` over a map canvas to the street canvas's own hover code, and treats the legend, a control or a popup as leaving the map.
+`relayHoverToStreets` (`street-coverage.js`) hands each `mousemove` over a map canvas to the street canvases' own hover code, and treats the legend, a control or a popup as leaving the map.
+There are two such canvases, the streets with no imagery over the covered ones; where they cross, only the upper street's tooltip opens.
 At street level a dot sits on its street, so the tooltip shows on dots too; it takes no clicks, so a dot under it still opens its popup.
 The price is a hit test over the streets in view on every such `mousemove`.
 It listens on the DOM, not on the Leaflet map, because that hover code fires the map's own `mousemove` and would call itself; it uses two methods private to Leaflet 1.9.4, which has no public hit test.
@@ -341,7 +342,7 @@ A slider at full range keeps the rows with no square and a narrowed one drops th
 The chassis hook is `offeredFor(values, visibleKeys)` on a range filter, applied by `withdrawFilters` in one place.
 
 **`city.html`.**
-The square is a white, long-dashed, unfilled rectangle in the street pane, on by default, with its own entry in the one layer control.
+The square is a white, long-dashed, unfilled rectangle in its own pane just above the streets (so the wide view's squares never cover it), on by default, with its own entry in the one layer control.
 The dash tells it apart without colour: the bounds polygon is solid and an uncovered street's dash is much shorter.
 It has no tooltip, because the pointer over it is asking about a street; the legend line carries the figures instead.
 The two refusals get the legend line without a swatch, since there is no outline to key.
@@ -357,6 +358,7 @@ What such a city draws is now **view-dependent**: a dot per panorama close in, a
 - **overview** — more than that, so the squares are drawn and no dot, and the legend says "Showing all N dated panoramas as squares colored by their median capture year. Zoom in to see each one."
   Under a year filter N is that year's count, it says "of this year", and it drops the colour clause, since every square is then that year's colour (but for those of a selected date in another year).
   With a date selected it adds "The brighter squares hold the selected date."
+  While they lie over street lines it adds "They cover the streets with imagery: turn off Panoramas to see those streets' colors."
   It quotes **no threshold**: the tier is counted over the padded area (1.44 × the visible one) with hysteresis, so "every pano once 40,000 or fewer are in view" was false for any view holding about 28,000 to 40,000 that still shows squares (review 1 of #470).
 - A city at or under the cap is never view-dependent (`isViewDependent`): it draws everything, never counts a view and never builds the index, exactly as before.
 
@@ -374,8 +376,16 @@ What such a city draws is now **view-dependent**: a dot per panorama close in, a
 - **Nothing published is behind it.** It is binned in the browser from the columns the page holds, so it follows every filter.
 - **A tile is painted before `createTile` returns it**, so none can arrive late for a filter that has changed.
   `setSquares` redraws only when the filter changes (`squaresKey`: mode, year, date); a pan adds the tiles it uncovers and keeps the rest.
-- **They sit under the street lines** (pane z-index 240 against 250), so on a city with a road walk the Streets layer covers most of them when zoomed out: untick it to see capture ages.
-  Above the lines, the two mix into noise.
+- **They lie over the covered streets**, so the view a city with a road walk opens on shows capture age; under the lines, the street layer hid 90% of Seattle's squares there.
+  While squares are drawn a covered street keeps a third of its width and two thirds of its opacity (`STREET_UNDER_SQUARES`).
+  At full width its green edges stuck out on both sides of every row of squares, worst at zoom 12 to 13, and the two mixed into noise; thinned, a street shows only where no square is.
+  The street canvas's hit tolerance makes up the lost width, so hovering is no harder.
+  Dots, or the Panoramas layer off, bring back the full lines.
+- **The streets with no imagery stay over the squares**, unchanged, in a pane of their own (`streetGaps`), at every zoom and in every city with a street layer.
+  In the covered streets' pane, 54% to 80% of their drawn length in Seattle was under a square at zooms 11 to 14, since a panorama of a nearby street lights the square a gap runs through.
+- **A question about the streets brings them all on top** at full width and fades the squares to 30%: "Highlight gaps", and pointing at or pinning a bar of the street-type chart.
+  Color-by is not such a question, since one mode is always on: its colors show with Panoramas off, which the legend's notice says.
+- **The pane order**, bottom to top: basemap (200), covered streets (230), squares (240), covered streets when asked about or among dots (250), streets with no imagery (255), best-area outline (260), dots (400), change dots (420).
 - **The canvases are `aria-hidden`.** The stats table, the capture-date chart and the legend's sentence are the text alternative.
 - **Nothing on a square can be clicked.** A popup opened close in stays open, with its dot, when the reader zooms out, and closing it takes that dot off at once (`popupclose` re-plans).
 

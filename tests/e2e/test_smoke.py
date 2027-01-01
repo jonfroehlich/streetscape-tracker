@@ -715,6 +715,20 @@ _STREET_POINT_JS = """() => {
 }"""
 
 
+# The unit vector across that street, in screen pixels.
+_STREET_NORMAL_JS = """() => {
+  let best = null;
+  streetController.layer.eachLayer((l) => {
+    const [a, b] = l.getLatLngs().flat(Infinity);
+    const length = a.distanceTo(b);
+    if (!best || length > best.length) best = { a, b, length };
+  });
+  const d = map.latLngToContainerPoint(best.b).subtract(map.latLngToContainerPoint(best.a));
+  const n = Math.hypot(d.x, d.y);
+  return [-d.y / n, d.x / n];
+}"""
+
+
 def test_hovering_a_street_opens_its_tooltip_under_the_dots(page: Page, base_url):
     """A street says its type and coverage on hover, though the dots' canvas is on top.
 
@@ -812,7 +826,7 @@ def _serve_without_best_area(page: Page) -> None:
 _BEST_AREA_RECTS_JS = """() => {
   const found = [];
   map.eachLayer((l) => {
-    if (l instanceof L.Rectangle && l.options.pane === "streetCoverage") {
+    if (l instanceof L.Rectangle && l.options.pane === "bestArea") {
       const b = l.getBounds();
       found.push([[b.getSouth(), b.getWest()], [b.getNorth(), b.getEast()]]);
     }
@@ -3905,20 +3919,154 @@ def test_a_popup_survives_zooming_out_to_the_squares(page: Page, base_url, dense
 
 
 # Bottom to top: what the wide view lies over and under on a city with a road walk.
-_WIDE_VIEW_PANES = ["tilePane", "panoSquares", "streetCoverage", "overlayPane"]
+_WIDE_VIEW_PANES = [
+    "tilePane",
+    "streetCoverage",
+    "panoSquares",
+    "streetGaps",
+    "bestArea",
+    "overlayPane",
+]
+
+# The panes named, bottom to top, and the widths the streets are drawn with (every
+# street of the fixture's walk is covered).
+_STREET_STACK_JS = """(names) => {
+  const z = (n) => Number(getComputedStyle(map.getPane(n)).zIndex);
+  const widths = new Set();
+  streetController.layer.eachLayer((l) => widths.add(l.options.weight));
+  return { order: [...names].sort((a, b) => z(a) - z(b)), widths: [...widths] };
+}"""
 
 
 def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
-    """On a city with streets the squares are stacked as documented (#77)."""
+    """On a city with streets the squares lie over thinned lines, until the reader asks
+    about the streets or dots take over (#77)."""
+    errors = _capture_errors(page)
     _route_render_cap(page, 1)
     page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
     page.wait_for_function("streetController !== null")
     expect(page.locator(".pano-squares canvas").first).to_be_visible()
-    z = page.evaluate(
-        "(names) => names.map((n) => Number(getComputedStyle(map.getPane(n)).zIndex))",
-        _WIDE_VIEW_PANES,
-    )
-    assert z == sorted(set(z)), dict(zip(_WIDE_VIEW_PANES, z, strict=True))
+    notice = page.locator("#map-drawn-notice")
+    over_streets = re.compile("turn off Panoramas to see those streets' colors")
+    below, thin = ["streetCoverage", "panoSquares"], [1]
+
+    def stack():
+        s = page.evaluate(_STREET_STACK_JS, _WIDE_VIEW_PANES)
+        rest = [n for n in s["order"] if n not in below]
+        assert rest == ["tilePane", "streetGaps", "bestArea", "overlayPane"], s
+        assert s["order"][1:3] in (below, below[::-1]), s
+        return s["order"][1:3], s["widths"]
+
+    under, on_top = (below, thin), (below[::-1], [3])
+    assert stack() == under
+    expect(notice).to_have_text(over_streets)
+
+    # A street still says its type, over its whole drawn width: 1.3 px off its middle
+    # is past the edge of the thinned line.
+    at = page.evaluate(_STREET_POINT_JS)
+    offset = page.evaluate(_STREET_NORMAL_JS)
+    page.mouse.move(at["x"], at["y"] - 40)
+    page.mouse.move(at["x"] + 1.3 * offset[0], at["y"] + 1.3 * offset[1])
+    expect(page.locator(".leaflet-tooltip")).to_have_text(re.compile(r" · covered \d+%"))
+
+    gaps = page.locator("#street-gaps-toggle")
+    gaps.check()
+    assert stack()[0] == on_top[0]
+    expect(notice).not_to_have_text(over_streets)
+    gaps.uncheck()
+    assert stack() == under
+
+    # Pinning a street type, and the notice with it, though no legend rebuild follows.
+    bar = _street_bar_center(page, 0, 0)
+    page.mouse.click(bar["x"], bar["y"])
+    expect(page.locator("#street-clear-selection")).to_be_visible()
+    assert stack()[0] == on_top[0]
+    expect(notice).not_to_have_text(over_streets)
+    page.locator("#street-clear-selection").click()
+    page.mouse.move(5, 5)
+    assert stack() == under
+    expect(notice).to_have_text(over_streets)
+
+    streets = page.get_by_label("Streets", exact=True)
+    streets.uncheck()
+    expect(notice).not_to_have_text(over_streets)
+    streets.check()
+    expect(notice).to_have_text(over_streets)
+
+    # No squares, by the layer control or by zooming in to dots: today's lines.
+    panoramas = page.get_by_label("Panoramas", exact=True)
+    panoramas.uncheck()
+    assert stack() == on_top
+    panoramas.check()
+    assert stack() == under
+    page.evaluate("void map.setView(inModeAll[0].getLatLng(), map.getMaxZoom(), {animate: false})")
+    assert page.evaluate("lastPlan.mode") == "view"
+    assert stack() == on_top
+    assert errors == []
+
+
+def _serve_with_a_gap(page: Page) -> None:
+    """Serve Alpha City's walk with its longest street uncovered: the fixture's own
+    walk covers every street."""
+
+    def handler(route):
+        filename = route.request.url.split("/data/")[-1].split("?")[0]
+        with gzip.open(os.path.join(FIXTURE_DIR, filename), "rt", encoding="utf-8") as f:
+            payload = json.load(f)
+        ends = [(f, f["geometry"]["coordinates"]) for f in payload["features"]]
+        k = math.cos(math.radians(44))
+        longest = max(
+            ends, key=lambda e: math.hypot((e[1][-1][0] - e[1][0][0]) * k, e[1][-1][1] - e[1][0][1])
+        )[0]
+        longest["properties"].update(covered=False, coverage_fraction=0)
+        route.fulfill(
+            status=200,
+            body=gzip.compress(json.dumps(payload).encode()),
+            headers={"Access-Control-Allow-Origin": "*"},
+        )
+
+    page.route("**/streetscape-tracker/data/*_coverage.json.gz", handler)
+
+
+def test_a_street_with_no_imagery_is_drawn_over_the_squares(page: Page, base_url):
+    """A panorama of a nearby street lights the square a gap runs through, so below
+    the squares most gaps could not be found (#77)."""
+    errors = _capture_errors(page)
+    _route_render_cap(page, 1)
+    _serve_with_a_gap(page)
+    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
+    page.wait_for_function("streetController !== null")
+    expect(page.locator(".pano-squares canvas").first).to_be_visible()
+    _expect_pane_ink(page, "streetGaps", drawn=True)
+
+    at = page.evaluate(_STREET_POINT_JS)
+    tooltip = page.locator(".leaflet-tooltip")
+    page.mouse.move(at["x"] - 1, at["y"])
+    page.mouse.move(at["x"], at["y"])
+    expect(tooltip).to_have_text(f"{at['highway']} · no coverage")
+
+    # Where it crosses a covered street, the one on top answers, alone.
+    both = page.evaluate("""() => {
+      const box = map.getContainer().getBoundingClientRect();
+      const gaps = [], covered = [];
+      streetController.layer.eachLayer((l) =>
+        (l.feature.properties.covered ? covered : gaps).push(l));
+      const size = map.getSize();
+      for (let x = 0; x < size.x; x += 1) for (let y = 0; y < size.y; y += 1) {
+        const p = map.containerPointToLayerPoint([x, y]);
+        if (!gaps[0]._containsPoint(p) || !covered.some((l) => l._containsPoint(p))) continue;
+        const at = [box.left + x, box.top + y];
+        if (document.elementFromPoint(...at)?.tagName === "CANVAS") return at;
+      }
+      return null;
+    }""")
+    assert both, "precondition: the gap meets a covered street"
+    page.mouse.move(at["x"], at["y"] - 60)
+    page.wait_for_timeout(100)
+    page.mouse.move(*both)
+    expect(tooltip).to_have_text(f"{at['highway']} · no coverage")
+    expect(tooltip).to_have_count(1)
+    assert errors == []
 
 
 def test_the_squares_follow_the_imagery_mode_the_layer_and_the_date(

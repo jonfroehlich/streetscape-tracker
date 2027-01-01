@@ -1026,6 +1026,8 @@ function planMapView(s) {
  * @param {boolean} [s.renderAll]
  * @param {boolean} [s.dateSelected] - A capture date is selected; said among
  *   squares only, where it dims the others.
+ * @param {boolean} [s.overStreets] - The squares lie over the lines of the
+ *   streets with imagery, hiding their colors.
  * @returns {string}
  */
 function drawnNoticeText(s) {
@@ -1042,8 +1044,10 @@ function drawnNoticeText(s) {
   // a view holding fewer than N that still shows squares.
   const meaning = s.yearFiltered ? "" : " colored by their median capture year";
   const date = s.dateSelected ? "The brighter squares hold the selected date. " : "";
+  const streets = s.overStreets
+    ? "They cover the streets with imagery: turn off Panoramas to see those streets' colors. " : "";
   return `Showing all ${f(s.population)} dated panoramas${ofYear} as squares${meaning}. `
-    + `${date}Zoom in to see each one.`;
+    + `${date}${streets}Zoom in to see each one.`;
 }
 
 if (typeof module !== "undefined" && module.exports) {

@@ -444,14 +444,20 @@ function stubRenderEnv(fetchImpl) {
     },
   };
   const panes = {};
+  captured.panes = panes;
+  captured.renderer = { options: {} }; // the covered streets' canvas
+  captured.rendererPanes = [];
+  captured.onMap = true;
   captured.map = {
     getPane: (n) => panes[n],
     createPane: (n) => (panes[n] = { style: {} }),
     getContainer: () => ({ addEventListener() {} }),
     getRenderer: (path) => {
-      captured.rendererPane = path.options.pane;
-      return {};
+      const pane = path.options.pane;
+      captured.rendererPanes.push(pane);
+      return pane === "streetCoverage" ? captured.renderer : { options: {} };
     },
+    hasLayer: () => captured.onMap,
   };
   return captured;
 }
@@ -528,12 +534,12 @@ test("renderStreetCoverage: with a manifest filename, fetches THAT artifact — 
   teardownRenderEnv();
 });
 
-test("renderStreetCoverage: hover is relayed to the street pane's canvas, whatever the first feature is", async () => {
+test("renderStreetCoverage: hover is relayed to the street panes' canvases, whatever the first feature is", async () => {
   // As with a GeometryCollection, whose layer names no pane, so asking for that
   // layer's renderer finds another canvas.
   const env = stubRenderEnv(() => streetwalkArtifact());
   await renderStreetCoverage(env.map, GRID_RUN, "gsv", { streetwalkFile: WALK_FILE });
-  assert.equal(env.rendererPane, "streetCoverage");
+  assert.deepEqual(env.rendererPanes.sort(), ["streetCoverage", "streetGaps"]);
   teardownRenderEnv();
 });
 
@@ -845,6 +851,100 @@ test("renderStreetCoverage: setGaps(true) paints an uncovered edge red and repor
   teardownRenderEnv();
 });
 
+/** city.js's z-index for the wide view's squares, read from its source. */
+const SQUARES_Z = Number(
+  require("node:fs").readFileSync(require("node:path").join(__dirname, "../city.js"), "utf8")
+    .match(/createPane\("panoSquares"\);\s*pane\.style\.zIndex = (\d+)/)[1]);
+
+test("renderStreetCoverage: under the squares a covered street is thinner and hovers as before (#77)", async () => {
+  const env = stubRenderEnv(() => streetwalkArtifact());
+  const ctl = await renderStreetCoverage(env.map, GRID_RUN, "gsv", { streetwalkFile: WALK_FILE });
+  const covered = { properties: { highway: "residential", covered: true, coverage_fraction: 1 } };
+  const gap = { properties: { highway: "residential", covered: false } };
+  const pane = env.panes.streetCoverage;
+  env.panes.panoSquares = { style: {} };
+  const hitHalfWidth = () => env.styleFn(covered).weight / 2 + (env.renderer.options.tolerance || 0);
+  const own = (mode, f) => styleForMode(f, mode, "gsv");
+
+  assert.ok(pane.style.zIndex > SQUARES_Z);
+  assert.equal(ctl.isUnderSquares(), false);
+  ctl.setSquaresDrawn(true);
+  assert.ok(pane.style.zIndex < SQUARES_Z);
+  // What the squares must not hide: a street with no imagery, and the outline.
+  assert.ok(env.panes.streetGaps.style.zIndex > SQUARES_Z);
+  assert.ok(env.panes.bestArea.style.zIndex > env.panes.streetGaps.style.zIndex);
+  const paneOf = (feature) => {
+    const lyr = { options: { pane: "streetCoverage" }, bindTooltip() {} };
+    env.geoJsonOpts.onEachFeature(feature, lyr);
+    return lyr.options.pane;
+  };
+  assert.equal(paneOf(gap), "streetGaps");
+  assert.equal(paneOf(covered), "streetCoverage");
+  assert.equal(ctl.isUnderSquares(), true);
+  for (const mode of ["age", "type", "coverage"]) {
+    ctl.setMode(mode);
+    const style = env.styleFn(covered);
+    assert.equal(style.weight, 1, mode);
+    assert.ok(style.opacity < 0.7 && style.opacity > 0.5, mode);
+    assert.equal(style.color, own(mode, covered).color, mode);
+    assert.equal(hitHalfWidth(), 1.5, mode);
+    // A street with no imagery is the finding: never thinned or faded.
+    assert.deepEqual(env.styleFn(gap), own(mode, gap), mode);
+  }
+  env.onMap = false; // the Streets layer off: nothing is hidden by the squares
+  assert.equal(ctl.isUnderSquares(), false);
+  env.onMap = true;
+
+  ctl.setSquaresDrawn(false); // dots take over: as if there had been no squares
+  assert.ok(pane.style.zIndex > SQUARES_Z);
+  assert.deepEqual(env.styleFn(covered), own("coverage", covered));
+  assert.equal(hitHalfWidth(), 1.5);
+  teardownRenderEnv();
+});
+
+test("renderStreetCoverage: a question about the streets brings them over the squares (#77)", async () => {
+  const env = stubRenderEnv(() => streetwalkArtifact());
+  let restacked = 0;
+  const ctl = await renderStreetCoverage(env.map, GRID_RUN, "gsv", {
+    streetwalkFile: WALK_FILE, onStack: () => (restacked += 1),
+  });
+  const covered = { properties: { highway: "residential", covered: true, coverage_fraction: 1 } };
+  const gap = { properties: { highway: "residential", covered: false } };
+  const squares = (env.panes.panoSquares = { style: {} });
+  // The covered streets come over the squares and the squares fade, or neither.
+  const onTop = () => {
+    const over = env.panes.streetCoverage.style.zIndex > SQUARES_Z;
+    assert.equal(squares.style.opacity, over ? 0.3 : 1);
+    return over;
+  };
+  const residential = { type: "residential", covered: true };
+  ctl.setSquaresDrawn(true);
+
+  ctl.setGaps(true);
+  assert.ok(onTop() && !ctl.isUnderSquares());
+  assert.equal(env.styleFn(gap).color, STREET_GAP_HIGHLIGHT_COLOR);
+  assert.equal(env.styleFn(covered).opacity, 0.15);
+  ctl.setGaps(false);
+  assert.ok(!onTop() && ctl.isUnderSquares());
+
+  ctl.preview(residential); // pointing at a bar of the street-type chart
+  assert.ok(onTop());
+  assert.equal(env.styleFn(covered).weight, 5);
+  ctl.preview(null);
+  assert.ok(!onTop());
+  assert.equal(env.styleFn(covered).weight, 1);
+  assert.equal(restacked, 0);
+
+  ctl.setSelection(residential); // clicking it
+  assert.ok(onTop() && !ctl.isUnderSquares());
+  assert.equal(env.styleFn(covered).weight, 5);
+  assert.equal(restacked, 1);
+  ctl.setSelection(null);
+  assert.ok(!onTop() && ctl.isUnderSquares());
+  assert.equal(restacked, 2);
+  teardownRenderEnv();
+});
+
 test("renderStreetCoverage: setMode with an unknown or unchanged mode is a no-op", async () => {
   const env = stubRenderEnv(() => streetwalkArtifact());
   const changes = [];
@@ -1046,7 +1146,7 @@ test("best area: a found square is outlined, on by default, and listed once in t
   assert.deepEqual(Object.keys(env.layersControl.overlays), ["Panoramas", "Streets", "Best area"]);
   assert.equal(env.layersControl.overlays["Best area"], rect);
   // An outline told apart by its dash, not by a colour alone, that hides no street.
-  assert.equal(rect.opts.pane, "streetCoverage");
+  assert.equal(rect.opts.pane, "bestArea");
   assert.equal(rect.opts.fill, false);
   assert.ok(rect.opts.dashArray);
   // The legend carries the figures: a tooltip here could never open, under the

@@ -467,11 +467,14 @@ function setSquares(filter) {
     squaresLayer ??= createSquaresLayer();
     squaresLayer.addTo(map);
   }
+  streetController?.setSquaresDrawn(filter != null);
 }
 
 /**
- * The squares' layer and its pane: over the basemap (200) and under the street
- * lines (250), never in the pointer's way.
+ * The squares' layer and its pane: over the basemap (200), under the streets with
+ * no imagery (255), the best-area outline (260) and the dots (400), never in the
+ * pointer's way. The covered streets go under it (230) while it is drawn, unless
+ * the reader is asking about the streets (250; renderStreetCoverage).
  *
  * @returns {L.GridLayer}
  */
@@ -550,6 +553,11 @@ function applyDesired({ fromMove = false, freeze = false } = {}) {
     const status = document.getElementById("map-tier-status");
     if (status) status.textContent = plan.announce;
   }
+  patchDrawnNotice();
+}
+
+/** Bring the legend's line about what the map shows up to date, in place. */
+function patchDrawnNotice() {
   const notice = document.getElementById("map-drawn-notice");
   if (notice) notice.textContent = drawnNotice();
 }
@@ -568,6 +576,7 @@ function drawnNotice() {
     yearFiltered: activeYears.size > 0,
     renderAll: renderAllOverride,
     dateSelected: selectedDate != null,
+    overStreets: Boolean(streetController?.isUnderSquares()),
   });
 }
 
@@ -2449,9 +2458,15 @@ async function loadData() {
         streetUi = state;
         updateLegend(Object.keys(markersByYear).map(Number));
       },
+      onStack: patchDrawnNotice,
     })
       .then((controller) => {
         streetController = controller;
+        if (controller) {
+          controller.setSquaresDrawn(squaresShown != null);
+          controller.layer.on("add remove", patchDrawnNotice);
+          patchDrawnNotice();
+        }
         if (controller?.chart) {
           // The panel just appeared: fit now (not a frame later) so the room
           // left for the chart is known before choosing its starting state.
