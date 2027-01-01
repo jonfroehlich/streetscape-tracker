@@ -40,7 +40,7 @@ It is **local-only and never rsynced** — it lives in exactly one place, which 
 | `host_usage` | index(host, recorded_at) | Timestamped per-HOST spend (#385, v16), one row per `add_api_usage` on a channel in `CHANNEL_METERED_HOST`; read over a rolling 24 h by the `[hosts.*]` budget gate, pruned after 30 days |
 | `schedule_state` | PK(city_id, provider) | Stagger day, last attempt/success, `consecutive_failures` (reset by a success or `reset-failures`), `member` (per-channel membership, #248), `quarantine_alerted_at` (when the night emailed this failure streak or hold, #424, v21), `stalled_pauses` (consecutive exit-83 pauses that committed no new unit, #508, v23) and `crawl_hold` (NULL = not held, else `stalled` or `superseded`, #508, v23) |
 | `host_refusals` | index(host, verdict, recorded_at) | Every verdict this machine has had from a per-IP host (#444, v22): a `refused` row wherever the scheduler classifies a child exit as a host refusal (75/76/81/84) or `probe-host` is refused, a `cleared` row only from `probe-host`; `requests_before` is the host's ledger over the prior 24 h. The cross-night refusal cooldown keys on the newest `refused` row only |
-| `history_harvests` | UNIQUE(city_id, provider, harvest_date) | Out-of-band GSV capture-history harvests (#2; since #442 derived from the per-sample crawl under `experiments/`); its summary JSON is the CSV's sibling (#109) |
+| `history_harvests` | UNIQUE(city_id, provider, harvest_date) | Out-of-band GSV capture-history harvests (#2; since #442 derived from the per-sample crawl under `experiments/` by `scripts/import_gsv_history.py`); its summary JSON is the CSV's sibling (#109) |
 | `street_networks` | UNIQUE(city_id, network_type) | Frozen OSM networks (#103); GraphML lives unpublished under `data/osm_cache/` |
 | `street_walks` | UNIQUE(city_id, provider, network_type, run_date) | Road-walk collection runs (#99) — a second modality with its own unit of observation |
 | `street_walk_diffs` | UNIQUE(from_walk_id, to_walk_id) | Walk-to-walk street-coverage diffs (#101) |
@@ -249,8 +249,12 @@ Key presence therefore means "measured": a run summarized before #321 deployed l
 The aggregate stays at 4 across #109 too.
 A provider block gains `capture_history` — `harvest_date`, `data_file`, `json_file` and the summary's post-guard scalars — **absent** unless that (city, provider) has a `history_harvests` row AND a readable summary JSON, so an unharvested catalog publishes records byte-identical to before.
 The scalars are copied from the summary's `panos` block, never from the catalog row, so the site and the JSON it links cannot disagree.
-The aggregate reads the summary and never builds it (the nightly tail opens no harvest CSV); a row whose summary is missing is skipped with a warning that names `scripts/backfill_history_json.py`.
+The aggregate reads the summary and never builds it (the nightly tail opens no harvest CSV); a row whose summary is missing is skipped with a warning that names `scripts/backfill_history_json.py` and, for an imported crawl, `scripts/import_gsv_history.py`.
 There is no new catalog column: the summary's name is derived from `history_harvests.csv_filename` by one helper (`json_summarizer._history_json_filename`) that the writer and the reader share.
+
+The capture-history summary stays at 1 across #442's addition of an optional `coverage` block: what an imported crawl searched (`unit`, `walk_csv_filename`, `network_type`, `spacing_m`, `pass`, `pass_keys`, `answers`, `sample_points_in_walk`, `street_segments_in_walk`, `street_segments_searched`, `complete`, `first_answer_at`, `last_answer_at`) and the sentence the page shows, `note`.
+It is **absent** on a grid-point harvest, whose summary is unchanged; when present, `source` names the route that answered and carries the partial harvest's own caveat.
+The aggregate does not copy it.
 A harvested city with no run at all is still not an aggregate record.
 
 All three stay put across #508, which publishes a long census crawl's window.

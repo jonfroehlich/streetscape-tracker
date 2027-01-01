@@ -84,7 +84,7 @@ a results directory holds the raw bodies verbatim, and Seattle measured 3.1 KB p
 **Getting the results back.**
 The crawler is catalog-free, so its results reach the catalog host by copy, into gitignored `experiments/`, never `data/`.
 The raw store is the irreplaceable copy (the endpoint may outgrow the parser; `scripts/reparse_gsv_history_raw.py` rebuilds the parsed files from it), so copy `results/` whole and keep it on backed-up lab storage.
-Landing them in the catalog is the importer, a follow-up to `#442`.
+`scripts/import_gsv_history.py` lands a finished pass 1 in the catalog, from that copy and the builder's own work-list directory; its runbook is in `docs/operations.md`.
 
 ## What the tests pin
 

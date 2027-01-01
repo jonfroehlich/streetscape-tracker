@@ -643,11 +643,13 @@ The helpers live in `www/js/capture-history.js` (pure, with a Node export shim, 
 - **Gated on presence in the adapted record, never on the provider name (#334).** The aggregate puts `capture_history` inside the provider block it belongs to, and `adaptCityRecord` reads it from the block it selected, so a Mapillary view of a harvested city reads null and shows nothing.
 - **The fetch happens only when the aggregate names a file.** An unharvested city, and every other provider's view of a harvested one, makes no request at all — no 404, no console noise; the e2e suite records requests to prove it.
 - **The summary JSON, never the CSV.** The section renders the pre-aggregated summary; a per-pano map layer would need `city.js`'s streaming pipeline to learn the history schema, and is a later slice of #109.
-- **One dataset, never overlaid.** The harvest is a census of Google's archive and the run beside it a grid sample (`PROVIDERS.gsv.panoCountingModel`), so their counts are not comparable; the caveat says so next to the chart.
-- **The caveat is shown verbatim** from the summary's `source.caveat`, whose wording lives once, in `json_summarizer.CAPTURE_HISTORY_CAVEAT` — the growth-screen rule above.
+- **One dataset, never overlaid.** The harvest counts Google's archive at the points it searched and the run beside it is a grid sample (`PROVIDERS.gsv.panoCountingModel`), so their counts are not comparable; the caveat says so next to the chart.
+- **The caveat is shown verbatim** from the summary's `source.caveat`, whose wording lives once, in `json_summarizer` (`CAPTURE_HISTORY_CAVEAT`, or `capture_history_coverage_caveat` for a partial harvest) — the growth-screen rule above.
+- **A partial harvest is labelled partial (#442).** A summary with a `coverage` block renders "(partial harvest)" for "(harvested)", a headline that says "found", `coverage.note` verbatim under it, and "partial harvest" in the canvas's `aria-label`.
+  All of it is gated on the block, so a grid-point harvest's HTML is unchanged.
 - **Dates are rendered as the JSON's ISO strings.** Nothing is parsed with `new Date()`, which reads a bare date as UTC midnight and shows it a day early west of Greenwich.
-- **Gap years are zero bars** (`buildFilledHistogram`), coloured by age on the provider's ramp like the map's markers: a year Google did not drive the city is information.
-  **The fill ends at the HARVEST's year, never the viewer's** (`captureHistoryEndYear`): a harvest is a census as of its date, so a later year was never observed, and a zero bar there would assert an absence nobody saw.
+- **Gap years are zero bars** (`buildFilledHistogram`), coloured by age on the provider's ramp like the map's markers: a year the harvest found nothing from is information (in a partial harvest it may still have imagery between the searched points, which the caveat says).
+  **The fill ends at the HARVEST's year, never the viewer's** (`captureHistoryEndYear`): a harvest looked once, on its date, so a later year was never observed, and a zero bar there would assert an absence nobody saw.
   Age colouring still reads the viewer's clock.
 - **The `<details>` table is the assistive-technology path** to the chart's numbers, and the canvas carries `role="img"` with a label naming the date span.
   The table has its own class, not `.legend-stats`: that class names the overview table, and a second match would make every locator for THE stats table ambiguous.

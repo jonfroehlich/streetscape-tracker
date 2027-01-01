@@ -133,13 +133,46 @@ and the **queries** ledger last, one row per answered body (never one per reques
 The ledger IS the checkpoint: a key is done only once everything it stands for is on disk, and a key whose only ledger rows are `unanswered` is not done.
 Because the ledger is written last, a crash between the history append and the ledger append leaves a key's history rows on disk un-done, and the resume appends them again; the file is never rewritten, so `download_gsv_history.load_sample_history` applies the rule on read — only the rows whose `harvested_at` is the `fetched_at` of their key's last answered ledger row (the crawl writes one stamp to both), so neither a key the ledger does not hold as done nor rows a later answer superseded are read back, even when that later answer found fewer dated panos or none — and every importer and analyzer reads through it, never `pd.read_csv`.
 The parsed files are a VIEW of the raw store: `scripts/reparse_gsv_history_raw.py` rebuilds both from it through the same row builders AND the same CSV writer the crawl uses (`rebuild_from_raw`, `write_csv_gz`), byte-identical once decompressed, so a parser that learns to read more, or an endpoint whose shape moves again, costs zero requests — the last answer per key wins, a refusal line never replaces an answer, an unanswered body is kept with its reason only where the key has no answer, and a raw store whose final member a crash cut short rebuilds from everything before the cut with the bytes left out reported.
-The per-city, per-pano artifact below (`{city_id}_..._gsv_history_YYYY-MM-DD.csv.gz`, its own `HISTORY_DTYPES` schema, NOT a run/`METADATA_DTYPES` file; `naming.parse_filename` rejects it, `parse_history_filename` parses it) and its `history_harvests` row (schema v3) are **derived** from those per-sample results by the import step that lands them, which #442 leaves to a follow-up.
-**That importer must read the per-sample files through `load_sample_history` and carry `third_party` into the per-pano artifact** — the #109 summary filters on it, and a derivation that fed it per-sample rows unfiltered would count user photospheres as official captures.
+The per-city, per-pano artifact below (`{city_id}_..._gsv_history_YYYY-MM-DD.csv.gz`, its own `HISTORY_DTYPES` schema, NOT a run/`METADATA_DTYPES` file; `naming.parse_filename` rejects it, `parse_history_filename` parses it) and its `history_harvests` row (schema v3) are **derived** from those per-sample results by `scripts/import_gsv_history.py` (below).
+**The importer reads the per-sample files through `load_sample_history` and carries `third_party` into the per-pano artifact** — the #109 summary filters on it, and a derivation that fed it per-sample rows unfiltered would count user photospheres as official captures.
 History is near-static, so a point is harvested once; re-querying a point whose anchor pano has changed is a follow-up, not implemented.
+
+### Importing a finished crawl (`scripts/import_gsv_history.py`, issue #442)
+
+The importer turns one city's finished **pass 1** into the per-pano CSV, its summary and its `history_harvests` row; the runbook is in [`operations.md`](operations.md).
+It makes no request, writes nothing in the results directory, and is a dry run until `--execute`, **which is the publish step**: it writes into `data/` and the catalog, so the next nightly tail ships the result.
+The derivation is a pure module, `gsv_history_import.py`; the script holds the guards and the writes.
+
+What the artifact holds:
+
+- **One row per pano**, at the closest sample that surfaced it (`nearest_query_*`; ties go to the lower `(edge_id, sample_idx)`).
+- **A pano any search flagged `third_party` is third-party**, whatever the others said, and stays in the CSV: the summary counts official panos, and the safe error is to leave one out.
+- **The harvest date is the UTC date of the crawl's last answer.**
+  The summary drops capture dates after the harvest date, so the first answer's date would drop a pano captured in a month that began while the crawl was running.
+  It is a function of the files, so importing the same files again lands on the same name.
+- **`grid_points_queried` and `api_requests` are NULL** in the row and the summary: no grid point was queried, and the ledger counts answered bodies, not requests.
+
+A crawl that could not be described truthfully is **refused**, and no flag overrides these:
+
+- **Fewer than 99 % of pass 1's keys answered.** A few that never answered are counted and shown; a pass that stopped partway covers a city unevenly, so nothing of it is published until it finishes.
+- **A work list that does not span its walk** (a `--limit` pilot). Its row count must equal `street_walks.sample_points`; when they differ, the builder's `.worklist.json` sidecar must say `limit: null` and account for the difference as coincident samples dropped, and with no sidecar the list is refused.
+- **A ledger and a history file that disagree on any key**: each answered key must have exactly the history rows its last answered ledger row counted (`panos_dated`).
+  Per key, because a sum can cancel; this is also what catches a damaged row, since `harvested_at` is the last column and a row short of a field loses its answer's stamp.
+- Files of another work list, a directory whose files carry another stem, answered keys the work list does not hold, a walk this catalog does not have, a city resized since its walk, or two directories for one city.
+- **A harvest older than the city's newest** (append-only), and one of the same date whose content changed, unless `--force`.
+  "Content" is the decompressed CSV, the whole summary less `size_bytes`, and the row, so a corrected coverage block is never reported as up to date.
+
+Every search answering "no dated panos" is `NO HISTORY FOUND`: the crawler then writes no history file, and the importer writes nothing.
+Pass-2 files are reported and not read; pass 2 has not been run for any production work list, and its largest cities would need a reader that does not hold a whole file.
+
+**Every import is a partial harvest, and says so.**
+Pass 1 is one search per street segment, and a search returns the captures at one point, so the summary gains a `coverage` block: what was searched, `complete: false`, and one composed sentence, `note`.
+`note` and the partial harvest's caveat are worded once, in `json_summarizer`, and the city page renders both verbatim.
+A grid-point harvest has no such block.
 
 ### The capture-history summary and its guard (issue #109)
 
-Each harvest now gets a sibling summary, `{city_id}_..._gsv_history_YYYY-MM-DD.json.gz` (its own schema, v1), written by the harvester right after it catalogs the row.
+Each harvest now gets a sibling summary, `{city_id}_..._gsv_history_YYYY-MM-DD.json.gz` (its own schema, v1), written by the importer before it catalogs the row.
 The aggregate points at it from `providers.<p>.capture_history`, and `city.html` renders it as a legend section ([`frontend.md`](frontend.md)).
 The summary applies the same plausibility guard every run statistic does — `analysis.plausible_capture_mask`, through the same function rather than a copy.
 The floor is the provider's (2007-01-01 for gsv), and the ceiling is the **harvest date, inclusive**: nothing can have been captured after the search that saw it, and the endpoint's month precision is pinned to the 1st, so a true date can only round toward the past.
@@ -149,5 +182,6 @@ The frame is deduplicated by `pano_id` defensively.
 What the guard drops is **published**, as `panos.implausible_dates_dropped`, never silent — an undocumented endpoint is exactly where a sentinel date would arrive.
 That count includes dates the loader could not parse (coerced to NaT, which the mask rejects), so it means "implausible or unreadable", not only "out of range".
 The harvest CSV is never rewritten; its one reader is `fileutils.load_history_csv_file`, which pins `format="ISO8601"` with `errors="coerce"` for the #226 reason above.
-A harvest that predates the summary gains one from `scripts/backfill_history_json.py` ([`operations.md`](operations.md)); the aggregate reads summaries and never builds them.
+A grid-point harvest that predates the summary gains one from `scripts/backfill_history_json.py` ([`operations.md`](operations.md)), which leaves any CSV with a `third_party` column to the importer: it cannot know what the crawl searched, and would rewrite a partial harvest as a census of every official panorama.
+The aggregate reads summaries and never builds them.
 Still deferred (issue #109): a per-pano map layer of historical panos, harvest-to-harvest diffs, and an overview metric.
