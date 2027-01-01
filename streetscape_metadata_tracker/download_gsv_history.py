@@ -52,8 +52,8 @@ Collection model (#442):
     is the parser-health signal a pilot reads.
 
 The per-city, per-pano `HISTORY_DTYPES` artifact (`_gsv_history_` CSV, #2) and
-its #109 summary are DERIVED from these per-sample results by a later import
-step; the grid-point sweep that used to write them directly was retired in
+its #109 summary are DERIVED from these per-sample results by
+`scripts/import_gsv_history.py` (`gsv_history_import`); the grid-point sweep that used to write them directly was retired in
 #442 (it queried the wrong unit and kept no link to the place it searched).
 
 History is near-static (Google's archive), so a point is harvested ONCE; this is
@@ -95,8 +95,8 @@ logger = logging.getLogger(__name__)
 # pano. Distinct from config.METADATA_DTYPES (a per-grid-point run sample);
 # this is a per-pano historical census, so it gets its own columns. Read by
 # fileutils.load_history_csv_file and summarized by json_summarizer (#109); since
-# #442 it is DERIVED from the per-sample SAMPLE_HISTORY_COLUMNS output below,
-# and the importer that derives it MUST carry `third_party`: on the RPC route
+# #442 it is DERIVED from the per-sample SAMPLE_HISTORY_COLUMNS output below
+# (gsv_history_import), and that derivation MUST carry `third_party`: on the RPC route
 # user photospheres come dated (20 + 179 rows in the pilot), so a present
 # date no longer means official imagery and the summarizer filters on the
 # flag. A harvest written before the column existed came from the retired
@@ -108,8 +108,8 @@ HISTORY_DTYPES = {
     # the endpoint's precision is a month)
     "pano_lat": np.float64,
     "pano_lon": np.float64,
-    "nearest_query_lat": np.float64,  # grid point whose search first
-    "nearest_query_lon": np.float64,  # surfaced this pano
+    "nearest_query_lat": np.float64,  # the closest searched point that surfaced
+    "nearest_query_lon": np.float64,  # this pano, ties to the lower (edge_id, sample_idx)
     "harvested_at": str,  # UTC ISO 8601
     "third_party": bool,  # a user photosphere, never official Google imagery
 }
@@ -1270,7 +1270,11 @@ def load_sample_history(history_path: str, queries_path: str | None = None) -> p
     """
     with open_complete_members(history_path) as (text, _dropped):
         df = pd.read_csv(
-            text, dtype={"edge_id": str, "pano_id": str, "anchor_pano_id": str, "city_id": str}
+            text,
+            dtype={"edge_id": str, "pano_id": str, "anchor_pano_id": str, "city_id": str},
+            # The importer publishes these coordinates, and pandas' default
+            # parser reads some one ULP off their own text (#425).
+            float_precision="round_trip",
         )
     if df.empty:
         return df
