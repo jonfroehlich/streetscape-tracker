@@ -844,7 +844,7 @@ DATA=/projects/makeabilitylab/streetscape-tracker/data
 - Exit 0 is done, 1 is at least one city refused or failed (the others still ran), 2 is bad arguments, 64 is refused whole.
 - It is safe to run again: an unchanged city is `UP TO DATE`, and a missing summary or catalog row is written.
   `--force` replaces a harvest of the same date whose content changed, and overrides no other refusal.
-- It handles one city at a time and holds that city's history in memory: a synthetic crawl the size of the largest city's pass 1 (357,773 segments, 8 dated panos each) took about 85 s on a laptop, peaked at 3.8 GiB, and wrote a 116 MiB CSV.
+- It works one city at a time, in memory, and the largest city needs several GiB.
 - An older harvest's files stay published when a newer one supersedes them; the page reads the newest.
 
 ## Landing a laptop investigation in this catalog: `scheduler import-bundle` (issue #330)
