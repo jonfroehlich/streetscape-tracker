@@ -834,7 +834,7 @@ function updateLegend(years) {
   }
 
   // ── Section 2c: harvested capture history (issue #109) ────
-  // A census of Google's archive from an out-of-band harvest, rendered as its
+  // What an out-of-band harvest found in Google's archive, rendered as its
   // own dataset -- never overlaid on the run's sampled counts above.
   html += captureHistoryLegendHtml(captureHistoryGlobal, providerGlobal);
 

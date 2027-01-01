@@ -155,9 +155,9 @@ function captureHistoryLegendHtml(summary, provider) {
   const coverage = summary.coverage;
   const partial = Boolean(coverage) && coverage.complete === false;
   const found = coverage ? " found" : "";
-  const note = coverage
+  const note = coverage?.note
     ? `
-      <p class="legend-meta capture-history-note" style="margin:4px 0 0">${escapeHtml(coverage.note ?? "")}</p>`
+      <p class="legend-meta capture-history-note" style="margin:4px 0 0">${escapeHtml(coverage.note)}</p>`
     : "";
 
   const rows = years

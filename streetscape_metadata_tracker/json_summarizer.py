@@ -1066,8 +1066,9 @@ def _capture_history_block(row, data_dir: str) -> dict[str, Any] | None:
     The aggregate's pointer to one (city, provider)'s latest harvest (issue #109).
 
     READS the harvest's summary JSON and never builds it: the nightly tail must
-    not grow a CSV pass, and the summary is written by the harvester (or by
-    ``scripts/backfill_history_json.py`` for a harvest that predates it).
+    not grow a CSV pass, and the summary is written by
+    ``scripts/import_gsv_history.py`` (or, for a grid-point harvest that
+    predates it, by ``scripts/backfill_history_json.py``).
     Returns None -- and the caller then omits the key -- when the summary is
     missing or unreadable, warning with the command that fixes it.
     The scalars come from the summary's ``panos`` block (post-mask), never from

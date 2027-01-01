@@ -171,8 +171,8 @@ const SPARK_BARS_MAX = 20;
  * A median age collapses a city's whole history to one number, so a city
  * driven in 2019, 2022 and 2024 is indistinguishable from one driven once in
  * 2022. The distribution is the honest answer, and it is the only view of "the
- * past" this page can offer: per-pano capture history needs issue #2's
- * harvester, which has never been run.
+ * past" this page can offer: it reads runs, never the per-pano capture history
+ * a city may have from the out-of-band harvest (#2, #442), which city.html shows.
  *
  * Data comes from the per-run JSON's `google_panos` block, which is already
  * filtered to official © Google imagery. That used to make it the only column

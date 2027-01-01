@@ -820,7 +820,7 @@ A row whose CSV is missing from `--data-dir` is reported and skipped, and the sc
 5. Dry-run everything into a log, and read every verdict.
 6. **Review a sample before anything is written**: the dry run prints each city's note, caveat and year histogram; read them for a large and a small city.
 7. Resolve each `REFUSED`: rebuild a malformed directory with `scripts/reparse_gsv_history_raw.py` into a fresh one, or leave the city out.
-8. Run the pre-run checklist above, confirm no `run-due` is in flight (the script refuses `--execute` while one is), and re-run with `--execute`.
+8. Run the pre-run checklist above, confirm no `run-due` is in flight (the script refuses `--execute` while one is, but checks only when it starts, so start well clear of 02:00: a full import runs for minutes), and re-run with `--execute`.
 9. Open two city pages after the publish and check the label, the note and the chart.
 10. Write up what the import found (cities imported and refused, panos, year shapes) in `docs/experiments/`.
 

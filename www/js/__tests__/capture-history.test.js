@@ -194,6 +194,11 @@ test("captureHistoryLegendHtml: a complete coverage block is not called partial"
   assert.ok(html.includes("All of it."));
 });
 
+test("captureHistoryLegendHtml: a coverage block without a note leaves no empty paragraph", () => {
+  const html = captureHistoryLegendHtml(partialSummary({ note: undefined }), "gsv");
+  assert.ok(html.includes("(partial harvest)") && !html.includes("capture-history-note"));
+});
+
 test("captureHistoryLegendHtml: a summary with no coverage renders exactly as before", () => {
   const legacy = captureHistoryLegendHtml(fixtureSummary(), "gsv");
   assert.ok(legacy.includes('<span class="legend-meta">(harvested)</span>'));
