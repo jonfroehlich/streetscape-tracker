@@ -188,7 +188,6 @@ body {
 }
 
 /* What is open scrolls under the head, so the head says what the map shows. */
-#map-panel-toggle .panel-label,
 #map-panel-size {
   display: none;
 }
@@ -273,11 +272,10 @@ body {
   font-weight: 700;
 }
 
-/* The (i) keeps a finger's size; its margins give the height back to the row. */
 .panel-label-row {
   display: flex;
   align-items: center;
-  height: 40px;
+  height: 32px;
 }
 
 .info-button {
@@ -293,10 +291,15 @@ body {
   color: var(--ink);
 }
 
-#info:not([hidden]) {
-  display: grid;
-  gap: var(--space-1);
+#provider-help {
   margin-bottom: var(--space-3);
+}
+
+/* One line at every width the panel has, and room for it while it loads. */
+#metric-help {
+  min-height: 18px;
+  margin-top: var(--space-2);
+  font: var(--text-small);
 }
 
 /* Two by two: the labels differ too much in length to share a row evenly. */
@@ -896,13 +899,21 @@ body > #city-search-reset {
 }
 
 @media (width >= 1100px) and (height > 500px) {
-  /* Nothing scrolls away here, so the open panel's head can be its first label. */
+  /* Nothing scrolls away here, so the open panel's head can hold its first label.
+     A click beside the (i) goes through to the head. */
   #map-panel:not(.collapsed) .panel-title {
     display: none;
   }
 
-  #map-panel:not(.collapsed) #map-panel-toggle .panel-label {
-    display: inline;
+  .panel-label-row.imagery {
+    position: absolute;
+    top: 0;
+    height: 44px;
+    pointer-events: none;
+  }
+
+  .panel-label-row.imagery .info-button {
+    pointer-events: auto;
   }
 
   .chart-container {

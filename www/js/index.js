@@ -1110,6 +1110,17 @@ function citiesText(n) {
   return `${n.toLocaleString()} ${n === 1 ? "city" : "cities"}`;
 }
 
+/**
+ * A low-to-high list as the legend shows it: the metric's best value at the right.
+ *
+ * @param {Object} metric - METRICS entry.
+ * @param {Array} list - Anything in the order of its values, low first.
+ * @returns {Array} The list, or a reversed copy.
+ */
+function bestLast(metric, list) {
+  return metric.best === "low" ? list.slice().reverse() : list;
+}
+
 /** Height of the legend's tallest bar, and the least a bucket with a city gets. */
 const LEGEND_BAR_PX = 44;
 const LEGEND_BAR_MIN_PX = 2;
@@ -1176,9 +1187,8 @@ function createLegend(cities) {
     bucketCounts.set(bucket, (bucketCounts.get(bucket) || 0) + 1);
   });
 
-  // Ascending, because the slider under the strip runs low to high.
-  const buckets = metric.legendBuckets(values).slice().sort((a, b) => a - b);
-  filterBucketSpan = { min: buckets[0], max: buckets[buckets.length - 1] };
+  const buckets = metric.legendBuckets(values);
+  filterBucketSpan = { min: Math.min(...buckets), max: Math.max(...buckets) };
 
   // A new legend means a new bucket space — drop any previous filter. The
   // URL-supplied ?filter= (validated against the real span) seeds the very
@@ -1193,22 +1203,24 @@ function createLegend(cities) {
   updateFilterUrl();
 
   const maxCount = Math.max(1, ...bucketCounts.values());
-  const bucketsHtml = buckets.map((b) => legendBucketHtml(metric, b, maxCount)).join("");
+  const bucketsHtml = bestLast(metric, buckets).map((b) => legendBucketHtml(metric, b, maxCount)).join("");
 
   // Range-filter slider: two native range inputs (keyboard accessible for free)
   // over a filled track marking the selected span. Skipped for one bucket.
   const hasSlider = filterBucketSpan.max > filterBucketSpan.min;
+  // Right to left where low is best: the browser then draws the thumbs, and moves
+  // them with the arrow keys, that way round, and the values stay what they are.
+  const thumbHtml = (end, name) => `
+        <input type="range" id="legend-slider-${end}"
+               min="${filterBucketSpan.min}" max="${filterBucketSpan.max}" step="1"
+               aria-label="${name} ${metric.sliderLabel}">`;
+  const thumbs = bestLast(metric, [thumbHtml("lo", "Minimum"), thumbHtml("hi", "Maximum")]);
   const sliderHtml = hasSlider ? `
-      <div class="legend-slider dual-range">
+      <div class="legend-slider dual-range" dir="${metric.best === "low" ? "rtl" : "ltr"}">
         <div class="dual-range-track" aria-hidden="true">
           <div class="dual-range-fill" id="legend-slider-fill"></div>
         </div>
-        <input type="range" id="legend-slider-lo"
-               min="${filterBucketSpan.min}" max="${filterBucketSpan.max}" step="1"
-               aria-label="Minimum ${metric.sliderLabel}">
-        <input type="range" id="legend-slider-hi"
-               min="${filterBucketSpan.min}" max="${filterBucketSpan.max}" step="1"
-               aria-label="Maximum ${metric.sliderLabel}">
+        ${thumbs.join("")}
       </div>` : "";
 
   const n = buckets.length;
@@ -1217,7 +1229,8 @@ function createLegend(cities) {
   legend.innerHTML = `
     <div class="legend-columns">${bucketsHtml}</div>
     <div class="legend-axis${n < 8 ? " few" : ""}" aria-hidden="true">
-      ${ticks.map(([at, text]) => `<span style="--i:${at}">${text}</span>`).join("")}
+      ${bestLast(metric, ticks).map(([at, text]) =>
+        `<span style="--i:${metric.best === "low" ? n - 1 - at : at}">${text}</span>`).join("")}
     </div>
     ${sliderHtml}
     <div class="legend-foot">
@@ -1255,20 +1268,22 @@ function createLegend(cities) {
     // INPUTs and are excluded here.
     const sliderEl = legend.querySelector(".legend-slider");
     const span = filterBucketSpan.max - filterBucketSpan.min;
-    let windowDrag = null; // {startX, startMin, width, pxPerBucket}
+    // Buckets per pixel to the right: fewer, where low is at the right.
+    const toBuckets = (px, width) => (metric.best === "low" ? -px : px) * span / width;
+    let windowDrag = null; // {startX, startMin, width, sliderWidth}
 
     sliderEl.addEventListener("pointerdown", (e) => {
       if (!filterRange || e.target.tagName === "INPUT") return;
       const rect = sliderEl.getBoundingClientRect();
-      const bucketAt = filterBucketSpan.min +
-        ((e.clientX - rect.left) / rect.width) * span;
+      const bucketAt = (filterBucketSpan.min + filterBucketSpan.max) / 2 +
+        toBuckets(e.clientX - rect.left - rect.width / 2, rect.width);
       // Only grabs inside the window (±half a bucket of slack) start a drag
       if (bucketAt < filterRange.min - 0.5 || bucketAt > filterRange.max + 0.5) return;
       windowDrag = {
         startX: e.clientX,
         startMin: filterRange.min,
         width: filterRange.max - filterRange.min,
-        pxPerBucket: rect.width / span,
+        sliderWidth: rect.width,
       };
       sliderEl.setPointerCapture(e.pointerId);
       sliderEl.classList.add("dragging");
@@ -1276,7 +1291,7 @@ function createLegend(cities) {
     });
     sliderEl.addEventListener("pointermove", (e) => {
       if (!windowDrag || !filterRange) return;
-      const delta = Math.round((e.clientX - windowDrag.startX) / windowDrag.pxPerBucket);
+      const delta = Math.round(toBuckets(e.clientX - windowDrag.startX, windowDrag.sliderWidth));
       const min = Math.max(filterBucketSpan.min,
         Math.min(windowDrag.startMin + delta,
           filterBucketSpan.max - windowDrag.width));
@@ -1361,10 +1376,10 @@ function updateLegendFilterUI() {
     lo.setAttribute("aria-valuetext", metric.bucketLabel(range.min));
     hi.setAttribute("aria-valuetext", metric.bucketLabel(range.max));
 
-    // hi paints on top (later in the DOM). If both thumbs sit together at
-    // the span's top, only lo can still move — raise it so it's grabbable.
-    lo.style.zIndex =
-      range.min === range.max && range.max === filterBucketSpan.max ? "1" : "";
+    // Together at one end, only one of the thumbs can still move: raise it.
+    const together = range.min === range.max;
+    lo.style.zIndex = together && range.max === filterBucketSpan.max ? "1" : "";
+    hi.style.zIndex = together && range.min === filterBucketSpan.min ? "1" : "";
     // The window is only draggable while a filter is active (a full-span
     // fill has nowhere to slide) — the class carries the grab cursor
     fill.classList.toggle("draggable", filterRange != null);
@@ -1372,7 +1387,7 @@ function updateLegendFilterUI() {
     const span = filterBucketSpan.max - filterBucketSpan.min;
     const loPct = ((range.min - filterBucketSpan.min) / span) * 100;
     const hiPct = ((range.max - filterBucketSpan.min) / span) * 100;
-    fill.style.left = `${loPct}%`;
+    fill.style.insetInlineStart = `${loPct}%`;
     fill.style.width = `${hiPct - loPct}%`;
   }
 
@@ -2378,10 +2393,10 @@ function updatePanelHead() {
   if (ramp.hidden) return;
   const buckets = [];
   for (let b = filterBucketSpan.min; b <= filterBucketSpan.max; b++) buckets.push(b);
-  const colors = buckets.map((b) => metric.bucketColor(b, currentProvider));
+  const colors = bestLast(metric, buckets).map((b) => metric.bucketColor(b, currentProvider));
   ramp.querySelector(".ramp-strip").style.background =
     `linear-gradient(to right, ${[...colors, colors[colors.length - 1]].join(", ")})`;
-  const ends = metric.rampEnds(buckets);
+  const ends = bestLast(metric, metric.rampEnds(buckets));
   ramp.querySelectorAll(".ramp-end").forEach((el, i) => { el.textContent = ends[i]; });
 }
 
@@ -2422,7 +2437,7 @@ function currentSheetHeights() {
   const top = scroller.getBoundingClientRect().top - scroller.scrollTop;
   return sheetHeights({
     content: [...scroller.children].reduce((sum, el) => sum + el.offsetHeight, 0),
-    choices: document.getElementById("metric-toggle").getBoundingClientRect().bottom - top + CHROME_GAP_PX,
+    choices: document.getElementById("metric-help").getBoundingClientRect().bottom - top + CHROME_GAP_PX,
     head: document.querySelector(".panel-head").offsetHeight,
     window: window.innerHeight,
   });
@@ -2531,13 +2546,13 @@ function initSheetDrag() {
 
 /** Show or hide what the metric and the imagery mean. */
 function setInfoOpen(open) {
-  document.getElementById("info").hidden = !open;
+  document.getElementById("provider-help").hidden = !open;
   document.getElementById("info-toggle").setAttribute("aria-expanded", String(open));
 }
 
 /** Wire the (i) button. Escape closes its text before it closes anything else. */
 function initInfo() {
-  const info = document.getElementById("info");
+  const info = document.getElementById("provider-help");
   const button = document.getElementById("info-toggle");
   button.addEventListener("click", () => setInfoOpen(info.hidden));
   document.addEventListener("keydown", (e) => {

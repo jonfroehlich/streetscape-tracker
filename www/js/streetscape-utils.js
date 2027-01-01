@@ -501,15 +501,18 @@ function coverageColor(pct) {
  *   color(value, provider) → fill color for a value
  *   bucketOf(value) → integer legend-bucket id for a (non-null) value
  *   bucketLabel/bucketColor(bucket[, provider]) → legend text and colour
- *   legendBuckets(values) → bucket ids in display order (given the
- *                    non-null values present, for data-driven ranges)
+ *   legendBuckets(values) → bucket ids, low first (given the non-null values
+ *                    present, for data-driven ranges)
+ *   best           → "low" or "high": which values are good. The legend and the
+ *                    panel's color ramp put that end at the right
  *   rangeLabel(minBucket, maxBucket) → filter-readout text for an inclusive
  *                    bucket range, e.g. "2–5 years" / "30–80%"
  *   sliderLabel    → metric noun for the range-slider thumbs' aria-labels,
  *                    e.g. "Minimum median age (years)"
  *   formatValue(value) → tooltip text, e.g. "4.2 years" / "51.2%"
  *   yMax           → scatter y-axis cap (null = auto)
- *   description    → one sentence behind the map panel's (i) button
+ *   description    → one short sentence, always shown under the buttons: what the
+ *                    value is. One line at the panel's width
  *   axisTicks      → [column, text] pairs under the legend's bars, where the
  *                    bucket ids themselves would not read well
  *   noDataLabel    → what having no value means, where it is not "No data"
@@ -526,7 +529,8 @@ const METRICS = {
     bucketOf: (value) => Math.floor(value),
     bucketLabel: (bucket) => `${bucket} year${bucket !== 1 ? "s" : ""}`,
     bucketColor: (bucket, provider) => getColor(bucket, provider),
-    // 0..ceil(max median) ascending — newest (best) first, as before
+    best: "low",
+    // 0..ceil(max median)
     legendBuckets: (values) => {
       const maxYears = Math.ceil(Math.max(0, ...values));
       return Array.from({ length: maxYears + 1 }, (_, i) => i);
@@ -535,7 +539,7 @@ const METRICS = {
       ? `${min} year${min !== 1 ? "s" : ""}`
       : `${min}–${max} years`,
     sliderLabel: "median age (years)",
-    description: "Median age of a city's 360° panoramas.",
+    description: "Age of the city's typical 360° image.",
     rampEnds: (buckets) => [String(Math.min(...buckets)), `${Math.max(...buckets)} yr`],
     formatValue: (v) => `${v.toFixed(1)} years`,
   },
@@ -552,12 +556,12 @@ const METRICS = {
     bucketOf: (value) => Math.min(Math.floor(value / 10), 9),
     bucketLabel: (bucket) => `${bucket * 10}–${bucket * 10 + 10}%`,
     bucketColor: (bucket) => coverageColor(bucket * 10 + 5),
-    // 90–100% first — best-coverage top, mirroring newest-first for age
-    legendBuckets: () => Array.from({ length: 10 }, (_, i) => 9 - i),
+    best: "high",
+    legendBuckets: () => Array.from({ length: 10 }, (_, i) => i),
     // Decile bucket b spans [10b, 10b+10), so the upper edge is (max+1)*10
     rangeLabel: (min, max) => `${min * 10}–${(max + 1) * 10}%`,
     sliderLabel: "coverage (%)",
-    description: "Share of grid points across the city with a 360° panorama.",
+    description: "Share of the searched area with 360° imagery.",
     // At the edges between deciles, which is where round numbers fall.
     axisTicks: [[-0.5, "0%"], [4.5, "50%"], [9.5, "100%"]],
     rampEnds: () => ["0%", "100%"],
@@ -578,8 +582,8 @@ METRICS.coverage_any = {
   valueOf: (city) =>
     city.any_imagery_coverage_rate_percent ?? city.coverage_rate_percent ?? null,
   sliderLabel: "any-imagery coverage (%)",
-  description: "Share of grid points with any imagery, 360° or flat. " +
-    "Same as Coverage for Google Street View.",
+  // True of Google too: it has no flat photos, so there the two are equal.
+  description: "Like Coverage, but flat photos count too.",
 };
 
 // Road-walk street coverage (issue #99/#155). A DIFFERENT denominator from the
@@ -597,7 +601,7 @@ METRICS.streets = {
   axisTitle: "Street coverage (%)",
   valueOf: (city) => city.street_coverage_pct_by_length ?? null,
   sliderLabel: "street coverage (%)",
-  description: "Share of street length with imagery, sampled along the streets.",
+  description: "Share of street length with 360° imagery.",
   // Cities are walked over a collection cycle, so many have no value yet.
   noDataLabel: "Not measured yet",
 };
@@ -647,13 +651,14 @@ METRICS.freshness = {
   bucketOf: (months) => FRESHNESS_BUCKETS.findIndex((b) => months <= b.maxMonths),
   bucketLabel: (bucket) => FRESHNESS_BUCKETS[bucket].label,
   bucketColor: (bucket) => recencyColor(bucket),
-  // Fixed bucket set, freshest first — unlike age's data-driven range
+  best: "low",
+  // Fixed bucket set, unlike age's data-driven range
   legendBuckets: () => FRESHNESS_BUCKETS.map((_, i) => i),
   rangeLabel: (min, max) => min === max
     ? FRESHNESS_BUCKETS[min].label
     : `${FRESHNESS_BUCKETS[min].label} – ${FRESHNESS_BUCKETS[max].label.toLowerCase()}`,
   sliderLabel: "data age",
-  description: "Time since we last collected the city.",
+  description: "How recently we last checked the city.",
   axisTicks: [[0, "<3 mo"], [1, "3–6"], [2, "6–12"], [3, "12–18"], [4, ">18 mo"]],
   rampEnds: () => ["<3 mo", ">18 mo"],
   formatValue: (v) => (v < 1 ? "collected this month" : `collected ${v.toFixed(1)} months ago`),

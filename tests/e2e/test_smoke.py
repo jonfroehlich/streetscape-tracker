@@ -2247,12 +2247,12 @@ def test_freshness_metric_recolors_by_collection_recency(page: Page, base_url):
     expect(page.locator("#legend")).to_have_attribute("aria-label", "Freshness legend")
     expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
-    # All five recency buckets always render (fixed set, freshest first).
+    # All five recency buckets always render (fixed set, freshest last).
     bars = page.locator("button.legend-column")
     expect(bars).to_have_count(5)
-    expect(bars.first).to_have_attribute("aria-label", re.compile("Last 3 months"))
-    expect(bars.last).to_have_attribute("aria-label", re.compile("Over 1.5 years"))
-    expect(page.locator(".legend-axis")).to_have_text(re.compile(r"<3 mo\s*3–6.*>18 mo"))
+    expect(bars.first).to_have_attribute("aria-label", re.compile("Over 1.5 years"))
+    expect(bars.last).to_have_attribute("aria-label", re.compile("Last 3 months"))
+    expect(page.locator(".legend-axis")).to_have_text(re.compile(r">18 mo.*3–6\s*<3 mo"))
 
     # The popup leads with the collected date.
     page.locator("path.leaflet-interactive").first.click(force=True)

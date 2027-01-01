@@ -519,7 +519,7 @@ def test_the_sheet_opens_half_way_with_the_map_answering_above(landing, viewport
     place, top = page.evaluate(_SHEET_JS)
     assert place == "half" and top >= viewport[1] / 2 - 1
     # Every choice is on screen, and nothing else is under the map's share.
-    for label in page.locator("#provider-toggle label, #metric-toggle label").all():
+    for label in page.locator("#provider-toggle label, #metric-toggle label, #metric-help").all():
         box = label.bounding_box()
         assert box["y"] > top and box["y"] + box["height"] <= viewport[1], label.inner_text()
     in_view = """() => mapRectangles.filter((r) => {
@@ -774,6 +774,152 @@ def test_every_bar_has_its_bucket_s_colour_and_stands_on_the_whole_ramp(landing)
     assert gaps < 0.1
 
 
+_LEGEND_JS = """() => {
+  const x = (e) => { const b = e.getBoundingClientRect(); return b.left + b.width / 2; };
+  const columns = [...document.querySelectorAll(".legend-column")];
+  return {
+    buckets: columns.map((c) => Number(c.dataset.bucket)),
+    at: Object.fromEntries(columns.map((c) => [c.dataset.bucket, x(c)])),
+    ticks: [...document.querySelectorAll(".legend-axis span")].map((e) => e.textContent),
+    ends: [...document.querySelectorAll("#panel-ramp .ramp-end")].map((e) => e.textContent),
+    strip: document.querySelector(".ramp-strip").style.background,
+  };
+}"""
+# Where a thumb is drawn: no script can ask for its box.
+_THUMB_JS = """(name) => {
+  const input = document.getElementById(`legend-slider-${name}`);
+  const box = input.getBoundingClientRect();
+  const thumb = parseFloat(getComputedStyle(input).getPropertyValue("--thumb"));
+  let share = (input.value - input.min) / (input.max - input.min);
+  if (getComputedStyle(input).direction === "rtl") share = 1 - share;
+  return box.left + thumb / 2 + share * (box.width - thumb);
+}"""
+_RIGHT_IS_LOW = ("age", "freshness")
+
+
+@pytest.mark.parametrize("viewport", [PHONE, DESKTOP], ids=_ids)
+@pytest.mark.parametrize("metric", ["age", "coverage", "coverage_any", "streets", "freshness"])
+def test_the_best_value_is_at_the_right_of_every_legend(landing, metric, viewport):
+    page = landing(viewport, query=f"?metric={metric}")
+    flipped = metric in _RIGHT_IS_LOW
+    if viewport is PHONE:
+        _open_sheet(page)
+    legend = page.evaluate(_LEGEND_JS)
+    assert legend["buckets"] == sorted(legend["buckets"], reverse=flipped)
+    last = len(legend["buckets"]) - 1
+    ends = {"age": ["20 yr", "0"], "freshness": [">18 mo", "<3 mo"]}.get(metric, ["0%", "100%"])
+    assert [legend["ticks"][0], legend["ticks"][-1]] == ends == legend["ends"]
+    best = page.evaluate(
+        "([m, b]) => METRICS[m].bucketColor(b, 'gsv')", [metric, 0 if flipped else last]
+    )
+    rgb = ", ".join(str(int(best[i : i + 2], 16)) for i in (1, 3, 5)) if best[0] == "#" else best
+    assert legend["strip"].rstrip(") ").endswith(rgb.rstrip(")")), "the closed panel's ramp too"
+
+    # Each thumb is under the bucket it filters to, and goes where the arrow points.
+    for name, bucket, arrow in (
+        ("lo", 0, "ArrowLeft" if flipped else "ArrowRight"),
+        ("hi", last, "ArrowRight" if flipped else "ArrowLeft"),
+    ):
+        thumb = page.locator(f"#legend-slider-{name}")
+        before = page.evaluate(_THUMB_JS, name)
+        assert before == pytest.approx(legend["at"][str(bucket)], abs=1.5)
+        thumb.focus()
+        page.keyboard.press(arrow)
+        bucket += 1 if name == "lo" else -1
+        after = page.evaluate(_THUMB_JS, name)
+        assert (after < before) == (arrow == "ArrowLeft")
+        assert after == pytest.approx(legend["at"][str(bucket)], abs=1.5)
+        want = page.evaluate("([m, b]) => METRICS[m].bucketLabel(b)", [metric, bucket])
+        expect(thumb).to_have_attribute("aria-valuetext", want)
+        word = "Minimum" if name == "lo" else "Maximum"
+        expect(thumb).to_have_attribute("aria-label", re.compile(f"^{word}"))
+    assert f"filter=1-{last - 1}" in page.url, "values, whatever side they are on"
+    fill = page.locator("#legend-slider-fill").bounding_box()
+    sides = sorted(legend["at"][str(b)] for b in (1, last - 1))
+    assert [fill["x"], fill["x"] + fill["width"]] == pytest.approx(sides, abs=1.5)
+    label = page.evaluate("([m, n]) => METRICS[m].rangeLabel(1, n)", [metric, last - 1])
+    expect(page.locator("#legend-filter-label")).to_have_text(label)
+    dimmed = page.locator(".legend-column.dimmed")
+    assert dimmed.evaluate_all("(e) => e.map((c) => Number(c.dataset.bucket)).sort()") == sorted(
+        [0, last], key=str
+    )
+
+    # By hand: a thumb, then the window between them.
+    def drag(x, to):
+        box = page.locator(".legend-slider").bounding_box()
+        y = box["y"] + box["height"] / 2
+        if viewport is PHONE:
+            _touch(page, ((x, y), (to, y)))
+            return
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(to, y, steps=6)
+        page.mouse.up()
+
+    at = legend["at"]
+    low = max(1, last - 3)
+    drag(at[str(last - 1)], at[str(low)])
+    page.wait_for_function("(n) => filterRange?.max === n", arg=low)
+    assert page.evaluate("() => filterRange.min") == 1
+    if low > 1:
+        middle = (at["1"] + at[str(low)]) / 2
+        drag(middle, middle + 2 * (at["1"] - at["0"]))
+        page.wait_for_function("(n) => filterRange.min === 3 && filterRange.max === n", arg=low + 2)
+    page.locator(f'.legend-column[data-bucket="{last}"]').evaluate("(e) => e.click()")
+    assert page.evaluate("() => [filterRange.min, filterRange.max]") == [last, last]
+    # Both thumbs on the last bucket: the one that can still move is on top.
+    top = page.evaluate("""() => ["lo", "hi"].map((n) =>
+      Number(document.getElementById(`legend-slider-${n}`).style.zIndex || 0))""")
+    assert top[0] > top[1]
+    page.locator('.legend-column[data-bucket="0"]').evaluate("(e) => e.click()")
+    drag(at["0"], at["1"])
+    page.wait_for_function("() => filterRange.min === 0 && filterRange.max === 1")
+
+
+@pytest.mark.parametrize("provider", ["gsv", "mapillary", "kartaview", "panoramax"])
+def test_the_oldest_end_of_the_age_legend_is_the_provider_s_own(landing, provider):
+    page = landing(DESKTOP, query=f"?provider={provider}")
+    legend = page.evaluate(_LEGEND_JS)
+    oldest = page.evaluate(
+        "() => Math.ceil(Math.max(...mapRectangles.map((r) => METRICS.age.valueOf(r.city) ?? 0)))"
+    )
+    assert legend["buckets"] == list(range(oldest, -1, -1))
+    assert legend["ticks"][0] == f"{oldest} yr" and legend["ticks"][-1] == "0"
+
+
+_SENTENCES = {
+    "age": "Age of the city's typical 360° image.",
+    "coverage": "Share of the searched area with 360° imagery.",
+    "coverage_any": "Like Coverage, but flat photos count too.",
+    "streets": "Share of street length with 360° imagery.",
+    "freshness": "How recently we last checked the city.",
+}
+
+
+@pytest.mark.parametrize("viewport", [NARROWEST, PHONE, TABLET, DESKTOP], ids=_ids)
+def test_the_chosen_metric_is_explained_in_one_sentence(landing, viewport):
+    page = landing(viewport)
+    if viewport is not DESKTOP:
+        page.locator("#map-panel-toggle").click()
+        _settle(page)
+    line = page.locator("#metric-help")
+    boxes = """() => ["#metric-toggle", "#metric-help", "#legend"].map((s) => {
+      const b = document.querySelector(s).getBoundingClientRect(); return [b.top, b.bottom];
+    })"""
+    places = set()
+    for metric, sentence in _SENTENCES.items():
+        page.locator(f'input[name="metric"][value="{metric}"]').check()
+        expect(line).to_have_text(sentence)
+        expect(line).to_be_visible()
+        buttons, text, legend = page.evaluate(boxes)
+        assert buttons[1] <= text[0] and text[1] <= legend[0], "between the two"
+        places.add(legend[0] - buttons[0])
+    assert len(places) == 1, "the legend stays where it is"
+    assert page.locator("#metric-toggle").get_attribute("aria-describedby") == "metric-help"
+    assert line.get_attribute("aria-live") is None, "the group says it already"
+    assert page.get_by_text(_SENTENCES["freshness"]).count() == 1
+
+
 def test_the_legend_reads_out_a_bucket_or_the_filter_and_otherwise_nothing(landing):
     page = landing(LAPTOP)
     readout = page.locator(".legend-readout")
@@ -811,8 +957,8 @@ def test_a_phone_starts_on_the_map_with_the_legend_in_the_panel_head(landing, vi
     )
     expect(toggle.locator(".panel-title")).to_have_text("Google Street View · Median age")
     expect(toggle.locator(".panel-count")).to_have_text("")  # until a filter is set
-    expect(toggle.locator(".ramp-end").nth(0)).to_have_text("0")
-    expect(toggle.locator(".ramp-end").nth(1)).to_have_text("20 yr")
+    expect(toggle.locator(".ramp-end").nth(0)).to_have_text("20 yr")
+    expect(toggle.locator(".ramp-end").nth(1)).to_have_text("0")
     for part in (".panel-title", ".ramp-strip"):
         assert toggle.locator(part).evaluate("""(el) => {
           const r = el.getBoundingClientRect();
@@ -846,23 +992,24 @@ def test_the_attribution_rides_on_the_sheet(landing, viewport):
 
 
 @pytest.mark.parametrize("viewport", [PHONE, LAPTOP], ids=_ids)
-def test_what_the_options_mean_is_one_button_away(landing, viewport):
+def test_what_a_provider_collects_is_one_button_away(landing, viewport):
     """Text, not a hover title: touch and keyboard users need it too."""
     page = landing(viewport)
     if viewport is PHONE:
         page.locator("#map-panel-toggle").click()
         _settle(page)
-    info = page.locator("#info")
-    button = page.get_by_role("button", name="What the map shows")
+    info = page.locator("#provider-help")
+    button = page.get_by_role("button", name="About this imagery")
+    label = page.locator("#provider-label").bounding_box()
+    beside = button.bounding_box()
+    assert 0 <= beside["x"] + 14 - label["x"] - label["width"] < 16, "by the word it explains"
+    assert beside["y"] < label["y"] < beside["y"] + beside["height"]
     expect(info).to_be_hidden()
     button.tap() if viewport is PHONE else button.click()
     expect(button).to_have_attribute("aria-expanded", "true")
-    expect(info).to_contain_text("Median age of a city's 360° panoramas.")
-    expect(info).to_contain_text("Google Street View: the nearest panorama")
+    expect(info).to_have_text("Google Street View: the nearest panorama to each grid point.")
     page.locator('input[name="provider"][value="mapillary"]').check()
     expect(info).to_contain_text("Mapillary: every 360° panorama")
-    page.locator('input[name="metric"][value="freshness"]').check()
-    expect(info).to_contain_text("last collected")
     # Escape closes it first, and not the sheet with it.
     page.keyboard.press("Escape")
     expect(info).to_be_hidden()
@@ -872,9 +1019,7 @@ def test_what_the_options_mean_is_one_button_away(landing, viewport):
     expect(info).to_be_visible()
     button.click()
     expect(info).to_be_hidden()
-    for group in ("provider", "metric"):
-        field = page.locator(f"#{group}-toggle")
-        assert field.get_attribute("aria-describedby") == f"{group}-help"
+    assert page.locator("#provider-toggle").get_attribute("aria-describedby") == "provider-help"
     assert page.locator("#map-panel [title]").count() == 0
 
 

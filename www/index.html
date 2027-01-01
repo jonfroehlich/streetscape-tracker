@@ -88,9 +88,8 @@
   <section id="map-panel" class="panel" aria-label="Map controls and legend">
     <div class="panel-head">
       <button id="map-panel-toggle" type="button" aria-expanded="true" aria-controls="map-panel-body">
-        <!-- What the map shows, except docked and open: there it is the first label. -->
+        <!-- What the map shows, except docked and open: there "Imagery" is in its place. -->
         <span class="panel-title"></span>
-        <span class="panel-label">Imagery</span>
         <span class="panel-summary">
           <span id="panel-ramp" aria-hidden="true">
             <span class="ramp-end"></span><span class="ramp-strip"></span><span class="ramp-end"></span>
@@ -113,23 +112,25 @@
              day a third provider is registered, because ?provider= is validated
              against the registry and would select one no radio carries. -->
         <div class="panel-section">
-          <fieldset id="provider-toggle" class="seg" aria-label="Imagery"
+          <!-- Docked, this row lies in the panel's head (index.css). -->
+          <div class="panel-label-row imagery">
+            <span id="provider-label" class="panel-label">Imagery</span>
+            <button id="info-toggle" class="info-button" type="button"
+                    aria-label="About this imagery" aria-expanded="false"
+                    aria-controls="provider-help">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.5" /><path d="M8 7.5v3.5M8 5v.01" />
+              </svg>
+            </button>
+          </div>
+          <p id="provider-help" class="control-hint" hidden></p>
+          <fieldset id="provider-toggle" class="seg" aria-labelledby="provider-label"
                     aria-describedby="provider-help"></fieldset>
         </div>
 
         <div class="panel-section">
           <div class="panel-label-row">
             <span id="metric-label" class="panel-label">Color by</span>
-            <button id="info-toggle" class="info-button" type="button"
-                    aria-label="What the map shows" aria-expanded="false" aria-controls="info">
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <circle cx="8" cy="8" r="6.5" /><path d="M8 7.5v3.5M8 5v.01" />
-              </svg>
-            </button>
-          </div>
-          <div id="info" hidden>
-            <p id="metric-help" class="control-hint"></p>
-            <p id="provider-help" class="control-hint"></p>
           </div>
           <fieldset id="metric-toggle" class="seg" aria-labelledby="metric-label"
                     aria-describedby="metric-help">
@@ -139,6 +140,7 @@
             <label><input type="radio" name="metric" value="streets"><span>Street coverage</span></label>
             <label><input type="radio" name="metric" value="freshness"><span>Freshness</span></label>
           </fieldset>
+          <p id="metric-help" class="control-hint"></p>
           <div id="legend" class="legend" role="group" aria-label="Median age legend"></div>
         </div>
 

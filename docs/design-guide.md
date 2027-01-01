@@ -23,7 +23,8 @@ The three table pages have the font and the header, and their own older styles b
 5. **Text has to earn its place.**
    Leave out a heading over something obvious, a sentence that repeats a label, and a number that is on screen already.
    Keep what a reader would be misled without: a unit, "no data", the attribution.
-   What a term means goes behind one small (i) button, which works by touch and keyboard and closes with Escape.
+   What the chosen option means may be one short line under the control, always in the same place.
+   A definition few people need goes behind one small (i) button beside the word it explains, which works by touch and keyboard and closes with Escape.
    A `title` is invisible to touch and to most keyboard users, so it may repeat a text but never replace one.
    Use sentence case.
 6. **Plain and consistent beats novel.**
@@ -57,7 +58,7 @@ The font is Mulish, as on Project Sidewalk, served from `www/fonts/` so that no 
 | `.btn`, `.btn--primary` | A button; one primary per surface |
 | `.field` | A text input |
 | `.seg` | A `<fieldset>` of radios, drawn as one segmented control that wraps |
-| `.control-hint` | A definition, behind an `.info-button`; the control it explains points to it with `aria-describedby` |
+| `.control-hint` | A definition, in view or behind an `.info-button`; the control it explains points to it with `aria-describedby` |
 | `.dual-range` | Two native range inputs on one track |
 | `.visually-hidden` | Text for screen readers only |
 
@@ -105,6 +106,7 @@ The ramps are functions in `streetscape-utils.js`, shared by the map, the legend
 - Grey means "no data", and nothing else may be grey on the map.
 - Show a pale ramp on the map's own tone, in the legend and the charts too; yellow on white cannot be read.
 - Colour is never the only sign of something: the legend has numbers, and the popup gives the value in text.
+- The best value is at the right of every legend: 100%, or the newest.
 - The legend's bars have their bucket's colour and stand on the whole ramp, so an empty bucket keeps its place and its colour but has no bar.
   Their heights are on a square-root scale, so a few cities can be told from dozens beside a bucket of hundreds.
 - Point at one thing with one look everywhere: on the map a large ringed dot with its name, in a plot the same ring.

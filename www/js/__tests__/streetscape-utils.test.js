@@ -1615,6 +1615,7 @@ test("METRICS: every entry carries what the panel needs to show it", () => {
   for (const [key, metric] of Object.entries(METRICS)) {
     assert.ok(metric.description.length > 20, `${key}: description`);
     assert.ok(metric.axisTitle, `${key}: axisTitle`);
+    assert.ok(["low", "high"].includes(metric.best), `${key}: best`);
     assert.equal(metric.rampEnds([0, 20]).length, 2, `${key}: rampEnds`);
   }
 });
@@ -1678,7 +1679,7 @@ test("METRICS.coverage: valueOf, decile buckets, and labels", () => {
   assert.equal(METRICS.coverage.bucketLabel(9), "90–100%");
   // Best coverage listed first
   assert.deepEqual(METRICS.coverage.legendBuckets([]),
-    [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   assert.equal(METRICS.coverage.formatValue(51.25), "51.3%");
 });
 
