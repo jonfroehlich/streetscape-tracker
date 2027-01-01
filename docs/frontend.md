@@ -358,7 +358,7 @@ What such a city draws is now **view-dependent**: a dot per panorama close in, a
 - **overview** — more than that, so the squares are drawn and no dot, and the legend says "Showing all N dated panoramas as squares colored by their median capture year. Zoom in to see each one."
   Under a year filter N is that year's count, it says "of this year", and it drops the colour clause, since every square is then that year's colour (but for those of a selected date in another year).
   With a date selected it adds "The brighter squares hold the selected date."
-  While they lie over street lines it adds "They cover the streets with imagery: turn off Panoramas to see those streets' colors."
+  While they lie over street lines it adds "The squares cover the streets with imagery: turn off Panoramas to see those streets' colors."
   It quotes **no threshold**: the tier is counted over the padded area (1.44 × the visible one) with hysteresis, so "every pano once 40,000 or fewer are in view" was false for any view holding about 28,000 to 40,000 that still shows squares (review 1 of #470).
 - A city at or under the cap is never view-dependent (`isViewDependent`): it draws everything, never counts a view and never builds the index, exactly as before.
 
@@ -384,6 +384,7 @@ What such a city draws is now **view-dependent**: a dot per panorama close in, a
 - **The streets with no imagery stay over the squares**, unchanged, in a pane of their own (`streetGaps`), at every zoom and in every city with a street layer.
   In the covered streets' pane, 49% to 78% of their drawn length in Seattle was under a square at zooms 11 to 14: one panorama of a nearby street is enough to light the square a gap runs through.
 - **A question about the streets brings them all on top** at full width and fades the squares to 30%: "Highlight gaps", and pointing at or pinning a bar of the street-type chart.
+  With the Streets layer off there is nothing to bring forward, so the squares stay at full strength.
   Color-by is not such a question, since one mode is always on: its colors show with Panoramas off, which the legend's notice says.
 - **The pane order**, bottom to top: basemap (200), covered streets (230), squares (240), covered streets when asked about or among dots (250), streets with no imagery (255), best-area outline (260), dots (400), change dots (420).
 - **The canvases are `aria-hidden`.** The stats table, the capture-date chart and the legend's sentence are the text alternative.

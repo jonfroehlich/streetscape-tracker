@@ -398,6 +398,7 @@ function stubRenderEnv(fetchImpl) {
   global.document = { getElementById: () => null };
   global.L = {
     geoJSON: (fc, opts) => {
+      const handlers = {};
       captured.geoJsonOpts = opts;
       captured.fc = fc;
       const layer = {
@@ -409,6 +410,15 @@ function stubRenderEnv(fetchImpl) {
           captured.styleFn = fn;
         },
         getLayers: () => [{ options: {} }],
+        on: (names, fn) => {
+          for (const name of names.split(" ")) (handlers[name] ??= []).push(fn);
+          return layer;
+        },
+      };
+      // The layer control's checkbox, as Leaflet reports it.
+      captured.setOnMap = (on) => {
+        captured.onMap = on;
+        for (const fn of handlers[on ? "add" : "remove"] ?? []) fn({ target: layer });
       };
       captured.layer = layer;
       return layer;
@@ -891,9 +901,11 @@ test("renderStreetCoverage: under the squares a covered street is thinner and ho
     // A street with no imagery is the finding: never thinned or faded.
     assert.deepEqual(env.styleFn(gap), own(mode, gap), mode);
   }
-  env.onMap = false; // the Streets layer off: nothing is hidden by the squares
+  env.setOnMap(false); // the Streets layer off: nothing is hidden by the squares
   assert.equal(ctl.isUnderSquares(), false);
-  env.onMap = true;
+  env.setOnMap(true);
+  assert.equal(ctl.isUnderSquares(), true);
+  assert.equal(env.styleFn(covered).weight, 1);
 
   ctl.setSquaresDrawn(false); // dots take over: as if there had been no squares
   assert.ok(pane.style.zIndex > SQUARES_Z);
@@ -904,9 +916,10 @@ test("renderStreetCoverage: under the squares a covered street is thinner and ho
 
 test("renderStreetCoverage: a question about the streets brings them over the squares (#77)", async () => {
   const env = stubRenderEnv(() => streetwalkArtifact());
-  let restacked = 0;
-  const ctl = await renderStreetCoverage(env.map, GRID_RUN, "gsv", {
-    streetwalkFile: WALK_FILE, onStack: () => (restacked += 1),
+  const restacked = []; // what each onStack call found
+  let ctl = null;
+  ctl = await renderStreetCoverage(env.map, GRID_RUN, "gsv", {
+    streetwalkFile: WALK_FILE, onStack: () => restacked.push(ctl.isUnderSquares()),
   });
   const covered = { properties: { highway: "residential", covered: true, coverage_fraction: 1 } };
   const gap = { properties: { highway: "residential", covered: false } };
@@ -933,15 +946,39 @@ test("renderStreetCoverage: a question about the streets brings them over the sq
   ctl.preview(null);
   assert.ok(!onTop());
   assert.equal(env.styleFn(covered).weight, 1);
-  assert.equal(restacked, 0);
+
+  // Without the Streets layer there is nothing to bring forward, in either order.
+  ctl.setGaps(true);
+  env.setOnMap(false);
+  assert.equal(squares.style.opacity, 1);
+  ctl.setGaps(false);
+  for (const ask of [() => ctl.setGaps(true), () => ctl.preview(residential), () => ctl.setSelection(residential)]) {
+    ask();
+    assert.equal(squares.style.opacity, 1);
+    ctl.setGaps(false);
+    ctl.preview(null);
+  }
+  env.setOnMap(true); // the pinned type is still asked about
+  assert.ok(onTop());
+  ctl.setSelection(null);
+  assert.ok(!onTop());
+
+  restacked.length = 0;
+  ctl.preview(residential);
+  ctl.preview({ ...residential }); // along the same bar: no second restyle
+  const styled = env.styleFn;
+  ctl.preview({ ...residential });
+  assert.equal(env.styleFn, styled);
+  ctl.preview(null);
+  assert.deepEqual(restacked, [false, true]);
 
   ctl.setSelection(residential); // clicking it
   assert.ok(onTop() && !ctl.isUnderSquares());
   assert.equal(env.styleFn(covered).weight, 5);
-  assert.equal(restacked, 1);
+  assert.deepEqual(restacked, [false, true, false]);
   ctl.setSelection(null);
   assert.ok(!onTop() && ctl.isUnderSquares());
-  assert.equal(restacked, 2);
+  assert.deepEqual(restacked, [false, true, false, true]);
   teardownRenderEnv();
 });
 

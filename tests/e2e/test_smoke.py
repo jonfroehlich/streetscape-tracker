@@ -3959,13 +3959,12 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
     over_streets = re.compile("turn off Panoramas to see those streets' colors")
     below, thin = ["streetCoverage", "panoSquares"], [1]
 
-    def stack():
+    def stack(faded=False):
         s = page.evaluate(_STREET_STACK_JS, _WIDE_VIEW_PANES)
         rest = [n for n in s["order"] if n not in below]
         assert rest == ["tilePane", "streetGaps", "bestArea", "overlayPane"], s
         assert s["order"][1:3] in (below, below[::-1]), s
-        asked = gaps.is_checked() or page.evaluate("streetController.selection !== null")
-        assert s["squares"] == (0.3 if asked else 1), s
+        assert s["squares"] == (0.3 if faded else 1), s
         return s["order"][1:3], s["widths"]
 
     under, on_top = (below, thin), (below[::-1], [3])
@@ -3983,16 +3982,26 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
     expect(page.locator(".leaflet-tooltip")).to_have_text(re.compile(r" · covered \d+%"))
 
     gaps.check()
-    assert stack()[0] == on_top[0]
+    assert stack(faded=True)[0] == on_top[0]
     expect(notice).not_to_have_text(over_streets)
     gaps.uncheck()
     assert stack() == under
 
-    # Pinning a street type, and the notice with it, though no legend rebuild follows.
+    # Pointing at a street type, and leaving the chart; the notice goes with it, though no
+    # legend rebuild follows.
     bar = _street_bar_center(page, 0, 0)
+    page.mouse.move(bar["x"], bar["y"])
+    expect(notice).not_to_have_text(over_streets)
+    assert stack(faded=True)[0] == on_top[0]
+    page.mouse.move(5, 5)
+    expect(notice).to_have_text(over_streets)
+    assert stack() == under
+
+    # Pinning one.
     page.mouse.click(bar["x"], bar["y"])
     expect(page.locator("#street-clear-selection")).to_be_visible()
-    assert stack()[0] == on_top[0]
+    page.mouse.move(5, 5)
+    assert stack(faded=True)[0] == on_top[0]
     expect(notice).not_to_have_text(over_streets)
     page.locator("#street-clear-selection").click()
     page.mouse.move(5, 5)
@@ -4002,18 +4011,30 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
     streets = page.get_by_label("Streets", exact=True)
     streets.uncheck()
     expect(notice).not_to_have_text(over_streets)
+    # With no street on the map, a question about streets fades nothing.
+    gaps.check()
+    assert stack()
+    streets.check()
+    assert stack(faded=True)
+    streets.uncheck()
+    assert stack()
+    gaps.uncheck()
     streets.check()
     expect(notice).to_have_text(over_streets)
+    assert stack() == under
 
     # No squares, by the layer control or by zooming in to dots: today's lines.
     panoramas = page.get_by_label("Panoramas", exact=True)
     panoramas.uncheck()
     assert stack() == on_top
+    expect(notice).not_to_have_text(over_streets)
     panoramas.check()
     assert stack() == under
+    expect(notice).to_have_text(over_streets)
     page.evaluate("void map.setView(inModeAll[0].getLatLng(), map.getMaxZoom(), {animate: false})")
     assert page.evaluate("lastPlan.mode") == "view"
     assert stack() == on_top
+    expect(notice).not_to_have_text(over_streets)
     assert errors == []
 
 

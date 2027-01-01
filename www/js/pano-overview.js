@@ -1045,7 +1045,7 @@ function drawnNoticeText(s) {
   const meaning = s.yearFiltered ? "" : " colored by their median capture year";
   const date = s.dateSelected ? "The brighter squares hold the selected date. " : "";
   const streets = s.overStreets
-    ? "They cover the streets with imagery: turn off Panoramas to see those streets' colors. " : "";
+    ? "The squares cover the streets with imagery: turn off Panoramas to see those streets' colors. " : "";
   return `Showing all ${f(s.population)} dated panoramas${ofYear} as squares${meaning}. `
     + `${date}${streets}Zoom in to see each one.`;
 }

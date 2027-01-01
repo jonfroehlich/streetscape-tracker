@@ -2462,11 +2462,7 @@ async function loadData() {
     })
       .then((controller) => {
         streetController = controller;
-        if (controller) {
-          controller.setSquaresDrawn(squaresShown != null);
-          controller.layer.on("add remove", patchDrawnNotice);
-          patchDrawnNotice();
-        }
+        controller?.setSquaresDrawn(squaresShown != null);
         if (controller?.chart) {
           // The panel just appeared: fit now (not a frame later) so the room
           // left for the chart is known before choosing its starting state.

@@ -812,7 +812,7 @@ test("drawnNoticeText says, in words, which state the map is in", () => {
   // The squares lie over the streets, whose own legend would otherwise describe colors nobody sees.
   assert.equal(drawnNoticeText({ mode: "squares", population: 3420, visible: null, overStreets: true }),
     `Showing all ${n(3420)} dated panoramas as squares colored by their median capture year. `
-    + "They cover the streets with imagery: turn off Panoramas to see those streets' colors. Zoom in to see each one.");
+    + "The squares cover the streets with imagery: turn off Panoramas to see those streets' colors. Zoom in to see each one.");
   assert.equal(drawnNoticeText({ mode: "view", population: 250000, visible: 1234, overStreets: true }), view);
   // ...and among dots there is no square to explain.
   assert.equal(drawnNoticeText({ mode: "view", population: 250000, visible: 1234, dateSelected: true }), view);

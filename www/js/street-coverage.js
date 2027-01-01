@@ -753,9 +753,9 @@ function relayHoverToStreets(map, renderers) {
  *   already on the map; listed in the layer control as "Panoramas".
  * @param {function(StreetUiState): void} [options.onChange] - Called with a copy of
  *   the state once the overlay exists and after every change.
- * @param {function(): void} [options.onStack] - Called when pinning or clearing a
- *   spotlight may have moved the streets over or under the squares, which the
- *   reported state does not carry.
+ * @param {function(): void} [options.onStack] - Called when the covered streets have
+ *   gone under the squares or come out (`isUnderSquares`), which the reported state
+ *   does not carry.
  * @returns {Promise<?StreetCoverageController>}
  */
 async function renderStreetCoverage(map, dataFile, provider, options = {}) {
@@ -855,6 +855,10 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
 
   /** Whether the wide view's squares are on the map (city.js says so). */
   let squaresDrawn = false;
+  /** The spotlight last painted, pinned or only pointed at. */
+  let spotlight = null;
+  /** Whether the covered streets were last painted under the squares. */
+  let under = false;
 
   /**
    * Repaint the street layer for the current mode and gaps state and a spotlight.
@@ -862,10 +866,14 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
    * While the squares are drawn the covered streets lie under them, thinned, so
    * the map shows capture age. "Highlight gaps" and a spotlight ask about the
    * streets, so either one brings them on top at full width and fades the squares.
+   * With the Streets layer off there is nothing to cover or to bring forward.
    */
   function repaint(selection = controller.selection) {
-    const asked = state.gapsOnly || Boolean(selection);
-    const under = squaresDrawn && !asked;
+    const wasUnder = under;
+    const onMap = map.hasLayer(layer);
+    const asked = onMap && (state.gapsOnly || Boolean(selection));
+    spotlight = selection;
+    under = squaresDrawn && onMap && !asked;
     const squaresPane = map.getPane("panoSquares");
     if (squaresPane) squaresPane.style.opacity = asked ? SQUARES_FADED_OPACITY : 1;
     streetPane.style.zIndex = under ? STREET_PANE_Z.under : STREET_PANE_Z.over;
@@ -873,7 +881,9 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
     // Before the restyle, which is when each line's hit box is worked out.
     streetRenderer.options.tolerance = under ? (3 * (1 - STREET_UNDER_SQUARES.weight)) / 2 : 0;
     applyStreetStyles(layer, state.mode, provider, selection, state.gapsOnly, under);
+    if (under !== wasUnder) options.onStack?.();
   }
+  layer.on("add remove", () => repaint());
 
   /** Report a copy of the state so city.js can rebuild the legend section. */
   function emit() {
@@ -917,16 +927,19 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
       controller.selection = next;
       syncClearButton();
       repaint();
-      options.onStack?.();
     },
-    preview: (hovered) => repaint(hovered ?? controller.selection),
+    preview(hovered) {
+      const next = hovered ?? controller.selection;
+      // Chart.js reports every move of the mouse, most of them along one bar.
+      if (next?.type === spotlight?.type && next?.covered === spotlight?.covered) return;
+      repaint(next);
+    },
     setSquaresDrawn(on) {
       if (on === squaresDrawn) return;
       squaresDrawn = on;
       repaint();
     },
-    isUnderSquares: () =>
-      squaresDrawn && !state.gapsOnly && !controller.selection && map.hasLayer(layer),
+    isUnderSquares: () => under,
   };
 
   controller.chart = buildStreetCoverageChart(controller, meta);
