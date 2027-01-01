@@ -5,7 +5,7 @@ Measure how the site's pages are laid out at nine window sizes (#526).
 Opens the landing page and the three table pages in headless Chromium
 (Playwright) with a real published payload, before and after a change, and
 records what a visitor sees first: which floating parts of the landing page
-overlap, how many cities are in the open, how big the smallest one is drawn, and
+overlap, how much of the window has no map, how many cities are in the open, how big the smallest one is drawn, and
 how far down a table's first row sits. It also records each colour ramp's
 contrast with the basemap, and how many cities a finger could mean at each zoom.
 
@@ -73,17 +73,23 @@ LANDING_JS = """() => {
     parts.slice(i + 1).forEach(([b, boxB]) => { if (meet(boxA, boxB)) overlaps.push(`${a}+${b}`); });
   });
   const sizes = [];
-  let open = 0;
+  let open = 0, onScreen = 0;
   mapRectangles.forEach((r) => {
-    const p = map.latLngToContainerPoint(r.getBounds().getCenter());
+    const p = map.latLngToContainerPoint(toLatLngBounds(r.city.bounds).getCenter());
     const dot = { left: p.x - 1, right: p.x + 1, top: p.y - 1, bottom: p.y + 1 };
-    if (p.x >= 0 && p.y >= 0 && p.x <= innerWidth && p.y <= innerHeight
-      && !parts.some(([, box]) => meet(dot, box))) open += 1;
+    const inWindow = p.x >= 0 && p.y >= 0 && p.x <= innerWidth && p.y <= innerHeight;
+    if (inWindow) onScreen += 1;
+    if (inWindow && !parts.some(([, box]) => meet(dot, box))) open += 1;
     const b = r.getBounds();
     const nw = map.project(b.getNorthWest()), se = map.project(b.getSouthEast());
     sizes.push(Math.min(se.x - nw.x, se.y - nw.y));
   });
-  return { zoom: map.getZoom(), cities: mapRectangles.length, cities_in_the_open: open,
+  const edge = (lat) => map.latLngToContainerPoint([lat, 0]).y;
+  return { zoom: map.getZoom(), cities: mapRectangles.length, cities_on_screen: onScreen,
+           cities_in_the_open: open,
+           // Window height with no map tiles, above and below.
+           empty_band_px: [Math.max(0, Math.round(edge(85.0511287))),
+                           Math.max(0, Math.round(innerHeight - edge(-85.0511287)))],
            overlaps, outside_the_window: outside, sizes };
 }"""
 
@@ -109,7 +115,7 @@ RAMPS_JS = """() => {
 }"""
 
 NEIGHBOURS_JS = """([zoom, radius]) => {
-  const at = mapRectangles.map((r) => map.project(r.getBounds().getCenter(), zoom));
+  const at = mapRectangles.map((r) => map.project(toLatLngBounds(r.city.bounds).getCenter(), zoom));
   return at.map((p) => at.filter((q) => Math.hypot(p.x - q.x, p.y - q.y) <= radius).length);
 }"""
 
