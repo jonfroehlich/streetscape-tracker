@@ -23,6 +23,12 @@
   cursor: grabbing;
 }
 
+/* The wide view's squares (#77): one canvas pixel per square, scaled up with
+   hard edges. */
+.pano-squares canvas {
+  image-rendering: pixelated;
+}
+
 /* ── Legend (Leaflet control, top-right) ────────────────────── */
 .legend {
   padding: 8px 10px;
@@ -196,8 +202,8 @@
 }
 
 /* ── Render-cap notice (issues #77/#58) ─────────────────────── */
-/* Shown for cities above RENDER_CAP: says what the dots show (every pano in
-   view, or a spatial sample with drawn-vs-total), patched on every map move,
+/* Shown for cities above RENDER_CAP: says what the map draws (every pano in
+   view, or squares by capture year), patched on every map move,
    and the opt-in "Render all" override. Reuses .legend-meta typography and the .gsv-mode-btn
    pill (which gets a real focus outline and hover/active styling for free). */
 .legend-cap-notice {
