@@ -121,7 +121,8 @@ def test_an_existing_answer_is_never_asked_for_again(tmp_path, capsys):
     out.write_text("{}", encoding="utf-8")
     assert requery.main(["--out", str(out)], fetch=_fetch((200, json.dumps(SAME_PANO)), calls)) == 2
     assert calls == [] and out.read_text(encoding="utf-8") == "{}"
-    assert "already" in capsys.readouterr().err
+    shown = capsys.readouterr()
+    assert "already" in shown.err and "GET" not in shown.out  # nothing reads as sent
 
 
 def test_an_unwritable_destination_is_found_before_the_request(tmp_path):
@@ -164,11 +165,15 @@ def test_only_the_streets_key_is_taken_from_an_env_file(tmp_path, monkeypatch):
     assert not {"GMAPS_API_KEY", "GMAPS_STREETS_API_KEY"} & set(os.environ)
 
 
-def test_an_env_file_without_the_key_is_not_papered_over_by_the_environment(tmp_path):
-    """Kills: falling back to the ambient key, which hides a mistyped path."""
-    calls = []
-    argv = ["--out", str(tmp_path / "r.json"), "--env-file", str(tmp_path / "typo.env")]
-    assert requery.main(argv, fetch=_fetch((200, json.dumps(SAME_PANO)), calls)) == 2
+@pytest.mark.parametrize("content", [None, "GMAPS_API_KEY=grid\n", "GMAPS_STREETS_API_KEY=\n"])
+def test_an_env_file_without_the_key_is_not_papered_over_by_the_environment(tmp_path, content):
+    """Kills: falling back to the ambient key, for a file or for an empty path."""
+    calls, env = [], tmp_path / "keys.env"
+    if content is not None:
+        env.write_text(content, encoding="utf-8")
+    for path in (str(env), ""):
+        argv = ["--out", str(tmp_path / "r.json"), "--env-file", path]
+        assert requery.main(argv, fetch=_fetch((200, json.dumps(SAME_PANO)), calls)) == 2
     assert calls == []
 
 

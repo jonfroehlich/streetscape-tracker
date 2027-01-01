@@ -77,7 +77,7 @@ def test_rows_beyond_1km_split_into_official_third_party_and_unknown(conn, data_
         _row(1, 5, "n", "© Google"),
         _row(2, 1_500, "official_a", "© Google"),  # the same pano again, in another file
     ]
-    _add_run(conn, data_dir, "Camden", camden)
+    camden_name = _add_run(conn, data_dir, "Camden", camden)
     code, out = run_audit()
     assert code == 0
     m = json.loads(out.read_text(encoding="utf-8"))
@@ -89,9 +89,11 @@ def test_rows_beyond_1km_split_into_official_third_party_and_unknown(conn, data_
     assert split["files_with_any_official"] == 2
     assert split["distinct_official_panos"] == 2
     # Farthest first, one record per (file, pano), its rows and distance range kept.
-    b, a, _ = split["official_panos"]
+    b, a, c = split["official_panos"]
     assert (b["pano_id"], b["rows"], b["copyright_info"]) == ("official_b", 1, "© 2026 Google")
     assert (a["pano_id"], a["rows"], a["csv_filename"]) == ("official_a", 2, name)
+    assert (c["pano_id"], c["rows"], c["csv_filename"]) == ("official_a", 1, camden_name)
+    assert c["min_distance_m"] == c["max_distance_m"] == pytest.approx(1_500, abs=2)
     assert a["min_distance_m"] == pytest.approx(2_000, abs=2)
     assert a["max_distance_m"] == pytest.approx(2_100, abs=2)
     assert (a["capture_date"], a["status"]) == ("2026-05-01", "OK")
@@ -132,7 +134,10 @@ def test_allow_new_sample_replaces_a_file_that_is_not_a_record(conn, data_dir, r
     _, out = run_audit()
     out.write_text("", encoding="utf-8")
     assert run_audit("--allow-new-sample")[0] == 0
-    assert json.loads(out.read_text(encoding="utf-8"))["files_measured"] == 1
+    m = json.loads(out.read_text(encoding="utf-8"))
+    split = m["beyond_1km_by_copyright"]
+    assert m["files_measured"] == split["files_with_any_official"] == 1
+    assert split["distinct_official_panos"] == 2  # panos, not files
 
 
 def test_another_sample_size_is_a_different_record_not_a_changed_one(conn, data_dir, run_audit):

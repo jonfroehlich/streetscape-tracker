@@ -117,10 +117,12 @@ def main(argv=None, fetch: Fetch = fetch_once) -> int:
     args = parser.parse_args(argv)
 
     params = {"location": f"{STORED_ROW['query_lat']},{STORED_ROW['query_lon']}"}
-    print(f"GET {METADATA_URL} {params} (key withheld)")
-    key = (dotenv_values(args.env_file) if args.env_file else os.environ).get(KEY_ENV_VAR)
+    print(f"The question: {METADATA_URL} {params} (key withheld)")
+    key = (dotenv_values(args.env_file) if args.env_file is not None else os.environ).get(
+        KEY_ENV_VAR
+    )
     if not key:
-        where = args.env_file or "the environment"
+        where = "the environment" if args.env_file is None else repr(args.env_file)
         print(f"{KEY_ENV_VAR} is not set in {where}; nothing sent", file=sys.stderr)
         return 2
     if args.dry_run:
