@@ -3976,8 +3976,9 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
     # the thinned line.
     at = page.evaluate(_STREET_POINT_JS)
     edge = page.evaluate(_STREET_EDGE_JS, [at["x"], at["y"]])
-    page.mouse.move(at["x"], at["y"] - 40)
+    page.mouse.move(at["x"] - 40, at["y"] - 40)
     page.wait_for_timeout(100)
+    expect(page.locator(".leaflet-tooltip")).to_have_count(0)
     page.mouse.move(*edge)
     expect(page.locator(".leaflet-tooltip")).to_have_text(re.compile(r" · covered \d+%"))
 
@@ -4072,11 +4073,15 @@ def test_a_street_with_no_imagery_is_drawn_over_the_squares(page: Page, base_url
       return null;
     }""")
     assert both, "precondition: the gap meets a covered street"
-    page.mouse.move(at["x"], at["y"] - 60)
-    page.wait_for_timeout(100)
+    page.mouse.move(at["x"] - 40, at["y"] - 60)
+    expect(tooltip).to_have_count(0)
     page.mouse.move(*both)
     expect(tooltip).to_have_text(f"{at['highway']} · no coverage")
     expect(tooltip).to_have_count(1)
+
+    # Off the map altogether.
+    page.mouse.move(5, 5)
+    expect(tooltip).to_have_count(0)
     assert errors == []
 
 
