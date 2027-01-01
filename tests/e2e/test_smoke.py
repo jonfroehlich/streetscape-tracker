@@ -262,12 +262,13 @@ def test_overview_renders_without_infinity_or_nan(page: Page, base_url):
     # at a time (close between) so the popup locator stays unambiguous.
     popup = page.locator(".leaflet-popup-content")
     for i in range(rects.count()):
-        rects.nth(i).click(force=True)
+        # Not a click: making room for one popup can pan the next city away.
+        page.evaluate("(i) => openCityPopup(mapRectangles[i])", i)
         expect(popup).to_have_count(1)
         text = popup.inner_text()
         for bad in ("Infinity", "NaN", "1969", "1970"):
             assert bad not in text, f"popup {i} contained {bad!r}:\n{text}"
-        page.keyboard.press("Escape")
+        page.evaluate("() => map.closePopup()")
         expect(popup).to_have_count(0)
 
     assert errors == []
@@ -1957,12 +1958,12 @@ def test_overview_popup_shows_street_coverage_in_the_default_metric(page: Page, 
     popup = page.locator(".leaflet-popup-content")
     with_line = []
     for i in range(rects.count()):
-        rects.nth(i).click(force=True)
+        page.evaluate("(i) => openCityPopup(mapRectangles[i])", i)
         expect(popup).to_have_count(1)
         text = popup.inner_text()
         if "Street Coverage" in text:
             with_line.append(text)
-        page.keyboard.press("Escape")
+        page.evaluate("() => map.closePopup()")
         expect(popup).to_have_count(0)
 
     assert len(with_line) == 2, "exactly two fixture GSV cities have a road-walk"
@@ -2270,10 +2271,11 @@ def test_freshness_metric_recolors_by_collection_recency(page: Page, base_url):
 
 
 def test_overview_chart_drawer_collapses_and_persists(page: Page, base_url):
-    """The scatter plots live in a collapsible drawer at the bottom of the
-    right rail (the rail is what stops the legend/chart overlap); the
-    collapsed choice persists in localStorage."""
+    """The scatter plots are docked at the bottom right, open where there is room
+    for them (1440px wide, #526), and the collapsed choice persists in
+    localStorage."""
     errors = _capture_errors(page)
+    page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(f"{base_url}/index.html")
     expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
@@ -4475,7 +4477,9 @@ def test_zooming_in_swaps_a_city_for_its_shape_and_back(page: Page, base_url):
     _alpha_view(page, 13)
     _expect_shapes(page, 0)
     fill, opacity, _, south = page.evaluate(_ALPHA_STYLE_JS)
-    assert (fill, opacity, south) == (0.6, None, 44.0)
+    assert (fill, opacity) == (0.6, None)
+    # Approximate: the fixture's cities have no width, so the size floor widens them.
+    assert south == pytest.approx(44.0, abs=1e-9)
     assert requests == [], "nothing is fetched before a city is big enough"
 
     _alpha_view(page)
@@ -4507,7 +4511,7 @@ def test_zooming_in_swaps_a_city_for_its_shape_and_back(page: Page, base_url):
     _expect_shapes(page, 1)
     _alpha_view(page, 13)
     _expect_shapes(page, 0)
-    assert page.evaluate(_ALPHA_STYLE_JS) == [0.6, None, 0.6, 44.0]
+    assert page.evaluate(_ALPHA_STYLE_JS) == [0.6, None, 0.6, pytest.approx(44.0, abs=1e-9)]
     assert len(requests) == 1, "the second visit draws from the cache"
     assert errors == []
 
@@ -4519,8 +4523,6 @@ def test_hover_filter_and_click_act_on_a_swapped_city(page: Page, base_url):
     _alpha_view(page)
     _expect_shapes(page, 1)
 
-    # The chart drawer covers the middle of the map at this viewport size.
-    page.locator("#chart-drawer-toggle").click()
     # A real mouse, on the rectangle whose own fill is now fully transparent.
     box = page.evaluate("""() => {
       const r = mapRectangles.find((m) => m.silhouette);
@@ -4644,7 +4646,7 @@ def test_a_city_without_a_shape_keeps_its_rectangle(page: Page, base_url, missin
     page.evaluate("() => mapRectangles.find((m) => m.city.city_id.startsWith('alpha')).openPopup()")
     page.wait_for_timeout(300)
     _expect_shapes(page, 0)
-    assert page.evaluate(_ALPHA_STYLE_JS) == [0.6, None, 0.6, 44.0]
+    assert page.evaluate(_ALPHA_STYLE_JS) == [0.6, None, 0.6, pytest.approx(44.0, abs=1e-9)]
     assert len(requests) == (0 if missing == "flag" else 1)
 
 
@@ -4658,7 +4660,7 @@ _SHAPE_COLOR_JS = """() => {
     if (d[i + 3] === 255) seen.add([d[i], d[i + 1], d[i + 2]].join());
   }
   const probe = document.createElement("canvas").getContext("2d");
-  probe.fillStyle = r.options.color;
+  probe.fillStyle = r.cityColor;
   probe.fillRect(0, 0, 1, 1);
   return [[...seen], [...probe.getImageData(0, 0, 1, 1).data.slice(0, 3)].join()];
 }"""
@@ -4732,7 +4734,7 @@ def test_a_city_just_outside_the_view_is_fetched_before_it_is_panned_to(page: Pa
 _FOCUSED_ROW_SEEN_JS = """() => {
   const row = document.activeElement;
   const r = row.getBoundingClientRect();
-  const panel = row.closest("#legend").getBoundingClientRect();
+  const panel = row.closest(".panel-scroll").getBoundingClientRect();
   const top = Math.max(r.top, panel.top);
   const bottom = Math.min(r.bottom, panel.bottom);
   const hit = document.elementFromPoint(r.x + r.width / 2, (top + bottom) / 2);
@@ -4741,45 +4743,56 @@ _FOCUSED_ROW_SEEN_JS = """() => {
 
 
 @pytest.mark.parametrize(
-    ("width", "height"), [(1440, 700), (1440, 620), (1280, 400), (1024, 500), (844, 390)]
+    ("width", "height", "sticks"),
+    [
+        (1440, 700, True),
+        (1440, 620, True),
+        (1024, 520, True),
+        (1280, 340, False),
+        (844, 320, False),
+    ],
 )
-def test_a_focused_legend_row_is_never_under_the_shape_section(page: Page, base_url, width, height):
+def test_a_focused_legend_row_is_never_under_the_shape_section(
+    page: Page, base_url, width, height, sticks
+):
     """The section sticks to the panel's end only where that leaves the rows room.
 
-    The page is resized, and its chart drawer toggled, with the shape already
-    drawn: neither moves the map, so neither re-renders the section.
+    The page is resized with the shape already drawn, which does not move the
+    map, so it does not re-render the section.
     """
     _open_overview(page, base_url)
     _alpha_view(page)
     _expect_shapes(page, 1)
     page.set_viewport_size({"width": width, "height": height})
-    legend = page.locator("#legend")
+    page.wait_for_timeout(300)
+    if page.locator("#map-panel.collapsed").count():
+        page.locator("#map-panel-toggle").click()
+        page.wait_for_timeout(300)
+    _expect_shapes(page, 1)
+    scroller = page.locator("#map-panel .panel-scroll")
     rows = page.locator("#legend button.legend-item")
-    for drawer in ("open", "closed"):
-        if drawer == "closed":
-            page.locator("#chart-drawer-toggle").click()
-        page.wait_for_timeout(100)
-        _expect_shapes(page, 1)
-        if width != 1440 or drawer == "open":
-            assert legend.evaluate("(l) => l.scrollHeight > l.clientHeight"), "it scrolls"
-        # Stuck wherever it can be, so the section is still seen without scrolling.
-        sticky = page.locator("#silhouette-legend").evaluate(
-            "(s) => getComputedStyle(s).position === 'sticky'"
-        )
-        assert sticky == (drawer == "closed" or height == 700)
-        rows.first.focus()
-        for key in ("Tab", "Shift+Tab"):
-            for i in range(rows.count()):
-                assert page.evaluate(_FOCUSED_ROW_SEEN_JS), (drawer, key, i)
-                if i < rows.count() - 1:
-                    page.keyboard.press(key)
+    assert scroller.evaluate("(l) => l.scrollHeight > l.clientHeight"), "it scrolls"
+    sticky = page.locator("#silhouette-legend").evaluate(
+        "(s) => getComputedStyle(s).position === 'sticky'"
+    )
+    assert sticky == sticks
+    rows.first.focus()
+    for key in ("Tab", "Shift+Tab"):
+        for i in range(rows.count()):
+            assert page.evaluate(_FOCUSED_ROW_SEEN_JS), (key, i)
+            if i < rows.count() - 1:
+                page.keyboard.press(key)
     if height == 700:
         # Larger text, with no map move: the reserved room follows.
         page.evaluate("document.getElementById('silhouette-legend').style.fontSize = '18px'")
+        page.evaluate(
+            "document.querySelectorAll('#silhouette-legend .legend-item')"
+            ".forEach((row) => { row.style.font = 'inherit'; })"
+        )
         page.wait_for_function(
             """() => {
           const s = document.getElementById("silhouette-legend");
-          const room = document.getElementById("legend").style.scrollPaddingBottom;
+          const room = document.querySelector("#map-panel .panel-scroll").style.scrollPaddingBottom;
           return s.offsetHeight > 120 && room === `${s.offsetHeight}px`;
         }""",
             timeout=5000,
@@ -4788,7 +4801,8 @@ def test_a_focused_legend_row_is_never_under_the_shape_section(page: Page, base_
     _alpha_view(page, 13)
     _expect_shapes(page, 0)
     page.wait_for_function(
-        "() => document.getElementById('legend').style.scrollPaddingBottom === ''", timeout=5000
+        "() => !document.querySelector('#map-panel .panel-scroll').style.scrollPaddingBottom",
+        timeout=5000,
     )
 
 

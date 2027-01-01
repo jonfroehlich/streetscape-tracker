@@ -1,0 +1,80 @@
+"""The front end's design tokens stay the one source of its look (issue #526).
+
+These run in the blocking suite; the layout itself is checked in a browser by
+``tests/e2e/test_responsive.py``, whose CI job is advisory. The rules are in
+``docs/design-guide.md``.
+"""
+
+import re
+from pathlib import Path
+
+import pytest
+
+_WWW = Path(__file__).resolve().parents[1] / "www"
+_SHARED = _WWW / "css" / "streetscape-shared.css"
+# Stylesheets whose colours are all tokens. city.css is not one of them yet, and
+# the table pages' sheets join when those pages are redesigned.
+_TOKEN_ONLY = ["index.css"]
+_PAGES = sorted(p.name for p in _WWW.glob("*.html"))
+
+
+def _css(path):
+    return re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
+
+
+def _outside_root(css):
+    return re.sub(r":root\s*\{[^}]*\}", "", css)
+
+
+def test_the_token_block_is_what_the_hex_check_skips():
+    css = _css(_SHARED)
+    assert "--surface:" in css and "--surface:" not in _outside_root(css)
+
+
+@pytest.mark.parametrize("name", _TOKEN_ONLY)
+def test_no_raw_colour_outside_the_tokens(name):
+    css = _outside_root(_css(_WWW / "css" / name))
+    assert "var(--" in css
+    assert re.findall(r"#[0-9a-fA-F]{3,8}\b(?=[^{}]*[;}])", css) == []
+
+
+def test_every_token_used_is_defined_and_every_token_defined_is_used():
+    """A typo in ``var(--x)`` is silent: the declaration is just dropped."""
+    css = "\n".join(_css(p) for p in sorted((_WWW / "css").glob("*.css")))
+    scripts = "\n".join(p.read_text(encoding="utf-8") for p in (_WWW / "js").glob("*.js"))
+    pages = "\n".join((_WWW / p).read_text(encoding="utf-8") for p in _PAGES)
+    everything = css + scripts + pages
+    defined = set(re.findall(r"(?<![\w-])(--[a-z][\w-]*)\s*:", everything))
+    defined |= set(re.findall(r"""setProperty\(\s*["'](--[\w-]+)""", scripts))
+    used = set(re.findall(r"var\((--[\w-]+)", everything))
+    assert used - defined == set()
+    shared_tokens = set(re.findall(r"(?<![\w-])(--[a-z][\w-]*)\s*:", _css(_SHARED)))
+    used |= set(re.findall(r"""["'](--[\w-]+)["']""", scripts))
+    assert shared_tokens - used == set()
+
+
+@pytest.mark.parametrize("page", _PAGES)
+def test_a_page_can_always_be_zoomed(page):
+    html = (_WWW / page).read_text(encoding="utf-8")
+    viewport = re.search(r'<meta name="viewport" content="([^"]*)"', html).group(1)
+    assert "width=device-width" in viewport
+    assert "user-scalable" not in viewport and "maximum-scale" not in viewport
+
+
+def test_the_fonts_are_served_from_here_with_their_licence():
+    css = _SHARED.read_text(encoding="utf-8")
+    files = re.findall(r'url\("?\.\./fonts/([^")]+)"?\)', css)
+    assert len(files) == 2
+    for name in [*files, "OFL.txt"]:
+        assert (_WWW / "fonts" / name).stat().st_size > 1000, name
+
+
+def test_index_js_and_index_css_agree_on_the_breakpoints():
+    """The script moves the charts and sets defaults at the sizes the CSS lays out."""
+    js = (_WWW / "js" / "index.js").read_text(encoding="utf-8")
+    css = _css(_WWW / "css" / "index.css")
+    assert '["sheet", "(width <= 700px)"]' in js and "@media (width <= 700px)" in css
+    assert '["short", "(height <= 500px)"]' in js and '["side", "(width < 1100px)"]' in js
+    assert "@media (width >= 1100px) and (height > 500px)" in css
+    tone = re.search(r'MAP_SURFACE_COLOR = "(#\w+)"', js).group(1)
+    assert f"--map-surface: {tone};" in css + _css(_SHARED)
