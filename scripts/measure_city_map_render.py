@@ -42,7 +42,7 @@ catalog is read.
 
 Usage:
     python scripts/measure_city_map_render.py \\
-        --www before=/path/to/main/www --www after=www --id-width 22 \\
+        --www before=/path/to/main/www --www after=www \\
         --sizes 60000,200000,1000000 --repeats 3 --work-dir /tmp/dense \\
         --out docs/experiments/city-map-wide-view_metrics.json
 """
@@ -54,6 +54,7 @@ import http.server
 import json
 import os
 import platform
+import shlex
 import socketserver
 import subprocess
 import sys
@@ -385,6 +386,7 @@ def main():
     out_arg = f" --out {_portable(os.path.abspath(args.out))}" if args.out else ""
     options = f" --street-sizes {args.street_sizes}" if args.street_sizes else ""
     options += f" --id-width {args.id_width}" if args.id_width else ""
+    options += f" --note {shlex.quote(args.note)}" if args.note else ""
     doc = {
         "generated_by": (
             f"python scripts/measure_city_map_render.py {www_args} --sizes {args.sizes}{options}"

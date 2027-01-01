@@ -35,6 +35,8 @@ import os
 import re
 import socketserver
 import threading
+import time
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -4280,21 +4282,43 @@ _DENSE_EXPECTED_FN = """() => {
     const s = markerDateStyle(panoCols.day[id], day);
     if (m.options.fillOpacity !== s.fillOpacity || m.options.radius !== s.radius) badStyle++;
   }
+  // Every colour seen per year, the year read from the date the popup shows.
+  const colours = {};
+  for (const m of dots) {
+    const y = panoDetails.rowFor(m.options.panoIdx).capture_date.slice(0, 4);
+    (colours[y] ??= new Set()).add(m.options.fillColor);
+  }
+  for (const y in colours) colours[y] = [...colours[y]];
   const unheld = dots.filter((m) => drawn.get(m.options.panoIdx) !== m).length + drawn.size - dots.length;
   return { mode, tier: mapTier, cap: RENDER_CAP, popSize: pop.length, modeSize: inMode.length,
            padded: within(inMode, padded).length, visible: within(pop, visible).length,
-           notice: document.getElementById("map-drawn-notice").textContent, unheld,
+           notice: document.getElementById("map-drawn-notice").textContent, unheld, colours,
            onMap: dots.length, want: want.size, missing, extra, badStyle, renderAll: renderAllOverride };
 }"""
 
 
+def _gsv_age_colour(year: int) -> str:
+    """The documented GSV age ramp, worked out here and not by the page's getColor:
+    light yellow for this year, orange halfway, dark red at Street View's launch."""
+    stops = [(255, 255, 178), (253, 141, 60), (189, 0, 38)]
+    launch = datetime(2007, 5, 25, tzinfo=UTC).timestamp()
+    oldest = (time.time() - launch) / (365.25 * 86_400)
+    at = min((date.today().year - year) / oldest, 1) * 2
+    lo, hi = (stops[0], stops[1]) if at < 1 else (stops[1], stops[2])
+    t = at if at < 1 else at - 1
+    rgb = (math.floor(a + t * (b - a) + 0.5) for a, b in zip(lo, hi, strict=True))
+    return f"rgb({', '.join(map(str, rgb))})"
+
+
 def _assert_drawn_as_expected(page: Page, what: str) -> dict:
-    """The drawn set equals the brute-force one, every dot is styled for the
-    selected date, the tier agrees with the padded count, and the notice quotes
-    the population it is about."""
+    """The drawn set of a GSV city equals the brute-force one, every dot is styled
+    for the selected date and coloured for its own year, the tier agrees with the
+    padded count, and the notice quotes the population it is about."""
     s = page.evaluate(_DENSE_EXPECTED_FN)
     bad = [s[k] for k in ("missing", "extra", "unheld", "badStyle")]
     assert bad == [0, 0, 0, 0], f"{what}: {s}"
+    colours = s.pop("colours")
+    assert colours == {y: [_gsv_age_colour(int(y))] for y in colours}, f"{what}: {colours}"
     if s["mode"] == "all":
         assert s["renderAll"] or s["modeSize"] <= s["cap"], f"{what}: {s}"
     elif s["padded"] <= s["cap"]:
@@ -4399,6 +4423,27 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     assert _assert_drawn_as_expected(page, "date, squares")["mode"] == "squares"
     page.evaluate(f"selectedDate = null; toggleYear({year})")
     _assert_drawn_as_expected(page, "filters cleared")
+
+    # Google only, on the contributors' own year and one of their dates, which
+    # official panos share: neither the year's count nor the date's dots take them in.
+    page.evaluate("toggleYear(2018)")
+    s = _assert_drawn_as_expected(page, "the contributors' year, Google only")
+    assert s["mode"] == "squares", "precondition: the notice quotes the year's count"
+    district = _district(*bf.DENSE_CONTRIBUTOR_DISTRICT)[0]
+    page.evaluate(f"void map.setView({district}, 18, {{animate: false}})")
+    shared = page.evaluate("""() => {
+      const day = panoCols.day[panoCols.official.indexOf(0)];
+      const of = (flag) => panoCols.day.filter((d, id) => d === day && panoCols.official[id] === flag).length;
+      selectedDate = panoDateOrNull(panoDetails.rowFor(panoCols.official.indexOf(0)).capture_date);
+      applyDesired();
+      return [of(0), of(1)];
+    }""")
+    assert min(shared) > 0, f"precondition: contributors and Google share the date: {shared}"
+    s = _assert_drawn_as_expected(page, "the contributors' date, Google only")
+    assert s["mode"] == "view" and s["onMap"] >= shared[1], (s, shared)
+    page.evaluate(
+        f"selectedDate = null; toggleYear(2018); void map.setView({centre}, 15, {{animate: false}})"
+    )
 
     # All GSV: the contributor district joins the population.
     page.evaluate("setGsvMode(true)")

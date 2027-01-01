@@ -462,8 +462,9 @@ Rules for anything that touches it:
 - **A popup is built when it opens** (`panoPopupHtml`), from what was stored as the pano streamed in and never from the finished columns, because a dot can be clicked before the run has loaded.
 - **The legend and the chart read counts kept while the run streams** (`yearTally`, `dateTally`; `[official, all]` per key), because the flat-only toggle can rebuild the legend mid-stream.
 - **The whole population is listed oldest year first** (`populationIds`), so where dots overlap the newer one is on top; a run's first load draws in file order, as it always has.
-- **The stream's own structures must not outlive it.**
-  The street overlay keeps the load function's scope alive through its callback, so on a city with a road walk a list of every pano there is never freed; the set of seen ids is cleared when the run ends.
+- **Nothing per pano stays in the load function's own scope once the stream ends.**
+  On a city with a road walk the street overlay's callback keeps that scope alive for as long as the page is open.
+  So the map is fitted to a running bounding box, not to a list of points, and the set of seen ids is cleared when the run ends.
 
 A city at or under the cap draws every dot, so it still builds every marker.
 Flat-only points are still built eagerly.

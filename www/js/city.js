@@ -382,7 +382,8 @@ function reconcile() {
 
 /**
  * Style pano markers for the current date filter (default when no date is
- * selected).
+ * selected). `markerDateStyle` only compares its two dates for equality, so it
+ * is given day numbers, both from `dayNumber`.
  *
  * @param {Iterable<L.CircleMarker>} markers - Dated pano markers only.
  */

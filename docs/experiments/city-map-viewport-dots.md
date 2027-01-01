@@ -109,7 +109,8 @@ What is drawn is the same: both copies had the same number of dots on the map af
 [`city-map-viewport-dots_lazy_markers.json`](city-map-viewport-dots_lazy_markers.json) comes from the same script, extended, in headless Chromium 149 on the same M1 Max.
 The cities are the same lattice with ids padded to 22 characters, as long as GSV's, plus one of 35,000 that fits under the cap.
 Each copy loaded each city 5 times, taking turns load by load.
-**The machine was shared and busy**: nothing else of this work ran, but other sessions' Python jobs, a virtual machine and system indexing did (load average 40 at the start and 23 at the end, on 10 cores).
+**The machine was shared and busy**: nothing else of this work ran, but other sessions' Python jobs and system indexing did (load average 40 at the start and 23 at the end, on 10 cores).
+Its `www_tree`, `403eb5a`, is the `www/` of `3455c3d`; the review after it changed one comment in `city.js`, nothing that runs.
 The turns spread that over both copies; read the milliseconds as before against after, not against sections 2 and 3.
 
 | City | Load p25 / p50 / p75 before (ms) | after | JS heap p50 before → after (MB) | Typed arrays, both (MB) |
@@ -180,5 +181,6 @@ node scripts/bench_pano_index.js --sizes 1000000,2700000,15000000 --repeats 3 \
 # Section 5, with "before" unpacked from 26f30a5:
 python scripts/measure_city_map_render.py --www before=/tmp/before/www --www after=www \
   --sizes 35000,60000,200000,1000000 --street-sizes 1000000 --id-width 22 --repeats 5 \
+  --note "what else the machine was doing" \
   --work-dir /tmp/dense --out docs/experiments/city-map-viewport-dots_lazy_markers.json
 ```

@@ -1,5 +1,5 @@
 {
- "generated_by": "python scripts/measure_city_map_render.py --www before=<outside-repo> --www after=www --sizes 35000,60000,200000,1000000 --street-sizes 1000000 --id-width 22 --repeats 5 --work-dir <outside-repo> --out docs/experiments/city-map-viewport-dots_lazy_markers.json",
+ "generated_by": "python scripts/measure_city_map_render.py --www before=<outside-repo> --www after=www --sizes 35000,60000,200000,1000000 --street-sizes 1000000 --id-width 22 --note 'A shared desktop: nothing else of this work ran, but other sessions'\"'\"' Python jobs and system indexing did, throughout; the load averages say how much (10 cores).' --repeats 5 --work-dir <outside-repo> --out docs/experiments/city-map-viewport-dots_lazy_markers.json",
  "commit": "3455c3d8c1232f36175fa69131d3f383a721b46c",
  "www_tree": "403eb5a448be68fe23128059880b4382b2409cd2",
  "www_dirty": false,
