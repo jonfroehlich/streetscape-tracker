@@ -373,6 +373,71 @@ def test_a_resized_window_gets_the_view_a_fresh_one_would(landing):
     _assert_no_band(page, "taller")
 
 
+_ZOOM_OUT = ".leaflet-control-zoom-out"
+
+
+# Heights at which the smallest zoom is not near the half step below it, which the
+# nine standard sizes all happen to be.
+@pytest.mark.parametrize(
+    "viewport",
+    [
+        (412, 915, True),
+        (430, 932, True),
+        (390, 664, True),
+        (360, 640, True),
+        (600, 3000, True),
+        (1280, 890, False),
+        (1280, 1018, False),
+    ],
+    ids=_ids,
+)
+def test_the_opening_view_is_the_computed_one_at_any_height(landing, viewport):
+    page = landing(viewport)
+    zoom, asked, untouched, least, off = page.evaluate("""() => [
+      map.getZoom(), openingView.zoom, isAtOpeningView(), map.getMinZoom(),
+      map.project(map.getCenter()).distanceTo(map.project(openingView.center)),
+    ]""")
+    assert zoom == asked and untouched and off <= 1.5, (zoom, asked, off)
+    button = page.locator(_ZOOM_OUT)
+    expect(button).to_have_attribute("aria-disabled", "true" if zoom == least else "false")
+
+    # Turned round, it is what a fresh visitor gets.
+    width, height, touch = viewport
+    page.set_viewport_size({"width": height, "height": width})
+    _settle(page)
+    fresh = landing((height, width, touch))
+    assert page.evaluate(_VIEW_JS) == pytest.approx(fresh.evaluate(_VIEW_JS), abs=0.5)
+
+
+def test_every_window_height_has_its_own_smallest_zoom(landing):
+    """One page, resized: a visitor who leaves the map alone stays at its opening view."""
+    page = landing((1280, 500, False))
+    heights = range(560, 1460, 45)
+    fractions = set()
+    for height in heights:
+        page.set_viewport_size({"width": 700, "height": height})
+        page.wait_for_function("(h) => map.getSize().y > h - 80", arg=height)
+        page.wait_for_timeout(60)
+        zoom, least, untouched = page.evaluate(
+            "() => [map.getZoom(), map.getMinZoom(), isAtOpeningView()]"
+        )
+        assert untouched, height
+        assert zoom == least, (height, "the world is wider than 700px at any of these")
+        fractions.add(int(zoom % 0.5 * 8))
+        _assert_no_band(page, height)
+    assert fractions == {0, 1, 2, 3}, "heights from all over the half step"
+
+
+def test_a_window_dragged_smaller_keeps_up_all_the_way(landing):
+    page = landing(LAPTOP)
+    for step in range(1, 41):
+        page.set_viewport_size({"width": 1280 - 7 * step, "height": 800 - 3 * step})
+        page.wait_for_timeout(30)
+    _settle(page)
+    fresh = landing((1000, 680, False))
+    assert page.evaluate(_VIEW_JS) == pytest.approx(fresh.evaluate(_VIEW_JS), abs=0.5)
+
+
 # ── The legend ────────────────────────────────────────────────────────────────
 
 
@@ -577,9 +642,7 @@ def test_a_popup_opened_on_the_map_is_in_the_open(landing, viewport):
     _assert_popup_in_the_open(page, "clicked")
 
 
-@pytest.mark.parametrize(
-    "viewport", [NARROWEST, *[v for v in VIEWPORTS if v != NARROWEST]], ids=_ids
-)
+@every_viewport
 @pytest.mark.parametrize("lat", [70.4, -40.5], ids=["north", "south"])
 def test_a_popup_near_the_edge_of_the_map_is_in_the_open(landing, viewport, lat):
     """The map cannot move past its own edge to make room, so the popup changes side."""
@@ -1089,6 +1152,7 @@ def test_an_old_page_that_stays_old_says_so(landing):
 
 
 # ── Keyboard ──────────────────────────────────────────────────────────────────
+
 
 _FOCUS_JS = """() => {
   let el = document.activeElement;

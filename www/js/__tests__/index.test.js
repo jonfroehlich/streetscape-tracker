@@ -26,13 +26,14 @@ const { PROVIDERS, adaptCityRecord } = streetscapeUtils;
 
 /** Minimal Leaflet: index.js builds a map and one tile layer at load. */
 const mapStub = {
+  setView() { return mapStub; },
   on() {},
   closePopup() {},
   fitBounds() {},
   attributionControl: { addAttribution() {}, removeAttribution() {} },
 };
 global.L = {
-  map: () => ({ setView: () => mapStub }),
+  Map: { extend: () => function FilledMap() { return mapStub; } },
   tileLayer: () => ({ addTo() {} }),
   Rectangle: { extend: () => class {} },
 };
@@ -480,7 +481,7 @@ test("worldFillZoom: the world is at least as tall as the map, and only just", (
 const PHONE_VIEW = {
   size: { width: 400, height: 800 },
   free: { left: 20, top: 100, right: 380, bottom: 700 },
-  world: 800,
+  world: { top: 0, bottom: 800 },
 };
 const at = (...xs) => xs.map((x) => ({ x, y: 300 }));
 
@@ -497,9 +498,10 @@ test("openingCenter: up and down only as far as the world goes", () => {
   const points = at(300, 400);
   assert.equal(openingCenter({ ...PHONE_VIEW, points }).y, 400, "no room to move");
   // Twice as tall: the cities, at 300, can come no lower than the top edge allows.
-  assert.equal(openingCenter({ ...PHONE_VIEW, world: 1600, points }).y, 400);
+  const world = { top: 5, bottom: 1595 };
+  assert.equal(openingCenter({ ...PHONE_VIEW, world, points }).y, 405);
   const south = points.map((p) => ({ ...p, y: 900 }));
-  assert.equal(openingCenter({ ...PHONE_VIEW, world: 1600, points: south }).y, 900);
+  assert.equal(openingCenter({ ...PHONE_VIEW, world, points: south }).y, 900);
   assert.deepEqual(openingCenter({ ...PHONE_VIEW, points: [] }), { x: 400, y: 400 });
 });
 
