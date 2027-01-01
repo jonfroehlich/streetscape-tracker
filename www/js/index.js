@@ -1496,7 +1496,7 @@ function coversAndFree() {
     right: (sheet ? size.width : zoom.left) - gap, // a row on a phone, a column elsewhere
     bottom: Math.min(attribution.top, sheet ? panel.top : size.height, charts?.top ?? size.height) - gap,
   };
-  return { size, free, covers: [header, search, panel, zoom, charts] };
+  return { size, free, covers: [header, search, panel, zoom, charts, attribution] };
 }
 
 /**

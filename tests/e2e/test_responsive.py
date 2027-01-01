@@ -1251,6 +1251,15 @@ def test_a_phone_s_highlight_has_the_window_s_whole_width(landing, viewport):
     )
     gone = page.evaluate(at, viewport[0] + 60)
     assert gone["x"] > viewport[0] - 60, "the arrow is at the window's edge"
+    # The attribution is over the map too, and nothing shows well behind it.
+    assert page.evaluate("""() => {
+      const box = document.querySelector(".leaflet-control-attribution").getBoundingClientRect();
+      map.panBy([160, map.getSize().y / 2 - box.top - 8], { animate: false });
+      const under = map.latLngToContainerPoint(copyInView(highlightedCity));
+      const mark = document.getElementById("city-highlight");
+      return [under.y > box.top && under.y < box.bottom, mark.classList.contains("away"),
+              mark.getBoundingClientRect().bottom <= box.top];
+    }""") == [True, True, True]
 
 
 def test_a_popup_keeps_its_city_highlighted_without_naming_it_twice(landing):
