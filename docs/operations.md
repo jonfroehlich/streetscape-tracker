@@ -1399,7 +1399,7 @@ The prediction is scored on each small-arm place's FIRST Mapillary drive walk, s
 
 ## Deploying the twice-a-year refresh (prepared 2026-12-31, not yet run)
 
-Production's `cycle_days` 90 → 180, with a higher `fill_min_days` ([`scheduler.md`](scheduler.md), "Revisiting about twice a year"; the figures are in [`experiments/refresh-cycle-180.md`](experiments/refresh-cycle-180.md)).
+Production's `cycle_days` 90 → 180 and `fill_min_days` 30 → 90 ([`scheduler.md`](scheduler.md), "Revisiting about twice a year"; the figures are in [`experiments/refresh-cycle-180.md`](experiments/refresh-cycle-180.md)).
 **Steps 1b, 2, 4 and 5 each need the maintainer's explicit approval on the day**: the hand run, the deploy, the catalog write that adopts paused crawls, and enabling cities.
 Nothing here has been run on production; steps 3 and 4 are the same block, and `test_the_runbooks_adoption_block_brings_paused_crawls_back` runs that block against a fixture catalog.
 Every step waits for the day's `run-due` to finish (its `Done:` line in the scheduler log, and `pgrep -af '[s]cheduler .*run-due'` printing nothing).
@@ -1460,8 +1460,11 @@ Not on a day whose next 02:00 night is a Sunday, the tile CDN's rest day.
 ```bash
 git merge --ff-only origin/main
 $PY -m streetscape_metadata_tracker.scheduler --config $CFG status > logs/status_refresh180.txt   # connects, so migrates
-$PY -m streetscape_metadata_tracker.scheduler --config $CFG run-due --dry-run                      # expect an almost empty due slate, then fill cities
+$PY -m streetscape_metadata_tracker.scheduler --config $CFG run-due --dry-run                      # expect an almost empty due slate; the fill, see below
 ```
+
+**`Would FILL (... fill_min_days=90; 0 eligible ...)` is right in the first days of January**: on the extract no city has every channel 90 days old on 01-04, 76 have on 01-11 and 110 on 01-18.
+Until then the nights hold little but the crawls step 4 adopts, and new cities.
 
 **3. List the paused crawls this change leaves waiting (writes nothing).**
 A pair whose crawl paused and whose last success is 83 to 172 days old was due yesterday and is not due today.
@@ -1630,8 +1633,9 @@ $PY scripts/mapillary_night_report.py --config $CFG --since 2027-01-01        # 
 Expect the fill to serve at most 600 Mapillary requests less whatever the last 24 h already spent, due work and the previous night's fill included: on the night the new places are collected, and on the one after, that is nothing or close to it.
 A fill clause of few or `0 cities`, on a night that was not a Sunday, reads one of two ways:
 
-- `ended by budget (mapillary_tiles)`: the last 24 h already spent the fill's 600. **This is the ordinary reading on alternate nights.**
-- `ended by candidates exhausted`: the floor left nothing to do; compare it with the candidate counts in the writeup.
+- `ended by candidates exhausted`: no city past the 90-day floor was left, or none was past it. **This is the ordinary reading in the first days**; compare it with the candidate counts in the writeup.
+  With `declined N for mapillary_tiles` beside it, adopted crawls are still waiting for the last 24 h to clear: with no candidate behind them, the line does not name the budget as what ended the fill.
+- `ended by budget (mapillary_tiles)`: there were candidates, and the last 24 h already spent the fill's 600. This is the ordinary reading on the night after one that spent it.
 
 **Rollback.**
 Set `cycle_days` back to 90 and `fill_min_days` to 30 in a PR and deploy it.

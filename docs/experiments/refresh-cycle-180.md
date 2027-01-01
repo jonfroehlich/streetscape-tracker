@@ -14,8 +14,9 @@ What does that leave a night to do, what should `fill_min_days` (how old a city 
 
 - **The due slate is almost empty for about five weeks.**
   On the extract's date the change takes the Mapillary-only-due backlog from 437 cities to 0, and all but one city's two never-collected KartaView channels leave the queue.
-- **The fill is then what refreshes existing cities, and its floor is a choice between 60 and 90 days.**
+- **The fill is then what refreshes existing cities, and its floor is 90 days; 60 was the alternative.**
   In the model the two leave as many nights idle; 60 collects more in the first weeks, and 90 never revisits a city sooner than the old cycle did.
+  At 90 no city is old enough on 2027-01-04 and 76 are a week later, so the first nights after an early-January deploy have almost nothing to fill.
 - **The fill is slower than its ceiling suggests**: 600 requests are for a rolling 24 h, so nights with nothing due alternate, and 67 cities are too big for it at any time.
 - **22 pairs in 20 cities would be left with a paused crawl that nothing resumes** until their whole city passes the floor.
   A row per city in the fill's own table fixes it for 18 of the 20; the other two need their Mapillary finished before the deploy ([`operations.md`](../operations.md), "Deploying the twice-a-year refresh").
@@ -143,7 +144,7 @@ New cities are not delayed by it, since they are due and the fill runs after the
 ## Decision
 
 `cycle_days = 180` and `grace_days = 7` in `config/scheduler.makelab1.toml`.
-**The floor is the maintainer's to choose, 60 or 90**; `fill_min_days` in that file carries 60 until then.
+`fill_min_days = 90` in the same file, decided by the maintainer on 2027-01-01 over the alternative of 60: no city is revisited sooner than under the old cycle, for about 4,700 fewer Mapillary requests in the first 8 weeks.
 The repo default (`config/scheduler.toml`) is unchanged.
 How the change is meant to run is in [`scheduler.md`](../scheduler.md), "Revisiting about twice a year".
 

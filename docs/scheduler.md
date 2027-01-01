@@ -1005,7 +1005,7 @@ What the code already does, read from it rather than assumed:
    Only a light due night leaves the fill any Mapillary room; nothing here measured how often that happens.
    A block is therefore just one more way the room is gone from the first candidate, so the real question is whether the fill should EVER refresh GSV alone.
 4. **The due phase is deliberately not symmetric.** A refused child costs its city only its remaining channels, and every later due city runs its non-latched channels (`blocking()` skips the latched host's channels alone), so the due phase already runs gsv-only after a block, un-pairs those cities and lets the stranded tier and a later fill realign them. That is a due city's guarantee (`cycle_days`) outranking its pairing; a fill city has no such guarantee to keep, so it keeps the pairing.
-5. **The fill realigns rather than re-splits.** The run set is every member channel not run tonight, and candidates go oldest-channel first, misaligned first among equals, so an admitted split city lands on one date. A split city is held out by the FLOOR until its fresh channel is `fill_min_days` old, though, so a due-phase split heals 30–60 days later, and only on a night with Mapillary room.
+5. **The fill realigns rather than re-splits.** The run set is every member channel not run tonight, and candidates go oldest-channel first, misaligned first among equals, so an admitted split city lands on one date. A split city is held out by the FLOOR until its fresh channel is `fill_min_days` old, though, so a due-phase split heals no sooner than that (90 days on prod; it was 30 when this was written), and only on a night with Mapillary room.
 
 The issue's three open questions, answered: the fill realigns (5); the due phase should stay as it is and is now documented (4); and the scope question is moot, because no channel is dropped.
 **Not taken (2026-10-27): a GSV-only fill once the tile CDN is gone** — dropping the latched or held host's channels from a city's run set instead of declining the city.
@@ -1032,8 +1032,8 @@ The provider forums were not re-read for this change: it raises no rate, no budg
 
 ## Revisiting about twice a year (added 2026-12-31)
 
-**Production's `cycle_days` goes from 90 to 180, with a higher `fill_min_days`; `grace_days` stays 7.**
-A (city, channel) pair is due again 173 days after its last success, and the fill may take a city once it is `fill_min_days` old.
+**Production's `cycle_days` goes from 90 to 180 and its `fill_min_days` from 30 to 90; `grace_days` stays 7.**
+A (city, channel) pair is due again 173 days after its last success, and the fill may take a city once every channel it would run is 90 days old.
 The reason is where the capacity goes: from January 2027 new cities matter more than a third or fourth snapshot of the ones already collected, and one pass of the catalog costs 932 Mapillary requests a day over 83 days against 447 over 173, out of a pool of 1,200.
 The figures, the model and its limits are in [`experiments/refresh-cycle-180.md`](experiments/refresh-cycle-180.md); the deploy steps are in [`operations.md`](operations.md), "Deploying the twice-a-year refresh".
 `config/scheduler.toml` and the code default keep 90 and 7.
@@ -1041,6 +1041,7 @@ The figures, the model and its limits are in [`experiments/refresh-cycle-180.md`
 - **The two values move together.**
   The due slate is almost empty for the first weeks, so the fill does nearly all the refreshing.
   The floor decides how soon it may go back to a city and how much it finds to do in those weeks; the writeup has 30 to 150 side by side.
+  90 never goes back sooner than the old 83-day wall did, and in exchange finds nothing at all until the first cities pass it (none on 2027-01-04, 76 on 01-11, on the 2026-12-31 extract).
 - **Fill-only nights alternate.**
   `fill_host_ceilings` is a rolling 24 h figure, so a night that spends it leaves the next one almost no room on the tile CDN, and that night's fill ends `budget (mapillary_tiles)` with few cities or none.
 - **67 cities are too big for the fill at any time** (over 300 tiles: the grid and its walk are both priced at admission, against 600), so they are refreshed only when due.

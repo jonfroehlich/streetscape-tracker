@@ -795,7 +795,7 @@ def test_makelab1_fills_under_its_mapillary_ceiling():
     once it is fill_min_days old. Killed by either value going back alone."""
     cfg = load_scheduler_config(os.path.join(_PROJECT_ROOT, "config", "scheduler.makelab1.toml"))
     assert (cfg.cycle_days, cfg.grace_days) == (180, 7)
-    assert cfg.fill_min_days == 60
+    assert cfg.fill_min_days == 90
     assert cfg.fill_host_ceilings == {"mapillary_tiles": 600}
     assert cfg.fill_host_ceilings["mapillary_tiles"] < cfg.host_budgets["mapillary_tiles"]
     assert cfg.fill_min_days < cfg.cycle_days - cfg.grace_days
