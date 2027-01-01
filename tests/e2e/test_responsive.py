@@ -595,6 +595,20 @@ def test_the_sheet_follows_a_finger_on_its_head(landing):
     assert page.evaluate(_SHEET_JS)[0] == "half"
 
 
+def test_a_mouse_s_click_at_the_end_of_a_drag_does_not_close_the_sheet(landing):
+    page = landing((390, 844, False))
+    page.locator("#map-panel-toggle").click()
+    _settle(page)
+    y = page.locator(".panel-head").bounding_box()["y"] + 20
+    page.mouse.move(120, y)
+    page.mouse.down()
+    page.mouse.move(120, 250, steps=8)
+    page.wait_for_timeout(120)
+    page.mouse.up()
+    _settle(page)
+    assert page.evaluate(_SHEET_JS)[0] == "full"
+
+
 def test_only_the_head_moves_the_sheet(landing):
     """What it holds scrolls and has a slider and a plot, each with its own gesture."""
     page = landing(PHONE)
@@ -635,6 +649,11 @@ def test_the_sheet_keeps_its_place_when_its_contents_grow(landing):
     page.locator("#info-toggle").tap()
     _settle(page)
     assert page.evaluate(_SHEET_JS)[1] == before
+    # Nor does it cover more than half of a window that gets lower.
+    page.set_viewport_size({"width": PHONE[0], "height": 640})
+    _settle(page)
+    place, top = page.evaluate(_SHEET_JS)
+    assert place == "half" and top >= 319
 
 
 def test_the_sheet_jumps_for_those_who_asked_for_less_motion(landing):
@@ -1164,13 +1183,14 @@ def test_the_highlight_does_not_go_out_between_two_dots_of_the_plot(landing):
     x, y = _plot_dot(page, LONELY["name"])
     page.mouse.move(x, y)
     page.wait_for_function("() => highlightedCity !== null")
-    page.evaluate("""() => {
+    page.evaluate("""async () => {
       window.wentOut = 0;
       new MutationObserver(() => {
         if (document.getElementById("city-highlight").hidden) window.wentOut++;
       }).observe(document.getElementById("city-highlight"), { attributes: true });
       const [dot] = scatterChart.getActiveElements();
       onPlotHover([]);
+      await new Promise((resolve) => setTimeout(resolve, 20)); // the mouse crosses the gap
       onPlotHover([dot]);
     }""")
     page.wait_for_timeout(200)
