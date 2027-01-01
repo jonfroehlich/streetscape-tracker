@@ -36,7 +36,9 @@ Five separate floating boxes became one panel, because on a phone they lay on to
 - **The plots start open from 1440px wide**, where they fit beside an open popup.
   `streetscape-overview-charts-collapsed` is written only when someone clicks the toggle; a default written there would follow them to another window size.
 - **Popups open in the space the floating parts leave.**
-  `popupPanPadding` turns the live rectangles of those parts into Leaflet's pan padding and the popup's largest size, and the first view and the reset button use the same padding.
+  `popupPanPadding` turns the live rectangles of those parts into the popup's largest size and the free part of the map, which the opening view uses too.
+  The map cannot move past its own top or bottom, so `popupSide` puts the popup **below** a city that has no room above it, which is most of the north at the first view.
+  `panPopupIntoView` then does the panning: Leaflet's `autoPan` is off, because it knows neither a popup below its city nor the map's edge.
   The details button's wrapper is sticky, so it is on screen however long the popup is.
   A popup reached from the search box takes the focus, and Escape gives it back.
 - **The attribution rides on the sheet** (`--map-bottom-inset`, kept by a `ResizeObserver`), because CARTO's, OpenStreetMap's and the providers' terms all want it visible.
@@ -51,11 +53,22 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   A filter brings its matches forward and clearing it restores the order.
 - **A finger gets help aiming, a mouse does not.**
   A tap opens the nearest city within 22px; with more than three in reach it zooms in instead, because at a phone's first view a fingertip covers hundreds.
+- **A finger that starts on a plot scrolls the sheet.**
+  The zoom plugin sets `touch-action: none` on the canvas, so `index.css` overrides it with `pan-y`; two fingers still zoom the plot.
 - **`index.html` names its own files with `?v=`.**
   The web server sends no cache lifetime, so a browser guesses one from the file's age and can run a weeks-old `index.js` on a new page, whose elements it does not know.
   Change the number whenever the page and its scripts or styles have to change together.
-- **`minZoom` is the whole-dataset view**, at most 2, so a phone can show every city.
-  `worldCopyJump` is not used here either, for the reasons measured for the city map ([writeup](experiments/city-map-world-copy-jump.md)).
+  The other way round, an old page with new scripts, cannot be prevented from here, so `isStalePage` reloads such a page once and then says to reload it.
+- **The map fills the window top to bottom, always.**
+  The world is a square of 256 x 2^zoom px, so the window's height sets `minZoom` (`worldFillZoom`), and `maxBounds` stops a pan at the top and bottom and leaves east and west open.
+  It is not rounded to the map's half zoom steps: the next step up would cost a phone up to a quarter of the world's width, and the tiles are drawn for twice the density anyway.
+  Until the review of #526 the rule was "every city at the first view", which left dark bands above and below the map on a phone; both cannot hold, because the world is then wider than the screen.
+- **The opening view is the closest one with every city in the open, or else the one with the most** (`showOpeningView`, `openingCenter`).
+  It counts the cities, so there is no longitude to keep up to date as cities are added; on a phone it shows the Americas, western Europe and west Africa.
+  The reset button goes back to it, and a resized or rotated window gets a new one **only if the visitor has not moved the map**.
+  Opening or closing the panel never moves the map.
+- **Set `minZoom` through `updateMinZoom`**, which moves the map at once: Leaflet's own `setMinZoom` starts an animation, and ignores any view set before that ends.
+- **`worldCopyJump` is not used here either**, for the reasons measured for the city map ([writeup](experiments/city-map-world-copy-jump.md)).
 
 ## A big enough city is drawn as the shape of its coverage (issue #139)
 

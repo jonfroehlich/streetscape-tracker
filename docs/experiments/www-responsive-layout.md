@@ -13,18 +13,27 @@ Basemap tiles and analytics were aborted, and no imagery provider, Overpass or N
 
 A city is "in the open" when its centre is on screen and under no floating part.
 "Overlapping pairs" counts pairs of floating parts that intersect.
+"Empty band" is the height of the window above and below the map's tiles, in px; the fixed header covers the top 44 of it.
 
-| Window | Before: cities in the open | Before: overlapping pairs | After: cities in the open | After: overlapping pairs |
-|---|---|---|---|---|
-| 320x568 | 0 | 12 | 1,335 | 0 |
-| 360x740 | 313 | 9 | 1,335 | 0 |
-| 390x844 | 39 | 9 | 1,335 | 0 |
-| 844x390 | 8 | 8 | 1,335 | 0 |
-| 768x1024 | 1,307 | 4 | 1,335 | 0 |
-| 1024x768 | 1,299 | 3 | 1,335 | 0 |
-| 1280x800 | 1,309 | 1 | 1,335 | 0 |
-| 1440x900 | 1,323 | 0 | 1,335 | 0 |
-| 1920x1080 | 1,329 | 0 | 1,335 | 0 |
+| Window | Before: in the open | Before: overlapping pairs | Before: empty band | After: in the open | After: overlapping pairs | After: empty band | After: zoom |
+|---|---|---|---|---|---|---|---|
+| 320x568 | 0 | 12 | 176 + 136 | 1,288 | 0 | 0 + 0 | 1.16 |
+| 360x740 | 313 | 9 | 262 + 222 | 1,275 | 0 | 0 + 0 | 1.54 |
+| 390x844 | 39 | 9 | 314 + 274 | 1,269 | 0 | 0 + 0 | 1.73 |
+| 844x390 | 8 | 8 | 0 + 0 | 1,335 | 0 | 0 + 0 | 0.62 |
+| 768x1024 | 1,307 | 4 | 296 + 216 | 1,225 | 0 | 0 + 0 | 2.01 |
+| 1024x768 | 1,299 | 3 | 0 + 0 | 1,331 | 0 | 0 + 0 | 1.59 |
+| 1280x800 | 1,309 | 1 | 0 + 0 | 1,335 | 0 | 0 + 0 | 1.65 |
+| 1440x900 | 1,323 | 0 | 19 + 0 | 1,335 | 0 | 0 + 0 | 2 |
+| 1920x1080 | 1,329 | 0 | 109 + 0 | 1,335 | 0 | 0 + 0 | 2.5 |
+
+**After, five of the nine sizes no longer show every city; a phone held upright shows 95% to 96% of them.**
+The world is as tall as it is wide, so a map that fills a tall window is wider than it.
+The first version of the redesign kept all 1,335 in view at every size and left dark bands above and below the map on phones and tablets.
+That was changed on review: the map alone should fill the window, so the page now opens where the most cities fit.
+At 390x844 that leaves out 66: about half are in Alaska and Hawaii, the rest in Asia, Oceania and the east of Europe and Africa.
+At 768x1024 it leaves out 110, Europe and Africa among them, because the open panel covers the left 320px.
+Zooming out cannot bring them back; dragging sideways, the search box and the tables can.
 
 At the four smallest sizes some parts were also partly outside the window, the scatter plots at all four.
 On a laptop (1280x800) the dataset banner lay over the provider buttons.
@@ -49,7 +58,7 @@ Cities within 22px of a city, itself included:
 | Zoom | p25 | p50 | p75 | p90 | max |
 |---|---|---|---|---|---|
 | 0 | 780 | 935 | 1,052.5 | 1,145 | 1,172 |
-| 2 | 88 | 155 | 248 | 300 | 352 |
+| 2 | 88 | 155 | 248 | 300 | 351 |
 | 4 | 8 | 15 | 24 | 40 | 66 |
 | 6 | 1 | 2 | 4 | 7 | 18 |
 
@@ -87,6 +96,7 @@ With only the font and header changed, "after" is within 30px of them everywhere
 ## Decisions
 
 - One panel, placed four ways, instead of five boxes.
+- The map fills the window at every size, at the cost of 4 to 110 cities out of the first view at the three phone sizes held upright, 768x1024 and 1024x768.
 - A 5px floor for a city, and a tap rule that zooms into a crowd.
 - The freshness ramp re-stepped; the other two kept.
 

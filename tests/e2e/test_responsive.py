@@ -825,7 +825,7 @@ def test_escape_leaves_a_docked_panel_alone(landing):
     page = landing(LAPTOP)
     page.locator('#map-panel input[name="metric"]').first.focus()
     page.keyboard.press("Escape")
-    expect(page.locator("#map-panel-body")).to_be_visible()
+    expect(page.locator("#map-panel-toggle")).to_have_attribute("aria-expanded", "true")
 
 
 def test_the_plots_start_closed_in_a_wide_but_low_window(landing):

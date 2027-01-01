@@ -2349,17 +2349,17 @@ And the per-row search haystack cache is asserted to be keyed by the **field lis
 
 **Added after the 2026-08-22 split.**
 
-`tests/e2e/test_responsive.py` opens the page at nine window sizes, five of them as a touch screen, and asks what `test_smoke.py` does not: whether the parts fit.
-It pins that no two floating parts intersect, that at least 95% of cities are in the open at the first view, that a popup opens clear of everything and its button can be pressed, that a tap near a city means that city, and that targets are sized for a finger.
+`tests/e2e/test_responsive.py` opens the page at nine window sizes (ten for the empty-band test), five of them as a touch screen, and asks what `test_smoke.py` does not: whether the parts fit.
+It pins that no two floating parts intersect, that the map leaves no empty band above or below it on load, zoomed out or dragged, that the first view shows as many cities as any place at that zoom could, that a popup opens clear of everything and its button can be pressed, that a tap near a city means that city, and that targets are sized for a finger.
 **Each test serves about 1,300 generated cities**, made in memory from the fixture's four-provider one, because the committed fixture's four cities fit any layout: 21 age buckets, two of them empty, most cities in three.
 The `landing` fixture fails the test if the page ever has under 1,000 cities, under 20 buckets or no empty one.
 Open a popup by evaluating `openCityPopup(mapRectangles[i])` when a test needs every city's: opening one can pan the next out of the window, where a click cannot reach it.
 
 The e2e CI job is advisory, so what must block is elsewhere:
 
-- `www/js/__tests__/index.test.js` has the arithmetic: the layout names, the popup's padding in two layouts, the size floor, the tap radius, the draw order and the axis ticks.
+- `www/js/__tests__/index.test.js` has the arithmetic: the layout names, the popup's padding in two layouts, the size floor, the tap radius, the draw order, the axis ticks, the smallest zoom, the opening view's centre and the side a popup goes on.
 - `www/js/__tests__/streetscape-utils.test.js` computes each ramp's contrast with the basemap and its direction; the old freshness ramp failed it at 1.63:1.
-- `tests/test_www_design_system.py` refuses a hex colour outside the tokens in `index.css`, a `var()` nobody defined, a token nobody uses, a page that blocks zooming, and a breakpoint or map tone spelled differently in `index.js` and the stylesheets.
+- `tests/test_www_design_system.py` refuses a hex or `rgb()` colour outside the tokens in `index.css` and `streetscape-shared.css`, a `var()` nobody defined, a token nobody uses, a page that blocks zooming, and a breakpoint or map tone spelled differently in `index.js` and the stylesheets.
   It also checks that `scripts/measure_www_layout.py` measures the same window sizes.
 
 ## The e2e fixture cannot fall behind the provider set (issue #354)

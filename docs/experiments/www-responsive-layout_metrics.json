@@ -6,7 +6,7 @@
  },
  "snap_radius_px": 22,
  "before_commit": "4322836478851b32d76376dcddad7bd477108ed9",
- "after_commit": "0f69a4d831ff2591673e1950f701ca5771cc031b",
+ "after_commit": "a11e79f40b308d9bc714e7ffd993a10eb63b07b4",
  "after_www_dirty": false,
  "chromium": "149.0.7827.55",
  "before": {
@@ -101,7 +101,12 @@
    "320x568": {
     "zoom": 0,
     "cities": 1335,
+    "cities_on_screen": 1335,
     "cities_in_the_open": 0,
+    "empty_band_px": [
+     176,
+     136
+    ],
     "overlaps": [
      "search+stats",
      "search+legend",
@@ -136,7 +141,12 @@
    "360x740": {
     "zoom": 0,
     "cities": 1335,
+    "cities_on_screen": 1335,
     "cities_in_the_open": 313,
+    "empty_band_px": [
+     262,
+     222
+    ],
     "overlaps": [
      "search+stats",
      "search+legend",
@@ -168,7 +178,12 @@
    "390x844": {
     "zoom": 0,
     "cities": 1335,
+    "cities_on_screen": 1335,
     "cities_in_the_open": 39,
+    "empty_band_px": [
+     314,
+     274
+    ],
     "overlaps": [
      "search+stats",
      "search+legend",
@@ -198,7 +213,12 @@
    "844x390": {
     "zoom": 1,
     "cities": 1335,
+    "cities_on_screen": 1335,
     "cities_in_the_open": 8,
+    "empty_band_px": [
+     0,
+     0
+    ],
     "overlaps": [
      "search+stats",
      "search+charts",
@@ -226,7 +246,12 @@
    "768x1024": {
     "zoom": 1,
     "cities": 1335,
+    "cities_on_screen": 1335,
     "cities_in_the_open": 1307,
+    "empty_band_px": [
+     296,
+     216
+    ],
     "overlaps": [
      "search+stats",
      "stats+providers",
@@ -248,7 +273,12 @@
    "1024x768": {
     "zoom": 2,
     "cities": 1335,
+    "cities_on_screen": 1335,
     "cities_in_the_open": 1299,
+    "empty_band_px": [
+     0,
+     0
+    ],
     "overlaps": [
      "search+stats",
      "stats+providers",
@@ -269,7 +299,12 @@
    "1280x800": {
     "zoom": 2,
     "cities": 1335,
+    "cities_on_screen": 1335,
     "cities_in_the_open": 1309,
+    "empty_band_px": [
+     0,
+     0
+    ],
     "overlaps": [
      "stats+providers"
     ],
@@ -288,7 +323,12 @@
    "1440x900": {
     "zoom": 2,
     "cities": 1335,
+    "cities_on_screen": 1335,
     "cities_in_the_open": 1323,
+    "empty_band_px": [
+     19,
+     0
+    ],
     "overlaps": [],
     "outside_the_window": [],
     "city_short_side_px": {
@@ -305,7 +345,12 @@
    "1920x1080": {
     "zoom": 2,
     "cities": 1335,
+    "cities_on_screen": 1335,
     "cities_in_the_open": 1329,
+    "empty_band_px": [
+     109,
+     0
+    ],
     "overlaps": [],
     "outside_the_window": [],
     "city_short_side_px": {
@@ -500,7 +545,7 @@
     "p75": 248.0,
     "p90": 300.0,
     "p95": 318.0,
-    "max": 352
+    "max": 351
    },
    "zoom 4": {
     "n": 1335,
@@ -525,9 +570,14 @@
   },
   "index": {
    "320x568": {
-    "zoom": 0,
+    "zoom": 1.16,
     "cities": 1335,
-    "cities_in_the_open": 1335,
+    "cities_on_screen": 1289,
+    "cities_in_the_open": 1288,
+    "empty_band_px": [
+     0,
+     0
+    ],
     "overlaps": [],
     "outside_the_window": [],
     "city_short_side_px": {
@@ -542,9 +592,14 @@
     }
    },
    "360x740": {
-    "zoom": 0,
+    "zoom": 1.54,
     "cities": 1335,
-    "cities_in_the_open": 1335,
+    "cities_on_screen": 1275,
+    "cities_in_the_open": 1275,
+    "empty_band_px": [
+     0,
+     0
+    ],
     "overlaps": [],
     "outside_the_window": [],
     "city_short_side_px": {
@@ -559,9 +614,14 @@
     }
    },
    "390x844": {
-    "zoom": 0.5,
+    "zoom": 1.73,
     "cities": 1335,
-    "cities_in_the_open": 1335,
+    "cities_on_screen": 1269,
+    "cities_in_the_open": 1269,
+    "empty_band_px": [
+     0,
+     0
+    ],
     "overlaps": [],
     "outside_the_window": [],
     "city_short_side_px": {
@@ -576,9 +636,14 @@
     }
    },
    "844x390": {
-    "zoom": 0.5,
+    "zoom": 0.62,
     "cities": 1335,
+    "cities_on_screen": 1335,
     "cities_in_the_open": 1335,
+    "empty_band_px": [
+     0,
+     0
+    ],
     "overlaps": [],
     "outside_the_window": [],
     "city_short_side_px": {
@@ -593,26 +658,36 @@
     }
    },
    "768x1024": {
-    "zoom": 0.5,
+    "zoom": 2.01,
     "cities": 1335,
-    "cities_in_the_open": 1335,
+    "cities_on_screen": 1225,
+    "cities_in_the_open": 1225,
+    "empty_band_px": [
+     0,
+     0
+    ],
     "overlaps": [],
     "outside_the_window": [],
     "city_short_side_px": {
      "n": 1335,
-     "min": 5.0,
-     "p25": 5.0,
-     "p50": 5.0,
-     "p75": 5.0,
-     "p90": 5.0,
-     "p95": 5.0,
-     "max": 5.0
+     "min": 5.01,
+     "p25": 5.01,
+     "p50": 5.01,
+     "p75": 5.01,
+     "p90": 5.01,
+     "p95": 5.01,
+     "max": 5.01
     }
    },
    "1024x768": {
-    "zoom": 1,
+    "zoom": 1.59,
     "cities": 1335,
-    "cities_in_the_open": 1335,
+    "cities_on_screen": 1331,
+    "cities_in_the_open": 1331,
+    "empty_band_px": [
+     0,
+     0
+    ],
     "overlaps": [],
     "outside_the_window": [],
     "city_short_side_px": {
@@ -627,9 +702,14 @@
     }
    },
    "1280x800": {
-    "zoom": 1.5,
+    "zoom": 1.65,
     "cities": 1335,
+    "cities_on_screen": 1335,
     "cities_in_the_open": 1335,
+    "empty_band_px": [
+     0,
+     0
+    ],
     "overlaps": [],
     "outside_the_window": [],
     "city_short_side_px": {
@@ -646,7 +726,12 @@
    "1440x900": {
     "zoom": 2,
     "cities": 1335,
+    "cities_on_screen": 1335,
     "cities_in_the_open": 1335,
+    "empty_band_px": [
+     0,
+     0
+    ],
     "overlaps": [],
     "outside_the_window": [],
     "city_short_side_px": {
@@ -663,7 +748,12 @@
    "1920x1080": {
     "zoom": 2.5,
     "cities": 1335,
+    "cities_on_screen": 1335,
     "cities_in_the_open": 1335,
+    "empty_band_px": [
+     0,
+     0
+    ],
     "overlaps": [],
     "outside_the_window": [],
     "city_short_side_px": {

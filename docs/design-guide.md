@@ -5,12 +5,13 @@ Read it before adding a control, a colour or a page.
 The layout of each page is in [`frontend.md`](frontend.md); this file is what they share.
 
 **Status (#526).** The landing page follows all of it.
-The three table pages and `city.html` have the font and the header, and their own older styles below that.
+The three table pages have the font and the header, and their own older styles below that; `city.html` has only the header, in its own font below it.
 
 ## Principles
 
 1. **The data is the page.**
    The map or the table gets the space, and controls stay small or folded until they are wanted.
+   A map fills its window: no empty band above or below it, and no background colour standing in for one.
 2. **Nothing covers anything.**
    Floating parts have their own places at every window size, and a popup opens in the space they leave.
 3. **The same controls everywhere**, arranged differently: a phone gets all of them, not a shorter list.
@@ -24,7 +25,7 @@ Every colour, text size, shadow and control size is a custom property in the `:r
 That block is the list; it is not copied here.
 
 - Write `var(--ink-muted)`, never the hex.
-  `tests/test_www_design_system.py` refuses a hex colour in a converted stylesheet, a token nobody defined and a token nobody uses.
+  `tests/test_www_design_system.py` refuses a hex or `rgb()` colour in a converted stylesheet, a token nobody defined and a token nobody uses.
 - Text is one of five `--text-*` sizes, set with `font:`. Nothing is under 12px.
 - Spaces are multiples of 4px (`--space-1` to `--space-4`).
 - There is one accent, the green. It marks the chosen option, the active page and the main button, and is never a data colour.
@@ -67,11 +68,12 @@ A default that depends on the window is never saved; only what a person chose is
 
 - Size for a finger by pointer type, `(pointer: coarse)`, not by width: a tablet is wide and a small laptop window is not touch.
   `--control-h` and `--thumb` change there, so a control that uses them needs no rule of its own.
-- Main controls are 44px tall on touch, and nothing is under 24x24 without another way to do the same thing.
+- Main controls, each option of a segmented control and each legend row are 44px tall on touch (`--control-h`, `--row-h`), and nothing is under 24x24 without another way to do the same thing.
 - A text input is 16px on touch, or iOS zooms the page into it.
 - Never block page zoom.
 - Every focusable thing shows the focus ring: `--focus` on white, `--focus-on-map` on the map.
-- Escape closes what is open and puts the focus back where it came from.
+  To fade a control, fade what is inside it, or the ring fades too.
+- Escape closes what opened over the page and puts the focus back where it came from. A docked panel is part of the page and stays.
 - Honour `prefers-reduced-motion`, in scripts too: pass `animate: !prefersReducedMotion()` to Leaflet.
 
 ## Colour that carries data
