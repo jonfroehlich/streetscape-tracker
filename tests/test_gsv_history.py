@@ -403,6 +403,38 @@ def test_parse_skips_malformed_date_node_keeps_good_sibling():
     assert panos[1].capture_date == "2015-06-01"
 
 
+NO_ID = [None, "", "  ", 7, ["x"]]
+
+
+@pytest.mark.parametrize("bad", NO_ID)
+def test_a_dated_node_with_no_usable_id_is_skipped_and_its_siblings_kept(bad):
+    # str(None) used to be written as the text "None", which every reader of
+    # the history file takes for a missing id.
+    result = dgh.parse_search(
+        make_response(
+            main=("gMAIN", 45.0, -122.0, (2024, 1)),
+            historical=[(bad, 45.0, -122.0, (2012, 6)), ("gOLD", 45.0, -122.0, (2009, 5))],
+        )
+    )
+    assert [(p.pano_id, p.capture_date) for p in result.panos] == [
+        ("gMAIN", "2024-01-01"),
+        ("gOLD", "2009-05-01"),  # still its own date: the index counts the skipped node
+    ]
+    assert result.panos_total == 3 and result.unanswered is None
+
+
+@pytest.mark.parametrize("bad", NO_ID)
+def test_a_current_pano_with_no_usable_id_is_skipped_and_the_body_is_still_an_answer(bad):
+    result = dgh.parse_search(
+        make_response(
+            main=(bad, 45.0, -122.0, (2024, 1)),
+            historical=[("gOLD", 45.0, -122.0, (2009, 5))],
+        )
+    )
+    assert [(p.pano_id, p.is_current) for p in result.panos] == [("gOLD", False)]
+    assert result.unanswered is None and result.copyright == "© 2026 Google"
+
+
 # ── Work-list crawl (endpoint mocked) ───────────────────────────────────────
 
 
@@ -826,6 +858,26 @@ def test_parse_keeps_everything_the_response_carries():
     # Nothing served is required: a bare response parses with every extra None.
     bare = dgh.parse_search(make_response(main=("g1", 45.0, -122.0, (2020, 1))))
     assert bare.country_code is None and bare.panos[0].heading_deg is None
+
+
+def test_a_node_with_no_id_reaches_neither_file_in_the_crawl_or_its_rebuild(monkeypatch, tmp_path):
+    body = make_response(
+        main=("g2023", 44.0, -121.0, (2023, 6)),
+        historical=[(None, 44.0, -121.0, (2012, 6)), (TP_ID, 44.0, -121.0, (2019, 1), 10)],
+    )
+    _patch_fetch(monkeypatch, lambda url: (200, body))
+    wl = _worklist(2)
+    paths = _run(wl, tmp_path)["paths"]
+    frames = {
+        "crawl": (_read(paths["history"]), _read(paths["queries"])),
+        "rebuild": dgh.rebuild_from_raw(paths["raw"], wl, 1),
+    }
+    for history, queries in frames.values():
+        assert list(history["pano_id"]) == ["g2023", TP_ID] * 2
+        # The importer refuses a key whose count is not its rows.
+        assert list(queries["panos_dated"]) == [2, 2]
+        assert list(queries["panos_third_party"]) == [1, 1]
+        assert list(queries["panos_total"]) == [3, 3]
 
 
 def test_rebuild_from_raw_reproduces_the_crawl_and_keeps_the_last_answer_per_key(

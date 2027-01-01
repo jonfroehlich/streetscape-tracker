@@ -17,10 +17,12 @@ import pandas as pd
 import pytest
 
 from scripts import import_gsv_history as imp
+from scripts import reparse_gsv_history_raw as reparse
 from streetscape_metadata_tracker import db
 from streetscape_metadata_tracker import download_gsv_history as dgh
 from streetscape_metadata_tracker.fileutils import load_history_csv_file
 from streetscape_metadata_tracker.json_summarizer import _history_json_filename
+from tests.test_gsv_history import make_response
 
 CITY = "bend--oregon--united-states"
 DAY1, DAY2 = "2026-10-26", "2026-10-27"
@@ -375,6 +377,10 @@ def test_a_whole_list_that_dropped_coincident_samples_is_accepted_with_its_sidec
         ({"limit": None, "samples": 12, "coincident_dropped": 1}, "do not explain it"),
         ({"limit": None, "samples": 13, "coincident_dropped": 1}, "does not describe this file"),
         ({"samples": 12, "coincident_dropped": 2}, "built with limit 'unknown'"),
+        (
+            {"limit": None, "samples": 12.0, "coincident_dropped": 2},
+            "does not describe this file",
+        ),
         ({"limit": None, "samples": 12, "coincident_dropped": "2"}, "does not describe this file"),
         (
             {"limit": None, "samples": 12, "coincident_dropped": 2, "city_id": "elsewhere"},
@@ -404,10 +410,11 @@ def test_a_dropped_count_that_is_no_count_is_refused(tmp_path, capsys, dropped, 
     world.refused(capsys, "does not describe this file")
 
 
-def test_a_sidecar_that_is_not_an_object_is_refused_in_words(tmp_path, capsys):
+@pytest.mark.parametrize("text", ["[1]", "null"])
+def test_a_sidecar_that_is_not_an_object_is_refused_in_words(tmp_path, capsys, text):
     world = World(tmp_path, catalog_samples=14)
     world.crawl()
-    (world.worklists / f"{world.stem}.worklist.json").write_text("[1]")
+    (world.worklists / f"{world.stem}.worklist.json").write_text(text)
     world.refused(capsys, "its sidecar is another work list's")
 
 
@@ -443,24 +450,67 @@ def test_an_unreadable_row_count_is_refused_not_read_as_zero(world, capsys):
     world.refused(capsys, "answered None dated panos and has 0 rows")
 
 
-def test_a_naive_stamp_is_read_as_utc(world):
+def test_a_naive_stamp_is_read_as_utc(world, pacific_local_zone):
+    # Pacific, because on a UTC machine a local reading gives the same answer.
     world.crawl(3)
     world.answer(3, NO_IMAGES, f"{DAY2}T01:00:00")
     assert world.run("--execute") == 0
     assert world.summary(DAY2)["harvest"]["finished_at"] == f"{DAY2}T01:00:00+00:00"
 
 
-@pytest.mark.parametrize("column", ["pano_id", "third_party"])
-def test_a_row_without_a_pano_id_or_its_flag_is_refused(world, capsys, column):
+@pytest.mark.parametrize(
+    "column, value",
+    [
+        ("pano_id", None),
+        ("pano_id", " "),
+        ("third_party", None),
+        ("third_party", " "),
+        ("third_party", "0"),
+        ("third_party", "yes"),
+    ],
+)
+def test_a_row_without_a_pano_id_or_its_flag_is_refused(world, capsys, column, value):
     # Blank, the row reached the CSV and was counted as an official pano.
     world.crawl(3)
     world.answer(3, [pano("user", third=True)], DAY1)
     path = world.paths()["history"]
     with gzip.open(path, "rt") as f:
         df = pd.read_csv(f, dtype=str)
-    df.loc[df["pano_id"] == "user", column] = None
+    df.loc[df["pano_id"] == "user", column] = value
     df.to_csv(path, index=False, compression="gzip")
-    world.refused(capsys, f"1 history rows have no {column}")
+    world.refused(capsys, f"1 history rows have no readable {column}", "reparse_gsv_history_raw.py")
+
+
+@pytest.mark.parametrize("bad, written", [(None, "None"), ("", ""), (" ", " ")])
+def test_a_rebuild_clears_the_refusal_of_a_node_served_without_an_id(
+    world, tmp_path, capsys, bad, written
+):
+    # The row the parser wrote for such a node before it skipped them.
+    world.crawl(3)
+    world.answer(3, [pano("kept", "2023-06"), pano(written, "2012-06", third=True)], DAY1)
+    paths = world.paths()
+    world.refused(capsys, "1 history rows have no readable pano_id")
+
+    bodies = [make_response((f"p{e}", 44.0 + e / 1000, -121.0, (2019, 6))) for e in range(3)]
+    bodies.append(
+        make_response(
+            ("kept", 44.0, -121.0, (2023, 6)), historical=[(bad, 44.0, -121.0, (2012, 6), 10)]
+        )
+    )
+    raw = [
+        {"edge_id": f"e{e:03d}", "sample_idx": 1, "http_status": 200,
+         "fetched_at": f"{DAY1}T12:00:00+00:00", "body": body}
+        for e, body in enumerate(bodies)
+    ]  # fmt: skip
+    dgh._append_gz(paths["raw"], "".join(json.dumps(r) + "\n" for r in raw))
+    fresh = tmp_path / "rebuilt"
+    worklist = world.worklists / f"{world.stem}.worklist.csv.gz"
+    argv = ["--raw", paths["raw"], "--worklist", str(worklist), "--out-dir"]
+    assert reparse.main([*argv, str(fresh / world.stem)]) == 0
+
+    world.results = fresh
+    assert world.run("--execute") == 0
+    assert sorted(pd.read_csv(world.csv())["pano_id"]) == ["kept", "p0", "p1", "p2"]
 
 
 def test_history_rows_of_a_key_the_ledger_does_not_hold_are_refused(world):
@@ -470,7 +520,7 @@ def test_history_rows_of_a_key_the_ledger_does_not_hold_are_refused(world):
     answers = dgh.read_last_answers(paths["queries"])
     del answers[("e003", 1)]
     worklist = world.wl[world.wl["edge_id"] != "e003"]
-    with pytest.raises(imp.ImportRefused, match="disagree on 1 keys"):
+    with pytest.raises(imp.ImportRefused, match="has no answer in the ledger and has 1 rows"):
         imp.derive_harvest(
             worklist,
             answers,
@@ -796,6 +846,21 @@ def test_a_csv_that_cannot_be_put_in_place_leaves_the_old_one_and_no_temp_file(
     assert world.run("--execute", "--force") == 1
     assert "FAILED (OSError: EIO)" in capsys.readouterr().out
     assert tree(world.data, skip_db=True) == before
+
+
+def test_an_interrupt_is_not_hidden_by_a_temp_file_that_cannot_be_removed(world, monkeypatch):
+    world.crawl()
+
+    def interrupt(src, dst):
+        raise KeyboardInterrupt
+
+    def refuse(path):
+        raise OSError("EIO")
+
+    monkeypatch.setattr(imp.os, "replace", interrupt)
+    monkeypatch.setattr(imp.os, "remove", refuse)
+    with pytest.raises(KeyboardInterrupt):
+        world.run("--execute")
 
 
 def test_a_harvest_older_than_the_newest_is_refused_even_with_force(world, capsys):

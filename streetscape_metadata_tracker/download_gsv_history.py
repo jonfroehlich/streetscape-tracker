@@ -336,6 +336,11 @@ def _str_or_none(value: Any) -> str | None:
     return None if value is None else str(value)
 
 
+def _pano_id_or_none(value: Any) -> str | None:
+    """A served pano id, or None for one that names no pano (null, blank, not text)."""
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def parse_search(text: str) -> SearchResult:
     """
     Parse one RPC response into the dated panos at a location.
@@ -353,6 +358,10 @@ def parse_search(text: str) -> SearchResult:
     A date no longer marks official imagery (third-party photospheres come
     dated here), so each pano carries ``third_party`` from the node's type
     code, with the id-shape rule as fallback.
+
+    A node with no usable id is skipped, the current pano included: nothing
+    could say which pano its date belongs to. It still counts in
+    ``panos_total``, and the body is still an answer.
 
     A body that is not an answer at all (not JSON, empty, HTML, an unknown
     response code, a code 0 with no pano message) comes back with
@@ -376,7 +385,7 @@ def parse_search(text: str) -> SearchResult:
         return SearchResult(code, (), None, unanswered=reason)
     try:
         msg = data[1]
-        main_id = str(msg[1][1])
+        main_id = _pano_id_or_none(msg[1][1])
         nodes = msg[5][0][3][0] or []
     except (IndexError, KeyError, TypeError):
         return SearchResult(code, (), None, unanswered="response code 0 without a pano message")
@@ -417,8 +426,10 @@ def parse_search(text: str) -> SearchResult:
 
     def _node(node) -> dict[str, Any] | None:
         try:
-            pano_id = str(node[0][1])
+            pano_id = _pano_id_or_none(node[0][1])
         except (IndexError, KeyError, TypeError):
+            return None
+        if pano_id is None:
             return None
         try:
             kind: int | None = int(node[0][0])
@@ -445,7 +456,7 @@ def parse_search(text: str) -> SearchResult:
 
     out: list[HistoricalPano] = []
     seen: set[str] = set()
-    if main_date and main_latlon is not None:
+    if main_id and main_date and main_latlon is not None:
         # The current pano's own node (type code, pose) is the one in the
         # list that carries its id -- normally the first.
         own = next((n for n in (_node(x) for x in nodes) if n and n["pano_id"] == main_id), None)

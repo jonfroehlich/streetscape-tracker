@@ -49,6 +49,7 @@ Usage:
 """
 
 import argparse
+import contextlib
 import gzip
 import json
 import logging
@@ -177,7 +178,8 @@ def _load_sidecar(worklist_dir: str, stem: str):
     if not os.path.isfile(path):
         return None
     with open(path, encoding="utf-8") as f:
-        return json.load(f)
+        # A file holding `null` is a bad sidecar, which None would report as no file.
+        return json.load(f) or {}
 
 
 def prepare(conn, stem: str, args) -> CityImport | None:
@@ -310,7 +312,7 @@ def write_import(conn, new: CityImport, state: dict[str, str]) -> None:
                 f.write(new.csv_text)
             os.replace(tmp, new.csv_path)
         except BaseException:
-            if os.path.exists(tmp):
+            with contextlib.suppress(OSError):  # the write's own error is the one to report
                 os.remove(tmp)
             raise
     if state["CSV"] != "same" or state["summary"] != "same":

@@ -31,6 +31,8 @@ PASS_NO = 1
 # states the count; one that stopped partway is not, because a partly crawled
 # city is unevenly covered. PROVISIONAL (#442): the share is a judgement.
 MIN_ANSWERED_PCT = 99
+# What clears a refusal of the parsed files: they are a view of the raw store.
+_REBUILD = "Rebuild both files with scripts/reparse_gsv_history_raw.py into a fresh directory"
 
 
 class ImportRefused(ValueError):
@@ -81,7 +83,8 @@ def check_worklist_spans_walk(
         raise ImportRefused(f"{differs}: built with limit {sidecar.get('limit', 'unknown')!r}")
     dropped = sidecar.get("coincident_dropped")
     # `type is int`, because True is an int and would count as one sample.
-    if sidecar.get("samples") != rows or type(dropped) is not int or dropped < 0:
+    samples = sidecar.get("samples")
+    if type(samples) is not int or samples != rows or type(dropped) is not int or dropped < 0:
         raise ImportRefused(f"{differs}, and its sidecar does not describe this file")
     if rows + dropped != sample_points:
         raise ImportRefused(f"{differs}; {dropped:,} coincident samples do not explain it")
@@ -116,11 +119,15 @@ def derive_harvest(
         if history is not None:
             _check_only(history, column, expected, "history file")
     if history is not None:
-        for column in ("pano_id", "third_party"):
-            # Either one blank would be published, and counted as official.
-            blank = int(history[column].isna().sum())
-            if blank:
-                raise ImportRefused(f"{blank:,} history rows have no {column}")
+        # A row missing either one would be published, and counted as official.
+        ids, flags = history["pano_id"], history["third_party"]
+        for column, readable in (
+            ("pano_id", ids.notna() & (ids.str.strip() != "")),
+            ("third_party", flags.astype(str).isin(("True", "False"))),
+        ):
+            bad = int((~readable).sum())
+            if bad:
+                raise ImportRefused(f"{bad:,} history rows have no readable {column}. {_REBUILD}")
 
     pass_rows = worklist.loc[worklist["pass"] == PASS_NO]
     keys = {
@@ -196,18 +203,21 @@ def _check_rows_match_ledger(
             for edge, idx in zip(history["edge_id"], history["sample_idx"], strict=True)
         )
     wrong = [
-        (key, answer.panos_dated, found[key])
+        (key, f"answered {answer.panos_dated} dated panos", found[key])
         for key, answer in answers.items()
         if answer.panos_dated != found[key]
     ]
-    wrong += [(key, 0, rows) for key, rows in found.items() if key not in answers]
+    wrong += [
+        (key, "has no answer in the ledger", rows)
+        for key, rows in found.items()
+        if key not in answers
+    ]
     if wrong:
-        key, expected, got = wrong[0]
+        key, ledger, got = wrong[0]
         missing = " (there is no history file)" if history is None else ""
         raise ImportRefused(
             f"the ledger and the history file disagree on {len(wrong):,} keys{missing}; first: "
-            f"{key} answered {expected} dated panos and has {got} rows. Rebuild both with "
-            "scripts/reparse_gsv_history_raw.py into a fresh directory"
+            f"{key} {ledger} and has {got} rows. {_REBUILD}"
         )
 
 

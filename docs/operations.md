@@ -819,7 +819,8 @@ A row whose CSV is missing from `--data-dir` is reported and skipped, and the sc
 4. Point `--worklist-dir` at the work-list builder's own output directory on the catalog host (`experiments/gsv-history/worklists` beside `data/`), where the `.worklist.json` sidecars were written, not at a copy that holds the CSVs alone.
 5. Dry-run everything into a log, and read every verdict.
 6. **Review a sample before anything is written**: the dry run prints each city's note, caveat and year histogram; read them for a large and a small city.
-7. Resolve each `REFUSED`: rebuild a malformed directory with `scripts/reparse_gsv_history_raw.py` into a fresh one, or leave the city out.
+7. Resolve each `REFUSED`, or leave the city out.
+   When the history or ledger file is at fault, rebuild both from the raw store: run `scripts/reparse_gsv_history_raw.py` with `--out-dir <fresh results dir>/<same directory name>`, then import that city with `--results-dir` pointing at the fresh results dir.
 8. Run the pre-run checklist above, confirm no `run-due` is in flight (the script refuses `--execute` while one is, but checks only when it starts, so start well clear of 02:00: a full import runs for minutes), and re-run with `--execute`.
 9. Open two city pages after the publish and check the label, the note and the chart.
 10. Write up what the import found (cities imported and refused, panos, year shapes) in `docs/experiments/`.
