@@ -543,7 +543,9 @@ function openCityPopup(rect, latlng) {
     wanted: padding.maxHeight + POPUP_ENDS_PX,
   });
   let side = placed();
-  for (let i = 0; i < 3 && side.room < POPUP_MIN_PX + POPUP_ENDS_PX; i++) {
+  const needed = POPUP_MIN_PX + POPUP_ENDS_PX;
+  const canFit = free.bottom - free.top >= needed;
+  for (let i = 0; canFit && i < 3 && side.room < needed; i++) {
     // A low window, zoomed out: a step closer and the map has room to move.
     map.setView(latlng ?? rect.getCenter(), map.getZoom() + 1, { animate: false });
     side = placed();

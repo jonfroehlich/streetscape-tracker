@@ -702,6 +702,24 @@ def test_a_popup_near_the_edge_of_the_map_is_in_the_open(landing, viewport, lat)
     assert gap[0] <= 10 and gap[1] <= 2 and gap[2] <= 2, gap
 
 
+@pytest.mark.parametrize(
+    "viewport", [(667, 375, True), (640, 360, True), (568, 320, True), (700, 400, True)], ids=_ids
+)
+def test_a_popup_does_not_zoom_where_no_zoom_makes_it_room(landing, viewport):
+    page = landing(viewport)
+    before = page.evaluate("() => map.getZoom()")
+    for name in (LONELY["name"], "Made 12", "Made 201"):
+        page.evaluate("(n) => openCityPopup(mapRectangles.find((r) => r.city.city === n))", name)
+        _settle(page)
+        assert page.evaluate("() => map.getZoom()") == before, name
+        x, y = page.evaluate("""() => {
+          const p = map.latLngToContainerPoint(popupCity && toLatLngBounds(popupCity.bounds).getCenter());
+          return [p.x, p.y];
+        }""")
+        assert 0 <= x <= viewport[0] and 0 <= y <= viewport[1], (name, x, y)
+        _assert_no_band(page, name)
+
+
 def test_searching_during_a_zoom_step_waits_for_it(landing):
     """Its moveend is not the one that says the map has reached the city."""
     page = landing(LAPTOP)
