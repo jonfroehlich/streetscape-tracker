@@ -3,7 +3,7 @@
 This is the standing list of every street-level imagery provider that could, in principle, become a Streetscape Tracker collection channel — the three we collect, the ones we have ruled out, and the ones still open.
 
 It exists because "what else could we track?" gets asked every few months and was, until now, re-answered from memory each time.
-Sibling to [`related-work.md`](related-work.md), which inventories *tools*; this one inventories *sources*.
+It inventories *sources*; the README's [Related tools](../README.md#related-tools) section names the *tools*.
 
 **Scanned 2026-09-04.** Method and limitations are stated below so this can be re-run rather than trusted.
 

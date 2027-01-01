@@ -271,6 +271,9 @@ Every hand-table entry must name a real vendored row, for a capped city the rule
 Worldwide-frame membership is by `geonameid`, pinned on Sao Paulo, whose manifest row derives another slug.
 Each was checked by mutation.
 
+`tests/test_us_city_list.py` pins `cities/selected_cities.txt`, the record of an unseeded draw that cannot be regenerated: 1,008 cities, no duplicates, and the exact count in each of the 46 sampled states.
+It fails on the 886-line file that a 2025 commit left behind.
+
 `tests/test_vet_manifest_geometry.py` pins `scripts/vet_manifest_geometry.py` through register_frame's own geocoding seam, patched exactly as `test_register_frame.py` patches it: the preview goes through `register_frame.resolve_frame_geometry`, the function `register_frame_city` freezes from, so a preview that drifted from the registration would have to edit that one function.
 Prices are asserted EQUAL to `scheduler.estimate_requests` on the stored (integer) geometry, so the table quotes what the scheduler will budget rather than a formula of its own; `--step` and `--flag-offset-km` are pinned by mutating them, and `--max-center-km` and `--center-from-geonames` through `main` itself (an 11 km geocode that fails the default guard and passes a 50 km one, or is recentered);
 the tile prices are taken at the geocoded center, at a center whose Mapillary and Panoramax tile counts are asserted to differ from the GeoNames point's; the offset reported under `--center-from-geonames` is the geocode's, not the 0.0 of the GeoNames center that replaced it; a guard failure is a FAILED row, not a crash; and the script refuses a `makelab*` host before any geocode and never opens a catalog.
