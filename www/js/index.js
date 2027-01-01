@@ -22,7 +22,8 @@
 const WORLD_MAX_LAT = 85;
 // Half zoom steps, so the first view can fit the cities closely. The bounds stop
 // a pan at the top and bottom of the tiles and leave east and west open. No
-// worldCopyJump: cities live on one copy of the world.
+// worldCopyJump, which shows when it jumps: the cities repeat with the map instead
+// (CityMark), so it has no end to reach.
 // The methods with an underscore are Leaflet internals; index.html pins it.
 const FilledMap = L.Map.extend({
   /** Leaflet rounds to a half step, then clamps. The smallest zoom is rarely one,
@@ -106,8 +107,13 @@ const NO_DATA_COLOR = "#666666";
 // The dark basemap's tone, as --map-surface in streetscape-shared.css.
 const MAP_SURFACE_COLOR = "#0f0f0f";
 
-/** Radius of a city's dot, in CSS px, without its thin separator. */
-const DOT_RADIUS_PX = 4;
+/**
+ * Radius of every city's dot at a zoom, in CSS px: smaller where the world is,
+ * or a whole country is one clump.
+ */
+function dotRadius(zoom) {
+  return Math.max(2.5, Math.min(4, 1.5 + zoom / 2));
+}
 
 /** Fill of a city drawn as its area or its coverage shape: the map shows through. */
 const AREA_OPACITY = 0.7;
@@ -342,7 +348,8 @@ function showOpeningView(animate) {
     free: freeArea(padding),
     world: worldEdges(zoom),
   });
-  openingView = { center: map.unproject([x, y], zoom), zoom };
+  const center = map.unproject([x, y], zoom);
+  openingView = { center: [center.lat, nearestCopy(center.lng, map.getCenter().lng)], zoom };
   map.flyTo(openingView.center, zoom, { duration: 1.2, animate });
 }
 
@@ -369,32 +376,77 @@ function onMapResize() {
 // several times larger than the dot, then the area itself, or its coverage
 // shape. Colour is all that either encodes.
 
+/** Draws the cities, half a window beyond each edge, so a drag finds them there. */
+const cityRenderer = L.svg({ padding: 0.5 });
+
 /**
- * A rectangle that is drawn as a dot at its centre while `isDot`. One layer, so
- * the popup, the handlers and the draw order do not depend on the form.
- * `_update`, `_empty` and `_updateCircle` are Leaflet internals, as its own
- * CircleMarker uses them; index.html pins the version.
+ * The map repeats sideways for ever, and its cities with it: the copy of a
+ * longitude nearest another one.
+ *
+ * @param {number} lng
+ * @param {number} near
+ * @returns {number}
+ *
+ * @example
+ *   nearestCopy(-122, 200); // 238, the same place one world to the east
+ */
+function nearestCopy(lng, near) {
+  return lng + 360 * Math.round((near - lng) / 360);
+}
+
+/** Some bounds, on the copy of the world nearest a longitude. */
+function boundsNear(record, near = map.getCenter().lng) {
+  const bounds = toLatLngBounds(record);
+  const { lng } = bounds.getCenter();
+  const shift = nearestCopy(lng, near) - lng;
+  return L.latLngBounds([record.min_lat, record.min_lon + shift],
+    [record.max_lat, record.max_lon + shift]);
+}
+
+/**
+ * A city's mark: a dot at its centre while `isDot`, else its rectangle. It is
+ * one SVG path holding every copy of the city in view, so the handlers, the
+ * style and the draw order need no copies, and their number stays the same.
  */
 const CityMark = L.Rectangle.extend({
   isDot: true,
+  options: { renderer: cityRenderer },
+
+  _project() {}, // _update works the place out itself
 
   _update() {
-    if (!this.isDot) {
-      L.Rectangle.prototype._update.call(this);
-      return;
-    }
     if (!this._map) return;
-    this._point = this._map.latLngToLayerPoint(toLatLngBounds(this.city.bounds).getCenter());
-    this._radius = DOT_RADIUS_PX;
-    this._renderer._updateCircle(this);
-  },
-
-  _empty() {
-    return this.isDot
-      ? !this._renderer._bounds.contains(this._point)
-      : L.Rectangle.prototype._empty.call(this);
+    const at = (latlng) => this._map.latLngToLayerPoint(latlng);
+    const bounds = this.getBounds();
+    const [nw, se] = [at(bounds.getNorthWest()), at(bounds.getSouthEast())];
+    let [left, top, right, bottom] = [nw.x, nw.y, se.x, se.y];
+    let shape = `h${right - left}v${bottom - top}h${left - right}z`;
+    if (this.isDot) {
+      const r = dotRadius(this._map.getZoom());
+      const center = at(bounds.getCenter());
+      [left, top, right, bottom] = [center.x - r, center.y, center.x + r, center.y];
+      shape = `a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0`;
+    }
+    const drawn = this._renderer._bounds;
+    const world = this._map.getPixelWorldBounds().getSize().x;
+    let path = "";
+    if (bottom >= drawn.min.y && top <= drawn.max.y) {
+      const last = Math.floor((drawn.max.x - left) / world);
+      for (let i = Math.ceil((drawn.min.x - right) / world); i <= last; i++) {
+        path += `M${left + i * world},${top}${shape}`;
+      }
+    }
+    this._renderer._setPath(this, path || "M0 0");
   },
 });
+
+/** Draw the cities a long drag is about to reach, before it ends. */
+function drawCitiesAhead() {
+  const drawn = cityRenderer._bounds;
+  if (!drawn || cityRenderer._zoom !== map.getZoom()) return; // a zoom redraws at its end
+  const corner = map.containerPointToLayerPoint([0, 0]);
+  if (!drawn.contains(L.bounds(corner, corner.add(map.getSize())))) cityRenderer._update();
+}
 
 /** Give a mark the style of the form it has now: the ONE place that is done. */
 function styleMark(rect) {
@@ -528,16 +580,17 @@ function panPopupIntoView(popup, free) {
  * Open a city's popup, placed clear of everything floating over the map.
  *
  * @param {L.Rectangle} rect - One of mapRectangles.
- * @param {L.LatLng} [latlng] - Where to anchor it on an area; a dot's popup, or
- *   one without this, is at the centre.
+ * @param {L.LatLng} [latlng] - What was clicked. An area's popup goes there; any
+ *   other goes on the centre of the city's copy nearest to it.
  */
 function openCityPopup(rect, latlng) {
-  if (rect.isDot) latlng = undefined;
   if (layoutMode() === "sheet") setPanelOpen(false);
+  const near = latlng?.lng ?? copyInView(rect.city).lng;
+  const at = latlng && !rect.isDot ? latlng : boundsNear(rect.city.bounds, near).getCenter();
   const padding = currentChromePadding();
   const free = freeArea(padding);
   const placed = () => popupSide({
-    anchor: map.latLngToContainerPoint(latlng ?? rect.getCenter()).y,
+    anchor: map.latLngToContainerPoint(at).y,
     free,
     ...hiddenMap(),
     wanted: padding.maxHeight + POPUP_ENDS_PX,
@@ -547,19 +600,20 @@ function openCityPopup(rect, latlng) {
   const canFit = free.bottom - free.top >= needed;
   for (let i = 0; canFit && i < 3 && side.room < needed; i++) {
     // A low window, zoomed out: a step closer and the map has room to move.
-    map.setView(latlng ?? rect.getCenter(), map.getZoom() + 1, { animate: false });
+    map.setView(at, map.getZoom() + 1, { animate: false });
     side = placed();
   }
   const container = map.getContainer();
   container.style.setProperty("--popup-w", `${padding.maxWidth}px`);
   container.style.setProperty("--popup-max-h",
     `${Math.min(padding.maxHeight, Math.max(POPUP_MIN_PX, side.room - POPUP_ENDS_PX))}px`);
-  rect.openPopup(latlng);
+  rect.openPopup(at);
   const popup = rect.getPopup().getElement();
   popup.classList.toggle("popup-below", side.below);
   panPopupIntoView(popup, free);
   popupCity = rect.city;
-  highlightCity(rect.city);
+  popupNear = near;
+  highlightCity(rect.city, near);
 }
 
 /**
@@ -580,18 +634,19 @@ function onMapClick(e, rect) {
     return;
   }
   const centers = mapRectangles.map((r) =>
-    map.latLngToContainerPoint(toLatLngBounds(r.city.bounds).getCenter()));
+    map.latLngToContainerPoint(boundsNear(r.city.bounds, e.latlng.lng).getCenter()));
   const near = citiesWithin(centers, e.containerPoint, TAP_RADIUS_PX)
     .map((i) => mapRectangles[i]);
   if (near.length > TAP_MAX_CITIES) {
-    const bounds = L.latLngBounds(near.map((r) => toLatLngBounds(r.city.bounds)));
+    const bounds = L.latLngBounds([]);
+    near.forEach((r) => bounds.extend(boundsNear(r.city.bounds, e.latlng.lng)));
     const before = map.getZoom();
     resetHighlights(); // the tap's emulated hover highlighted one of them
     map.fitBounds(bounds, { ...chromeFitOptions(), animate: !prefersReducedMotion() });
     if (map.getBoundsZoom(bounds) > before) return;
     // Cities on top of each other at the closest zoom: no zoom separates them.
   }
-  if (near.length > 0) openCityPopup(near[0]);
+  if (near.length > 0) openCityPopup(near[0], e.latlng);
   else resetHighlights();
 }
 
@@ -647,7 +702,7 @@ function showSilhouette(rect, raster) {
   paintSilhouette(canvas.getContext("2d"), raster, currentMetric, rect.cityColor);
   // The raster's pixels cover a little more than the sampled points, so the
   // rectangle moves to the same bounds as the image.
-  const bounds = toLatLngBounds(raster.bounds);
+  const bounds = boundsNear(raster.bounds);
   // svgOverlay is Leaflet's overlay for an element you already have; nothing in
   // it is specific to SVG, and it saves encoding the canvas to a data URL.
   rect.silhouette = L.svgOverlay(canvas, bounds, { pane: "silhouettes" }).addTo(map);
@@ -682,7 +737,9 @@ function updateSilhouettes() {
   for (const rect of mapRectangles) {
     const { city } = rect;
     const available = city.has_silhouette && Boolean(city.json_file);
-    const inView = available && view.intersects(toLatLngBounds(city.bounds));
+    const inView = available && view.intersects(boundsNear(city.bounds));
+    // Gone round the world in one jump: the shape is still on the other copy.
+    if (rect.silhouette && !view.intersects(rect.silhouette.getBounds())) hideSilhouette(rect);
     if (!inView) {
       hideSilhouette(rect);
       continue;
@@ -1370,7 +1427,9 @@ function applyFilter() {
 const HIGHLIGHT_PX = 24;
 
 let highlightedCity = null;
+let highlightNear = null; // the longitude pointed at; null from the plot or search
 let popupCity = null; // the open popup's, which a passing hover gives way to
+let popupNear; // and its longitude
 
 /**
  * Where the highlight goes for a city at a point: there while it can be seen,
@@ -1400,15 +1459,8 @@ function pointToward(at, free, covers, size) {
   return { x, y, angle: (Math.atan2(at.y - y, at.x - x) * 180) / Math.PI };
 }
 
-/** Draw, move or remove the highlight for `highlightedCity`. */
-function placeHighlight() {
-  const el = document.getElementById("city-highlight");
-  el.hidden = highlightedCity === null;
-  map.getContainer().classList.toggle("has-highlight", !el.hidden);
-  if (el.hidden) return;
-  const rect = mapRectangles.find((r) => r.city === highlightedCity);
-  const bounds = toLatLngBounds(highlightedCity.bounds);
-  const at = map.latLngToContainerPoint(bounds.getCenter());
+/** What floats over the map, and the part of it under none of that. */
+function coversAndFree() {
   const size = { width: map.getSize().x, height: map.getSize().y };
   const box = (selector) => document.querySelector(selector)?.getBoundingClientRect() ?? null;
   const [header, search, panel, zoom, charts, attribution] = [".site-header",
@@ -1423,8 +1475,39 @@ function placeHighlight() {
     right: zoom.left - gap,
     bottom: Math.min(attribution.top, sheet ? panel.top : size.height, charts?.top ?? size.height) - gap,
   };
+  return { size, free, covers: [header, search, panel, zoom, charts] };
+}
+
+/**
+ * The copy of a city to point at: the nearest one that nothing covers, or if
+ * there is none, the nearest.
+ *
+ * @param {Object} city
+ * @param {number} [near] - A longitude; the middle of the map by default.
+ * @returns {L.LatLng}
+ */
+function copyInView(city, near = map.getCenter().lng) {
+  const { size, free, covers } = coversAndFree();
+  const nearest = boundsNear(city.bounds, near).getCenter();
+  return [0, -360, 360]
+    .map((shift) => L.latLng(nearest.lat, nearest.lng + shift))
+    .sort((a, b) => Math.abs(a.lng - near) - Math.abs(b.lng - near))
+    .find((at) => pointToward(map.latLngToContainerPoint(at), free, covers, size).angle === null)
+    ?? nearest;
+}
+
+/** Draw, move or remove the highlight for `highlightedCity`. */
+function placeHighlight() {
+  const el = document.getElementById("city-highlight");
+  el.hidden = highlightedCity === null;
+  map.getContainer().classList.toggle("has-highlight", !el.hidden);
+  if (el.hidden) return;
+  const rect = mapRectangles.find((r) => r.city === highlightedCity);
+  const { size, free, covers } = coversAndFree();
+  const at = map.latLngToContainerPoint(
+    copyInView(highlightedCity, highlightNear ?? map.getCenter().lng));
   const area = rect.isDot ? null : sizeOnScreen(rect.getBounds());
-  let spot = pointToward(at, free, [header, search, panel, zoom, charts], size);
+  let spot = pointToward(at, free, covers, size);
   if (area && Math.abs(at.x - spot.x) < area.width / 2 && Math.abs(at.y - spot.y) < area.height / 2) {
     spot = { x: at.x, y: at.y, angle: null }; // the middle is covered, the rest is not
   }
@@ -1445,10 +1528,11 @@ function placeHighlight() {
 }
 
 /** Highlight a city on the map only. */
-function showHighlight(city) {
+function showHighlight(city, near = null) {
   clearTimeout(plotLeaveTimer);
-  if (city === highlightedCity) return;
+  if (city === highlightedCity && near === highlightNear) return;
   highlightedCity = city;
+  highlightNear = near;
   placeHighlight();
 }
 
@@ -1456,16 +1540,17 @@ function showHighlight(city) {
  * Highlight a city on the map and in the plot.
  *
  * @param {?Object} city - The city record; null for none.
+ * @param {number} [near] - Longitude that was pointed at, to tell copies apart.
  */
-function highlightCity(city) {
+function highlightCity(city, near) {
   if (city === null && highlightedCity === null) return;
-  showHighlight(city);
+  showHighlight(city, near);
   highlightPlotDot(city);
 }
 
 /** Back to the open popup's city, or to none. */
 function resetHighlights() {
-  highlightCity(popupCity);
+  highlightCity(popupCity, popupNear);
 }
 
 /** Make the highlight's layer: over the cities, under the popups. */
@@ -1528,12 +1613,12 @@ function selectCity(city) {
   // Registered before the move: without an animation, moveend fires inside it.
   map.once("moveend", pendingSelection);
 
-  // Zoom to the city rectangle with some padding
-  const b = city.bounds;
-  const pad = Math.max(b.max_lat - b.min_lat, b.max_lon - b.min_lon) * 3;
+  // Zoom to the city rectangle with some padding, the short way round
+  const b = boundsNear(city.bounds);
+  const pad = Math.max(b.getNorth() - b.getSouth(), b.getEast() - b.getWest()) * 3;
   map.flyToBounds([
-    [b.min_lat - pad, b.min_lon - pad],
-    [b.max_lat + pad, b.max_lon + pad],
+    [b.getSouth() - pad, b.getWest() - pad],
+    [b.getNorth() + pad, b.getEast() + pad],
   ], { ...chromeFitOptions(), duration: 1.2, animate: !prefersReducedMotion() });
 }
 
@@ -2117,7 +2202,7 @@ function renderProvider(fitMap = false) {
         fetchSilhouette(file);
       }
     });
-    rect.on("mouseover", () => highlightCity(city));
+    rect.on("mouseover", (e) => highlightCity(city, e.latlng.lng));
     rect.on("mouseout", () => resetHighlights());
   });
 
@@ -2432,6 +2517,7 @@ async function loadData() {
   initTaps();
   initPopupKeyboard();
   map.on("zoomend", updateCityMarks);
+  map.on("move", drawCitiesAhead);
   try {
     // The manifest is small (a few hundred bytes) and optional — fetch it
     // alongside the aggregate rather than serially, and let its own error
@@ -2475,6 +2561,7 @@ if (typeof module !== "undefined" && module.exports) {
     layoutMode,
     legendAxisTicks,
     logTickText,
+    nearestCopy,
     openingCenter,
     pointToward,
     popupPanPadding,

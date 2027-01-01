@@ -714,9 +714,11 @@ def test_a_popup_near_the_edge_of_the_map_is_in_the_open(landing, viewport, lat)
       const city = mapRectangles.find((r) => r.city === highlightedCity);
       const at = map.latLngToContainerPoint(city.getCenter());
       const below = box.top > at.y;
+      const world = map.getPixelWorldBounds().getSize().x;
       return [Math.abs((below ? tip.top : tip.bottom) - at.y),
               Math.abs(below ? box.top - tip.bottom : tip.top - box.bottom),
-              Math.abs((tip.left + tip.right) / 2 - at.x)];
+              // On whichever copy of the city the popup is.
+              Math.abs(Math.sin((at.x - (tip.left + tip.right) / 2) / world * Math.PI) * world / Math.PI)];
     }""")
     assert gap[0] <= 10 and gap[1] <= 2 and gap[2] <= 2, gap
 
@@ -824,7 +826,8 @@ _MARKS_JS = """() => {
   return mapRectangles.filter((r) => view.contains(r.getBounds())).map((r) => {
     const style = getComputedStyle(r.getElement());
     const b = r.getElement().getBoundingClientRect();
-    return [r.isDot, Math.round(b.width), Math.round(b.height), style.fillOpacity,
+    // A dot's box spans its copies round the world.
+    return [r.isDot, Math.round(r.isDot ? b.height : b.width), Math.round(b.height), style.fillOpacity,
             style.stroke, style.fill === getComputedStyle(r.getElement()).fill && r.cityColor];
   });
 }"""
@@ -838,7 +841,7 @@ def test_every_city_is_the_same_dot_at_the_first_view(landing, viewport):
     looks = {tuple(mark[:5]) for mark in marks}
     assert len(looks) == 1, looks
     ((dot, width, height, opacity, stroke),) = looks
-    assert dot and width == height and 8 <= width <= 10 and opacity == "1"
+    assert dot and width == height and 5 <= width <= 9 and opacity == "1"
     assert stroke == "rgb(15, 15, 15)", "a separator in the map's tone, never the data's"
 
 
@@ -1059,9 +1062,9 @@ def test_a_shape_zoomed_out_of_becomes_a_dot(landing):
     size, dot = page.evaluate("""() => {
       const r = mapRectangles.find((m) => m.city.city_id.startsWith("alpha"));
       const b = r.getElement().getBoundingClientRect();
-      return [b.width, r.isDot];
+      return [b.height, r.isDot];
     }""")
-    assert dot and 8 <= size <= 10
+    assert dot and 5 <= size <= 10
 
 
 # ── Taps ──────────────────────────────────────────────────────────────────────
@@ -1415,6 +1418,122 @@ def test_a_finger_on_the_plot_scrolls_the_sheet_and_two_still_zoom(landing):
     _touch(page, ((x - 20, y), (x - 80, y)), ((x + 20, y), (x + 80, y)))
     page.wait_for_function("() => scatterChart.isZoomedOrPanned()")
     assert page.evaluate("() => visualViewport.scale") == 1
+
+
+# ── Round the world ───────────────────────────────────────────────────────────
+
+# Where a city is drawn on screen: every copy of it, as [x, y].
+_COPIES_JS = """(name) => {
+  const path = mapRectangles.find((r) => r.city.city === name).getElement();
+  const { a, b, c, d, e, f } = path.getScreenCTM();
+  return [...path.getAttribute("d").matchAll(/M(-?[\\d.]+),(-?[\\d.]+)a([\\d.]+)/g)].map((m) => {
+    const [x, y] = [Number(m[1]) + Number(m[3]), Number(m[2])];
+    return [a * x + c * y + e, b * x + d * y + f];
+  }).filter(([x, y]) => x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight);
+}"""
+
+
+@pytest.mark.parametrize("viewport", [PHONE_SIDEWAYS, LARGE, (2560, 1080, False)], ids=_ids)
+def test_a_window_wider_than_the_world_has_cities_to_both_ends(landing, viewport):
+    page = landing(viewport)
+    world = page.evaluate("() => map.getPixelWorldBounds().getSize().x")
+    assert world < viewport[0], "precondition"
+    middle = page.evaluate("""() => {
+      const at = map.latLngToContainerPoint(boundsNear(
+        mapRectangles.find((r) => r.city.city === "Made 301").city.bounds).getCenter());
+      return at.x;
+    }""")
+    xs = [x for x, _ in page.evaluate(_COPIES_JS, "Made 301")]
+    want = [middle + k * world for k in range(-4, 5) if 1 < middle + k * world < viewport[0] - 1]
+    assert sorted(xs) == pytest.approx(want, abs=2)
+    ends = page.evaluate("""() => {
+      const on = (x0, x1) => mapRectangles.filter((r) => {
+        const at = boundsNear(r.city.bounds, map.containerPointToLatLng([(x0 + x1) / 2, 0]).lng);
+        const { x, y } = map.latLngToContainerPoint(at.getCenter());
+        return x > x0 && x < x1 && document.elementsFromPoint(x, y).includes(r.getElement());
+      }).length;
+      return [on(0, 200), on(innerWidth - 200, innerWidth)];
+    }""")
+    assert min(ends) > 0, ends
+
+
+def test_swiping_round_the_world_never_runs_out_of_cities(landing):
+    """Also while the finger is still down, and every part of the page follows."""
+    page = landing(PHONE)
+    shown = """() => mapRectangles.filter((r) => {
+      const b = r.getElement().getBoundingClientRect();
+      return b.width > 0 && b.right > 0 && b.left < innerWidth;
+    }).length"""
+    counts = []
+    page.evaluate(
+        "(js) => { window.least = 1e9; map.on('move', () => "
+        "{ window.least = Math.min(window.least, eval(js)()); }); }",
+        f"({shown})",
+    )
+    for _ in range(7):
+        _touch(page, ((370, 300), (20, 300)))
+        _settle(page)
+        counts.append(page.evaluate(shown))
+    turned = page.evaluate("() => map.getCenter().lng")
+    assert turned > 500, "further than once round"
+    assert min(counts) > 20 and page.evaluate("() => window.least") > 20, counts
+    assert page.evaluate("() => mapRectangles.length") == page.evaluate("() => adaptedCityCount")
+
+    # A tap, its popup and the highlight are on the copy that was tapped.
+    page.evaluate("() => map.panBy([0, 0])")
+    page.evaluate(
+        """([lat, lon]) => {
+      map.setView([lat, nearestCopy(lon, map.getCenter().lng)], map.getZoom(), { animate: false });
+    }""",
+        [LONELY["lat"], LONELY["lon"]],
+    )
+    _settle(page)
+    ((x, y),) = page.evaluate(_COPIES_JS, LONELY["name"])
+    page.touchscreen.tap(x, y)
+    expect(page.locator(".leaflet-popup-content h3")).to_contain_text(LONELY["name"])
+    _assert_popup_in_the_open(page, "round the world")
+    ((x, y),) = page.evaluate(_COPIES_JS, LONELY["name"])
+    ring = page.locator(".city-ring").bounding_box()
+    assert ring["x"] + ring["width"] / 2 == pytest.approx(x, abs=2)
+    page.evaluate("() => map.closePopup()")
+    expect(page.locator(".leaflet-popup")).to_have_count(0)
+
+    # The search goes the short way; so does going back.
+    page.locator("#city-search-input").fill("lonely")
+    page.locator("#city-search-results li").first.click()
+    expect(page.locator(".leaflet-popup-content")).to_be_visible()
+    _assert_popup_in_the_open(page, "searched")
+    assert abs(page.evaluate("() => map.getCenter().lng") - turned) < 360
+    page.evaluate("() => map.closePopup()")
+    before = page.evaluate("() => map.getCenter().lng")
+    page.locator("#city-search-reset").click()
+    page.wait_for_function("() => isAtOpeningView()")
+    assert abs(page.evaluate("() => map.getCenter().lng") - before) <= 181
+
+
+def test_the_copy_pointed_at_is_the_one_that_answers(landing):
+    page = landing((2560, 1080, False))
+    copies = page.evaluate(_COPIES_JS, LONELY["name"])
+    assert len(copies) >= 2
+    for x, y in copies:
+        if page.evaluate("([x, y]) => !document.elementFromPoint(x, y).matches('.city')", [x, y]):
+            continue  # under a panel
+        page.mouse.move(x, y)
+        page.wait_for_function("(n) => highlightedCity?.city === n", arg=LONELY["name"])
+        ring = page.locator(".city-ring").bounding_box()
+        assert ring["x"] + ring["width"] / 2 == pytest.approx(x, abs=2)
+        page.mouse.move(x + 60, y + 60)
+        page.wait_for_function("() => highlightedCity === null")
+    page.mouse.click(x, y)
+    _assert_popup_in_the_open(page, "the last copy")
+    # From the plot: a copy that can be seen, where there is one.
+    page.keyboard.press("Escape")
+    page.evaluate("() => map.closePopup()")
+    page.mouse.move(*_plot_dot(page, LONELY["name"]))
+    page.wait_for_function("(n) => highlightedCity?.city === n", arg=LONELY["name"])
+    _settle(page)
+    shown = page.evaluate(_HIGHLIGHT_JS)
+    assert not shown["away"]
 
 
 # ── The scatter plot ──────────────────────────────────────────────────────────

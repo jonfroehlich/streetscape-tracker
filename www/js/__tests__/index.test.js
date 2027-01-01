@@ -35,6 +35,7 @@ const mapStub = {
 global.L = {
   Map: { extend: () => function FilledMap() { return mapStub; } },
   tileLayer: () => ({ addTo() {} }),
+  svg: () => ({}),
   Rectangle: { extend: () => class {} },
 };
 global.window = { location: new URL("https://example.test/index.html") };
@@ -50,6 +51,7 @@ const {
   layoutMode,
   legendAxisTicks,
   logTickText,
+  nearestCopy,
   openingCenter,
   pointToward,
   popupPanPadding,
@@ -484,6 +486,13 @@ const PHONE_VIEW = {
   world: { top: 0, bottom: 800 },
 };
 const at = (...xs) => xs.map((x) => ({ x, y: 300 }));
+
+test("nearestCopy: the same place, on the world nearest to a longitude", () => {
+  assert.equal(nearestCopy(-122, -90), -122);
+  assert.equal(nearestCopy(-122, 200), 238);
+  assert.equal(nearestCopy(151, -300), -209);
+  assert.equal(nearestCopy(10, 365 * 2), 730);
+});
 
 test("openingCenter: the fullest stretch that fits, in the middle of the free part", () => {
   const points = at(10, 200, 210, 500, 560, 790);
