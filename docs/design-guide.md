@@ -1,0 +1,96 @@
+# Design guide for the website
+
+How the pages in `www/` should look and behave, and where each rule lives in the code.
+Read it before adding a control, a colour or a page.
+The layout of each page is in [`frontend.md`](frontend.md); this file is what they share.
+
+**Status (#526).** The landing page follows all of it.
+The three table pages and `city.html` have the font and the header, and their own older styles below that.
+
+## Principles
+
+1. **The data is the page.**
+   The map or the table gets the space, and controls stay small or folded until they are wanted.
+2. **Nothing covers anything.**
+   Floating parts have their own places at every window size, and a popup opens in the space they leave.
+3. **The same controls everywhere**, arranged differently: a phone gets all of them, not a shorter list.
+4. **What a control means is written beside it.**
+   A `title` is invisible to touch and to most keyboard users, so it may repeat a text but never replace one.
+5. **Plain and consistent beats novel.**
+
+## Tokens
+
+Every colour, text size, shadow and control size is a custom property in the `:root` block of [`www/css/streetscape-shared.css`](../www/css/streetscape-shared.css), with its contrast noted beside it.
+That block is the list; it is not copied here.
+
+- Write `var(--ink-muted)`, never the hex.
+  `tests/test_www_design_system.py` refuses a hex colour in a converted stylesheet, a token nobody defined and a token nobody uses.
+- Text is one of five `--text-*` sizes, set with `font:`. Nothing is under 12px.
+- Spaces are multiples of 4px (`--space-1` to `--space-4`).
+- There is one accent, the green. It marks the chosen option, the active page and the main button, and is never a data colour.
+- A page-specific measurement (a panel's width) is a custom property in that page's own stylesheet.
+
+The font is Mulish, as on Project Sidewalk, served from `www/fonts/` so that no third party is asked for it.
+
+## Primitives
+
+| Class | Use |
+|---|---|
+| `.panel` | A card floating over a map |
+| `.btn`, `.btn--primary` | A button; one primary per surface |
+| `.field` | A text input |
+| `.seg` | A `<fieldset>` of radios, drawn as one segmented control that wraps |
+| `.control-hint` | The line of help under a control, tied to it with `aria-describedby` |
+| `.dual-range` | Two native range inputs on one track |
+| `.visually-hidden` | Text for screen readers only |
+
+Use the native element first: a radio group, a range input and a `<button>` already work with a keyboard.
+
+## Window sizes
+
+Write media queries with range syntax (`width <= 700px`).
+The landing page has four layouts, named in `LAYOUT_QUERIES` (`index.js`) and mirrored in `index.css`, which a test keeps in step:
+
+| Name | When | Controls |
+|---|---|---|
+| `sheet` | up to 700px wide | a sheet at the bottom, closed at first |
+| `short` | up to 500px tall | a panel at the left, closed at first |
+| `side` | under 1100px wide | a panel at the left, open |
+| `wide` | the rest | the same, with the charts at the bottom right |
+
+Check every change at 320x568, 360x740, 390x844, 844x390, 768x1024, 1024x768, 1280x800, 1440x900 and 1920x1080.
+`tests/e2e/test_responsive.py` opens all nine.
+
+A default that depends on the window is never saved; only what a person chose is.
+
+## Touch, keyboard and motion
+
+- Size for a finger by pointer type, `(pointer: coarse)`, not by width: a tablet is wide and a small laptop window is not touch.
+  `--control-h` and `--thumb` change there, so a control that uses them needs no rule of its own.
+- Main controls are 44px tall on touch, and nothing is under 24x24 without another way to do the same thing.
+- A text input is 16px on touch, or iOS zooms the page into it.
+- Never block page zoom.
+- Every focusable thing shows the focus ring: `--focus` on white, `--focus-on-map` on the map.
+- Escape closes what is open and puts the focus back where it came from.
+- Honour `prefers-reduced-motion`, in scripts too: pass `animate: !prefersReducedMotion()` to Leaflet.
+
+## Colour that carries data
+
+The ramps are functions in `streetscape-utils.js`, shared by the map, the legend and the charts.
+
+- Judge a ramp on the basemap, `#0f0f0f` (`--map-surface`), not on white.
+  Every step needs at least 2:1 against it, and lightness must run one way.
+  The node tests check both.
+- Each kind of measure has its own hue, so two metrics are never confused: yellow to red for age, teal for coverage, violet for freshness.
+- Grey means "no data", and nothing else may be grey on the map.
+- Show a pale ramp on the map's own tone, in the legend and the charts too; yellow on white cannot be read.
+- Colour is never the only sign of something: the legend has numbers, and the popup gives the value in text.
+- Say the range in the legend, counts included, and give empty buckets their place on the scale.
+
+## What not to add
+
+- A framework, a build step or an icon font. Icons are inline SVG.
+- A hover-only explanation.
+- A second panel on the landing page: put the control in the one that is there.
+- A translucent panel over the map, which made the text hard to read.
+- Dark mode, unless it is asked for. It would double the colours to keep in step.

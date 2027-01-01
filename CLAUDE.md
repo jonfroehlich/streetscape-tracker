@@ -347,6 +347,7 @@ The raw feed archive lives outside `data/` (mirroring a vendor's file is not our
 
 **Web frontend → [`docs/frontend.md`](docs/frontend.md).**
 Static vanilla JS + Leaflet + Chart.js 4 in `www/`, no build step, fetching the published `data/`.
+**Before any visual change read [`docs/design-guide.md`](docs/design-guide.md) (#526)**: colours, sizes and breakpoints are tokens in `streetscape-shared.css`, and the landing page's controls live in ONE panel that is a bottom sheet on a phone.
 `city.html` has ONE legend (the top-right Leaflet control) and ONE layer control (top-left `L.control.layers`); street coverage renders into them and into the bottom-right chart stack, never into a second control cluster (#104).
 Over `RENDER_CAP` the pano dots are view-dependent (#77): a view whose PADDED drawn area (the map plus `DRAWN_AREA_PAD`, with hysteresis) holds at most the cap draws every pano in it, a wider one the stride sample, so no threshold on the visible count is ever promised; the planner and the slippy-map-aligned index are `www/js/pano-overview.js`, and the diff overlay still stride-samples at every zoom.
 **On the overview map a big enough city is drawn as the shape of its latest run's coverage (#139)**, from the optional `silhouette` block of its per-run JSON: a lit pixel says WHERE, never how much (one covered point lights it), a failed request is hatched rather than read as absence, and every restyle of a city rectangle goes through `styleCityRectangle` in `index.js`, or a hover paints the flat fill back over the shape.
@@ -429,6 +430,7 @@ Keep any list a doc enumerates **alphabetical**, so two branches adding an entry
   - `street-best-area.md`
   - `undated-imagery-share.md`
   - `walk-grid-unpairing.md`
+  - `www-responsive-layout.md`
 
 - Architecture decisions are recorded in `docs/adr/` — notably **ADR 0001: stay fully static, no backend**; large/dense-city rendering (#77, #58) is fixed with static artifacts (grid-binned overview → PMTiles), never a server.
 - Published JSON artifacts and their schema versions are inventoried in [`docs/architecture.md`](docs/architecture.md): per-run summary v2, aggregate `cities.json.gz` v4 (v4 adds `excluded_channels`, absent when empty, so a record is byte-identical to its v3 form for an unexcluded catalog), streetwalk manifest v1, driving-plan summary v1, provider screen v1, capture-history summary v1 (#109, the sibling of each `_gsv_history_` CSV; the aggregate stays v4 and gains `providers.<p>.capture_history`, absent unless harvested and summarized).

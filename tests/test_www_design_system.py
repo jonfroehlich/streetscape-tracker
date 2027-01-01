@@ -5,10 +5,13 @@ These run in the blocking suite; the layout itself is checked in a browser by
 ``docs/design-guide.md``.
 """
 
+import json
 import re
 from pathlib import Path
 
 import pytest
+
+from scripts import measure_www_layout
 
 _WWW = Path(__file__).resolve().parents[1] / "www"
 _SHARED = _WWW / "css" / "streetscape-shared.css"
@@ -78,3 +81,16 @@ def test_index_js_and_index_css_agree_on_the_breakpoints():
     assert "@media (width >= 1100px) and (height > 500px)" in css
     tone = re.search(r'MAP_SURFACE_COLOR = "(#\w+)"', js).group(1)
     assert f"--map-surface: {tone};" in css + _css(_SHARED)
+
+
+def test_the_layout_record_covers_the_window_sizes_the_guide_names():
+    root = _WWW.parent
+    record = json.loads(
+        (root / "docs/experiments/www-responsive-layout_metrics.json").read_text(encoding="utf-8")
+    )
+    sizes = [f"{w}x{h}" for w, h, _ in measure_www_layout.VIEWPORTS]
+    guide = (root / "docs" / "design-guide.md").read_text(encoding="utf-8")
+    assert re.findall(r"\b\d{3,4}x\d{3,4}\b", guide) == sizes
+    for version in ("before", "after"):
+        for page in ("index", *measure_www_layout.TABLE_PAGES):
+            assert list(record[version][page]) == sizes

@@ -24,6 +24,36 @@ Two constraints that shape what a new page may do: there is **no pagination or v
 — every keystroke re-renders all matching rows via `innerHTML`, and the largest page is `driving.html` at ~3,800 rows (`grid.html` fell from 1,501 to ~1,190 when it pivoted to one row per city)
 — and `createTableControls` **owns the whole query string**, so two instances on one page would fight over it (which is why `driving.html` renders unmatched plan areas as a summary section rather than a second table).
 
+## The overview's one panel (issue #526)
+
+Look and shared rules are in [`design-guide.md`](design-guide.md); this is how the landing page is put together.
+Five separate floating boxes became one panel, because on a phone they lay on top of each other ([measured](experiments/www-responsive-layout.md)).
+
+- **`#map-panel` holds everything that says what the map shows**: provider, metric, the chosen option's description, legend, filter and the dataset line.
+  Its head is a button that names the provider and metric, and closed it also shows the ramp with its end values and the city count, so a closed panel is still a legend.
+- **Four layouts** (`layoutMode`): `sheet`, `short`, `side`, `wide`.
+  The CSS places the parts; `applyLayout` does only what CSS cannot: open or close the panel for the new layout, move the scatter plots between the panel and the bottom-right corner, and resize their canvases.
+- **The plots start open from 1440px wide**, where they fit beside an open popup.
+  `streetscape-overview-charts-collapsed` is written only when someone clicks the toggle; a default written there would follow them to another window size.
+- **Popups open in the space the floating parts leave.**
+  `popupPanPadding` turns the live rectangles of those parts into Leaflet's pan padding and the popup's largest size, and the first view and the reset button use the same padding.
+  The details button's wrapper is sticky, so it is on screen however long the popup is.
+  A popup reached from the search box takes the focus, and Escape gives it back.
+- **The attribution rides on the sheet** (`--map-bottom-inset`, kept by a `ResizeObserver`), because CARTO's, OpenStreetMap's and the providers' terms all want it visible.
+- **The legend is a strip for an ordered range and rows for named buckets** (`METRICS.*.legendForm`).
+  A strip gives every bucket an equal column of colour, empty ones too, with a count bar above it that is never under 2px for a bucket that has a city.
+  Each column is a button narrower than a fingertip; the slider under it does the same job.
+- **A city is never drawn smaller than about 5px** (`flooredBoundsPx`, growing to 9px with zoom).
+  At the first view the largest city's short side is under 2px, so without a floor the map is empty.
+  A city at the floor is a symbol rather than an extent: its fill is 0.9 instead of 0.6, and its outline is the map's own tone, which keeps the squares of a crowd apart.
+  `updateCityFootprints` runs on every zoom and `applyCityBounds` is the only place a rectangle's bounds are set, the coverage shapes of #139 included.
+- **Common values are drawn first and rare ones on top** (`cityDrawOrder`), or the few old cities hide under hundreds of new ones.
+  A filter brings its matches forward and clearing it restores the order.
+- **A finger gets help aiming, a mouse does not.**
+  A tap opens the nearest city within 22px; with more than three in reach it zooms in instead, because at a phone's first view a fingertip covers hundreds.
+- **`minZoom` is the whole-dataset view**, at most 2, so a phone can show every city.
+  `worldCopyJump` is not used here either, for the reasons measured for the city map ([writeup](experiments/city-map-world-copy-jump.md)).
+
 ## A big enough city is drawn as the shape of its coverage (issue #139)
 
 On the overview map a city's flat rectangle becomes the shape of its latest run's coverage once it is big enough to read.
@@ -43,9 +73,9 @@ On the overview map a city's flat rectangle becomes the shape of its latest run'
 - **`styleCityRectangle` is the one place a rectangle is restyled.**
   A swapped rectangle keeps its outline, hover, popup and click with its own fill at zero, and hands its fill opacity to the canvas under it; a direct `setStyle({ fillOpacity })` paints the flat rectangle back over the shape on the first hover.
 - **The legend says what lit means for this provider**, from the raster's own `query_radius_m`: GSV answers a sampled point with a panorama up to 50 m away, a census assigns each image to its nearest point, so two providers' shapes are not comparable.
-  The section exists only while a shape is drawn, and sticks to the bottom of the legend, whose age rows alone overflow it on a laptop screen.
-  The section sticks only while the panel is at least twice its height, because in a shorter panel (a low window with the charts open) it would cover every row; there it ends the list instead.
-  While it sticks, the legend's `scroll-padding-bottom` is its height, or a row reached with Tab lands underneath it; a `ResizeObserver` keeps both current.
+  The section exists only while a shape is drawn, and sticks to the bottom of the panel's scrolling part.
+  The section sticks only while the panel is at least twice its height, because in a shorter panel (a low window) it would cover every row; there it ends the list instead.
+  While it sticks, the scrolling part's `scroll-padding-bottom` is its height, or a row reached with Tab lands underneath it; a `ResizeObserver` keeps both current.
 - **The popup gains a "No answer" line** only when the run had failed requests.
   The figure is in the run's own JSON, so opening the popup of a flagged city asks for that file whatever the zoom or metric, and the line appears when it lands.
 
@@ -266,7 +296,7 @@ Three additions, all fed by the existing manifest (no `cities.json.gz` v3→v4 b
 (1) A shared `.site-header` (44px, `position: fixed`, styles in `streetscape-shared.css`) on all three pages — brand, Map/Streets nav, About→GitHub; it replaced city.html's standalone `#back-link`.
 Because the map is full-bleed (`#map { inset: 0 }`) with every panel `position: fixed`, the header **floats** and each panel carries its own 44px-clearing `top` (index.css), with one `.leaflet-top .leaflet-control { margin-top: 54px }` rule for Leaflet's own controls.
 (2) `METRICS.streets` — a fourth color-by metric reading `street_coverage_pct_by_length`, which `mergeStreetwalkStats(cities, manifest)` (streetscape-utils.js) joins onto the adapted records by (city_id, provider).
-It is **not** a fallback to grid coverage: a different denominator (street-km driven vs. grid points with imagery), so an unwalked city is "No data", rendered at reduced fill (`baseFillOpacity`) with the banner stating "N of M cities walked".
+It is **not** a fallback to grid coverage: a different denominator (street-km driven vs. grid points with imagery), so an unwalked city is "No data", rendered at reduced fill (`baseFillOpacity`) with the panel's last line stating "N of M cities walked".
 The overview popup's street line shows in **every** metric mode — it is the main discovery surface.
 (3) `streets.html`/`streets.js`/`streets.css` — a top-level listing of published road-walks, joining the manifest (keyed by `city_id`, no display name or run filename) against the aggregate to get labels and the `city.html?file=` link.
 Deliberately not a second map.
