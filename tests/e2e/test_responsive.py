@@ -331,7 +331,7 @@ def test_the_map_opens_where_the_cities_are(landing, viewport):
     )
     assert shown >= 0.97 * best, (shown, best)
     if viewport in (PHONE_SIDEWAYS, LAPTOP, DESKTOP, LARGE):
-        assert shown >= 0.95 * total, (shown, total)
+        assert shown == total
     else:
         assert shown >= 0.55 * total, (shown, total)
 
