@@ -595,7 +595,7 @@ def test_the_sheet_follows_a_finger_on_its_head(landing):
     assert page.evaluate(_SHEET_JS)[0] == "half"
 
 
-def test_a_mouse_s_click_at_the_end_of_a_drag_does_not_close_the_sheet(landing):
+def test_a_fast_mouse_can_drag_the_sheet_too(landing):
     page = landing((390, 844, False))
     page.locator("#map-panel-toggle").click()
     _settle(page)

@@ -2473,10 +2473,11 @@ function initSheetDrag() {
     dragged = false;
     if (layoutMode() !== "sheet" || !e.isPrimary || e.button !== 0) return;
     const height = document.getElementById("map-panel-body").offsetHeight;
-    drag = { y: e.clientY, from: height, height, trail: [] };
+    drag = { id: e.pointerId, y: e.clientY, from: height, height, trail: [] };
   });
-  head.addEventListener("pointermove", (e) => {
-    if (!drag || (!dragged && Math.abs(e.clientY - drag.y) < 6)) return;
+  // On the window: a fast mouse is off the head before it has moved far enough.
+  window.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== drag?.id || (!dragged && Math.abs(e.clientY - drag.y) < 6)) return;
     if (!dragged) {
       dragged = true;
       head.setPointerCapture(e.pointerId);
@@ -2490,7 +2491,8 @@ function initSheetDrag() {
     panel.style.setProperty("--sheet-body", `${drag.height}px`);
   });
   const end = (e) => {
-    if (drag && dragged) {
+    if (e.pointerId !== drag?.id) return;
+    if (dragged) {
       const [first, last] = [drag.trail[0], drag.trail.at(-1)];
       // A finger that rested before it lifted did not flick.
       const flick = e.timeStamp - last.t < 80 && last.t > first.t;
@@ -2501,9 +2503,10 @@ function initSheetDrag() {
     }
     drag = null;
   };
-  head.addEventListener("pointerup", end);
-  head.addEventListener("pointercancel", end);
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
   head.addEventListener("click", (e) => {
+    // Chromium sends it to the head, which ignores it; others may not.
     if (dragged && e.detail > 0) e.stopPropagation(); // not one from the keyboard
   }, true);
 }
