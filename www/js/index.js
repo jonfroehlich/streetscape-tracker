@@ -32,6 +32,18 @@ const FilledMap = L.Map.extend({
     const step = L.Map.prototype._limitZoom.call(this, zoom);
     return Math.abs(zoom - least) < Math.abs(zoom - step) ? least : step;
   },
+
+  /** A pinch limits its zoom but not its centre, so do that: on every frame... */
+  _move(center, zoom, data, quiet) {
+    const at = data?.pinch ? this._limitCenter(center, zoom, this.options.maxBounds) : center;
+    return L.Map.prototype._move.call(this, at, zoom, data, quiet);
+  },
+
+  /** ...and for the step to a whole zoom when the fingers lift. */
+  _animateZoom(center, zoom, ...rest) {
+    const at = this._limitCenter(center, zoom, this.options.maxBounds);
+    L.Map.prototype._animateZoom.call(this, at, zoom, ...rest);
+  },
 });
 const map = new FilledMap("map", {
   zoomSnap: 0.5,

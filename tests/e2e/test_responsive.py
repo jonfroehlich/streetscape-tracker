@@ -450,6 +450,28 @@ def test_a_sideways_drag_counts_as_moving_the_map(landing):
     expect(page.locator(_ZOOM_OUT)).to_have_attribute("aria-disabled", "false")
 
 
+def test_a_pinch_never_shows_past_the_map(landing):
+    """Out near the top edge, while the fingers are down; and at the smallest zoom."""
+    page = landing(PHONE)
+    page.evaluate("""() => {
+      map.setView([75, -40], map.getMinZoom() + 2, { animate: false });
+      window.worst = [0, 1e9];
+      map.on("zoom move zoomanim", () => {
+        const top = map.latLngToContainerPoint([85.0511287, 0]).y;
+        const bottom = map.getSize().y - map.latLngToContainerPoint([-85.0511287, 0]).y;
+        window.worst = [Math.max(worst[0], top, bottom), Math.min(worst[1], map.getZoom())];
+      });
+    }""")
+    for _ in range(2):  # the second starts at the smallest zoom already
+        _touch(page, ((195, 200), (195, 290)), ((195, 500), (195, 310)))
+        _settle(page)
+    band, lowest = page.evaluate("() => window.worst")
+    assert band <= 1
+    least = page.evaluate("() => map.getMinZoom()")
+    assert lowest == least, "no bounce past the limit"
+    assert page.evaluate("() => map.getZoom()") == least
+
+
 # ── The legend ────────────────────────────────────────────────────────────────
 
 
