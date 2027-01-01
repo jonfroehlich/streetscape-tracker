@@ -1716,12 +1716,12 @@ def test_history_rows_duplicated_by_a_crash_between_appends_read_as_one_answer(
     # rule alone applies.
     with gzip.open(paths["history"], "at") as f:
         f.write(dgh._csv_text(
-            dgh.history_rows(wl.iloc[0], dgh.parse_search(BODY), 1, "2027-01-01T00:00:00+00:00"),
+            dgh.history_rows(wl.iloc[0], dgh.parse_search(BODY), 1, "2999-01-01T00:00:00+00:00"),
             dgh.SAMPLE_HISTORY_COLUMNS, header=False,
         ))  # fmt: skip
     assert len(dgh.load_sample_history(paths["history"])) == 6
     assert (
-        dgh.load_sample_history(paths["history"])["harvested_at"] == "2027-01-01T00:00:00+00:00"
+        dgh.load_sample_history(paths["history"])["harvested_at"] == "2999-01-01T00:00:00+00:00"
     ).sum() == 2
     assert len(dgh.load_sample_history(paths["history"], paths["queries"])) == 6
 
