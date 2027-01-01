@@ -81,9 +81,6 @@ def _recorded_sample_hash(out_path: str, generated_by: str) -> str | None:
     """
     The hash of the sample an existing record measured with these same
     arguments, or None when there is no such record to protect.
-
-    A record from before the hash existed is hashed from the filenames in its
-    worst-case list, which names every file that held at least one pano.
     """
     if not os.path.exists(out_path):
         return None
@@ -91,9 +88,7 @@ def _recorded_sample_hash(out_path: str, generated_by: str) -> str | None:
         record = json.load(fh)
     if record["_about"]["generated_by"] != generated_by:
         return None
-    return record.get("sample_files_sha256") or sample_hash(
-        w["csv_filename"] for w in record["worst_case_per_file"]
-    )
+    return record["sample_files_sha256"]
 
 
 def _far_by_copyright(panos: pd.DataFrame, d: np.ndarray) -> dict:
@@ -201,8 +196,8 @@ def main(argv=None) -> int:
 
     generated_by = f"scripts/gsv_query_radius_audit.py --sample {args.sample} --seed {args.seed}"
     files_hash = sample_hash(name for _, name in chosen)
-    recorded = _recorded_sample_hash(args.out, generated_by)
-    if recorded not in (None, files_hash) and not args.allow_new_sample:
+    recorded = None if args.allow_new_sample else _recorded_sample_hash(args.out, generated_by)
+    if recorded not in (None, files_hash):
         print(
             f"{args.out} measured a different set of files with these arguments "
             f"(recorded {recorded}, now {files_hash}); pass --allow-new-sample to replace it",

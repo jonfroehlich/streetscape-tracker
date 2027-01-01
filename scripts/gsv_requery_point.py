@@ -9,9 +9,10 @@ separate from ``gsv_query_radius_audit.py`` because that script's contract is
 "no API calls".
 
 One request means one: nothing is retried, a redirect is not followed, and an
-``--out`` that already exists is refused, so a second run cannot ask again.
-``--out`` is created BEFORE the request, so a path that cannot be written
-costs nothing. A failed request is recorded like any other answer.
+``--out`` that already exists is refused (the committed answer is the default
+one), so a second run cannot ask again. ``--out`` is created BEFORE the
+request, so a path that cannot be written costs nothing. A failed request is
+recorded like any other answer.
 
 The key is ``GMAPS_STREETS_API_KEY`` (the isolated experiment key), from the
 environment or as the only variable taken from ``--env-file``. It is never
@@ -39,14 +40,12 @@ from dotenv import dotenv_values
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streetscape_metadata_tracker import config  # noqa: E402
 from streetscape_metadata_tracker.download_common import redact_credentials  # noqa: E402
 from streetscape_metadata_tracker.geoutils import haversine_m  # noqa: E402
 from streetscape_metadata_tracker.paths import get_project_root  # noqa: E402
 
 METADATA_URL = "https://maps.googleapis.com/maps/api/streetview/metadata"
-CHANNEL = "gsv_streets"
-KEY_ENV_VAR = "GMAPS_STREETS_API_KEY"
+KEY_ENV_VAR = "GMAPS_STREETS_API_KEY"  # the gsv_streets channel's key, never the grid's
 DEFAULT_OUT = os.path.join(
     get_project_root(), "docs", "experiments", "gsv-query-radius_requery.json"
 )
@@ -117,21 +116,13 @@ def main(argv=None, fetch: Fetch = fetch_once) -> int:
     parser.add_argument("--dry-run", action="store_true", help="check everything, send nothing")
     args = parser.parse_args(argv)
 
-    if args.env_file:
-        value = dotenv_values(args.env_file).get(KEY_ENV_VAR)
-        if value:
-            os.environ[KEY_ENV_VAR] = value
-    try:
-        key = config.load_config(CHANNEL)["api_key"]
-    except ValueError:
-        print(f"{KEY_ENV_VAR} is not set; nothing sent", file=sys.stderr)
-        return 2
-    if os.path.exists(args.out):
-        print(f"{args.out} already holds an answer; nothing sent", file=sys.stderr)
-        return 2
-
     params = {"location": f"{STORED_ROW['query_lat']},{STORED_ROW['query_lon']}"}
     print(f"GET {METADATA_URL} {params} (key withheld)")
+    key = (dotenv_values(args.env_file) if args.env_file else os.environ).get(KEY_ENV_VAR)
+    if not key:
+        where = args.env_file or "the environment"
+        print(f"{KEY_ENV_VAR} is not set in {where}; nothing sent", file=sys.stderr)
+        return 2
     if args.dry_run:
         print(f"Dry run: {KEY_ENV_VAR} is set, nothing sent")
         return 0
@@ -141,6 +132,13 @@ def main(argv=None, fetch: Fetch = fetch_once) -> int:
 
     try:
         out = open(args.out, "x", encoding="utf-8")
+    except FileExistsError:
+        print(
+            f"{args.out} already exists: the request was sent before, or was cut short; "
+            "nothing sent",
+            file=sys.stderr,
+        )
+        return 2
     except OSError as exc:
         print(f"Cannot create {args.out} ({type(exc).__name__}); nothing sent", file=sys.stderr)
         return 2

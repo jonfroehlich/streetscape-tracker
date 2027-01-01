@@ -5,6 +5,7 @@ is injected, so no test sends a request.
 """
 
 import json
+import os
 
 import pytest
 import requests
@@ -73,10 +74,18 @@ def test_a_different_pano_nearby_is_told_apart_from_the_stored_one(tmp_path):
         ((200, '{"status": "ZERO_RESULTS"}'), 0),
         ((200, '{"status": "REQUEST_DENIED", "error_message": "bad key ' + KEY + '"}'), 1),
         ((500, f"<html>https://x/?key={KEY}</html>"), 1),
+        ((500, '{"status": "OK"}'), 1),
         ((200, '["not", "a", "record"]'), 1),
         ((200, '{"status": "OK", "pano_id": "p", "location": null}'), 0),
     ],
-    ids=["no imagery", "denied, key echoed", "error page", "wrong shape", "no location"],
+    ids=[
+        "no imagery",
+        "denied, key echoed",
+        "error page",
+        "OK in an error",
+        "wrong shape",
+        "no location",
+    ],
 )
 def test_any_answer_is_recorded_once_and_scrubbed(tmp_path, capsys, answer, code):
     """
@@ -124,19 +133,26 @@ def test_an_unwritable_destination_is_found_before_the_request(tmp_path):
 
 
 def test_a_dry_run_checks_the_key_and_sends_nothing(tmp_path, capsys, monkeypatch):
-    """Kills: fetching on --dry-run, and a dry run that passes with no key to send."""
+    """
+    Kills: fetching on --dry-run, a dry run that passes with no key to send,
+    and one that refuses, or touches, the answer already committed at --out.
+    """
     out, calls = tmp_path / "r.json", []
     fetch = _fetch((200, json.dumps(SAME_PANO)), calls)
     assert requery.main(["--out", str(out), "--dry-run"], fetch=fetch) == 0
     shown = capsys.readouterr()
     assert "40.68360722624388,-74.16337647097963" in shown.out and KEY not in shown.out + shown.err
+    assert not out.exists()
+    out.write_text("{}", encoding="utf-8")
+    assert requery.main(["--out", str(out), "--dry-run"], fetch=fetch) == 0
+    assert "40.68360722624388,-74.16337647097963" in capsys.readouterr().out
     monkeypatch.delenv("GMAPS_STREETS_API_KEY")
     assert requery.main(["--out", str(out), "--dry-run"], fetch=fetch) == 2
-    assert calls == [] and not out.exists()
+    assert calls == [] and out.read_text(encoding="utf-8") == "{}"
 
 
 def test_only_the_streets_key_is_taken_from_an_env_file(tmp_path, monkeypatch):
-    """Kills: ``load_dotenv`` on the whole file, and reading the grid's key."""
+    """Kills: ``load_dotenv`` on the file, and reading the grid's key."""
     monkeypatch.delenv("GMAPS_STREETS_API_KEY")
     monkeypatch.delenv("GMAPS_API_KEY", raising=False)
     env = tmp_path / "keys.env"
@@ -145,7 +161,15 @@ def test_only_the_streets_key_is_taken_from_an_env_file(tmp_path, monkeypatch):
     argv = ["--out", str(tmp_path / "r.json"), "--env-file", str(env)]
     assert requery.main(argv, fetch=_fetch((200, json.dumps(SAME_PANO)), calls)) == 0
     assert calls[0][1]["key"] == KEY
-    assert "GMAPS_API_KEY" not in requery.os.environ
+    assert not {"GMAPS_API_KEY", "GMAPS_STREETS_API_KEY"} & set(os.environ)
+
+
+def test_an_env_file_without_the_key_is_not_papered_over_by_the_environment(tmp_path):
+    """Kills: falling back to the ambient key, which hides a mistyped path."""
+    calls = []
+    argv = ["--out", str(tmp_path / "r.json"), "--env-file", str(tmp_path / "typo.env")]
+    assert requery.main(argv, fetch=_fetch((200, json.dumps(SAME_PANO)), calls)) == 2
+    assert calls == []
 
 
 def test_the_real_fetch_sends_one_get_and_follows_no_redirect(monkeypatch):
