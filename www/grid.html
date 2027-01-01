@@ -2,13 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Streetscape Tracker — Grid Coverage</title>
 
   <!-- Stylesheets (CDN assets carry SRI hashes: a compromised or tampered
        CDN response is refused by the browser rather than executed).
        No Leaflet here — this page is a list, not a map; each row links to
        the city page for the actual map. -->
+  <link rel="preload" href="fonts/Mulish-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="css/streetscape-shared.css" />
   <link rel="stylesheet" href="css/data-table.css" />
   <!-- Apply a stored "filters collapsed" preference before first paint
