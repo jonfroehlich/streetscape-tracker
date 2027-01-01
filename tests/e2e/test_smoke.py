@@ -1127,6 +1127,14 @@ def test_street_chart_click_pins_a_spotlight_that_clear_and_highlight_gaps_unpin
     clear.click()
     expect(clear).to_be_hidden()
     assert page.evaluate("streetController.selection") is None
+    # ...and no street keeps the spotlight's style: Chart.js replays the last mouse
+    # event when the chart is redrawn, which once previewed the same bar again.
+    widths = page.evaluate("""() => {
+      const s = new Set();
+      streetController.layer.eachLayer((l) => s.add(l.options.weight));
+      return [...s];
+    }""")
+    assert widths == [3]
 
     assert errors == []
 

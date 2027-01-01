@@ -982,8 +982,10 @@ function buildStreetCoverageChart(controller, meta, provider) {
   });
 
   document.getElementById("street-clear-selection").addEventListener("click", () => {
-    controller.setSelection(null);
+    // The chart first: its update replays the last mouse event it saw, and with
+    // nothing pinned that previews the bar the pointer left, for good.
     paintChartSelection(chart, null);
+    controller.setSelection(null);
   });
 
   /**
