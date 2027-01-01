@@ -50,9 +50,11 @@ def _history_path(data_dir, city_id="bend--or", harvest_date=HARVEST_DATE):
     return os.path.join(data_dir, name)
 
 
-def _write_history(data_dir, rows, **kw):
+def _write_history(data_dir, rows, *, pre_442=False, **kw):
+    """One harvest CSV; ``pre_442`` leaves out `third_party`, as the retired route's did."""
     path = _history_path(data_dir, **kw)
-    write_city_csv_gz(make_history_df(rows), path)
+    df = make_history_df(rows)
+    write_city_csv_gz(df.drop(columns=["third_party"]) if pre_442 else df, path)
     return path
 
 
@@ -273,6 +275,64 @@ def test_summary_honours_force_recreate_like_the_run_summarizer(data_dir):
     assert strict_load(json_path)["panos"]["oldest_capture_date"] == "2020-01-01"
 
 
+# ── Partial harvests (#442): the coverage block and its wording ─────────────
+
+
+def _coverage(**over):
+    return {
+        "unit": "road_walk_sample_point",
+        "walk_csv_filename": "x.csv.gz",
+        "network_type": "drive",
+        "spacing_m": 15.0,
+        "pass": 1,
+        "pass_keys": 12345,
+        "answers": 12300,
+        "sample_points_in_walk": 98765,
+        "street_segments_in_walk": 12345,
+        "street_segments_searched": 12300,
+        "complete": False,
+        "first_answer_at": "2026-10-26T01:00:00+00:00",
+        "last_answer_at": "2026-10-27T03:00:00+00:00",
+        **over,
+    }
+
+
+def test_a_partial_harvest_says_how_much_was_searched_and_names_the_route_that_answered(data_dir):
+    path = _write_history(data_dir, [("a", "2009-06-01", 44.0, -121.0)])
+    s = _summarize(path, coverage=_coverage())
+    assert s["schema_version"] == 1  # an additive block, absent on a legacy harvest
+    note = s["coverage"].pop("note")
+    assert s["coverage"] == _coverage()
+    assert note == (
+        "Partial harvest: up to 1 search per street segment; 12,300 of 12,345 segments "
+        "searched, out of 98,765 road-walk sample points."
+    )
+    caveat = s["source"]["caveat"]
+    assert caveat.startswith("Harvested from an unpublished Google endpoint")
+    assert "between 2026-10-26 and 2026-10-27" in caveat
+    assert "a year with no bar may still have imagery there" in caveat
+    # The legacy sentence is false of a partial harvest, and so is its endpoint.
+    assert "census" not in caveat
+    assert "MapsJsInternalService" in s["source"]["endpoint"]
+
+
+def test_a_one_day_partial_harvest_names_one_day(data_dir):
+    path = _write_history(data_dir, [("a", "2009-06-01", 44.0, -121.0)])
+    one_day = _coverage(last_answer_at="2026-10-26T23:59:00+00:00")
+    caveat = _summarize(path, coverage=one_day)["source"]["caveat"]
+    assert "found on 2026-10-26," in caveat and "between 2026" not in caveat
+
+
+def test_a_harvest_without_coverage_has_no_coverage_key(data_dir):
+    path = _write_history(data_dir, [("a", "2009-06-01", 44.0, -121.0)])
+    s = _summarize(path)
+    assert "coverage" not in s
+    assert s["source"] == {
+        "endpoint": "GeoPhotoService.SingleImageSearch (unpublished)",
+        "caveat": CAPTURE_HISTORY_CAVEAT,
+    }
+
+
 # ── The two writers ─────────────────────────────────────────────────────────
 
 
@@ -305,7 +365,11 @@ def _run_backfill(data_dir, *extra):
 def test_backfill_dry_run_writes_nothing_and_execute_writes_once(conn, data_dir):
     city_id = _register_city(conn)
     present = _write_history(
-        data_dir, [("a", "2009-06-01", 44.0, -121.0)], city_id=city_id, harvest_date=HARVEST_DATE
+        data_dir,
+        [("a", "2009-06-01", 44.0, -121.0)],
+        pre_442=True,
+        city_id=city_id,
+        harvest_date=HARVEST_DATE,
     )
     absent_name = os.path.basename(
         _history_path(data_dir, city_id=city_id, harvest_date=date(2026, 5, 1))
@@ -351,13 +415,45 @@ def test_backfill_dry_run_writes_nothing_and_execute_writes_once(conn, data_dir)
 
 def test_backfill_exits_zero_when_every_csv_is_present(conn, data_dir):
     city_id = _register_city(conn)
-    path = _write_history(data_dir, [("a", "2009-06-01", 44.0, -121.0)], city_id=city_id)
+    path = _write_history(
+        data_dir, [("a", "2009-06-01", 44.0, -121.0)], pre_442=True, city_id=city_id
+    )
     db.register_history_harvest(
         conn, city_id=city_id, harvest_date=HARVEST_DATE, csv_filename=os.path.basename(path)
     )
     result = _run_backfill(data_dir, "--execute", "--city", city_id)
     assert result.returncode == 0, result.stdout + result.stderr
     assert os.path.exists(_history_json_filename(path))
+
+
+def test_backfill_leaves_an_imported_harvest_to_the_importer(conn, data_dir):
+    # Backfill knows nothing of the crawl's coverage, so a rewrite would turn
+    # "partial harvest" into "a census of every official panorama" in public.
+    city_id = _register_city(conn)
+    path = _write_history(data_dir, [("a", "2009-06-01", 44.0, -121.0)], city_id=city_id)
+    db.register_history_harvest(
+        conn, city_id=city_id, harvest_date=HARVEST_DATE, csv_filename=os.path.basename(path)
+    )
+    json_path = _history_json_filename(path)
+    missing = _run_backfill(data_dir, "--execute")
+    assert missing.returncode == 0, missing.stdout + missing.stderr
+    assert not os.path.exists(json_path)
+    assert "scripts/import_gsv_history.py" in missing.stdout
+    assert (
+        "1 rows: 0 written, 0 up to date, 0 missing CSV, 1 left to the importer" in missing.stdout
+    )
+
+    generate_history_summary_as_json(
+        path,
+        load_history_csv_file(path),
+        city_id=city_id,
+        harvest_date=HARVEST_DATE,
+        coverage=_coverage(),
+    )
+    before = open(json_path, "rb").read()
+    forced = _run_backfill(data_dir, "--execute", "--force")
+    assert forced.returncode == 0, forced.stdout + forced.stderr
+    assert open(json_path, "rb").read() == before
 
 
 def test_backfill_refuses_a_missing_data_dir_and_creates_nothing(tmp_path):

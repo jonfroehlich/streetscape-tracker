@@ -88,6 +88,42 @@ CAPTURE_HISTORY_CAVEAT = (
     "the dated snapshot series, and not comparable to the sampled counts beside it."
 )
 
+# A harvest derived from a road-walk crawl (#442, scripts/import_gsv_history.py)
+# came from another route and searched a stated PART of a city, so the constants
+# above are false of it: its summary carries a `coverage` block, and the two
+# functions below word it. Same rule: the wording lives here, the page renders
+# `coverage.note` and `source.caveat` verbatim.
+CAPTURE_HISTORY_CRAWL_ENDPOINT = "MapsJsInternalService/SingleImageSearch (unpublished)"
+
+
+def capture_history_coverage_note(coverage: dict[str, Any]) -> str:
+    """
+    One sentence saying how much of the city a partial harvest searched.
+
+    Example:
+        >>> capture_history_coverage_note({"street_segments_searched": 9,
+        ...     "street_segments_in_walk": 10, "sample_points_in_walk": 1200})
+        'Partial harvest: up to 1 search per street segment; 9 of 10 segments searched, out of 1,200 road-walk sample points.'
+    """
+    return (
+        "Partial harvest: up to 1 search per street segment; "
+        f"{coverage['street_segments_searched']:,} of {coverage['street_segments_in_walk']:,} "
+        f"segments searched, out of {coverage['sample_points_in_walk']:,} road-walk sample points."
+    )
+
+
+def capture_history_coverage_caveat(coverage: dict[str, Any]) -> str:
+    """The caveat of a partial harvest: what its counts are, and what a gap does not mean."""
+    first, last = coverage["first_answer_at"][:10], coverage["last_answer_at"][:10]
+    when = f"on {first}" if first == last else f"between {first} and {last}"
+    return (
+        "Harvested from an unpublished Google endpoint that no documented Google API exposes; "
+        "there is no guarantee it keeps working. A search returns the captures at one point, "
+        "not along a street, so panoramas and capture months between the searched points are "
+        "missing, and a year with no bar may still have imagery there. Counts are distinct "
+        f"official Google panoramas found {when}, not comparable to the sampled counts beside it."
+    )
+
 
 def sanitize_for_json(obj: Any) -> Any:
     """
@@ -725,7 +761,7 @@ def _history_json_filename(csv_filename: str) -> str:
     return csv_filename.rsplit(".csv.gz", 1)[0] + ".json.gz"
 
 
-def generate_history_summary_as_json(
+def build_history_summary(
     csv_gz_path: str,
     df: pd.DataFrame,
     *,
@@ -736,13 +772,10 @@ def generate_history_summary_as_json(
     api_requests: int | None = None,
     started_at: str | None = None,
     finished_at: str | None = None,
-    force_recreate_file: bool = False,
-) -> str:
+    coverage: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """
-    Write the capture-history summary JSON beside a harvest CSV (issue #109).
-
-    Returns the summary's path. Like the run summarizer, an existing file is
-    left untouched (and its path returned) unless ``force_recreate_file``.
+    A harvest's capture-history summary (issue #109), built and not written.
 
     The capture-date guard is ``analysis.plausible_capture_mask`` -- the same
     function every run statistic reads through ``dated_unique_panos`` -- with
@@ -769,7 +802,8 @@ def generate_history_summary_as_json(
     only "out of range" -- the city page words it that way.
 
     Args:
-        csv_gz_path: the harvest's `.csv.gz` path; the summary is its sibling.
+        csv_gz_path: the harvest's `.csv.gz` path. It need not exist yet:
+            only ``data_file.size_bytes`` reads it, and is then None.
         df: the harvest as read by ``fileutils.load_history_csv_file``
             (``capture_date`` already datetime64; a string column is parsed
             here the same way, so a caller holding the harvester's raw frame
@@ -779,18 +813,11 @@ def generate_history_summary_as_json(
         provider: always gsv today (the history marker is gsv-specific).
         grid_points_queried, api_requests, started_at, finished_at: copied
             from the caller; may be None (a backfilled early harvest).
-        force_recreate_file: rewrite an existing summary.
-
-    Example:
-        >>> generate_history_summary_as_json(path, load_history_csv_file(path),
-        ...     city_id="bend--oregon--united-states", harvest_date=date(2026, 7, 8))  # doctest: +SKIP
-        '.../bend--oregon--united-states_width_5000_height_5000_step_20_gsv_history_2026-07-08.json.gz'
+        coverage: for a harvest that searched part of a city (#442), what it
+            searched. It is published as the ``coverage`` block with its
+            ``note`` added, and ``source`` names the route that answered. None
+            for a grid-point harvest, whose summary has no such key.
     """
-    json_path = _history_json_filename(csv_gz_path)
-    if os.path.exists(json_path) and not force_recreate_file:
-        logger.info(f"Capture-history summary already exists: {json_path}; returning...")
-        return json_path
-
     official = df
     if "third_party" in df.columns:
         official = df[~_as_bool(df["third_party"])]
@@ -830,6 +857,11 @@ def generate_history_summary_as_json(
         "source": {
             "endpoint": CAPTURE_HISTORY_ENDPOINT,
             "caveat": CAPTURE_HISTORY_CAVEAT,
+        }
+        if coverage is None
+        else {
+            "endpoint": CAPTURE_HISTORY_CRAWL_ENDPOINT,
+            "caveat": capture_history_coverage_caveat(coverage),
         },
         "panos": {
             "unique_panos": int(len(dated)),
@@ -842,7 +874,35 @@ def generate_history_summary_as_json(
         "histogram_of_capture_dates_by_year": by_year,
         "histogram_of_capture_dates_by_month": by_month,
     }
-    _write_json_gz_atomic(json_path, summary)
+    if coverage is not None:
+        summary["coverage"] = {**coverage, "note": capture_history_coverage_note(coverage)}
+    return summary
+
+
+def generate_history_summary_as_json(
+    csv_gz_path: str,
+    df: pd.DataFrame,
+    *,
+    force_recreate_file: bool = False,
+    **kwargs: Any,
+) -> str:
+    """
+    Write the capture-history summary JSON beside a harvest CSV (issue #109).
+
+    Returns the summary's path. Like the run summarizer, an existing file is
+    left untouched (and its path returned) unless ``force_recreate_file``.
+    Every other argument is ``build_history_summary``'s.
+
+    Example:
+        >>> generate_history_summary_as_json(path, load_history_csv_file(path),
+        ...     city_id="bend--oregon--united-states", harvest_date=date(2026, 7, 8))  # doctest: +SKIP
+        '.../bend--oregon--united-states_width_5000_height_5000_step_20_gsv_history_2026-07-08.json.gz'
+    """
+    json_path = _history_json_filename(csv_gz_path)
+    if os.path.exists(json_path) and not force_recreate_file:
+        logger.info(f"Capture-history summary already exists: {json_path}; returning...")
+        return json_path
+    _write_json_gz_atomic(json_path, build_history_summary(csv_gz_path, df, **kwargs))
     logger.info(f"Saved capture-history summary to: {json_path}")
     return json_path
 
@@ -1024,7 +1084,8 @@ def _capture_history_block(row, data_dir: str) -> dict[str, Any] | None:
         logger.warning(
             f"{row['city_id']} [{row['provider']}]: history harvest "
             f"{row['csv_filename']} has no summary JSON; run "
-            f"scripts/backfill_history_json.py"
+            f"scripts/backfill_history_json.py (or, for an imported crawl, "
+            f"scripts/import_gsv_history.py)"
         )
         return None
     panos = summary.get("panos") or {}
