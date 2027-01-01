@@ -104,7 +104,7 @@
       "distance_m": 30426.6,
       "query": [
         37.704508695020614,
-        -97.23184567190457
+        -97.23184567190455
       ],
       "pano": [
         37.59083206727271,
@@ -132,7 +132,7 @@
       "distance_m": 21333.2,
       "query": [
         44.985404672436545,
-        -123.00471869866236
+        -123.00471869866237
       ],
       "pano": [
         44.86670398268867,
@@ -160,7 +160,7 @@
       "distance_m": 19667.5,
       "query": [
         45.044435047436906,
-        -93.39854247906212
+        -93.39854247906213
       ],
       "pano": [
         44.87525297561254,
@@ -467,7 +467,7 @@
       "csv_filename": "pollock--louisiana_width_7222_height_8522_step_20.csv.gz",
       "distance_m": 424.3,
       "query": [
-        31.49633040034161,
+        31.496330400341606,
         -92.4022405021583
       ],
       "pano": [
@@ -608,7 +608,7 @@
       "distance_m": 287.6,
       "query": [
         32.55657755509761,
-        -94.90696856321416
+        -94.90696856321415
       ],
       "pano": [
         32.55628427205198,
@@ -678,7 +678,7 @@
       "distance_m": 229.0,
       "query": [
         37.11302120125191,
-        -107.62703737552428
+        -107.62703737552427
       ],
       "pano": [
         37.11504619858597,
@@ -776,7 +776,7 @@
       "distance_m": 151.0,
       "query": [
         40.72223380707867,
-        -91.46041547229277
+        -91.46041547229275
       ],
       "pano": [
         40.72100785456978,
@@ -790,7 +790,7 @@
       "distance_m": 146.1,
       "query": [
         39.120374923334715,
-        -111.82579779710429
+        -111.82579779710427
       ],
       "pano": [
         39.11908309567394,
@@ -846,7 +846,7 @@
       "distance_m": 113.5,
       "query": [
         38.76167927292057,
-        -111.98629018834512
+        -111.98629018834511
       ],
       "pano": [
         38.76258654828077,
@@ -860,7 +860,7 @@
       "distance_m": 108.7,
       "query": [
         42.91435558953416,
-        -98.84219310416157
+        -98.84219310416155
       ],
       "pano": [
         42.91532982941451,
@@ -882,5 +882,64 @@
       ],
       "copyright_info": "© Google"
     }
-  ]
+  ],
+  "beyond_1km_by_copyright": {
+    "rows": 1017,
+    "official_google_rows": 17,
+    "official_google_share_pct": 1.672,
+    "non_google_rows": 1000,
+    "non_google_share_pct": 98.328,
+    "copyright_unknown_rows": 0,
+    "copyright_unknown_share_pct": 0.0,
+    "files_with_any_official": 2,
+    "distinct_official_panos": 3,
+    "official_panos": [
+      {
+        "city_id": "newark--new-jersey--united-states",
+        "csv_filename": "newark--new-jersey_width_11586_height_12758_step_20.csv.gz",
+        "pano_id": "QH6cQO3HkezSmQY8xumenA",
+        "rows": 11,
+        "min_distance_m": 12043795.7,
+        "max_distance_m": 12043873.9,
+        "pano": [
+          27.51808131353313,
+          82.04920811206296
+        ],
+        "capture_date": "2014-02-01",
+        "copyright_info": "© Google",
+        "status": "OK"
+      },
+      {
+        "city_id": "newark--new-jersey--united-states",
+        "csv_filename": "newark--new-jersey_width_11586_height_12758_step_20.csv.gz",
+        "pano_id": "YnN-ZxcIQlMls0ImHQVv0Q",
+        "rows": 1,
+        "min_distance_m": 14644.4,
+        "max_distance_m": 14644.4,
+        "pano": [
+          40.645615301071,
+          -74.0133250999824
+        ],
+        "capture_date": null,
+        "copyright_info": "© Google",
+        "status": "NO_DATE"
+      },
+      {
+        "city_id": "santa-fe--new-mexico--united-states",
+        "csv_filename": "santa-fe--nm_width_19735_height_18482_step_20.csv.gz",
+        "pano_id": "vQucymSH33SlHEu3OhGApg",
+        "rows": 5,
+        "min_distance_m": 2390.9,
+        "max_distance_m": 2434.7,
+        "pano": [
+          35.72575204546343,
+          -105.9011925016527
+        ],
+        "capture_date": "2015-08-01",
+        "copyright_info": "© Google",
+        "status": "OK"
+      }
+    ]
+  },
+  "sample_files_sha256": "d8dc060c939c1cacde59b8f7cd35f3b58de111aafacca173b1801a5b09dfd319"
 }
