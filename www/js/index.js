@@ -23,7 +23,17 @@ const WORLD_MAX_LAT = 85;
 // Half zoom steps, so the first view can fit the cities closely. The bounds stop
 // a pan at the top and bottom of the tiles and leave east and west open. No
 // worldCopyJump: cities live on one copy of the world.
-const map = L.map("map", {
+// The methods with an underscore are Leaflet internals; index.html pins it.
+const FilledMap = L.Map.extend({
+  /** Leaflet rounds to a half step, then clamps. The smallest zoom is rarely one,
+   *  so let it count as a step: asked for, it is what you get. */
+  _limitZoom(zoom) {
+    const least = this.getMinZoom();
+    const step = L.Map.prototype._limitZoom.call(this, zoom);
+    return Math.abs(zoom - least) < Math.abs(zoom - step) ? least : step;
+  },
+});
+const map = new FilledMap("map", {
   zoomSnap: 0.5,
   zoomControl: false,
   maxBounds: [[-WORLD_MAX_LAT, -1e5], [WORLD_MAX_LAT, 1e5]],
@@ -219,15 +229,18 @@ function chromeFitOptions() {
 // narrow window the world is then wider than the screen, and the view goes
 // where the most cities are.
 
-/** World size in CSS px at a zoom. */
-const worldSizePx = (zoom) => 256 * 2 ** zoom;
+/** The y of the top and bottom of the map at a zoom, in world px. */
+function worldEdges(zoom) {
+  const y = (lat) => map.project([lat, 0], zoom).y;
+  return { top: y(WORLD_MAX_LAT), bottom: y(-WORLD_MAX_LAT) };
+}
 
 /** Share of that height within WORLD_MAX_LAT. */
 const WORLD_USED = 0.9967;
 
 /**
  * The smallest zoom at which the world is as tall as the map. Not a half step:
- * the next one up would cost a phone a sixth of the world's width.
+ * the next one up could cost 29% of the world's width.
  *
  * @param {number} height - Of the map, in CSS px.
  * @returns {number} Rounded up to a hundredth.
@@ -247,7 +260,7 @@ function worldFillZoom(height) {
  * @param {{width: number, height: number}} view.size - Of the map.
  * @param {{left: number, top: number, right: number, bottom: number}} view.free -
  *   The part of the map under no panel.
- * @param {number} view.world - Size of the world, in the same px.
+ * @param {{top: number, bottom: number}} view.world - From worldEdges.
  * @returns {{x: number, y: number}} The map's centre, in world px. The cities
  *   it found room for sit in the middle of the free part, as far as the top and
  *   bottom of the world allow.
@@ -261,7 +274,8 @@ function openingCenter({ points, size, free, world }) {
     if (to - from > best.to - best.from) best = { from, to };
   }
   const shown = sorted.slice(best.from, best.to);
-  if (shown.length === 0) return { x: world / 2, y: world / 2 };
+  const equator = (world.top + world.bottom) / 2; // and the prime meridian: a square
+  if (shown.length === 0) return { x: equator, y: equator };
   const ys = shown.map((p) => p.y);
   const middle = {
     x: (shown[0].x + shown[shown.length - 1].x) / 2,
@@ -271,7 +285,7 @@ function openingCenter({ points, size, free, world }) {
   const y = middle.y + half - (free.top + free.bottom) / 2;
   return {
     x: middle.x + size.width / 2 - (free.left + free.right) / 2,
-    y: Math.max(half, Math.min(world - half, y)),
+    y: Math.max(world.top + half, Math.min(world.bottom - half, y)),
   };
 }
 
@@ -313,7 +327,7 @@ function showOpeningView(animate) {
     points: mapRectangles.map((r) => map.project(toLatLngBounds(r.city.bounds).getCenter(), zoom)),
     size: { width: map.getSize().x, height: map.getSize().y },
     free: freeArea(padding),
-    world: worldSizePx(zoom),
+    world: worldEdges(zoom),
   });
   openingView = { center: map.unproject([x, y], zoom), zoom };
   map.flyTo(openingView.center, zoom, { duration: 1.2, animate });
@@ -473,7 +487,8 @@ function popupSide({ anchor, free, above, below, wanted }) {
 /** Map hidden above and below the window, in px. */
 function hiddenMap() {
   const { min, max } = map.getPixelBounds();
-  return { above: Math.max(0, min.y), below: Math.max(0, worldSizePx(map.getZoom()) - max.y) };
+  const { top, bottom } = worldEdges(map.getZoom());
+  return { above: Math.max(0, min.y - top), below: Math.max(0, bottom - max.y) };
 }
 
 /**

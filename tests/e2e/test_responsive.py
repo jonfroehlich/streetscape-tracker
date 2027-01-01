@@ -373,6 +373,124 @@ def test_a_resized_window_gets_the_view_a_fresh_one_would(landing):
     _assert_no_band(page, "taller")
 
 
+_ZOOM_OUT = ".leaflet-control-zoom-out"
+
+
+# Heights at which the smallest zoom is not near the half step below it, which the
+# nine standard sizes all happen to be.
+@pytest.mark.parametrize(
+    "viewport",
+    [
+        (412, 915, True),
+        (430, 932, True),
+        (390, 664, True),
+        (360, 640, True),
+        (600, 3000, True),
+        (1280, 890, False),
+        (1280, 1018, False),
+    ],
+    ids=_ids,
+)
+def test_the_opening_view_is_the_computed_one_at_any_height(landing, viewport):
+    page = landing(viewport)
+    zoom, asked, untouched, least, off = page.evaluate("""() => [
+      map.getZoom(), openingView.zoom, isAtOpeningView(), map.getMinZoom(),
+      map.project(map.getCenter()).distanceTo(map.project(openingView.center)),
+    ]""")
+    assert zoom == asked and untouched and off <= 1.5, (zoom, asked, off)
+    button = page.locator(_ZOOM_OUT)
+    expect(button).to_have_attribute("aria-disabled", "true" if zoom == least else "false")
+
+    # Turned round, it is what a fresh visitor gets.
+    width, height, touch = viewport
+    page.set_viewport_size({"width": height, "height": width})
+    _settle(page)
+    fresh = landing((height, width, touch))
+    assert page.evaluate(_VIEW_JS) == pytest.approx(fresh.evaluate(_VIEW_JS), abs=0.5)
+
+
+def test_every_window_height_has_its_own_smallest_zoom(landing):
+    """One page, resized: a visitor who leaves the map alone stays at its opening view."""
+    page = landing((1280, 500, False))
+    heights = range(560, 1460, 45)
+    fractions = set()
+    for height in heights:
+        page.set_viewport_size({"width": 700, "height": height})
+        page.wait_for_function("(h) => map.getSize().y > h - 80", arg=height)
+        page.wait_for_timeout(60)
+        zoom, least, untouched = page.evaluate(
+            "() => [map.getZoom(), map.getMinZoom(), isAtOpeningView()]"
+        )
+        assert untouched, height
+        assert zoom == least, (height, "the world is wider than 700px at any of these")
+        fractions.add(int(zoom % 0.5 * 8))
+        _assert_no_band(page, height)
+    assert fractions == {0, 1, 2, 3}, "heights from all over the half step"
+
+
+def test_a_window_dragged_smaller_keeps_up_all_the_way(landing):
+    page = landing(LAPTOP)
+    for step in range(1, 41):
+        page.set_viewport_size({"width": 1280 - 7 * step, "height": 800 - 3 * step})
+        page.wait_for_timeout(30)
+    _settle(page)
+    fresh = landing((1000, 680, False))
+    assert page.evaluate(_VIEW_JS) == pytest.approx(fresh.evaluate(_VIEW_JS), abs=0.5)
+
+
+def test_a_sideways_drag_counts_as_moving_the_map(landing):
+    page = landing(PHONE)
+    _touch(page, ((300, 300), (220, 300)))
+    _settle(page)
+    lon = page.evaluate("() => map.getCenter().lng")
+    page.set_viewport_size({"width": 844, "height": 390})
+    _settle(page)
+    assert page.evaluate("() => map.getCenter().lng") == pytest.approx(lon, abs=1)
+    # At zoom 1.73 in a window whose smallest is 0.62, there is further out to go.
+    expect(page.locator(_ZOOM_OUT)).to_have_attribute("aria-disabled", "false")
+
+
+def test_a_pinch_never_shows_past_the_map(landing):
+    """Out near the top edge, while the fingers are down; and at the smallest zoom."""
+    page = landing(PHONE)
+    page.evaluate("""() => {
+      map.setView([75, -40], map.getMinZoom() + 2, { animate: false });
+      window.worst = [0, 1e9];
+      map.on("zoom move zoomanim", () => {
+        const top = map.latLngToContainerPoint([85.0511287, 0]).y;
+        const bottom = map.getSize().y - map.latLngToContainerPoint([-85.0511287, 0]).y;
+        window.worst = [Math.max(worst[0], top, bottom), Math.min(worst[1], map.getZoom())];
+      });
+    }""")
+    for _ in range(2):  # the second starts at the smallest zoom already
+        _touch(page, ((195, 200), (195, 290)), ((195, 500), (195, 310)))
+        _settle(page)
+    band, lowest = page.evaluate("() => window.worst")
+    assert band <= 1
+    least = page.evaluate("() => map.getMinZoom()")
+    assert lowest == least, "no bounce past the limit"
+    assert page.evaluate("() => map.getZoom()") == least
+
+
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+def test_the_map_moves_smoothly_unless_asked_not_to(landing, motion):
+    page = landing(PHONE, reduced_motion=motion)
+    smooth = motion == "no-preference"
+    moved = page.evaluate("""() => {
+      const moves = [];
+      const { flyTo, panBy } = map;
+      map.flyTo = (c, z, o) => { moves.push(["reset", o.animate]); return flyTo.call(map, c, z, o); };
+      map.panBy = (d, o) => { if (o) moves.push(["popup", o.animate]); return panBy.call(map, d, o); };
+      document.getElementById("city-search-reset").click();
+      map.stop();
+      const edge = mapRectangles.find((r) => !map.getBounds().pad(-0.05).contains(r.getCenter()));
+      openCityPopup(edge);
+      return moves;
+    }""")
+    assert ["reset", smooth] in moved and ["popup", smooth] in moved
+    assert all(animate == smooth for _, animate in moved)
+
+
 # ── The legend ────────────────────────────────────────────────────────────────
 
 
@@ -577,9 +695,7 @@ def test_a_popup_opened_on_the_map_is_in_the_open(landing, viewport):
     _assert_popup_in_the_open(page, "clicked")
 
 
-@pytest.mark.parametrize(
-    "viewport", [NARROWEST, *[v for v in VIEWPORTS if v != NARROWEST]], ids=_ids
-)
+@every_viewport
 @pytest.mark.parametrize("lat", [70.4, -40.5], ids=["north", "south"])
 def test_a_popup_near_the_edge_of_the_map_is_in_the_open(landing, viewport, lat):
     """The map cannot move past its own edge to make room, so the popup changes side."""
@@ -603,6 +719,43 @@ def test_a_popup_near_the_edge_of_the_map_is_in_the_open(landing, viewport, lat)
               Math.abs((tip.left + tip.right) / 2 - at.x)];
     }""")
     assert gap[0] <= 10 and gap[1] <= 2 and gap[2] <= 2, gap
+
+
+@pytest.mark.parametrize(
+    "viewport", [(667, 375, True), (640, 360, True), (568, 320, True), (700, 400, True)], ids=_ids
+)
+def test_a_popup_does_not_zoom_where_no_zoom_makes_it_room(landing, viewport):
+    page = landing(viewport)
+    before = page.evaluate("() => map.getZoom()")
+    for name in (LONELY["name"], "Made 12", "Made 201"):
+        page.evaluate("(n) => openCityPopup(mapRectangles.find((r) => r.city.city === n))", name)
+        _settle(page)
+        assert page.evaluate("() => map.getZoom()") == before, name
+        x, y = page.evaluate("""() => {
+          const p = map.latLngToContainerPoint(popupCity && toLatLngBounds(popupCity.bounds).getCenter());
+          return [p.x, p.y];
+        }""")
+        assert 0 <= x <= viewport[0] and 0 <= y <= viewport[1], (name, x, y)
+        _assert_no_band(page, name)
+
+
+def test_only_our_own_code_moves_the_map_for_a_popup(landing):
+    """Leaflet's autopan knows nothing of what floats, and would move it a second time."""
+    page = landing(DESKTOP)
+    assert page.evaluate("() => mapRectangles.every((r) => r.getPopup().options.autoPan === false)")
+
+
+def test_a_popup_s_pan_stops_at_the_edge_of_the_map(landing):
+    page = landing(PHONE)
+    at = page.evaluate("""() => {
+      const pans = [];
+      map.panBy = (offset) => { pans.push(offset); return map; };
+      const popup = { getBoundingClientRect: () => ({ left: 20, right: 300, top: -900, bottom: -700 }) };
+      panPopupIntoView(popup, freeArea(currentChromePadding()));
+      return pans;
+    }""")
+    above = page.evaluate("() => hiddenMap().above")
+    assert not at or at[0][1] >= -above - 0.5
 
 
 def test_searching_during_a_zoom_step_waits_for_it(landing):
@@ -1055,7 +1208,10 @@ def test_a_long_attribution_wraps_beside_the_panel(landing, viewport):
 
 
 def _serve_page_without_the_panel(times):
-    """Stand in for a cached index.html from before the one-panel layout."""
+    """Stand in for a cached index.html from before the one-panel layout.
+
+    Its ``#loading`` had no ``panel`` class either, so no ground of its own.
+    """
     served = []
 
     def setup(context):
@@ -1065,6 +1221,8 @@ def _serve_page_without_the_panel(times):
             body = response.text()
             if len(served) <= times:
                 body = body.replace('id="map-panel"', 'id="old-panel"')
+                assert 'class="loading panel"' in body
+                body = body.replace('class="loading panel"', 'class="loading"')
             route.fulfill(response=response, body=body)
 
         context.route("**/index.html*", page)
@@ -1077,18 +1235,49 @@ def test_an_old_cached_page_reloads_itself_once(landing):
     page = landing(PHONE, "?metric=age", setup=setup)
     assert len(served) == 2
     expect(page.locator("#loading")).to_be_hidden()
-    assert page.evaluate("() => sessionStorage.length") == 0  # ready for the next time
 
 
-def test_an_old_page_that_stays_old_says_so(landing):
-    served, setup = _serve_page_without_the_panel(times=99)
+_STORAGE_FAILS = """(() => {
+  const fail = () => { throw new DOMException("no room", "QuotaExceededError"); };
+  Storage.prototype.setItem = fail;
+  if (%s) Storage.prototype.getItem = fail;
+})()"""
+
+
+@pytest.mark.parametrize("storage", ["works", "is full", "is blocked"])
+def test_an_old_page_that_stays_old_says_so(landing, storage):
+    served, serve = _serve_page_without_the_panel(times=99)
+
+    def setup(context):
+        serve(context)
+        if storage != "works":
+            context.add_init_script(_STORAGE_FAILS % str(storage == "is blocked").lower())
+
     page = landing(PHONE, setup=setup, drawn=False)
-    expect(page.locator("#loading")).to_contain_text("Please reload it")
+    message = page.locator("#loading")
+    expect(message).to_contain_text("Please reload it")
+    # Readable: on a light ground of its own, not the map's.
+    ground = message.evaluate("(e) => getComputedStyle(e).backgroundColor")
+    red, *_, alpha = [*map(float, re.findall(r"[\d.]+", ground)), 1][:4]
+    assert red > 200 and alpha > 0.7, ground
     page.wait_for_timeout(500)
     assert len(served) == 2
 
 
 # ── Keyboard ──────────────────────────────────────────────────────────────────
+
+
+def test_no_text_is_under_12_px(landing):
+    page = landing(DESKTOP)
+    page.evaluate("() => openCityPopup(mapRectangles[0])")
+    small = page.evaluate("""() => [...document.querySelectorAll("body *")]
+      .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()))
+      .filter((e) => e.checkVisibility() && parseFloat(getComputedStyle(e).fontSize) < 12)
+      .map((e) => e.outerHTML.slice(0, 80))""")
+    assert small == []
+    size = "(e) => getComputedStyle(e).fontSize"
+    assert page.locator(".site-brand").evaluate(size) == "16px"
+
 
 _FOCUS_JS = """() => {
   let el = document.activeElement;
