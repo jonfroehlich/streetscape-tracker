@@ -303,10 +303,11 @@ function freeArea({ topLeft, bottomRight }) {
 /** Keep the map from zooming out past the window's height. */
 function updateMinZoom() {
   const zoom = worldFillZoom(map.getSize().y);
-  map.options.minZoom = zoom; // or setZoom would round it away
-  // At once: setMinZoom would animate, and Leaflet ignores a view set meanwhile.
+  if (zoom === map.getMinZoom()) return;
+  // Not setMinZoom: it would animate, and Leaflet ignores a view set meanwhile.
+  map.options.minZoom = zoom;
   if (map.getZoom() < zoom) map.setZoom(zoom, { animate: false });
-  map.setMinZoom(zoom);
+  map.fire("zoomlevelschange"); // the zoom-out button listens for it
 }
 
 // The opening view as last shown, to tell whether the visitor has left it.

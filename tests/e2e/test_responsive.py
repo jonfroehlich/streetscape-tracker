@@ -438,6 +438,18 @@ def test_a_window_dragged_smaller_keeps_up_all_the_way(landing):
     assert page.evaluate(_VIEW_JS) == pytest.approx(fresh.evaluate(_VIEW_JS), abs=0.5)
 
 
+def test_a_sideways_drag_counts_as_moving_the_map(landing):
+    page = landing(PHONE)
+    _touch(page, ((300, 300), (220, 300)))
+    _settle(page)
+    lon = page.evaluate("() => map.getCenter().lng")
+    page.set_viewport_size({"width": 844, "height": 390})
+    _settle(page)
+    assert page.evaluate("() => map.getCenter().lng") == pytest.approx(lon, abs=1)
+    # At zoom 1.73 in a window whose smallest is 0.62, there is further out to go.
+    expect(page.locator(_ZOOM_OUT)).to_have_attribute("aria-disabled", "false")
+
+
 # ── The legend ────────────────────────────────────────────────────────────────
 
 
