@@ -472,6 +472,25 @@ def test_a_pinch_never_shows_past_the_map(landing):
     assert page.evaluate("() => map.getZoom()") == least
 
 
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+def test_the_map_moves_smoothly_unless_asked_not_to(landing, motion):
+    page = landing(PHONE, reduced_motion=motion)
+    smooth = motion == "no-preference"
+    moved = page.evaluate("""() => {
+      const moves = [];
+      const { flyTo, panBy } = map;
+      map.flyTo = (c, z, o) => { moves.push(["reset", o.animate]); return flyTo.call(map, c, z, o); };
+      map.panBy = (d, o) => { if (o) moves.push(["popup", o.animate]); return panBy.call(map, d, o); };
+      document.getElementById("city-search-reset").click();
+      map.stop();
+      const edge = mapRectangles.find((r) => !map.getBounds().pad(-0.05).contains(r.getCenter()));
+      openCityPopup(edge);
+      return moves;
+    }""")
+    assert ["reset", smooth] in moved and ["popup", smooth] in moved
+    assert all(animate == smooth for _, animate in moved)
+
+
 # ── The legend ────────────────────────────────────────────────────────────────
 
 
@@ -718,6 +737,25 @@ def test_a_popup_does_not_zoom_where_no_zoom_makes_it_room(landing, viewport):
         }""")
         assert 0 <= x <= viewport[0] and 0 <= y <= viewport[1], (name, x, y)
         _assert_no_band(page, name)
+
+
+def test_only_our_own_code_moves_the_map_for_a_popup(landing):
+    """Leaflet's autopan knows nothing of what floats, and would move it a second time."""
+    page = landing(DESKTOP)
+    assert page.evaluate("() => mapRectangles.every((r) => r.getPopup().options.autoPan === false)")
+
+
+def test_a_popup_s_pan_stops_at_the_edge_of_the_map(landing):
+    page = landing(PHONE)
+    at = page.evaluate("""() => {
+      const pans = [];
+      map.panBy = (offset) => { pans.push(offset); return map; };
+      const popup = { getBoundingClientRect: () => ({ left: 20, right: 300, top: -900, bottom: -700 }) };
+      panPopupIntoView(popup, freeArea(currentChromePadding()));
+      return pans;
+    }""")
+    above = page.evaluate("() => hiddenMap().above")
+    assert not at or at[0][1] >= -above - 0.5
 
 
 def test_searching_during_a_zoom_step_waits_for_it(landing):
@@ -1227,6 +1265,18 @@ def test_an_old_page_that_stays_old_says_so(landing, storage):
 
 
 # ── Keyboard ──────────────────────────────────────────────────────────────────
+
+
+def test_no_text_is_under_12_px(landing):
+    page = landing(DESKTOP)
+    page.evaluate("() => openCityPopup(mapRectangles[0])")
+    small = page.evaluate("""() => [...document.querySelectorAll("body *")]
+      .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()))
+      .filter((e) => e.checkVisibility() && parseFloat(getComputedStyle(e).fontSize) < 12)
+      .map((e) => e.outerHTML.slice(0, 80))""")
+    assert small == []
+    size = "(e) => getComputedStyle(e).fontSize"
+    assert page.locator(".site-brand").evaluate(size) == "16px"
 
 
 _FOCUS_JS = """() => {
