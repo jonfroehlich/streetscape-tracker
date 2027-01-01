@@ -252,6 +252,15 @@ def main() -> int:
     for line in orphaned_checkpoint_lines(c["city_id"] for c in targets):
         print(line)
 
+    # Every target is checked before the first write, so a refusal never leaves
+    # the batch half applied (issue #185).
+    held = db.cities_holding_networks(conn, (c["city_id"] for c in targets))
+    if held:
+        print(f"\n{db.networks_held_message(held)}", file=sys.stderr)
+        if args.execute:
+            conn.close()
+            return 2
+
     if not args.execute:
         print("\nDRY RUN — no catalog changes. Re-run with --execute to apply.")
         conn.close()

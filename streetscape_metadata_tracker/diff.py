@@ -11,6 +11,9 @@ Compares two collection runs of the same city and reports what changed:
 Grid geometry is frozen in the cities catalog (db.py), so post-migration
 runs of the same city always align; pairs involving a pre-migration
 baseline may not (geocoder drift), in which case grid-point stats are None.
+
+A pair whose two runs sampled different rectangles is not comparable at all
+(issue #185): callers ask window_moved first and record no diff when it answers.
 """
 
 import gzip
@@ -22,6 +25,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from .analysis import PRESENT_STATUSES
+from .download_common import bbox_shift_m
 from .fileutils import remove_stale_diff_detail
 from .naming import DEFAULT_PROVIDER, KNOWN_PROVIDERS, STREETWALK_DIFF_FILENAME_RE
 
@@ -30,6 +34,12 @@ logger = logging.getLogger(__name__)
 # Rounding used to key grid points; matches the precision the query
 # coordinates survive a CSV round-trip with.
 _COORD_DECIMALS = 6
+
+# The most two runs' query bounds may differ and still be the same window
+# (issue #185). Above half a step, which is how far today's grid generator can
+# draw a lattice off an older baseline's on one unmoved window, at both the
+# 20 m step and the 30 m archival one; far below any move a geometry tool makes.
+WINDOW_TOLERANCE_M = 20.0
 
 
 @dataclass
@@ -81,6 +91,39 @@ def _grid_keys(df: pd.DataFrame) -> pd.Index:
             df["query_lon"].round(_COORD_DECIMALS),
         ]
     )
+
+
+def window_moved(df_old: pd.DataFrame, df_new: pd.DataFrame) -> str | None:
+    """
+    Why two runs cannot be compared because they queried different rectangles,
+    or None when they sampled the same one.
+
+    Every provider writes its whole lattice, empty and failed points included,
+    so the bounds of a run's query points ARE the window it sampled; no catalog
+    row or filename records a past run's center. ``grid_aligned`` is not this
+    test: two runs of one unmoved window can be unaligned (WINDOW_TOLERANCE_M).
+
+    A frame with no query points is no evidence of a move, so it returns None.
+
+    Example:
+        >>> window_moved(df_jan, df_apr)  # the city was re-centered between them
+        'the sampled window moved by 500 m'
+    """
+    shift = bbox_shift_m(
+        *(
+            (
+                df["query_lon"].min(),
+                df["query_lat"].min(),
+                df["query_lon"].max(),
+                df["query_lat"].max(),
+            )
+            for df in (df_old, df_new)
+        )
+    )
+    # NaN (an empty frame) is not greater than anything.
+    if shift > WINDOW_TOLERANCE_M:
+        return f"the sampled window moved by {shift:,.0f} m"
+    return None
 
 
 def compute_run_diff(df_old: pd.DataFrame, df_new: pd.DataFrame) -> RunDiff:

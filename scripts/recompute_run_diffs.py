@@ -117,8 +117,9 @@ updating the row or rebuilding its JSON; a file that could not be removed; a
 deterministic name another row claims) or a stray file was kept; 2 for an
 argument error (argparse, or an unknown --provider); 64 for a refusal (the
 catalog as above, an unknown --city, or --execute while `run-due` is in
-flight). Skipped rows (missing CSV, geometry mismatch) are reported and counted
-but do not fail the pass: they are rows this script must not touch, not errors.
+flight). Skipped rows (missing CSV, geometry mismatch, a window that
+moved at unchanged size, #185) are reported and counted but do not fail the pass,
+and keep their row, detail file and JSON as they are: they are rows this script must not touch, not errors.
 
 Memory. A census provider's CSV is millions of rows (issue #157) and each row
 loads two of them. The two known repairs (#245's phantom diffs, #394's re-diff)
@@ -164,6 +165,7 @@ from streetscape_metadata_tracker.diff import (  # noqa: E402
     generate_diff_filename,
     is_diff_detail_filename,
     sync_diff_detail,
+    window_moved,
 )
 from streetscape_metadata_tracker.fileutils import (  # noqa: E402
     load_city_csv_file,
@@ -210,6 +212,10 @@ _SELECT = """
     JOIN runs f ON f.run_id = d.from_run_id
     JOIN runs t ON t.run_id = d.to_run_id
 """.format(counters=", ".join(f"d.{c}" for c in COUNTER_COLUMNS))
+
+
+class WindowMoved(Exception):
+    """The pair's two runs sampled different rectangles (issue #185)."""
 
 
 @dataclass
@@ -360,6 +366,8 @@ def recompute_row(
         _recompute_and_apply(conn, row, label, data_dir, execute, report)
         if regenerate_json:
             heal_run_json(conn, row["to_run_id"], data_dir, execute, report)
+    except WindowMoved as exc:  # the last of the collector's gates: same policy
+        report.skipped.append((row["diff_id"], f"{label}: {exc}, not re-diffed"))
     except Exception as exc:  # one bad row must not end a multi-hour pass
         logger.exception(f"{label}: failed")
         report.failed.append((row["diff_id"], f"{label}: {type(exc).__name__}: {exc}"))
@@ -367,10 +375,13 @@ def recompute_row(
 
 def _recompute_and_apply(conn, row, label: str, data_dir: str, execute: bool, report: Report):
     diff_id = row["diff_id"]
-    diff = compute_run_diff(
-        load_city_csv_file(os.path.join(data_dir, row["from_csv"])),
-        load_city_csv_file(os.path.join(data_dir, row["to_csv"])),
-    )
+    df_from = load_city_csv_file(os.path.join(data_dir, row["from_csv"]))
+    df_to = load_city_csv_file(os.path.join(data_dir, row["to_csv"]))
+    moved_window = window_moved(df_from, df_to)
+    if moved_window:
+        raise WindowMoved(moved_window)
+    diff = compute_run_diff(df_from, df_to)
+    del df_from, df_to  # a census pair is millions of rows
 
     detail_name = generate_diff_filename(
         row["city_id"], row["from_date"], row["to_date"], provider=row["provider"]

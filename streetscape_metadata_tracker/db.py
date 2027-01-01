@@ -1575,6 +1575,41 @@ def hand_chosen_geometry_notes(notes: str | None) -> tuple[str, ...]:
     return tuple(note for note in HAND_CHOSEN_GEOMETRY_NOTES if note in (notes or ""))
 
 
+class StreetNetworkHeldError(ValueError):
+    """A geometry change was refused: the city holds a frozen street network."""
+
+
+def cities_holding_networks(conn: sqlite3.Connection, city_ids) -> dict[str, list[str]]:
+    """Which of ``city_ids`` have a frozen street network, as
+    ``{city_id: [network_type, ...]}``. Cities without one are absent.
+
+    A frozen network covers the window it was fetched for, so each geometry
+    script asks this about ALL its targets before its first write (issue #185).
+    """
+    wanted = set(city_ids)
+    held: dict[str, list[str]] = {}
+    for row in conn.execute(
+        "SELECT city_id, network_type FROM street_networks ORDER BY city_id, network_type"
+    ):
+        if row["city_id"] in wanted:
+            held.setdefault(row["city_id"], []).append(row["network_type"])
+    return held
+
+
+def networks_held_message(held: dict[str, list[str]]) -> str:
+    """What a batch geometry script prints when it refuses (issue #185)."""
+    lines = [
+        f"REFUSING: {len(held)} of the cities to change hold a frozen street network, which "
+        "covers their current window only. No city was changed."
+    ]
+    lines += [f"  {city_id} [{', '.join(types)}]" for city_id, types in held.items()]
+    lines.append(
+        "Leave them out, or change each on its own with "
+        "scripts/resize_city.py ... --retire-networks, then re-run."
+    )
+    return "\n".join(lines)
+
+
 def update_city_geometry(
     conn: sqlite3.Connection,
     *,
@@ -1584,6 +1619,7 @@ def update_city_geometry(
     grid_width_m: float,
     grid_height_m: float,
     notes: str | None = None,
+    drop_networks: bool = False,
 ) -> None:
     """
     Overwrite a city's frozen grid geometry (center + dimensions).
@@ -1596,23 +1632,45 @@ def update_city_geometry(
 
     If ``notes`` is given it is appended (newline-separated) to any existing
     notes so the correction leaves an audit trail on the row.
+
+    A frozen street network covers the window it was fetched for, so a change
+    of center or size raises ``StreetNetworkHeldError`` while the city has a
+    ``street_networks`` row (issue #185). ``drop_networks`` deletes those rows
+    in the same transaction as the geometry write; the caller must already have
+    moved the files aside (``scripts/resize_city.py --retire-networks``, the one
+    caller that passes it). A call that changes neither keeps the networks.
     """
+    current = conn.execute(
+        "SELECT center_lat, center_lon, grid_width_m, grid_height_m FROM cities WHERE city_id = ?",
+        (city_id,),
+    ).fetchone()
+    if current is None:
+        raise KeyError(f"Cannot update geometry: unknown city_id '{city_id}'")
+    changed = tuple(current) != (center_lat, center_lon, int(grid_width_m), int(grid_height_m))
+    held = cities_holding_networks(conn, [city_id]) if changed else {}
+    if held and not drop_networks:
+        raise StreetNetworkHeldError(
+            f"Cannot change the geometry of '{city_id}': it holds a frozen street network "
+            f"({', '.join(held[city_id])}) for its current window. Retire it with "
+            "scripts/resize_city.py --retire-networks."
+        )
+
     if notes:
         existing = conn.execute("SELECT notes FROM cities WHERE city_id = ?", (city_id,)).fetchone()
         prior = existing["notes"] if existing and existing["notes"] else None
         notes = f"{prior}\n{notes}" if prior else notes
 
-    cur = conn.execute(
-        """UPDATE cities
-           SET center_lat = ?, center_lon = ?,
-               grid_width_m = ?, grid_height_m = ?,
-               notes = COALESCE(?, notes)
-           WHERE city_id = ?""",
-        (center_lat, center_lon, int(grid_width_m), int(grid_height_m), notes, city_id),
-    )
-    if cur.rowcount == 0:
-        raise KeyError(f"Cannot update geometry: unknown city_id '{city_id}'")
-    conn.commit()
+    with conn:  # one transaction: no network row outlives its window, or goes without it
+        if held:
+            conn.execute("DELETE FROM street_networks WHERE city_id = ?", (city_id,))
+        conn.execute(
+            """UPDATE cities
+               SET center_lat = ?, center_lon = ?,
+                   grid_width_m = ?, grid_height_m = ?,
+                   notes = COALESCE(?, notes)
+               WHERE city_id = ?""",
+            (center_lat, center_lon, int(grid_width_m), int(grid_height_m), notes, city_id),
+        )
 
 
 def append_city_note(conn: sqlite3.Connection, city_id: str, note: str) -> bool:

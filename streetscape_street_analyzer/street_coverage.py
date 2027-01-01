@@ -732,6 +732,7 @@ def build_streetwalk_geojson(
     match_dist_m: float,
     source_csv: str,
     network_type: str = "drive",
+    network_window: tuple[float, float, float, float] | None = None,
 ) -> dict[str, Any]:
     """
     Assemble the published road-walk coverage GeoJSON FeatureCollection.
@@ -745,6 +746,12 @@ def build_streetwalk_geojson(
     features by construction, so a reader must not mistake their absence for a
     city with no footpaths. Defaults to 'drive' for callers predating the
     broader networks.
+
+    ``network_window`` is the (min_lon, min_lat, max_lon, max_lat) box recorded
+    in the frozen network this walk used, which is what lets a later walk on a
+    refreshed network be compared with this one (issue #185). None, a network
+    frozen before windows were recorded, omits the key: never pass the city's
+    current window instead, which the network may not match.
     """
     summary = summarize_streetwalk_coverage(covered_edges)
 
@@ -801,6 +808,7 @@ def build_streetwalk_geojson(
                 "spacing_m": spacing_m,
                 "match_dist_m": match_dist_m,
                 "source_csv": source_csv,
+                **({"network_window": list(network_window)} if network_window else {}),
                 **summary,
             }
         },
