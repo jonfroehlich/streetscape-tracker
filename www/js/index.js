@@ -2492,7 +2492,7 @@ function initSheetDrag() {
     drag = { id: e.pointerId, y: e.clientY, from: height, height, trail: [] };
   });
   // With text selected on the page, the browser would drag that and cancel this.
-  head.addEventListener("dragstart", (e) => e.preventDefault());
+  window.addEventListener("dragstart", (e) => { if (drag) e.preventDefault(); });
   // On the window: a fast mouse is off the head before it has moved far enough.
   window.addEventListener("pointermove", (e) => {
     if (e.pointerId !== drag?.id || (!dragged && Math.abs(e.clientY - drag.y) < 6)) return;
