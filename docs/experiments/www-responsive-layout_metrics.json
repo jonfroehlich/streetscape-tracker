@@ -1,12 +1,12 @@
 {
- "generated_by": "python scripts/measure_www_layout.py --data-dir <outside-repo> --before <outside-repo> --before-ref 4322836 --out <outside-repo>",
+ "generated_by": "python scripts/measure_www_layout.py --data-dir <outside-repo> --before <outside-repo> --before-ref 4322836 --out docs/experiments/www-responsive-layout_metrics.json",
  "payload": {
   "generated_at": "2026-12-31T22:05:27.888824+00:00",
   "cities": 1335
  },
  "snap_radius_px": 22,
  "before_commit": "4322836478851b32d76376dcddad7bd477108ed9",
- "after_commit": "ffa8eea3d77eb835b57a64e3eee557f98665f7d1",
+ "after_commit": "0f69a4d831ff2591673e1950f701ca5771cc031b",
  "after_www_dirty": false,
  "chromium": "149.0.7827.55",
  "before": {
