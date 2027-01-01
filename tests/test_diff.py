@@ -510,3 +510,18 @@ def test_grid_no_change_rediff_removes_only_its_own_providers_file(
     assert _grid_diff(conn, data_dir, series, provider)["diff_file"] is None
     assert not os.path.exists(own_path)  # the branch was reached
     assert os.path.exists(sibling_path)
+
+
+@pytest.mark.parametrize("provider", ["gsv", "mapillary"])
+def test_a_run_on_a_moved_window_is_not_diffed(conn, data_dir, provider, caplog):
+    """Two runs at the same dimensions around different centers (issue #185):
+    the filename gate passes them, and every pano would read as churn."""
+    panos = [("p1", "2020-05-01")]
+    series = _two_run_series(conn, data_dir, provider, panos, [("p2", "2024-05-01")])
+    factory = make_mapillary_city_df if provider == "mapillary" else make_city_df
+    write_city_csv_gz(factory(panos, grid_origin=(44.0, -121.1)), series["old_path"])
+
+    assert _grid_diff(conn, data_dir, series, provider) is None
+    assert _run_diff_row(conn, series["run_id"]) is None
+    assert not os.path.exists(os.path.join(data_dir, series["detail"]))
+    assert "the sampled window moved" in caplog.text

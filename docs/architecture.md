@@ -194,6 +194,12 @@ The steps below are per (city, provider, run_date):
    — csv renamed `*.rejected` (excluded from the publish glob), nonzero exit so the scheduler counts a failure.
    Otherwise `analysis.calculate_run_stats()` + `db.register_run()`.
 5. `diff.compute_run_diff()` vs the previous run of the same provider → `run_diffs` row + published detail file (`{city_id}_diff_[PROVIDER_]{FROM}_to_{TO}.csv.gz`; gsv keeps the tokenless form).
+   **A pair whose two runs sampled different rectangles is not diffed** (#185): no row, no detail file, no change block, and diffs resume once two runs share a window.
+   The filenames' width, height and step must match (`naming.same_grid_geometry`), and so must the bounds of the two CSVs' query points (`diff.window_moved`, within `WINDOW_TOLERANCE_M` = 20 m), because a city re-centered at unchanged size keeps its filenames and nothing else records a past run's center.
+   The CSV is exact evidence, since every provider writes its whole lattice, empty and failed points included.
+   20 m is fixed: it exceeds half a step, the most an older baseline's lattice can sit off today's generator's on an unmoved window, at the 20 m and the 30 m step alike.
+   `grid_aligned` is not this test, for that same reason.
+   `recompute_run_diffs.py` skips such a stored row, names its shift and leaves it as it is; the ad-hoc `streetscape_compare_data.py` warns and continues.
    **A diff detail file is a function of the diff result, and the row's pointer is what gets removed** (#265): written (overwriting) when the diff has changes, removed when it has none, and for road walks also removed by the cleared row's own `detail_filename` before any re-diff decides anything (`db.delete_walk_diff_for_walk` returns those names).
    Both families go through one remover, `fileutils.remove_stale_diff_detail`, which tolerates a missing file and logs rather than raises on any other `OSError`, because it runs after a paid-for crawl is cataloged.
    Before #265 the file was only ever written, so a re-diff that came out with no changes, or a skipped walk re-diff, left it in `data/` with nothing pointing at it;

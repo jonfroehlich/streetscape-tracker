@@ -181,6 +181,24 @@ the road-walk artifact opens on that mode, the binary grid artifact still opens 
 `city.js` fetches the manifest and prefers a streetwalk artifact over the grid one for the active city+provider.
 Since issue #104 there is no street panel: `renderStreetCoverage` resolves a controller that `city.js` drives from the legend's Color-by and Highlight-gaps controls, and reports its state back so the legend section is rebuilt with the rest of the legend (`docs/frontend.md`).
 
+## The window a frozen network was fetched for (issue #185)
+
+`fetch_graph` writes the bbox it fetched into the GraphML as the graph attribute `streetscape_window`, so the window travels with the file, through `import-bundle` included.
+It cannot be read off the nodes: osmnx keeps edges that cross the box, and an edge over water leaves no node.
+
+- **A cached network recorded for another window is refused** (more than 1 m off the city's current `grid_bbox`), with a `DownloadError` naming `--refresh` and no Overpass request.
+  A nightly walk that meets one fails as an ordinary city failure until an operator refreshes on purpose.
+  This also catches a city moved while a prefreeze pass or a walk held its older row: the network it then freezes is refused by the next load.
+- **A network frozen before #185 records no window.** It loads as before, with one log line saying so, and whether it still covers its city is not checked.
+- **The walk artifact's metadata carries the network's recorded window as `network_window`**, and omits the key when the network has none.
+  It is never the city row's window, which would vouch for a network nobody checked.
+  The collector reads it off the edge frame (`edges.attrs`), and `recompute_streetwalk_stats.py` carries the stored key forward rather than reading the network again.
+- **A walk pair is diffed when its edge sets are equal, or when they differ and both recorded windows agree** (`walk_diff.walk_ground_moved`).
+  Otherwise nothing is recorded: the window moved, or at least one is unknown.
+  So the first `--refresh` of a network frozen before #185 loses that one interval's comparison if the refresh changed the edges; every later one diffs.
+- **A geometry change is refused while the city holds a `street_networks` row** (`db.update_city_geometry`).
+  Retiring the network is explicit, and only `resize_city.py --retire-networks` does it ([`operations.md`](operations.md), "Moving a city that has a frozen street network").
+
 ## Walk-to-walk diffs (`walk_diff.py`, issue #101)
 
 **Walk-to-walk diffs (`walk_diff.py`, issue #101).** The street analogue of `diff.py`, and the temporal payoff of the road-walk modality: "the imagery was refreshed, but did coverage actually *improve*?"
@@ -190,7 +208,8 @@ it is pure json/pandas so the geo stack stays out of the core import graph.
 Three invariants: (1) sample points are deterministic from the frozen GraphML, so two walks at the same spacing observe the identical sample frame
 — a **changed `--spacing`/`--match-dist` skips the pair entirely** (the `same_grid_geometry` gate semantics), since nothing survives a reframed comparison;
 (2) a `--refresh`'d network shrinks the shared edge set instead of invalidating it
-— the diff runs over the intersection and one-sided edges count as added/removed but **never as coverage gained/lost**, because network churn is not imagery churn;
+— the diff runs over the intersection and one-sided edges count as added/removed but **never as coverage gained/lost**, because network churn is not imagery churn.
+That holds only on the same ground, so a changed edge set is diffed only when both artifacts record the same `network_window` (#185, below);
 (3) headline counters **overlap by design** (an edge can both gain coverage and change its nearest-pano date, so each counter answers its own question) — only the detail CSV collapses to one row per changed edge.
 Exact `!=` on fractions is deliberate, not sloppy: under an identical frame each fraction is covered/total of the same integers, so any difference is real, not float noise.
 `compute_and_record_walk_diff` is the shared orchestrator called by both `collect.py` (after `register_street_walk`, before the manifest refresh, failure-guarded so a diff bug never sinks a paid-for crawl) and `_reconcile_orphaned_walk` (where the collect-side diff was exactly what got lost).
