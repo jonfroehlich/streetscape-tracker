@@ -2396,30 +2396,21 @@ function initChartZoomReset() {
 
 // ── Data loading ──────────────────────────────────────────────
 
-const STALE_PAGE_KEY = "streetscape-stale-page-reloaded";
-
 /**
  * Whether the browser paired this script with a cached page from before the
  * one-panel layout, which has none of the elements it needs. A reload asks the
- * server for the page again, so do that once; if it did not help, say so.
+ * server for the page again, so do that once; if this is that reload, say so.
+ * The browser itself remembers it was one, so blocked storage cannot make a loop.
  */
 function isStalePage() {
-  let reloaded = true; // storage blocked: never risk a reload loop
-  try {
-    reloaded = sessionStorage.getItem(STALE_PAGE_KEY) !== null;
-    if (document.getElementById("map-panel")) {
-      sessionStorage.removeItem(STALE_PAGE_KEY);
-      return false;
-    }
-    sessionStorage.setItem(STALE_PAGE_KEY, "1");
-  } catch {
-    if (document.getElementById("map-panel")) return false;
+  if (document.getElementById("map-panel")) return false;
+  if (performance.getEntriesByType("navigation")[0]?.type !== "reload") {
+    window.location.reload();
+    return true;
   }
-  if (!reloaded) window.location.reload();
-  else {
-    document.getElementById("loading").textContent =
-      "Page updated. Please reload it.";
-  }
+  const message = document.getElementById("loading");
+  message.classList.add("panel"); // the old page's had no ground to be read on
+  message.textContent = "Page updated. Please reload it.";
   return true;
 }
 
