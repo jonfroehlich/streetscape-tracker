@@ -599,6 +599,13 @@ def test_a_fast_mouse_can_drag_the_sheet_too(landing):
     page = landing((390, 844, False))
     page.locator("#map-panel-toggle").click()
     _settle(page)
+    page.mouse.move(*_middle(page, "#metric-label"))  # not the head
+    page.mouse.down()
+    page.mouse.move(120, 250, steps=8)
+    page.wait_for_timeout(120)
+    page.mouse.up()
+    _settle(page)
+    assert page.evaluate(_SHEET_JS)[0] == "half"
     y = page.locator(".panel-head").bounding_box()["y"] + 20
     page.mouse.move(120, y)
     page.mouse.down()
