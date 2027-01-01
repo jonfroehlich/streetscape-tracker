@@ -1492,8 +1492,8 @@ function coversAndFree() {
   const gap = CHROME_GAP_PX + HIGHLIGHT_PX / 2;
   const free = {
     left: (across ? 0 : Math.max(search.right, panel.right)) + gap,
-    top: (sheet ? search.bottom : across ? panel.bottom : header.bottom) + gap,
-    right: zoom.left - gap,
+    top: (sheet ? zoom.bottom : across ? panel.bottom : header.bottom) + gap,
+    right: (sheet ? size.width : zoom.left) - gap, // a row on a phone, a column elsewhere
     bottom: Math.min(attribution.top, sheet ? panel.top : size.height, charts?.top ?? size.height) - gap,
   };
   return { size, free, covers: [header, search, panel, zoom, charts] };
@@ -2719,6 +2719,7 @@ if (typeof module !== "undefined" && module.exports) {
     initProviderToggle,
     layoutMode,
     legendAxisTicks,
+    dotRadius,
     logTickText,
     nearestCopy,
     openingCenter,

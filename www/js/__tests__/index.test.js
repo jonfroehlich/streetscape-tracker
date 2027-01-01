@@ -51,6 +51,7 @@ const {
   layoutMode,
   legendAxisTicks,
   logTickText,
+  dotRadius,
   nearestCopy,
   openingCenter,
   pointToward,
@@ -523,6 +524,10 @@ const PHONE_VIEW = {
   world: { top: 0, bottom: 800 },
 };
 const at = (...xs) => xs.map((x) => ({ x, y: 300 }));
+
+test("dotRadius: small in a crowd of world size, and never larger than 4", () => {
+  assert.deepEqual([0, 2, 2.5, 4, 5, 18].map(dotRadius), [2.5, 2.5, 2.75, 3.5, 4, 4]);
+});
 
 test("nearestCopy: the same place, on the world nearest to a longitude", () => {
   assert.equal(nearestCopy(-122, -90), -122);

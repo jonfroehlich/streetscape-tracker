@@ -1211,6 +1211,28 @@ def test_a_city_that_cannot_be_seen_is_pointed_at_from_the_edge(landing, where):
     assert abs((angle - want + 180) % 360 - 180) < 3
 
 
+@pytest.mark.parametrize("viewport", [NARROWEST, PHONE], ids=_ids)
+def test_a_phone_s_highlight_has_the_window_s_whole_width(landing, viewport):
+    """The zoom bar is a row at the top there, not a column to keep clear of."""
+    page = landing(viewport)
+    at = """(x) => {
+      const r = mapRectangles.find((m) => m.city.city === "Made 310");
+      map.setView(r.getCenter(), 5, { animate: false });
+      map.panBy([map.getSize().x / 2 - x, 0], { animate: false });
+      highlightCity(r.city);
+      const mark = document.getElementById("city-highlight");
+      const name = mark.querySelector(".city-name");
+      return { left: mark.classList.contains("named-left"), x: mark.getBoundingClientRect().x,
+               cut: name.scrollWidth > name.clientWidth };
+    }"""
+    named = page.evaluate(at, 105)
+    assert not named["left"] and (viewport == NARROWEST or not named["cut"]), (
+        "named on the side with the room"
+    )
+    gone = page.evaluate(at, viewport[0] + 60)
+    assert gone["x"] > viewport[0] - 60, "the arrow is at the window's edge"
+
+
 def test_a_popup_keeps_its_city_highlighted_without_naming_it_twice(landing):
     page = landing(DESKTOP)
     page.mouse.click(*_city_point(page, LONELY["name"]))
@@ -1346,6 +1368,10 @@ def test_a_default_is_never_stored_as_a_choice(landing):
     charts = page.locator("#chart-drawer-body")
     expect(charts).to_be_hidden()
     assert page.evaluate(_CHARTS_KEY_JS) is None
+    page.set_viewport_size({"width": 1440, "height": 900})
+    expect(charts).to_be_visible()
+    page.set_viewport_size({"width": 1440, "height": 650})
+    expect(charts).to_be_hidden()  # too low for the plot beside an open map
     page.set_viewport_size({"width": 1440, "height": 900})
     expect(charts).to_be_visible()
     assert page.evaluate(_CHARTS_KEY_JS) is None
