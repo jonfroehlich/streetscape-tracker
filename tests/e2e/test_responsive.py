@@ -977,6 +977,23 @@ def test_a_large_screen_shows_the_whole_popup_and_no_more(landing, viewport):
 def test_only_our_own_code_moves_the_map_for_a_popup(landing):
     """Leaflet's autopan knows nothing of what floats, and would move it a second time."""
     page = landing(DESKTOP)
+@pytest.mark.parametrize("provider", ["gsv", "mapillary"])
+def test_a_phone_s_popup_counts_changes_for_a_census_only(landing, provider):
+    page = landing(PHONE, query=f"?provider={provider}")
+    page.evaluate("""() => {
+      const rect = mapRectangles.find((r) => r.city.city === "Made 310");
+      rect.city.change = { from: "2026-09-12", panos_added: 46659, panos_removed: 46967,
+                           coverage_delta_pct: -0.02 };
+      openCityPopup(rect);
+    }""")
+    _assert_popup_in_the_open(page, "opened")
+    row = page.locator(".popup-stats dt", has_text="Since 2026-09-12").locator("+ dd")
+    want = "Coverage -0.02 pct points"
+    if provider == "mapillary":
+        want = "+46,659 new, −46,967 removed" + want
+    expect(row).to_have_text(want)
+
+
     assert page.evaluate("() => mapRectangles.every((r) => r.getPopup().options.autoPan === false)")
 
 

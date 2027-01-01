@@ -231,6 +231,40 @@ test("createTooltip: an archival GSV run has no Google subset either — and mus
 });
 
 // --- createTooltip: any-imagery and the "(360°)" suffix --------------------
+// --- createTooltip: what changed since the last run -------------------------
+
+const CHANGE = { from: "2026-07-01", panos_added: 46659, panos_removed: 46967 };
+const changedPopup = (city, change) => {
+  const restore = withFakeDocument();
+  try {
+    return popupHtml({ ...city, change });
+  } finally {
+    restore();
+  }
+};
+
+test("createTooltip: a sampling provider shows the coverage change and no counts", () => {
+  // It keeps the nearest pano per grid point, so the counts are mostly the same
+  // streets sampled from another pano.
+  const html = changedPopup(GSV_CITY(), { ...CHANGE, coverage_delta_pct: -0.02 });
+  assert.match(html, /<dt>Since 2026-07-01<\/dt><dd>Coverage -0\.02 pct points<\/dd>/);
+  assert.doesNotMatch(html, / new| removed/);
+});
+
+test("createTooltip: a sampling provider without a coverage change has no such row", () => {
+  assert.doesNotMatch(changedPopup(GSV_CITY(), { ...CHANGE, capture_date_changed: 3 }), /Since/);
+});
+
+test("createTooltip: a census counts what came and went", () => {
+  for (const city of [MAPILLARY_CITY(), PANORAMAX_CITY()]) {
+    const html = changedPopup(city, { ...CHANGE, coverage_delta_pct: 1.5 });
+    assert.match(html, /\+46,659 new/);
+    assert.match(html, /−46,967 removed/);
+    assert.match(html, /Coverage \+1\.50 pct points/);
+    assert.match(changedPopup(city, CHANGE), /Since 2026-07-01/);
+  }
+});
+
 
 test("createTooltip: the any-imagery line follows the widening, not the provider name", () => {
   const restore = withFakeDocument();

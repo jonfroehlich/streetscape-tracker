@@ -49,6 +49,7 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   `popupPanPadding` turns the live rectangles of those parts into the popup's largest size and the free part of the map, which the opening view uses too.
   The map cannot move past its own top or bottom, so `popupSide` puts the popup **below** a city that has no room above it, which is most of the north at the first view.
   `panPopupIntoView` then does the panning: Leaflet's `autoPan` is off, because it knows neither a popup below its city nor the map's edge.
+  Its "Since" row has the coverage change, and for a census also the panoramas added and removed; a sample keeps the nearest panorama to each grid point, so its counts are mostly the same streets seen from another one.
   A popup is as tall as what it holds if there is room; if not, its rows and chart scroll and the details button stays.
   A popup reached from the search box takes the focus, and Escape gives it back.
 - **The attribution rides on the sheet** (`liftAttribution`), because CARTO's, OpenStreetMap's and the providers' terms all want it visible.

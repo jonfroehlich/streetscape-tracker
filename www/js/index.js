@@ -1006,9 +1006,10 @@ function createTooltip(city) {
   // Change since the last run (schema v2), colored by direction
   let changeHtml = "";
   const change = formatChangeSummary(city.change);
-  if (change) {
+  const sampled = PROVIDERS[city.provider]?.panoCountingModel === "sample";
+  if (change && (change.coverage || !sampled)) {
     const lines = [
-      `<span class="change-added">${change.added}</span>, ` +
+      !sampled && `<span class="change-added">${change.added}</span>, ` +
         `<span class="change-removed">${change.removed}</span>`,
       change.redated,
       change.coverage && `Coverage ${change.coverage}`,
