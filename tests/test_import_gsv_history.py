@@ -222,19 +222,20 @@ def test_the_harvest_date_is_the_last_answers_day_so_a_month_that_began_mid_craw
 
 
 def test_a_pano_seen_from_two_samples_is_one_row_at_its_closest_sample(world):
-    # "near" is found from e000 first but sits at e001; "tie" is midway
-    # between e002 and e003, and the file holds e003's row first.
-    near = pano("near", lat=44.001)
-    tie = pano("tie", lat=44.0025)
-    world.answer(0, [near], DAY1)
-    world.answer(1, [near], DAY1)
-    world.answer(3, [tie], DAY1)
-    world.answer(2, [tie], DAY1)
+    # "near" is found from e002 first but sits at e003. "tie" is midway
+    # between e000 and e001, whose float distances differ by 1e-11 m in e001's
+    # favour, and the file holds e001's row first.
+    near = pano("near", lat=44.003)
+    tie = pano("tie", lat=44.0005)
+    world.answer(2, [near], DAY1)
+    world.answer(3, [near], DAY1)
+    world.answer(1, [tie], DAY1)
+    world.answer(0, [tie], DAY1)
     assert world.run("--execute") == 0
     df = pd.read_csv(world.csv())
     assert dict(zip(df["pano_id"], df["nearest_query_lat"], strict=True)) == {
-        "near": 44.001,
-        "tie": 44.002,
+        "near": 44.003,
+        "tie": 44.0,
     }
     assert len(df) == 2
 
@@ -580,14 +581,25 @@ def test_a_missing_summary_or_catalog_row_is_healed(world, capsys, lost):
         conn.execute("DELETE FROM history_harvests")
         conn.commit()
         conn.close()
-    csv_before = open(world.csv(), "rb").read()
+    os.utime(world.csv(), (1_000_000_000, 1_000_000_000))
     capsys.readouterr()
     assert world.run() == 0
     assert f"UP TO DATE; would write the missing {lost}" in capsys.readouterr().out
     assert world.run("--execute") == 0
     assert f"UP TO DATE; wrote the missing {lost}" in capsys.readouterr().out
     assert world.summary() == summary and world.rows() == [row]
-    assert open(world.csv(), "rb").read() == csv_before
+    assert os.path.getmtime(world.csv()) == 1_000_000_000, "the CSV was right and stays"
+
+
+def test_a_lost_csv_is_written_again_without_force(world, capsys):
+    # The summary on disk states the CSV's gzip size, which a file not yet
+    # written does not have; that alone must not read as changed content.
+    world.crawl()
+    assert world.run("--execute") == 0
+    content = gzip.open(world.csv(), "rt").read()
+    os.remove(world.csv())
+    assert world.run("--execute") == 0
+    assert gzip.open(world.csv(), "rt").read() == content
 
 
 def test_a_corrected_coverage_block_is_not_up_to_date(world, capsys):
