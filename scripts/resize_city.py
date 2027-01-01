@@ -54,7 +54,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from streetscape_metadata_tracker import clock, db  # noqa: E402
 from streetscape_metadata_tracker.checkpointing import orphaned_checkpoint_lines  # noqa: E402
-from streetscape_metadata_tracker.naming import osm_cache_dir  # noqa: E402
+from streetscape_metadata_tracker.naming import network_cache_path  # noqa: E402
 from streetscape_metadata_tracker.paths import get_default_data_dir  # noqa: E402
 from streetscape_metadata_tracker.scheduler import _run_due_in_flight  # noqa: E402
 
@@ -71,12 +71,9 @@ def _grid_points(width_m: float, height_m: float, step_m: float) -> int:
 
 
 def _network_files(conn, city_id: str, data_dir: str) -> list[str]:
-    """The GraphML path of each network the catalog says the city holds."""
-    rows = conn.execute(
-        "SELECT graphml_filename FROM street_networks WHERE city_id = ? ORDER BY network_type",
-        (city_id,),
-    )
-    return [os.path.join(osm_cache_dir(data_dir), r["graphml_filename"]) for r in rows]
+    """The GraphML path of each network the city holds, cataloged or not."""
+    held = db.cities_holding_networks(conn, [city_id], data_dir).get(city_id, [])
+    return [network_cache_path(city_id, data_dir, network_type) for network_type in held]
 
 
 def _retire_file(path: str) -> str | None:
@@ -273,7 +270,9 @@ def main() -> int:
         grid_width_m=args.width,
         grid_height_m=args.height,
         notes=RESIZE_NOTE,
-        drop_networks=args.retire_networks,
+        # Not the flag: a network frozen since the check has a live file, so it must
+        # refuse the move rather than lose its row.
+        drop_networks=bool(networks),
     )
     conn.close()
     print("\nApplied.")

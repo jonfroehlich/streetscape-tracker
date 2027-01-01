@@ -1468,7 +1468,7 @@ NETWORK_WINDOW_TOLERANCE_M = 1.0
 def bbox_shift_m(old: tuple, new: tuple) -> float:
     """
     The largest distance, in meters, that any one edge moved between two
-    (min_lon, min_lat, max_lon, max_lat) boxes. NaN when an edge is unknown.
+    (min_lon, min_lat, max_lon, max_lat) boxes. NaN when an edge is NaN.
 
     The one measure behind both moved-window guards (issue #185): the query
     bounds of two grid runs, and the windows recorded with two street networks.

@@ -27,6 +27,7 @@ from streetscape_metadata_tracker import db
 from streetscape_metadata_tracker.diff import window_moved
 from streetscape_metadata_tracker.download_common import (
     DownloadError,
+    HostUnavailableError,
     generate_grid_arrays,
     grid_bbox,
 )
@@ -77,6 +78,25 @@ def test_a_window_is_moved_only_past_the_tolerance(lat, east_m, north_m, moved):
         assert "500 m" in reason
 
 
+def test_an_unmoved_large_window_is_allowed_its_geodesic_sag():
+    """scripts/migrate_to_db.py froze a baseline's center as the MEAN of its
+    query points. Lattice rows are geodesics that sag toward the equator, so
+    that mean is south of the true center: 22 m on a 40 km side at 65 N."""
+
+    def lattice(lat, lon):
+        lats, lons, _, _ = generate_grid_arrays(geopy.Point(lat, lon), 100, 100, 400)
+        return pd.DataFrame({"query_lat": lats, "query_lon": lons})
+
+    baseline = lattice(65.0, 25.0)
+    today = lattice(baseline["query_lat"].mean(), baseline["query_lon"].mean())
+    south_m = (baseline["query_lat"].max() - today["query_lat"].max()) * 111_500
+    assert 20 < south_m < 25  # premise: past the small-grid tolerance
+    assert window_moved(baseline, today) is None
+    # The same 40 km window really moved 60 m is still caught.
+    north = geopy.distance.distance(meters=60).destination(geopy.Point(65.0, 25.0), 0)
+    assert window_moved(baseline, lattice(north.latitude, 25.0)) is not None
+
+
 def test_a_resize_about_one_center_is_a_moved_window():
     """Every edge moves while the midpoint does not, and only one edge need."""
     small = _lattice(44.0, 25.0)
@@ -93,6 +113,7 @@ def test_an_empty_frame_is_no_evidence_of_a_move():
 # ── The walk gate, over artifacts from the real chain ───────────────────────
 
 HERE = (-121.35, 44.02, -121.27, 44.08)
+FIVE_METERS_OFF = tuple(edge + 5e-5 for edge in HERE)
 EAST = (-121.25, 44.02, -121.17, 44.08)
 SAME_WITHIN_TOLERANCE = tuple(edge + 1e-6 for edge in HERE)  # about 0.1 m
 OLD, NEW = date(2026, 4, 1), date(2026, 7, 1)
@@ -185,8 +206,8 @@ def test_a_refresh_on_an_unmoved_window_diffs_and_counts_its_edges(conn, data_di
 
 @pytest.mark.parametrize(
     "old_window, new_window",
-    [(HERE, EAST), (None, HERE), (HERE, None), (None, None)],
-    ids=["moved", "old unknown", "new unknown", "both unknown"],
+    [(HERE, EAST), (HERE, FIVE_METERS_OFF), (None, HERE), (HERE, None), (None, None)],
+    ids=["moved", "moved 5 m", "old unknown", "new unknown", "both unknown"],
 )
 def test_changed_edges_without_agreeing_windows_record_nothing(
     conn, data_dir, caplog, old_window, new_window
@@ -252,8 +273,10 @@ def test_a_network_frozen_for_a_city_moved_meanwhile_is_refused(conn, data_dir, 
     before = Path(path).read_bytes()
 
     moved = db.resolve_city(conn, city_id)
-    with pytest.raises(DownloadError, match="--refresh"):
+    with pytest.raises(DownloadError, match="--refresh") as refused:
         dsn.fetch_graph(moved, data_dir, conn=conn)
+    # About this city: a host exit code would stop the night's other walks.
+    assert not isinstance(refused.value, HostUnavailableError)
     assert len(overpass) == 1  # the refusal asked for nothing
     assert Path(path).read_bytes() == before
 
@@ -329,8 +352,9 @@ def _batch_argv(script, tmp_path, city_ids):
 @pytest.mark.parametrize(
     "script", ["apply_decisions", "cap_oversized_grids", "reregister_boundaries"]
 )
+@pytest.mark.parametrize("cataloged", [True, False], ids=["row", "file only"])
 def test_one_city_with_a_network_refuses_the_whole_batch(
-    conn, data_dir, tmp_path, monkeypatch, capsys, script
+    conn, data_dir, tmp_path, monkeypatch, capsys, script, cataloged
 ):
     # Every script takes its targets in this order, so the city with a network
     # comes LAST and a check inside the write loop would change the first two.
@@ -351,7 +375,12 @@ def test_one_city_with_a_network_refuses_the_whole_batch(
         )
         for i, name in enumerate(("Boise", "Kuna", "Magna"))
     ]
-    db.register_street_network(conn, city_id=city_ids[-1], graphml_filename="m.graphml")
+    network = Path(network_cache_path(city_ids[-1], data_dir))
+    if cataloged:
+        db.register_street_network(conn, city_id=city_ids[-1], graphml_filename=network.name)
+    else:  # frozen before street_networks existed: the next walk would adopt it
+        network.parent.mkdir()
+        network.touch()
     argv = [f"{script}.py", *_batch_argv(script, tmp_path, city_ids), "--data-dir", data_dir]
     module = _script(script)
 
@@ -363,11 +392,13 @@ def test_one_city_with_a_network_refuses_the_whole_batch(
     # reads the plan files it wrote.
     monkeypatch.setattr(sys, "argv", argv)
     assert module.main() == 0
-    assert city_ids[-1] in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert city_ids[-1] in err and "WOULD REFUSE under --execute" in err
 
     monkeypatch.setattr(sys, "argv", [*argv, "--execute"])
     assert module.main() == 2
     err = capsys.readouterr().err
+    assert err.strip().startswith("REFUSING")
     assert f"{city_ids[-1]} [drive]" in err and "--retire-networks" in err
     assert city_ids[0] not in err
     assert geometry() == before
@@ -375,6 +406,7 @@ def test_one_city_with_a_network_refuses_the_whole_batch(
     # Premise: without the network the same batch changes all three.
     conn.execute("DELETE FROM street_networks")
     conn.commit()
+    network.unlink(missing_ok=True)
     assert module.main() == 0
     assert all(was != now for was, now in zip(before, geometry(), strict=True))
 
@@ -387,7 +419,7 @@ def _sources():
     paths = [*ROOT.glob("*.py"), ROOT / "tests/e2e/build_fixture.py"]
     for package in ("scripts", "streetscape_metadata_tracker", "streetscape_street_analyzer"):
         paths += (ROOT / package).rglob("*.py")
-    return {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8") for p in paths}
+    return {p.relative_to(ROOT).as_posix(): p.read_text(encoding="utf-8") for p in paths}
 
 
 def _users(name):

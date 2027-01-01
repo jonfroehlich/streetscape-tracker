@@ -241,9 +241,9 @@ def main() -> int:
 
     # Every target is checked before the first write, so a refusal never leaves
     # the batch half applied (issue #185).
-    held = db.cities_holding_networks(conn, (p.city_id for p in apply))
+    held = db.cities_holding_networks(conn, (p.city_id for p in apply), args.data_dir)
     if held:
-        print(f"\n{db.networks_held_message(held)}", file=sys.stderr)
+        print(f"\n{db.networks_held_message(held, execute=args.execute)}", file=sys.stderr)
         if args.execute:
             conn.close()
             return 2

@@ -297,3 +297,36 @@ def test_an_unchanged_window_keeps_its_network_whatever_the_flag_says(
     for flag in ((), ("--retire-networks",)):
         assert run_cli(monkeypatch, db_path, *same, *flag) == 0
     assert os.path.exists(path) and network_rows(conn) == 1
+
+
+def test_a_network_file_with_no_catalog_row_is_held_too(
+    monkeypatch, conn, data_dir, db_path, city_id, capsys
+):
+    """fetch_graph adopts such a file on its next cache hit, and one frozen
+    before windows were recorded would then be walked with no message."""
+    path = freeze(conn, data_dir, city_id, network_type="all_public")
+    conn.execute("DELETE FROM street_networks")
+    conn.commit()
+    assert resize(monkeypatch, db_path, data_dir, city_id, "--execute") == 2
+    assert path in capsys.readouterr().out
+    assert geometry(conn, city_id) == NOT_MOVED and os.path.exists(path)
+
+    assert resize(monkeypatch, db_path, data_dir, city_id, "--retire-networks", "--execute") == 0
+    assert geometry(conn, city_id) == MOVED
+    assert not os.path.exists(path) and list(networks_on_disk(path).values()) == ["old window"]
+
+
+def test_a_network_frozen_after_the_check_stops_the_move(
+    monkeypatch, conn, data_dir, db_path, city_id
+):
+    """Dropping its row would leave its file live behind the moved city."""
+    real = db.update_city_geometry
+
+    def freeze_first(*args, **kwargs):
+        freeze(conn, data_dir, city_id)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(resize_city.db, "update_city_geometry", freeze_first)
+    with pytest.raises(db.StreetNetworkHeldError):
+        resize(monkeypatch, db_path, data_dir, city_id, "--retire-networks", "--execute")
+    assert geometry(conn, city_id) == NOT_MOVED and network_rows(conn) == 1

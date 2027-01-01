@@ -27,7 +27,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from . import clock
-from .naming import sanitize_city_query_str
+from .naming import STREETWALK_NETWORK_TOKENS, network_cache_path, sanitize_city_query_str
 
 logger = logging.getLogger(__name__)
 
@@ -1579,12 +1579,16 @@ class StreetNetworkHeldError(ValueError):
     """A geometry change was refused: the city holds a frozen street network."""
 
 
-def cities_holding_networks(conn: sqlite3.Connection, city_ids) -> dict[str, list[str]]:
+def cities_holding_networks(
+    conn: sqlite3.Connection, city_ids: Iterable[str], data_dir: str | None = None
+) -> dict[str, list[str]]:
     """Which of ``city_ids`` have a frozen street network, as
     ``{city_id: [network_type, ...]}``. Cities without one are absent.
 
     A frozen network covers the window it was fetched for, so each geometry
     script asks this about ALL its targets before its first write (issue #185).
+    With ``data_dir``, a frozen file that has no catalog row counts too: the
+    next walk would adopt it (``fetch_graph`` backfills the row).
     """
     wanted = set(city_ids)
     held: dict[str, list[str]] = {}
@@ -1593,13 +1597,20 @@ def cities_holding_networks(conn: sqlite3.Connection, city_ids) -> dict[str, lis
     ):
         if row["city_id"] in wanted:
             held.setdefault(row["city_id"], []).append(row["network_type"])
+    if data_dir is not None:
+        for city_id in sorted(wanted):
+            for network_type in STREETWALK_NETWORK_TOKENS:
+                if network_type not in held.get(city_id, ()) and os.path.exists(
+                    network_cache_path(city_id, data_dir, network_type)
+                ):
+                    held.setdefault(city_id, []).append(network_type)
     return held
 
 
-def networks_held_message(held: dict[str, list[str]]) -> str:
+def networks_held_message(held: dict[str, list[str]], *, execute: bool) -> str:
     """What a batch geometry script prints when it refuses (issue #185)."""
     lines = [
-        f"REFUSING: {len(held)} of the cities to change hold a frozen street network, which "
+        f"{'REFUSING' if execute else 'WOULD REFUSE under --execute'}: {len(held)} of the cities to change hold a frozen street network, which "
         "covers their current window only. No city was changed."
     ]
     lines += [f"  {city_id} [{', '.join(types)}]" for city_id, types in held.items()]

@@ -197,6 +197,7 @@ It cannot be read off the nodes: osmnx keeps edges that cross the box, and an ed
   Otherwise nothing is recorded: the window moved, or at least one is unknown.
   So the first `--refresh` of a network frozen before #185 loses that one interval's comparison if the refresh changed the edges; every later one diffs.
 - **A geometry change is refused while the city holds a `street_networks` row** (`db.update_city_geometry`).
+  The geometry scripts also refuse on a frozen file that has no row, which the next walk would adopt.
   Retiring the network is explicit, and only `resize_city.py --retire-networks` does it ([`operations.md`](operations.md), "Moving a city that has a frozen street network").
 
 ## Walk-to-walk diffs (`walk_diff.py`, issue #101)

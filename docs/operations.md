@@ -651,7 +651,7 @@ After that the same recompute dry run lists every older walk, because each lacks
 
 ## Moving a city that has a frozen street network (issue #185)
 
-A frozen network covers the window it was fetched for, so every geometry script refuses a city that holds one.
+A frozen network covers the window it was fetched for, so every geometry script refuses a city that holds one, whether the catalog has a row for it or only the file is in `osm_cache/`.
 `cap_oversized_grids.py`, `reregister_boundaries.py` and `apply_decisions.py` check all their targets before the first write and refuse the whole batch under `--execute` (exit 2), naming the cities; their dry runs name them and go on.
 Move such a city on its own:
 
