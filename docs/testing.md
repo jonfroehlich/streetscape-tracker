@@ -2361,7 +2361,7 @@ The e2e CI job is advisory, so what must block is elsewhere:
 
 - `www/js/__tests__/index.test.js` has the arithmetic: the layout names, the popup's padding, the sheet's places, the nearest copy of a city, the dot size, when an area is drawn, the tap radius, the draw order, the axis ticks, the smallest zoom, the opening view's centre and the side a popup goes on.
 - `www/js/__tests__/streetscape-utils.test.js` computes each ramp's contrast with the basemap and its direction; the old freshness ramp failed it at 1.63:1.
-- `tests/test_www_design_system.py` refuses a hex or `rgb()` colour outside the tokens in `index.css` and `streetscape-shared.css`, a `var()` nobody defined, a token nobody uses, a page that blocks zooming, and a breakpoint or map tone spelled differently in `index.js` and the stylesheets.
+- `tests/test_www_design_system.py` refuses a hex or `rgb()` colour outside the tokens in `index.css` and `streetscape-shared.css`, a `var()` nobody defined, a token nobody uses, a page that blocks zooming, a hover style that a touch screen would keep after a tap, and a breakpoint or map tone spelled differently in `index.js` and the stylesheets.
   It also checks that `scripts/measure_www_layout.py` measures the same window sizes.
 
 ## The e2e fixture cannot fall behind the provider set (issue #354)

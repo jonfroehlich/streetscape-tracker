@@ -102,3 +102,11 @@ def test_the_landing_page_asks_for_one_version_of_all_its_files():
     files = re.findall(r'(?:href|src)="((?:css|js)/[^"]+)"', html)
     assert len(files) == 5
     assert len({f.partition("?v=")[2] for f in files}) == 1 and "?v=" in files[0]
+
+
+@pytest.mark.parametrize("name", _TOKEN_ONLY)
+def test_hover_styles_are_only_for_a_pointer_that_can_leave(name):
+    """On a touch screen ``:hover`` stays on what was tapped."""
+    css = _css(_WWW / "css" / name)
+    inside = re.findall(r"@media \(hover: hover\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}", css)
+    assert css.count(":hover") == sum(block.count(":hover") for block in inside) > 0

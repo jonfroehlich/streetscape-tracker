@@ -177,10 +177,12 @@ body {
   white-space: nowrap;
 }
 
-.site-nav a:hover,
-.site-external:hover {
-  color: var(--ink);
-  background: var(--surface-sunken);
+@media (hover: hover) {
+  .site-nav a:hover,
+  .site-external:hover {
+    color: var(--ink);
+    background: var(--surface-sunken);
+  }
 }
 
 /* The active page. aria-current carries the state for assistive tech; the
@@ -270,8 +272,10 @@ body {
   cursor: pointer;
 }
 
-.btn:hover {
-  background: var(--surface-sunken);
+@media (hover: hover) {
+  .btn:hover {
+    background: var(--surface-sunken);
+  }
 }
 
 /* Scoped to beat Leaflet's `.leaflet-container a` link colour in a popup. */
@@ -281,8 +285,10 @@ body {
   color: var(--ink-on-accent);
 }
 
-.btn.btn--primary.btn--primary:hover {
-  background: var(--accent-strong);
+@media (hover: hover) {
+  .btn.btn--primary.btn--primary:hover {
+    background: var(--accent-strong);
+  }
 }
 
 /* A text input. 16px on touch screens: iOS zooms the page into a smaller one. */
@@ -335,8 +341,10 @@ body {
   cursor: pointer;
 }
 
-.seg label:hover {
-  background: var(--well);
+@media (hover: hover) {
+  .seg label:hover {
+    background: var(--well);
+  }
 }
 
 /* Visually hidden but still focusable and announced. */

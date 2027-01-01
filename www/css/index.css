@@ -112,9 +112,14 @@ body {
   cursor: pointer;
 }
 
-.city-search-results li.active,
-.city-search-results li:hover {
+.city-search-results li.active {
   background: var(--accent-soft);
+}
+
+@media (hover: hover) {
+  .city-search-results li:hover {
+    background: var(--accent-soft);
+  }
 }
 
 /* ── The panel ──────────────────────────────────────────────── */
@@ -346,8 +351,10 @@ body {
   height: 3px;
 }
 
-.legend-column:hover {
-  background: var(--on-map-hover);
+@media (hover: hover) {
+  .legend-column:hover {
+    background: var(--on-map-hover);
+  }
 }
 
 .legend-column:focus-visible {
@@ -645,8 +652,10 @@ body {
   border-bottom: none;
 }
 
-#map .leaflet-control-zoom :is(a, button):hover {
-  background: var(--well);
+@media (hover: hover) {
+  #map .leaflet-control-zoom :is(a, button):hover {
+    background: var(--well);
+  }
 }
 
 #map .leaflet-control-zoom :is(a, button):focus-visible {

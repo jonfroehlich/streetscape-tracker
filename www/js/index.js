@@ -10,7 +10,7 @@
  * View state, all persisted in the URL:
  *   ?provider= — which imagery provider's data to show (a PROVIDERS key)
  *   ?metric=   — which scalar colors the view (a METRICS key); the map
- *                rectangles, legend buckets, and scatter-plot y-axes all
+ *                marks, the legend and the plot's y axis all
  *                follow the active metric
  *   ?filter=   — inclusive MIN-MAX bucket range of the active metric
  *                (legend range slider); out-of-range cities are dimmed
