@@ -511,6 +511,12 @@ function coverageColor(pct) {
  *                    e.g. "Minimum median age (years)"
  *   formatValue(value) → tooltip text, e.g. "4.2 years" / "51.2%"
  *   yMax           → scatter y-axis cap (null = auto)
+ *   description    → one sentence shown under the "Color cities by" control
+ *   legendForm     → "strip" (one column per bucket, for an ordered range) or
+ *                    "rows" (one labelled row each, for a few named buckets)
+ *   axisLabel(bucket) → the strip's short axis text; strip metrics only
+ *   rampEnds(buckets) → [low, high] text at the ends of the collapsed panel's
+ *                    color ramp, where the lowest and highest bucket ids are
  */
 const METRICS = {
   age: {
@@ -533,6 +539,10 @@ const METRICS = {
       ? `${min} year${min !== 1 ? "s" : ""}`
       : `${min}–${max} years`,
     sliderLabel: "median age (years)",
+    description: "Median age of each city's 360° panoramas. Pale is new, dark red is old.",
+    legendForm: "strip",
+    axisLabel: (bucket) => String(bucket),
+    rampEnds: (buckets) => [String(Math.min(...buckets)), `${Math.max(...buckets)} yr`],
     formatValue: (v) => `${v.toFixed(1)} years`,
   },
   coverage: {
@@ -555,6 +565,10 @@ const METRICS = {
     // Decile bucket b spans [10b, 10b+10), so the upper edge is (max+1)*10
     rangeLabel: (min, max) => `${min * 10}–${(max + 1) * 10}%`,
     sliderLabel: "grid coverage (%)",
+    description: "Share of each city's grid sample points with a 360° panorama. Brighter is more.",
+    legendForm: "strip",
+    axisLabel: (bucket) => METRICS.coverage.bucketLabel(bucket),
+    rampEnds: () => ["0%", "100%"],
     formatValue: (v) => `${v.toFixed(1)}%`,
   },
 };
@@ -574,6 +588,8 @@ METRICS.coverage_any = {
   valueOf: (city) =>
     city.any_imagery_coverage_rate_percent ?? city.coverage_rate_percent ?? null,
   sliderLabel: "any-imagery coverage (%)",
+  description: "Share of grid sample points with any imagery, 360° or flat. " +
+    "Same as Coverage for Google Street View.",
 };
 
 // Road-walk street coverage (issue #99/#155). A DIFFERENT denominator from the
@@ -593,6 +609,7 @@ METRICS.streets = {
   axisTitle: "Street Coverage (% of street-km)",
   valueOf: (city) => city.street_coverage_pct_by_length ?? null,
   sliderLabel: "street coverage (%)",
+  description: "Share of the city's street length with imagery, for cities whose roads we have walked.",
 };
 
 // Data freshness (how recently each city was collected). The distribution is
@@ -614,14 +631,15 @@ const FRESHNESS_BUCKETS = [
 /**
  * Color for a freshness bucket: a violet sequential ramp, bright (just
  * collected — glows on the dark basemap) → dark (stale — recedes), monotone
- * in lightness. Deliberately a third hue family, so age (YlOrRd), coverage
+ * in lightness, and 3:1 against the basemap even at the stale end, where the
+ * ramp this replaced had 1.6:1. Deliberately a third hue family, so age (YlOrRd), coverage
  * (teal), and freshness are never confusable.
  *
  * @param {number} bucket - FRESHNESS_BUCKETS index (clamped).
  * @returns {string} CSS hex color.
  */
 function recencyColor(bucket) {
-  const colors = ["#ecdcff", "#c19cf0", "#9666d1", "#6d3fa6", "#452a69"];
+  const colors = ["#ecdcff", "#c9a8f3", "#a67fe3", "#8a5fcf", "#7149b5"];
   return colors[Math.min(Math.max(bucket, 0), colors.length - 1)];
 }
 
@@ -647,6 +665,9 @@ METRICS.freshness = {
     ? FRESHNESS_BUCKETS[min].label
     : `${FRESHNESS_BUCKETS[min].label} – ${FRESHNESS_BUCKETS[max].label.toLowerCase()}`,
   sliderLabel: "data age",
+  description: "How recently we collected each city. Bright is just collected, dark is stale.",
+  legendForm: "rows",
+  rampEnds: () => ["< 3 mo", "> 1.5 yr"],
   formatValue: (v) => (v < 1 ? "collected this month" : `collected ${v.toFixed(1)} months ago`),
 };
 

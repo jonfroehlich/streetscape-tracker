@@ -41,9 +41,16 @@ global.document = { addEventListener() {} };
 global.Chart = class { destroy() {} };
 
 const {
+  citiesWithin,
+  cityDrawOrder,
   createTooltip,
-  providerToggleHtml,
+  flooredBoundsPx,
   initProviderToggle,
+  layoutMode,
+  legendAxisTicks,
+  logTickText,
+  popupPanPadding,
+  providerToggleHtml,
 } = require("../index.js");
 
 // ── DOM fakes ───────────────────────────────────────────────────────────────
@@ -349,3 +356,105 @@ test("initProviderToggle: a page with no fieldset still wires whatever radios ex
 function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+// ── Layout and map geometry (issue #526) ───────────────────────────────────
+
+/** A media-query test for a window of this size, reading index.js's own syntax. */
+const windowOf = (width, height) => (query) => {
+  const [, side, op, px] = query.match(/^\((width|height) (<=|<) (\d+)px\)$/);
+  const value = { width, height }[side];
+  return op === "<" ? value < Number(px) : value <= Number(px);
+};
+
+test("layoutMode: the narrowest rule wins, and short beats wide", () => {
+  for (const [width, height, mode] of [
+    [320, 568, "sheet"], [700, 1000, "sheet"], [600, 400, "sheet"],
+    [701, 1000, "side"], [1024, 768, "side"], [1099, 501, "side"],
+    [844, 390, "short"], [1100, 500, "short"], [1920, 400, "short"],
+    [1100, 501, "wide"], [1920, 1080, "wide"],
+  ]) {
+    assert.equal(layoutMode(windowOf(width, height)), mode, `${width}x${height}`);
+  }
+});
+
+const box = (left, top, right, bottom) => ({ left, top, right, bottom });
+
+test("popupPanPadding: on a phone, between the top controls and the sheet", () => {
+  const padding = popupPanPadding({
+    mode: "sheet",
+    size: { width: 360, height: 740 },
+    chrome: {
+      search: box(12, 52, 348, 96),
+      zoom: box(200, 104, 348, 148),
+      panel: box(0, 670, 360, 740),
+      attribution: box(0, 650, 360, 670),
+      charts: null,
+    },
+  });
+  assert.deepEqual(padding.topLeft, [12, 160]);
+  assert.deepEqual(padding.bottomRight, [12, 102]);
+  // Leaflet adds 44px beside the content and 70px above and below it.
+  assert.equal(padding.maxWidth, 360 - 24 - 44);
+  assert.equal(padding.maxHeight, 740 - 160 - 102 - 70);
+});
+
+test("popupPanPadding: on a desktop, between the panel, the zoom bar and the charts", () => {
+  const chrome = {
+    search: box(12, 56, 332, 92),
+    zoom: box(1236, 56, 1268, 150),
+    panel: box(12, 100, 332, 700),
+    attribution: box(900, 780, 1280, 800),
+    charts: box(940, 740, 1268, 776),
+  };
+  const padding = popupPanPadding({ mode: "wide", size: { width: 1280, height: 800 }, chrome });
+  assert.deepEqual(padding.topLeft, [344, 56]);
+  assert.deepEqual(padding.bottomRight, [56, 72]);
+  assert.equal(padding.maxWidth, 340);
+  assert.equal(padding.maxHeight, 440);
+  // Sideways on a phone the height is what runs out, and never below 160px.
+  const short = popupPanPadding({
+    mode: "short", size: { width: 844, height: 280 }, chrome: { ...chrome, charts: null,
+      zoom: box(800, 56, 832, 150), attribution: box(500, 260, 844, 280) },
+  });
+  assert.equal(short.maxHeight, 160);
+});
+
+test("flooredBoundsPx: a size floor that grows with zoom, one side at a time", () => {
+  const at = (width, height, zoom) => flooredBoundsPx({ width, height }, zoom);
+  assert.deepEqual(at(0, 0, 0), { width: 5, height: 5, floored: true });
+  assert.deepEqual(at(0.5, 2, 2), { width: 5, height: 5, floored: true });
+  assert.deepEqual(at(0.5, 2, 4), { width: 7, height: 7, floored: true });
+  assert.deepEqual(at(0.5, 2, 12), { width: 9, height: 9, floored: true });
+  assert.deepEqual(at(0.5, 30, 2), { width: 5, height: 30, floored: false });
+  assert.deepEqual(at(40, 30, 2), { width: 40, height: 30, floored: false });
+});
+
+test("citiesWithin: nearest first, the radius included, by index", () => {
+  const centers = [{ x: 30, y: 0 }, { x: 5, y: 0 }, { x: 0, y: 22 }, { x: 0, y: 22.1 }];
+  assert.deepEqual(citiesWithin(centers, { x: 0, y: 0 }, 22), [1, 2]);
+  assert.deepEqual(citiesWithin(centers, { x: 200, y: 0 }, 22), []);
+});
+
+test("cityDrawOrder: no value first, then common buckets, rare ones last", () => {
+  const metric = { valueOf: (c) => c.v, bucketOf: Math.floor };
+  const cities = [9, 1.1, null, 1.2, 4.1, 1.3, 4.2].map((v) => ({ v }));
+  assert.deepEqual(
+    cityDrawOrder(cities, metric).map((c) => c.v), [null, 1.1, 1.2, 1.3, 4.1, 4.2, 9]);
+  assert.equal(cities[0].v, 9, "the caller's list is left alone");
+});
+
+test("legendAxisTicks: both ends, every fifth between, none crowding the last", () => {
+  assert.deepEqual(legendAxisTicks(1), [0]);
+  assert.deepEqual(legendAxisTicks(2), [0, 1]);
+  assert.deepEqual(legendAxisTicks(7), [0, 6]);
+  assert.deepEqual(legendAxisTicks(8), [0, 5, 7]);
+  assert.deepEqual(legendAxisTicks(21), [0, 5, 10, 15, 20]);
+});
+
+test("logTickText: whole powers of ten only, compact", () => {
+  assert.equal(logTickText(1000), "1K");
+  assert.equal(logTickText(1e6), "1M");
+  assert.equal(logTickText(1), "1");
+  assert.equal(logTickText(0.01), "0.01");
+  assert.equal(logTickText(2000), null);
+});

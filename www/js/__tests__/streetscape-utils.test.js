@@ -1611,6 +1611,42 @@ test("isKnownMetric: real keys yes, prototype members no", () => {
   assert.equal(isKnownMetric(undefined), false);
 });
 
+test("METRICS: every entry carries what the panel needs to show it", () => {
+  for (const [key, metric] of Object.entries(METRICS)) {
+    assert.ok(metric.description.length > 20, `${key}: description`);
+    assert.ok(["strip", "rows"].includes(metric.legendForm), `${key}: legendForm`);
+    assert.equal(metric.rampEnds([0, 20]).length, 2, `${key}: rampEnds`);
+  }
+});
+
+/** WCAG relative luminance, and the contrast ratio built on it. */
+const luminance = (css) => {
+  const rgb = css.startsWith("#")
+    ? css.slice(1).match(/../g).map((h) => parseInt(h, 16))
+    : css.match(/[\d.]+/g).slice(0, 3).map(Number);
+  const [r, g, b] = rgb.map((v) => v / 255)
+    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+test("every color ramp stands out from the map and runs one way in lightness", () => {
+  const values = {
+    age: Array.from({ length: 21 }, (_, i) => i + 0.5),
+    freshness: [1, 4, 8, 14, 30],
+  };
+  const surface = luminance("#0f0f0f"); // the basemap's own tone
+  for (const [key, metric] of Object.entries(METRICS)) {
+    const steps = (values[key] ?? Array.from({ length: 11 }, (_, i) => i * 10))
+      .map((v) => luminance(metric.color(v)));
+    steps.forEach((l, i) => {
+      const contrast = (l + 0.05) / (surface + 0.05);
+      assert.ok(contrast >= 2, `${key} step ${i}: ${contrast.toFixed(2)}:1`);
+    });
+    const turns = steps.slice(1).map((l, i) => Math.sign(Math.round((l - steps[i]) * 1e4)));
+    assert.equal(new Set(turns.filter(Boolean)).size, 1, `${key} is monotone`);
+  }
+});
+
 test("METRICS.age: valueOf null-guards missing age stats", () => {
   assert.equal(
     METRICS.age.valueOf({ pano_age_stats: { median_pano_age_years: 4.2 } }),

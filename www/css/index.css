@@ -1,461 +1,96 @@
 /**
  * index.css
- * Styles specific to the overview map page (index.html).
+ * Layout of the overview map page (index.html), and the parts only it has.
+ *
+ * Colours, sizes and the shared primitives come from streetscape-shared.css.
+ * Four layout modes, one media query each, tried in this order (index.js's
+ * LAYOUT_QUERIES must match):
+ *   sheet  width <= 700px                 phone: the panel is a bottom sheet
+ *   short  otherwise, height <= 500px     phone on its side: panel at the left
+ *   side   otherwise, width < 1100px      tablet: panel at the left
+ *   wide   the rest                       plus the scatter plots, docked
  */
 
-/* ── Prevent body scroll (full-screen map) ──────────────────── */
+:root {
+  --panel-w: 320px;
+  --search-h: 40px;
+  --panel-top: calc(var(--header-h) + var(--edge) + var(--search-h) + var(--space-2));
+  --left: max(var(--edge), env(safe-area-inset-left));
+  --right: max(var(--edge), env(safe-area-inset-right));
+  /* Set by index.js on the map: the phone sheet's height, and a popup's size. */
+  --map-bottom-inset: 0px;
+  --popup-w: 340px;
+  --popup-max-h: 440px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --search-h: 44px;
+  }
+}
+
+/* The map fills the window; only the panels scroll. */
 body {
   overflow: hidden;
+  color: var(--ink);
+  font: var(--text-body);
 }
 
-/* Every `top` below clears the 44px .site-header (streetscape-shared.css). */
-
-/* ── Stats banner (top-center) ──────────────────────────────── */
-#stats {
-  position: fixed;
-  top: 64px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(255, 255, 255, 0.75);
-  padding: 10px 20px;
-  border-radius: 5px;
-  box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
-  z-index: 1000;
-  text-align: center;
-}
-
-/* Secondary line in the stats banner (e.g. the streets-mode "N of M cities
-   walked" note) — smaller and quieter than the headline counts. */
-.stats-note {
-  font-size: 12px;
-  color: #444;
-}
-
-/* ── Loading overlay ────────────────────────────────────────── */
 .loading {
   position: fixed;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  background: rgba(255, 255, 255, 0.95);
-  padding: 20px;
-  border-radius: 8px;
-  box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
-  z-index: 2000;
-  text-align: center;
+  padding: var(--space-4) 20px;
+  z-index: var(--z-loading);
 }
 
-/* ── Right rail: legend above the chart drawer ──────────────────
-   One fixed flex column owns the whole right edge, so the legend and the
-   charts divide the height between them instead of overlapping (the old
-   layout anchored the legend top-right and the charts bottom-right
-   independently; on short viewports they collided). The rail itself is
-   pointer-transparent so the map stays draggable between the panels. */
-#right-rail {
-  position: fixed;
-  top: 64px;
-  right: 20px;
-  bottom: 20px;
-  z-index: 1000;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
-  pointer-events: none;
-}
-
-/* ── Chart drawer (bottom of the rail) ──────────────────────── */
-.chart-container {
-  background: rgba(255, 255, 255, 0.65);
-  padding: 10px;
-  border-radius: 8px;
-  box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: auto; /* pin to the rail's bottom even when the legend is short */
-  pointer-events: auto;
-}
-
-#chart-drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 13px;
-  font-weight: bold;
-  color: #333;
-}
-
-#chart-drawer-toggle {
-  border: none;
-  background: rgba(0, 0, 0, 0.06);
-  border-radius: 4px;
-  width: 22px;
-  height: 22px;
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  color: #333;
-}
-
-#chart-drawer-toggle:hover,
-#chart-drawer-toggle:focus-visible {
-  background: rgba(0, 0, 0, 0.15);
-}
-
-#chart-drawer-body {
-  display: flex;
-  gap: 10px;
-}
-
-.chart-container.collapsed #chart-drawer-body {
-  display: none;
-}
-
-.scatter-plot-container {
-  width: 300px;
-  height: 300px;
-  position: relative;
-  border-radius: 4px;
-  background-color: rgba(255, 255, 255, 0.75);
-}
-
-/* ── Legend (top of the rail) ───────────────────────────────── */
-.legend {
-  flex: 0 1 auto;
-  min-height: 0; /* lets the flex item actually shrink below content height */
-  overflow-y: auto;
-  padding: 10px;
-  background: rgba(255, 255, 255, 0.7);
-  border-radius: 5px;
-  pointer-events: auto;
-}
-
-.legend h4 {
-  margin: 3px 0 7px;
-}
-
-.legend-item {
-  padding: 2px 4px;
-  font-size: 0.9em;
-  display: flex;
-  align-items: center;
-}
-
-/* Interactive rows are real <button>s (native keyboard activation) */
-button.legend-item {
-  width: 100%;
-  border: none;
-  border-radius: 4px;
-  background: none;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-/* Hover/focus reveal a right-aligned "filter" affordance — the rows ARE
-   buttons but didn't look like it. Rendered at opacity 0 the rest of the
-   time so revealing it never shifts the row's layout. */
-button.legend-item::after {
-  content: "filter";
-  margin-left: auto;
-  padding-left: 12px;
-  font-size: 0.75em;
-  color: #1a73e8;
-  opacity: 0;
-}
-
-button.legend-item:hover::after,
-button.legend-item:focus-visible::after {
-  opacity: 1;
-}
-
-button.legend-item.selected::after {
-  content: "✓";
-  opacity: 1;
-}
-
-button.legend-item:hover {
-  background-color: rgba(26, 115, 232, 0.08);
-}
-
-button.legend-item:focus-visible {
-  background-color: rgba(26, 115, 232, 0.08);
-  outline: 2px solid #1a73e8;
-  outline-offset: -2px;
-}
-
-.legend-color {
-  width: 16px;
-  height: 16px;
-  margin-right: 6px;
-  flex-shrink: 0;
-}
-
-/* The "Coverage shape" section (issue #139), present only while a city is drawn
-   as its shape. The chips sit on the dark basemap's tone, as the shapes do, and
-   the hairline keeps the chip itself at 3:1 on the light panel. Sticky, because
-   the age legend's 18 rows overflow the panel on a 900 px screen and would hide
-   a section at their end below the fold. */
-#silhouette-legend {
-  /* As wide as the panel, without its text ever widening the panel. */
-  box-sizing: border-box;
-  width: 0;
-  min-width: calc(100% + 20px);
-  margin: 8px -10px -10px;
-  padding: 4px 10px 8px;
-  border-top: 1px solid rgba(0, 0, 0, 0.15);
-  background: #dcdcdc;
-}
-
-/* Set by index.js, only while the panel is at least twice the section's height. */
-#silhouette-legend.pinned {
-  position: sticky;
-  bottom: -10px; /* the panel's own padding */
-}
-
-.silhouette-chip {
-  box-sizing: border-box;
-  background: #262626;
-  border: 1px solid #767676;
-}
-
-.silhouette-chip i {
-  display: block;
-  height: 100%;
-}
-
-/* Rows outside the active filter range mirror the map's dimming */
-.legend-item.dimmed {
-  opacity: 0.45;
-}
-
-/* ── Legend range-filter slider ─────────────────────────────── */
-.legend-filter {
-  margin-bottom: 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.15);
-}
-
-.legend-filter-readout {
-  font-size: 0.85em;
-  margin-bottom: 2px;
-}
-
-.legend-hint {
-  font-size: 0.75em;
-  color: #444;
-  margin-top: 2px;
-}
-
-/* Dual-thumb slider: two native range inputs stacked on one custom track.
-   The inputs themselves ignore pointer events; only their thumbs are
-   grabbable, so both handles work with mouse, touch, and keyboard. The
-   band between the thumbs is also draggable (slides the whole window). */
-.legend-slider {
-  position: relative;
-  height: 24px;
-  touch-action: none; /* window drags shouldn't scroll the legend on touch */
-}
-
-.legend-slider.dragging,
-.legend-slider.dragging .legend-slider-fill.draggable {
-  cursor: grabbing;
-}
-
-.legend-slider-track {
-  position: absolute;
-  top: 10px;
-  left: 0;
-  right: 0;
-  height: 4px;
-  border-radius: 2px;
-  background: rgba(0, 0, 0, 0.2);
-}
-
-.legend-slider-fill {
-  position: absolute;
-  top: 0;
-  height: 100%;
-  border-radius: 2px;
-  background: #1a73e8;
-}
-
-.legend-slider-fill.draggable {
-  cursor: grab;
-}
-
-.legend-slider input[type="range"] {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 24px;
-  margin: 0;
-  background: none;
-  pointer-events: none;
-  appearance: none;
-  -webkit-appearance: none;
-}
-
-.legend-slider input[type="range"]::-webkit-slider-runnable-track {
-  -webkit-appearance: none;
-  height: 24px;
-  background: transparent;
-  border: none;
-}
-
-.legend-slider input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  pointer-events: auto;
-  box-sizing: border-box;
-  width: 14px;
-  height: 14px;
-  margin-top: 5px; /* (24px input − 14px thumb) / 2, centers on the track */
-  border-radius: 50%;
-  background: #fff;
-  border: 2px solid #1a73e8;
-  cursor: grab;
-}
-
-.legend-slider input[type="range"]::-moz-range-track {
-  background: transparent;
-  border: none;
-}
-
-.legend-slider input[type="range"]::-moz-range-thumb {
-  pointer-events: auto;
-  box-sizing: border-box;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #fff;
-  border: 2px solid #1a73e8;
-  cursor: grab;
-}
-
-/* Focus ring on the thumb itself (outline on the input would draw a
-   full-width box since the input is transparent) */
-.legend-slider input[type="range"]:focus-visible {
-  outline: none;
-}
-
-.legend-slider input[type="range"]:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.4);
-}
-
-.legend-slider input[type="range"]:focus-visible::-moz-range-thumb {
-  box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.4);
-}
-
-/* ── Leaflet popup overrides ────────────────────────────────── */
-/* Slimmer than the old 400×600: the popup lives INSIDE the map pane's
-   stacking context and can never paint above the fixed chrome, so Leaflet's
-   autoPan (padded in index.js's bindPopup options) has to be able to place
-   it clear of the header, search column, and right rail. */
-.leaflet-popup-content {
-  width: 340px !important;
-  max-height: 440px;
-  overflow-y: auto;
-}
-
-/* The bolded "Collected" line under the city name (freshness at a glance) */
-.popup-collected {
-  margin: 2px 0 8px;
-  font-size: 13px;
-  color: #333;
-}
-
-.popup-chart-container {
-  width: 100%;
-  height: 170px;
-  margin-top: 10px;
-  position: relative;
-}
-
-.popup-stats-list {
-  padding-left: 20px;
-  margin: 5px 0;
-}
-
-/* ── "View Detailed Analysis" button ────────────────────────── */
-a.view-details-btn {
-  display: inline-block;
-  padding: 8px 16px;
-  background-color: #4CAF50;
-  color: #fff;
-  text-decoration: none;
-  border-radius: 4px;
-}
-
-a.view-details-btn:hover,
-a.view-details-btn:focus-visible {
-  background-color: #45a049;
-  color: #fff;
-}
-
-/* ── City search (top-left) ──────────────────────────────────── */
+/* ── City search ────────────────────────────────────────────── */
 .city-search {
   position: fixed;
-  top: 64px;
-  left: 60px;
-  z-index: 1000;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: start;
-  gap: 6px;
-  width: 320px;
+  top: calc(var(--header-h) + var(--edge));
+  left: var(--left);
+  width: var(--panel-w);
+  /* Over the panel, so its list of matches is. */
+  z-index: calc(var(--z-chrome) + 1);
 }
 
 #city-search-input {
-  width: 280px;
-  padding: 8px 12px;
-  font-size: 14px;
+  height: var(--search-h);
+  padding-left: 38px;
   border: none;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
-  box-sizing: border-box;
-  outline: none;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-2);
 }
 
-#city-search-input:focus {
-  background: rgba(255, 255, 255, 1);
-  box-shadow: 0 0 10px rgba(0, 0, 0, 0.35);
+.city-search-icon,
+.chevron,
+#city-search-reset svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.city-search-reset {
-  flex-shrink: 0;
-  width: 34px;
-  height: 34px;
-  border: none;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  color: #555;
-}
-
-.city-search-reset:hover,
-.city-search-reset:focus-visible {
-  background: rgba(255, 255, 255, 1);
-  color: #000;
+.city-search-icon {
+  position: absolute;
+  top: calc((var(--search-h) - 16px) / 2);
+  left: 14px;
+  color: var(--ink-muted);
+  pointer-events: none;
 }
 
 .city-search-results {
-  flex-basis: 100%;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 260px;
-  overflow-y: auto;
-  background: #fff;
-  border-radius: 5px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
   display: none;
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1) 0;
+  max-height: min(260px, 40dvh);
+  overflow-y: auto;
+  list-style: none;
+  background: var(--surface);
 }
 
 .city-search-results.visible {
@@ -463,74 +98,648 @@ a.view-details-btn:focus-visible {
 }
 
 .city-search-results li {
-  padding: 8px 12px;
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h);
+  padding: 6px 14px;
+  font: var(--text-small);
   cursor: pointer;
 }
 
 .city-search-results li.active,
 .city-search-results li:hover {
-  background-color: #e8f0fe;
+  background: var(--accent-soft);
 }
 
-.city-search-results li .search-match {
-  font-weight: bold;
-}
-
-/* A row inside the active filter range */
-.legend-item.selected {
-  background-color: rgba(0, 0, 0, 0.15);
-  font-weight: bold;
-  outline: 1px solid rgba(0, 0, 0, 0.3);
-}
-/* ── Imagery provider toggle (GSV / Mapillary) ──────────────── */
-.provider-toggle {
+/* ── The panel ──────────────────────────────────────────────── */
+#map-panel {
   position: fixed;
-  top: 114px;
-  left: 60px;
-  z-index: 1000;
+  top: var(--panel-top);
+  left: var(--left);
+  width: var(--panel-w);
+  max-height: calc(100dvh - var(--panel-top) - var(--edge));
+  z-index: var(--z-chrome);
   display: flex;
-  gap: 4px;
-  margin: 0;
-  padding: 4px;
-  border: none;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  flex-direction: column;
+  overflow: hidden;
 }
 
-.provider-toggle label {
+#map-panel-toggle,
+#chart-drawer-toggle {
   display: flex;
   align-items: center;
-  padding: 4px 10px;
-  border-radius: 4px;
-  font-size: 13px;
+  width: 100%;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.provider-toggle input[type="radio"] {
-  /* Visually hidden but still focusable/announced */
+#map-panel-toggle {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: var(--space-3);
+  min-height: 44px;
+  padding: 6px var(--space-4);
+}
+
+#map-panel-toggle:hover,
+#chart-drawer-toggle:hover {
+  background: var(--surface-sunken);
+}
+
+#map-panel-toggle:focus-visible,
+#chart-drawer-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: var(--radius);
+}
+
+.panel-title {
+  font: var(--text-small);
+  font-weight: 700;
+}
+
+.panel-summary {
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--ink-muted);
+  font: var(--text-caption);
+  white-space: nowrap;
+}
+
+#panel-ramp {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Open, the legend itself is right below. */
+#map-panel:not(.collapsed) #panel-ramp,
+#panel-ramp[hidden] {
+  display: none;
+}
+
+.ramp-strip {
+  width: 72px;
+  height: 10px;
+  border: 1px solid var(--map-surface);
+  border-radius: 2px;
+}
+
+.chevron {
+  color: var(--ink-muted);
+  transition: transform var(--ease);
+}
+
+#map-panel-toggle .chevron {
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: center;
+}
+
+/* A chevron points the way the part will move. */
+#map-panel.collapsed #map-panel-toggle .chevron {
+  transform: rotate(180deg);
+}
+
+/* Height from 0 to auto, without measuring it: a grid row can animate that. */
+#map-panel-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  min-height: 0;
+  transition: grid-template-rows var(--ease), visibility var(--ease);
+}
+
+#map-panel.collapsed #map-panel-body {
+  grid-template-rows: 0fr;
+  visibility: hidden; /* out of the tab order too */
+}
+
+.panel-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+#map-panel.collapsed .panel-scroll {
+  overflow: hidden;
+}
+
+.panel-section {
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.panel-label,
+.legend h4 {
+  margin: 0 0 6px;
+  font: var(--text-small);
+  font-weight: 700;
+}
+
+.panel-section .control-hint {
+  margin-top: 6px;
+}
+
+/* Two by two: the labels differ too much in length to share a row evenly. */
+#provider-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+#stats {
+  color: var(--ink-muted);
+  font: var(--text-caption);
+}
+
+#stats a {
+  color: var(--link);
+}
+
+.stats-note {
+  display: block;
+  margin-top: var(--space-1);
+}
+
+/* ── Legend ─────────────────────────────────────────────────── */
+.legend-filter-readout {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: 6px;
+  color: var(--ink-muted);
+  font: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+#legend-filter-label {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.legend-item {
+  color: var(--ink);
+  font: var(--text-small);
+}
+
+button.legend-item {
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+/* Strip form: one column per bucket, on the map's own background so each colour
+   is judged where it is drawn. The swatch cells are all one size; the bar above
+   carries the count. */
+.legend-columns {
+  display: flex;
+  border-radius: var(--radius-sm);
+  background: var(--map-surface);
+  overflow: hidden;
+}
+
+button.legend-column {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 66px; /* 8px of air, a 40px bar, a 4px gap, the 14px swatch */
+  padding: 0;
+  border-inline: 0.5px solid var(--map-surface);
+  position: relative;
+}
+
+.legend-bar {
+  margin: 0 1px 4px;
+  border-radius: 1px 1px 0 0;
+  background: var(--legend-bar);
+}
+
+.legend-swatch {
+  height: 14px;
+}
+
+button.legend-column:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+
+button.legend-column.selected .legend-bar {
+  background: var(--surface);
+}
+
+button.legend-column:focus-visible {
+  outline: 2px solid var(--focus-on-map);
+  outline-offset: -2px;
+}
+
+/* Buckets outside the filter fade as their cities do on the map. */
+.legend-item.dimmed {
+  opacity: 0.35;
+}
+
+.legend-row.dimmed {
+  opacity: 0.55;
+}
+
+/* Centred under its column, except the two ends, which stay inside the strip. */
+.legend-axis {
+  position: relative;
+  height: 18px;
+  color: var(--ink-muted);
+  font: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-axis span {
   position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
+  top: 2px;
+  left: calc((var(--i) + 0.5) * 100% / var(--n));
+  transform: translateX(-50%);
+  white-space: nowrap;
 }
 
-.provider-toggle label:has(input:checked) {
-  background-color: #4CAF50;
-  color: #fff;
+.legend-axis span:first-child {
+  left: 0;
+  transform: none;
 }
 
-.provider-toggle label:has(input:focus-visible) {
-  outline: 2px solid #1a73e8;
-  outline-offset: 1px;
+.legend-axis span:last-child {
+  left: auto;
+  right: 0;
+  transform: none;
 }
 
-/* ── "Color by" metric toggle (age / coverage) ──────────────── */
-/* Shares .provider-toggle's chrome; only the vertical offset differs
-   (stacked directly below the provider toggle). */
-.metric-toggle {
-  top: 156px;
+/* The track runs between the centres of the first and last columns, so a thumb
+   sits under the bucket it names. */
+.legend-slider {
+  touch-action: none; /* dragging the window must not scroll the panel */
 }
 
-/* .visually-hidden lives in streetscape-shared.css (used by both pages) */
+.legend-strip .legend-slider {
+  margin: 0 calc(50% / var(--n));
+}
+
+.legend-rows ~ .control-hint,
+.legend > .legend-slider {
+  margin: 0 calc(var(--thumb) / 2);
+}
+
+.dual-range-fill.draggable {
+  cursor: grab;
+}
+
+.legend-slider.dragging,
+.legend-slider.dragging .draggable {
+  cursor: grabbing;
+}
+
+/* Rows form, and the rows that end either legend. */
+.legend-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 3px 0;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+.control-hint + .legend-row {
+  margin-top: var(--space-1);
+}
+
+button.legend-row {
+  min-height: calc(var(--control-h) - 4px);
+}
+
+button.legend-row:hover,
+button.legend-row.selected {
+  background: var(--accent-soft);
+}
+
+button.legend-row.selected {
+  font-weight: 700;
+}
+
+button.legend-row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.legend-count {
+  margin-left: auto;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-color {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-right: var(--space-2);
+  border: 1px solid var(--map-surface);
+}
+
+.legend-hint {
+  color: var(--ink-muted);
+  font: var(--text-caption);
+}
+
+/* The "Coverage shape" section (issue #139), present only while a city is drawn
+   as its shape. The chips sit on the basemap's tone, as the shapes do. */
+#silhouette-legend {
+  margin: var(--space-3) calc(-1 * var(--space-4)) calc(-1 * var(--space-3));
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+#silhouette-legend .legend-item {
+  display: flex;
+  align-items: center;
+  padding: 2px 0;
+}
+
+/* Set by index.js, only where the panel is at least twice the section's height. */
+#silhouette-legend.pinned {
+  position: sticky;
+  bottom: 0;
+}
+
+.silhouette-chip {
+  background: var(--map-surface);
+}
+
+.silhouette-chip i {
+  display: block;
+  height: 100%;
+}
+
+/* ── Scatter plots ──────────────────────────────────────────── */
+#chart-drawer-toggle {
+  justify-content: space-between;
+  min-height: max(40px, var(--control-h));
+  padding: 0 var(--space-4);
+  font: var(--text-small);
+  font-weight: 700;
+}
+
+.chart-container.collapsed #chart-drawer-toggle .chevron {
+  transform: rotate(180deg);
+}
+
+#chart-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.chart-container.collapsed #chart-drawer-body {
+  display: none;
+}
+
+.scatter-plot-container {
+  position: relative;
+  height: 220px;
+}
+
+.chart-zoom-reset {
+  position: absolute;
+  top: 32px;
+  right: var(--space-2);
+}
+
+.chart-zoom-reset[hidden] {
+  display: none;
+}
+
+/* In the panel they are its last section. */
+#map-panel .chart-container {
+  border-top: 1px solid var(--line);
+}
+
+/* ── Leaflet's own parts ────────────────────────────────────── */
+#map.leaflet-container {
+  font: var(--text-small);
+}
+
+#map .leaflet-control-zoom {
+  margin: calc(var(--header-h) + var(--edge)) var(--right) 0 0;
+  border: none;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+
+#map .leaflet-control-zoom :is(a, button) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 20px/1 var(--font-ui);
+  text-indent: 0;
+  cursor: pointer;
+}
+
+#map .leaflet-control-zoom button {
+  border-bottom: none;
+}
+
+#map .leaflet-control-zoom :is(a, button):hover {
+  background: var(--surface-sunken);
+}
+
+#map .leaflet-control-zoom :is(a, button):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+#map .leaflet-control-zoom a.leaflet-disabled {
+  color: var(--line-control);
+  cursor: default;
+}
+
+/* Until index.js has put it in the bar. */
+body > #city-search-reset {
+  display: none;
+}
+
+#map .leaflet-bottom {
+  bottom: var(--map-bottom-inset);
+}
+
+#map .leaflet-control-attribution {
+  /* Never under the panel at the left: it wraps instead. */
+  max-width: calc(100vw - var(--left) - var(--panel-w) - var(--edge));
+  padding: 1px 6px;
+  background: rgb(15 15 15 / 0.75);
+  color: var(--line);
+  font: 400 11px/16px var(--font-ui);
+  text-align: right;
+}
+
+#map .leaflet-control-attribution a {
+  color: var(--focus-on-map);
+}
+
+/* ── City popup ─────────────────────────────────────────────── */
+/* The popup lives inside the map pane's stacking context and can never paint
+   above the fixed chrome, so index.js measures what is free, sets these sizes
+   and has Leaflet pan the map until the popup sits there. */
+#map .leaflet-popup-content-wrapper {
+  border-radius: var(--radius);
+}
+
+#map .leaflet-popup-content {
+  width: var(--popup-w) !important;
+  max-height: var(--popup-max-h);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  font: var(--text-small);
+}
+
+#map .leaflet-popup:focus {
+  outline: none; /* it takes focus to be read, and is not a control */
+}
+
+.leaflet-popup-content h3 {
+  margin: 0;
+  padding-right: var(--space-3);
+  font: var(--text-title);
+}
+
+/* The bolded "Collected" line under the city name (freshness at a glance) */
+#map .popup-collected {
+  margin: 2px 0 var(--space-2);
+  color: var(--ink-muted);
+}
+
+.popup-collected strong {
+  color: var(--ink);
+}
+
+.popup-section {
+  margin-top: var(--space-3);
+}
+
+.popup-note {
+  color: var(--ink-muted);
+}
+
+.popup-stats-list {
+  margin: var(--space-1) 0;
+  padding-left: 18px;
+}
+
+.popup-chart-container {
+  position: relative;
+  width: 100%;
+  height: 170px;
+  margin-top: var(--space-2);
+}
+
+/* Always on screen, however far the content scrolls. */
+.popup-actions {
+  position: sticky;
+  bottom: 0;
+  padding-top: var(--space-2);
+  background: var(--surface);
+  box-shadow: 0 -8px 8px var(--surface); /* text fades out under it */
+  text-align: right;
+}
+
+/* ── Modes ──────────────────────────────────────────────────── */
+@media (width <= 700px) {
+  .city-search {
+    width: auto;
+    right: var(--right);
+  }
+
+  #map-panel {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-height: min(72dvh, 100dvh - 190px);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 14px 14px 0 0;
+  }
+
+  #map-panel-toggle {
+    min-height: 56px;
+  }
+
+  #map-panel:not(.collapsed) #map-panel-toggle .chevron {
+    transform: rotate(180deg);
+  }
+
+  #map-panel.collapsed #map-panel-toggle .chevron {
+    transform: none;
+  }
+
+  /* A row, not a column: it takes a strip under the search, not half the map. */
+  #map .leaflet-control-zoom {
+    display: flex;
+    margin-top: calc(var(--panel-top));
+  }
+
+  #map .leaflet-control-zoom a {
+    border-right: 1px solid var(--line);
+    border-bottom: none;
+  }
+
+  #map .leaflet-control-attribution {
+    max-width: 100vw;
+  }
+}
+
+@media (width >= 1100px) and (height > 500px) {
+  .chart-container {
+    position: fixed;
+    right: var(--right);
+    bottom: 28px; /* clear of the attribution */
+    z-index: var(--z-chrome);
+    overflow: hidden;
+  }
+
+  .chart-container.collapsed {
+    width: 220px;
+  }
+
+  .chart-container:not(.collapsed) #chart-drawer-toggle .chevron {
+    transform: rotate(180deg);
+  }
+
+  .chart-container.collapsed #chart-drawer-toggle .chevron {
+    transform: none;
+  }
+
+  #chart-drawer-body {
+    flex-direction: row;
+  }
+
+  .scatter-plot-container {
+    width: 300px;
+    height: 300px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #map-panel-body,
+  .chevron {
+    transition: none;
+  }
+}

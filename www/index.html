@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Streetscape Tracker — City Explorer</title>
 
   <!-- Stylesheets (CDN assets carry SRI hashes: a compromised or tampered
@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css"
         integrity="sha512-Zcn6bjR/8RZbLEpLIeOwNtzREBAJnUKESxces60Mpoj+2okopSAcSUIUOseddDm0cxnGQzxIR7vJgsLZbdLE3w=="
         crossorigin="anonymous" />
+  <link rel="preload" href="fonts/Mulish-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="css/streetscape-shared.css" />
   <link rel="stylesheet" href="css/index.css" />
 </head>
@@ -37,92 +38,107 @@
        target="_blank" rel="noopener">About &#8599;</a>
   </header>
 
-  <!-- The options inside this group are rendered from the PROVIDERS registry
-       by initProviderToggle() (index.js), not written here (issue #225): a
-       hardcoded pair of radios leaves the group with NOTHING checked the day a
-       third provider is registered, because ?provider= is validated against the
-       registry and would select one no radio carries. The fieldset and its
-       visually-hidden legend — the group's accessible name — stay in markup. -->
-  <fieldset id="provider-toggle" class="provider-toggle"
-            aria-label="Imagery provider">
-    <legend class="visually-hidden">Imagery provider</legend>
-  </fieldset>
-
-  <fieldset id="metric-toggle" class="provider-toggle metric-toggle"
-            aria-label="Color cities by">
-    <legend class="visually-hidden">Color cities by</legend>
-    <label>
-      <input type="radio" name="metric" value="age" checked>
-      <span title="Median age of each city's panoramas — bright yellow (new) through dark red (old)">Median age</span>
-    </label>
-    <label>
-      <input type="radio" name="metric" value="coverage">
-      <span title="Share of each city's grid sample points with a 360° panorama">Coverage</span>
-    </label>
-    <label>
-      <input type="radio" name="metric" value="coverage_any">
-      <span title="Each provider's full footprint, including flat/perspective imagery; equals Coverage for a provider that publishes 360° panoramas only, such as Google Street View">Any imagery</span>
-    </label>
-    <label>
-      <input type="radio" name="metric" value="streets">
-      <span title="Share of the city's OSM street network driven, from road-walk collection. Only available for cities that have been walked — see the Streets page.">Street coverage</span>
-    </label>
-    <label>
-      <input type="radio" name="metric" value="freshness">
-      <span title="How recently each city's data was collected — bright (just collected) through dark (stale)">Freshness</span>
-    </label>
-  </fieldset>
+  <h1 class="visually-hidden">Streetscape Tracker: street-level imagery coverage by city</h1>
 
   <div id="city-search" class="city-search" role="search" aria-label="Search cities">
-    <input id="city-search-input" type="text"
-           placeholder="Search for a city…"
+    <svg class="city-search-icon" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3.5 3.5" />
+    </svg>
+    <!-- type="search" brings its own clear button and the phone keyboard's
+         Search key. index.js writes the city count into the placeholder. -->
+    <input id="city-search-input" class="field" type="search"
+           placeholder="Search cities"
            autocomplete="off"
            aria-label="Search for a city"
            aria-controls="city-search-results"
            aria-autocomplete="list"
            role="combobox"
            aria-expanded="false" />
-    <button id="city-search-reset" class="city-search-reset"
-            type="button" aria-label="Reset map view" title="Reset map view">
-      ✕
-    </button>
-    <ul id="city-search-results" class="city-search-results" role="listbox"></ul>
+    <ul id="city-search-results" class="city-search-results panel" role="listbox" aria-label="Matching cities"></ul>
   </div>
 
   <div id="map" role="application" aria-label="World map of street-level imagery coverage"></div>
 
-  <div id="loading" class="loading" role="status" aria-live="polite">
+  <!-- index.js moves this into the map's zoom bar, where the other two view
+       controls are. -->
+  <button id="city-search-reset" type="button" aria-label="Reset map view" title="Reset map view">
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
+    </svg>
+  </button>
+
+  <div id="loading" class="loading panel" role="status" aria-live="polite">
     Loading city data…
   </div>
 
-  <div id="stats" aria-live="polite"></div>
-
-  <!-- Right rail: legend on top, charts below, one fixed flex column — the
-       two can never overlap, and collapsing the charts gives the legend the
-       whole rail. The rail itself ignores pointer events so the map stays
-       draggable in the empty space between the panels. -->
-  <div id="right-rail">
-    <div id="legend" class="legend" role="group" aria-label="Median age legend"></div>
-
-    <div class="chart-container" aria-label="Scatter-plot charts">
-      <div id="chart-drawer-head">
-        <span id="chart-drawer-title">City scatter plots</span>
-        <button type="button" id="chart-drawer-toggle" aria-expanded="true"
-                aria-controls="chart-drawer-body" aria-label="Minimize charts"
-                title="Minimize the scatter plots (gives the legend more room)">–</button>
-      </div>
-      <div id="chart-drawer-body">
-        <div class="scatter-plot-container">
-          <canvas id="panoScatter" role="img"
-                  aria-label="Scatter plot of total panorama count versus median age for each city"></canvas>
+  <!-- Every control of the map in one panel: docked at the left on a wide
+       screen, a bottom sheet on a phone (docs/frontend.md, "The overview's one
+       panel"). index.js opens, closes and fills it. -->
+  <section id="map-panel" class="panel" aria-label="Map controls and legend">
+    <button id="map-panel-toggle" type="button" aria-expanded="true" aria-controls="map-panel-body">
+      <span class="panel-title"></span>
+      <span class="panel-summary">
+        <span id="panel-ramp" aria-hidden="true">
+          <span class="ramp-end"></span><span class="ramp-strip"></span><span class="ramp-end"></span>
+        </span>
+        <span class="panel-count"></span>
+      </span>
+      <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4" /></svg>
+    </button>
+    <div id="map-panel-body">
+      <div class="panel-scroll">
+        <!-- The options are rendered from the PROVIDERS registry by
+             initProviderToggle() (index.js), not written here (issue #225): a
+             hardcoded pair of radios leaves the group with NOTHING checked the
+             day a third provider is registered, because ?provider= is validated
+             against the registry and would select one no radio carries. -->
+        <div class="panel-section">
+          <div id="provider-label" class="panel-label">Imagery from</div>
+          <fieldset id="provider-toggle" class="seg" aria-labelledby="provider-label"
+                    aria-describedby="provider-help"></fieldset>
+          <p id="provider-help" class="control-hint"></p>
         </div>
-        <div class="scatter-plot-container">
-          <canvas id="areaScatter" role="img"
-                  aria-label="Scatter plot of city area versus median age for each city"></canvas>
+
+        <div class="panel-section">
+          <div id="metric-label" class="panel-label">Color cities by</div>
+          <fieldset id="metric-toggle" class="seg" aria-labelledby="metric-label"
+                    aria-describedby="metric-help">
+            <label><input type="radio" name="metric" value="age" checked><span>Median age</span></label>
+            <label><input type="radio" name="metric" value="coverage"><span>Coverage</span></label>
+            <label><input type="radio" name="metric" value="coverage_any"><span>Any imagery</span></label>
+            <label><input type="radio" name="metric" value="streets"><span>Street coverage</span></label>
+            <label><input type="radio" name="metric" value="freshness"><span>Freshness</span></label>
+          </fieldset>
+          <p id="metric-help" class="control-hint"></p>
         </div>
+
+        <div id="legend" class="legend panel-section" role="group" aria-label="Median age legend"></div>
+
+        <div id="stats" class="panel-section" aria-live="polite"></div>
       </div>
     </div>
-  </div>
+  </section>
+
+  <!-- Docked at the bottom right from 1100px wide. Below that index.js moves it
+       to the end of the panel, so there is one thing to open, not two. -->
+  <section class="chart-container panel" aria-label="City scatter plots">
+    <button type="button" id="chart-drawer-toggle" aria-expanded="true" aria-controls="chart-drawer-body">
+      <span>City scatter plots</span>
+      <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4" /></svg>
+    </button>
+    <div id="chart-drawer-body">
+      <div class="scatter-plot-container">
+        <canvas id="panoScatter" role="img"
+                aria-label="Scatter plot of total panorama count versus median age for each city"></canvas>
+        <button type="button" class="btn chart-zoom-reset" data-chart="pano" hidden>Reset zoom</button>
+      </div>
+      <div class="scatter-plot-container">
+        <canvas id="areaScatter" role="img"
+                aria-label="Scatter plot of city area versus median age for each city"></canvas>
+        <button type="button" class="btn chart-zoom-reset" data-chart="area" hidden>Reset zoom</button>
+      </div>
+    </div>
+  </section>
 
   <!-- Scripts (order matters: libs → shared utils → page logic) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"
