@@ -8,8 +8,8 @@
  * libraries.
  *
  * View state, all persisted in the URL:
- *   ?provider= — which imagery provider's data to show (gsv / mapillary)
- *   ?metric=   — which scalar colors the view (age / coverage); the map
+ *   ?provider= — which imagery provider's data to show (a PROVIDERS key)
+ *   ?metric=   — which scalar colors the view (a METRICS key); the map
  *                rectangles, legend buckets, and scatter-plot y-axes all
  *                follow the active metric
  *   ?filter=   — inclusive MIN-MAX bucket range of the active metric
@@ -17,9 +17,19 @@
  */
 
 // ── Global state ──────────────────────────────────────────────
-// Half zoom steps, so the first view can fit the cities closely. No
-// worldCopyJump and no maxBounds: cities live on one copy of the world.
-const map = L.map("map", { zoomSnap: 0.5, zoomControl: false }).setView([0, 0], 2);
+// The tiles end at 85.05 degrees; stopping a little short hides Leaflet's
+// rounding, which could otherwise show a pixel of nothing.
+const WORLD_MAX_LAT = 85;
+// Half zoom steps, so the first view can fit the cities closely. The bounds stop
+// a pan at the top and bottom of the tiles and leave east and west open. No
+// worldCopyJump: cities live on one copy of the world.
+const map = L.map("map", {
+  zoomSnap: 0.5,
+  zoomControl: false,
+  maxBounds: [[-WORLD_MAX_LAT, -1e5], [WORLD_MAX_LAT, 1e5]],
+  maxBoundsViscosity: 1,
+  bounceAtZoomLimits: false,
+}).setView([0, 0], 2);
 const charts = { pano: null, area: null };
 const mapRectangles = [];
 let allCityBounds = null;
@@ -119,6 +129,9 @@ const CHROME_GAP_PX = 12;
 const POPUP_SIDES_PX = 44;
 const POPUP_ENDS_PX = 70;
 
+/** A popup's content never gets less height than this. */
+const POPUP_MIN_PX = 160;
+
 /**
  * Name the current layout.
  *
@@ -173,11 +186,11 @@ function popupPanPadding({ mode, size, chrome }) {
   return {
     ...padding,
     maxWidth: Math.min(340, width - POPUP_SIDES_PX),
-    maxHeight: Math.min(440, Math.max(160, height - POPUP_ENDS_PX)),
+    maxHeight: Math.min(440, Math.max(POPUP_MIN_PX, height - POPUP_ENDS_PX)),
   };
 }
 
-/** popupPanPadding for what is on screen now. */
+/** popupPanPadding for what is on screen now; the opening view keeps clear of the same parts. */
 function currentChromePadding() {
   const box = (selector) => document.querySelector(selector).getBoundingClientRect();
   const mode = layoutMode();
@@ -204,17 +217,127 @@ function chromeFitOptions() {
   return { paddingTopLeft: topLeft, paddingBottomRight: bottomRight };
 }
 
+// ── The opening view ──────────────────────────────────────────
+//
+// The map fills the window top to bottom at every size. The world is a square
+// of 256 * 2^zoom px, so the window's height sets the smallest zoom; on a
+// narrow window the world is then wider than the screen, and the view goes
+// where the most cities are.
+
+/** World size in CSS px at a zoom. */
+const worldSizePx = (zoom) => 256 * 2 ** zoom;
+
+/** Share of that height within WORLD_MAX_LAT. */
+const WORLD_USED = 0.9967;
+
 /**
- * Let the map zoom out just far enough to show every city. A phone fits them at
- * zoom 0, so a fixed minimum of 2 would open it on part of the data.
+ * The smallest zoom at which the world is as tall as the map. Not a half step:
+ * the next one up would cost a phone a sixth of the world's width.
+ *
+ * @param {number} height - Of the map, in CSS px.
+ * @returns {number} Rounded up to a hundredth.
+ *
+ * @example
+ *   worldFillZoom(844); // 1.73
  */
+function worldFillZoom(height) {
+  return Math.max(0, Math.ceil(Math.log2(height / WORLD_USED / 256) * 100) / 100);
+}
+
+/**
+ * Where to centre the map so that the most cities are in the open.
+ *
+ * @param {Object} view
+ * @param {{x: number, y: number}[]} view.points - City centres, in world px.
+ * @param {{width: number, height: number}} view.size - Of the map.
+ * @param {{left: number, top: number, right: number, bottom: number}} view.free -
+ *   The part of the map under no panel.
+ * @param {number} view.world - Size of the world, in the same px.
+ * @returns {{x: number, y: number}} The map's centre, in world px. The cities
+ *   it found room for sit in the middle of the free part, as far as the top and
+ *   bottom of the world allow.
+ */
+function openingCenter({ points, size, free, world }) {
+  const sorted = points.slice().sort((a, b) => a.x - b.x);
+  const width = free.right - free.left;
+  let best = { from: 0, to: 0 };
+  for (let from = 0, to = 0; from < sorted.length; from++) {
+    while (to < sorted.length && sorted[to].x - sorted[from].x <= width) to++;
+    if (to - from > best.to - best.from) best = { from, to };
+  }
+  const shown = sorted.slice(best.from, best.to);
+  if (shown.length === 0) return { x: world / 2, y: world / 2 };
+  const ys = shown.map((p) => p.y);
+  const middle = {
+    x: (shown[0].x + shown[shown.length - 1].x) / 2,
+    y: (Math.min(...ys) + Math.max(...ys)) / 2,
+  };
+  const half = size.height / 2;
+  const y = middle.y + half - (free.top + free.bottom) / 2;
+  return {
+    x: middle.x + size.width / 2 - (free.left + free.right) / 2,
+    y: Math.max(half, Math.min(world - half, y)),
+  };
+}
+
+/** The part of the map under nothing that floats, in container px. */
+function freeArea({ topLeft, bottomRight }) {
+  const size = map.getSize();
+  return {
+    left: topLeft[0],
+    top: topLeft[1],
+    right: size.x - bottomRight[0],
+    bottom: size.y - bottomRight[1],
+  };
+}
+
+/** Keep the map from zooming out past the window's height. */
 function updateMinZoom() {
+  const zoom = worldFillZoom(map.getSize().y);
+  map.options.minZoom = zoom; // or setZoom would round it away
+  // At once: setMinZoom would animate, and Leaflet ignores a view set meanwhile.
+  if (map.getZoom() < zoom) map.setZoom(zoom, { animate: false });
+  map.setMinZoom(zoom);
+}
+
+// The opening view as last shown, to tell whether the visitor has left it.
+let openingView = null;
+
+/**
+ * Show the opening view: the closest zoom that has every city in the open, or
+ * if the world is not tall enough there, the smallest that fills the window.
+ *
+ * @param {boolean} animate
+ */
+function showOpeningView(animate) {
   if (!allCityBounds) return;
-  // getBoundsZoom clamps to the current minimum, so lift that first.
-  map.setMinZoom(0);
-  const { topLeft, bottomRight } = currentChromePadding();
-  const padding = L.point(topLeft).add(L.point(bottomRight));
-  map.setMinZoom(Math.min(2, map.getBoundsZoom(allCityBounds, false, padding)));
+  const padding = currentChromePadding();
+  const zoom = map.getBoundsZoom(allCityBounds, false,
+    L.point(padding.topLeft).add(L.point(padding.bottomRight)));
+  const { x, y } = openingCenter({
+    points: mapRectangles.map((r) => map.project(toLatLngBounds(r.city.bounds).getCenter(), zoom)),
+    size: { width: map.getSize().x, height: map.getSize().y },
+    free: freeArea(padding),
+    world: worldSizePx(zoom),
+  });
+  openingView = { center: map.unproject([x, y], zoom), zoom };
+  map.flyTo(openingView.center, zoom, { duration: 1.2, animate });
+}
+
+/** Whether the map is still where showOpeningView put it. */
+function isAtOpeningView() {
+  return openingView !== null && map.getZoom() === openingView.zoom &&
+    map.project(map.getCenter()).distanceTo(map.project(openingView.center)) < 3;
+}
+
+/**
+ * Follow a new window size. A visitor who has not moved the map gets the
+ * opening view for the new size; anyone else keeps their place.
+ */
+function onMapResize() {
+  const untouched = isAtOpeningView();
+  updateMinZoom();
+  if (untouched) showOpeningView(false);
 }
 
 // ── City footprints ───────────────────────────────────────────
@@ -333,6 +456,55 @@ let press = { touch: false, popupWasOpen: false };
 let popupIsOpen = false;
 
 /**
+ * Choose the side of a city its popup goes on, and how much height it has there.
+ * The map can move to make room, but only until its top or bottom edge reaches
+ * the window's, so a northern city often has more room below it.
+ *
+ * @param {Object} spot
+ * @param {number} spot.anchor - The city's y in the map.
+ * @param {{top: number, bottom: number}} spot.free - Clear of what floats.
+ * @param {number} spot.above - Map hidden above the window, in px.
+ * @param {number} spot.below - Map hidden below it.
+ * @param {number} spot.wanted - Height of the largest popup.
+ * @returns {{below: boolean, room: number}} No room, 0, on a side where the city
+ *   itself would stay under something that floats.
+ */
+function popupSide({ anchor, free, above, below, wanted }) {
+  const highest = anchor - below;
+  const lowest = anchor + above;
+  const over = highest > free.bottom ? 0 : Math.min(lowest, free.bottom) - free.top;
+  const under = lowest < free.top ? 0 : free.bottom - Math.max(highest, free.top);
+  return over >= wanted || over >= under
+    ? { below: false, room: over }
+    : { below: true, room: under };
+}
+
+/** Map hidden above and below the window, in px. */
+function hiddenMap() {
+  const { min, max } = map.getPixelBounds();
+  return { above: Math.max(0, min.y), below: Math.max(0, worldSizePx(map.getZoom()) - max.y) };
+}
+
+/**
+ * Move the map until the open popup is clear of everything that floats. Ours
+ * rather than Leaflet's autoPan, which knows neither popups below their anchor
+ * nor the map's own edges.
+ *
+ * @param {HTMLElement} popup
+ * @param {{left: number, top: number, right: number, bottom: number}} free
+ */
+function panPopupIntoView(popup, free) {
+  const box = popup.getBoundingClientRect();
+  const shift = (from, to, min, max) =>
+    from < min ? from - min : Math.max(0, to - max);
+  const { above, below } = hiddenMap();
+  const dx = shift(box.left, box.right, free.left, free.right);
+  const dy = shift(box.top, box.bottom, free.top, free.bottom);
+  const offset = [Math.round(dx), Math.round(Math.max(-above, Math.min(below, dy)))];
+  if (offset[0] || offset[1]) map.panBy(offset, { animate: !prefersReducedMotion() });
+}
+
+/**
  * Open a city's popup, placed clear of everything floating over the map.
  *
  * @param {L.Rectangle} rect - One of mapRectangles.
@@ -340,15 +512,28 @@ let popupIsOpen = false;
  */
 function openCityPopup(rect, latlng) {
   if (layoutMode() === "sheet") setPanelOpen(false);
-  const { topLeft, bottomRight, maxWidth, maxHeight } = currentChromePadding();
-  const container = map.getContainer();
-  container.style.setProperty("--popup-w", `${maxWidth}px`);
-  container.style.setProperty("--popup-max-h", `${maxHeight}px`);
-  Object.assign(rect.getPopup().options, {
-    autoPanPaddingTopLeft: topLeft,
-    autoPanPaddingBottomRight: bottomRight,
+  const padding = currentChromePadding();
+  const free = freeArea(padding);
+  const placed = () => popupSide({
+    anchor: map.latLngToContainerPoint(latlng ?? rect.getCenter()).y,
+    free,
+    ...hiddenMap(),
+    wanted: padding.maxHeight + POPUP_ENDS_PX,
   });
+  let side = placed();
+  for (let i = 0; i < 3 && side.room < POPUP_MIN_PX + POPUP_ENDS_PX; i++) {
+    // A low window, zoomed out: a step closer and the map has room to move.
+    map.setView(latlng ?? rect.getCenter(), map.getZoom() + 1, { animate: false });
+    side = placed();
+  }
+  const container = map.getContainer();
+  container.style.setProperty("--popup-w", `${padding.maxWidth}px`);
+  container.style.setProperty("--popup-max-h",
+    `${Math.min(padding.maxHeight, Math.max(POPUP_MIN_PX, side.room - POPUP_ENDS_PX))}px`);
   rect.openPopup(latlng);
+  const popup = rect.getPopup().getElement();
+  popup.classList.toggle("popup-below", side.below);
+  panPopupIntoView(popup, free);
   highlightCity(rect.city);
 }
 
@@ -549,6 +734,9 @@ async function fetchSilhouette(file) {
     if (line.dataset.noAnswerFor !== file || entry.noAnswerPct == null) return;
     line.textContent = noAnswerText(entry.noAnswerPct);
     line.hidden = false;
+    // One line taller: it may now reach under the search box.
+    const popup = line.closest(".leaflet-popup");
+    if (popup) panPopupIntoView(popup, freeArea(currentChromePadding()));
   });
   updateSilhouettes();
 }
@@ -864,7 +1052,7 @@ function legendBucketHtml(metric, bucket, maxCount) {
     return `
       <button ${attrs} class="legend-item legend-row">
         <span class="legend-color" style="background:${color}" aria-hidden="true"></span>
-        ${text} <span class="legend-count">${count}</span>
+        <span>${text}</span> <span class="legend-count">${count}</span>
       </button>`;
   }
   const bar = n > 0 ? Math.max(LEGEND_BAR_MIN_PX, Math.round((LEGEND_BAR_PX * n) / maxCount)) : 0;
@@ -1519,7 +1707,7 @@ function initCitySearch(cities) {
   });
 
   // Reset button: clear search AND the metric filter, reset highlights,
-  // zoom to all cities
+  // back to the opening view
   document.getElementById("city-search-reset").addEventListener("click", () => {
     input.value = "";
     matches = [];
@@ -1527,10 +1715,7 @@ function initCitySearch(cities) {
     setFilterRange(null);
     resetHighlights();
     map.closePopup();
-    if (allCityBounds) {
-      map.flyToBounds(allCityBounds,
-        { ...chromeFitOptions(), duration: 1.2, animate: !prefersReducedMotion() });
-    }
+    showOpeningView(!prefersReducedMotion());
   });
 }
 
@@ -1839,10 +2024,10 @@ function renderProvider(fitMap = false) {
     //
     // The popup lives inside the map pane's stacking context (the pane's
     // translate3d transform creates one), so NO z-index can lift it above the
-    // fixed chrome. Instead openCityPopup measures the chrome and has Leaflet
-    // pan the map until the popup sits clear of it. bindPopup's own click
-    // handler would open it without that, and without the tap rules.
-    rect.bindPopup(() => createTooltip(city), { minWidth: 0, maxWidth: 340 });
+    // fixed chrome. Instead openCityPopup measures the chrome and pans the map
+    // until the popup sits clear of it. bindPopup's own click handler would
+    // open it without that, and without the tap rules.
+    rect.bindPopup(() => createTooltip(city), { minWidth: 0, maxWidth: 340, autoPan: false });
     rect.off("click");
     rect.on("click", (e) => {
       L.DomEvent.stopPropagation(e);
@@ -1879,9 +2064,8 @@ function renderProvider(fitMap = false) {
     [c.bounds.min_lat, c.bounds.min_lon],
     [c.bounds.max_lat, c.bounds.max_lon],
   ]);
-  updateMinZoom();
   // At once: the first view is where the page starts, not a move from somewhere.
-  if (fitMap) map.fitBounds(allCityBounds, { ...chromeFitOptions(), animate: false });
+  if (fitMap) showOpeningView(false);
   updateCityFootprints();
   updateSilhouettes();
 }
@@ -1917,8 +2101,8 @@ function setProvider(provider) {
  * no radio at all and NOTHING checked — a keyboard user tabbing in lands on
  * the first option and their first arrow-press silently switches provider,
  * which is the a11y failure a radio group's checked state exists to prevent.
- * The fieldset and its visually-hidden <legend> (the group's accessible name)
- * stay in the markup; only the options are rendered.
+ * The fieldset stays in the markup, named by its label above it; only the
+ * options are rendered.
  *
  * @param {Object} providers - Provider registry (PROVIDERS; a subset in tests).
  * @param {string} current - Active provider key — the one radio marked checked.
@@ -1942,8 +2126,6 @@ function providerToggleHtml(providers, current) {
 /** Render the provider radio group from the registry and wire up its events. */
 function initProviderToggle() {
   const fieldset = document.getElementById("provider-toggle");
-  // insertAdjacentHTML rather than innerHTML: the <legend> already in the
-  // markup is the group's accessible name and must survive.
   if (fieldset) {
     fieldset.insertAdjacentHTML("beforeend", providerToggleHtml(PROVIDERS, currentProvider));
   }
@@ -2030,7 +2212,10 @@ function initMapPanel() {
   const toggle = document.getElementById("map-panel-toggle");
   toggle.addEventListener("click", () => setPanelOpen(panel.classList.contains("collapsed")));
   panel.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || panel.classList.contains("collapsed")) return;
+    // Only where the panel opened over the map: docked, it is part of the page,
+    // and Escape after moving a slider is not a wish to lose it.
+    if (e.key !== "Escape" || !["sheet", "short"].includes(layoutMode())) return;
+    if (panel.classList.contains("collapsed")) return;
     setPanelOpen(false);
     toggle.focus();
   });
@@ -2093,7 +2278,6 @@ function applyLayout() {
   else document.querySelector("#map-panel .panel-scroll").append(chartBox);
   chartBox.classList.toggle("panel", mode === "wide");
   setPanelOpen(mode === "side" || mode === "wide");
-  updateMinZoom();
 }
 
 /** Put zoom and reset in one bar at the top right, and follow the layout. */
@@ -2103,6 +2287,9 @@ function initLayout() {
   LAYOUT_QUERIES.forEach(([, query]) =>
     window.matchMedia(query).addEventListener("change", applyLayout));
   applyLayout();
+  updateMinZoom();
+  // Leaflet reports a resize a frame later, when the layout above has followed.
+  map.on("resize", onMapResize);
 }
 
 /**
@@ -2124,8 +2311,36 @@ function initChartZoomReset() {
 
 // ── Data loading ──────────────────────────────────────────────
 
+const STALE_PAGE_KEY = "streetscape-stale-page-reloaded";
+
+/**
+ * Whether the browser paired this script with a cached page from before the
+ * one-panel layout, which has none of the elements it needs. A reload asks the
+ * server for the page again, so do that once; if it did not help, say so.
+ */
+function isStalePage() {
+  let reloaded = true; // storage blocked: never risk a reload loop
+  try {
+    reloaded = sessionStorage.getItem(STALE_PAGE_KEY) !== null;
+    if (document.getElementById("map-panel")) {
+      sessionStorage.removeItem(STALE_PAGE_KEY);
+      return false;
+    }
+    sessionStorage.setItem(STALE_PAGE_KEY, "1");
+  } catch {
+    if (document.getElementById("map-panel")) return false;
+  }
+  if (!reloaded) window.location.reload();
+  else {
+    document.getElementById("loading").textContent =
+      "This page has been updated. Please reload it.";
+  }
+  return true;
+}
+
 /** Fetch cities.json.gz + the streetwalk manifest, then render the view. */
 async function loadData() {
+  if (isStalePage()) return;
   // Wire the toggles BEFORE the fetch so a click during loading is
   // recorded (setProvider/setMetric defer the render until data arrives).
   initProviderToggle();
@@ -2174,15 +2389,18 @@ if (typeof document !== "undefined") {
 // these are plain globals loaded via <script>.
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    createTooltip,
     citiesWithin,
     cityDrawOrder,
+    createTooltip,
     flooredBoundsPx,
     initProviderToggle,
     layoutMode,
     legendAxisTicks,
     logTickText,
+    openingCenter,
     popupPanPadding,
+    popupSide,
     providerToggleHtml,
+    worldFillZoom,
   };
 }

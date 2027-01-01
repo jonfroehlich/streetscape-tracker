@@ -49,8 +49,11 @@ const {
   layoutMode,
   legendAxisTicks,
   logTickText,
+  openingCenter,
   popupPanPadding,
+  popupSide,
   providerToggleHtml,
+  worldFillZoom,
 } = require("../index.js");
 
 // ── DOM fakes ───────────────────────────────────────────────────────────────
@@ -457,4 +460,52 @@ test("logTickText: whole powers of ten only, compact", () => {
   assert.equal(logTickText(1), "1");
   assert.equal(logTickText(0.01), "0.01");
   assert.equal(logTickText(2000), null);
+});
+
+test("worldFillZoom: the world is at least as tall as the map, and only just", () => {
+  for (const height of [390, 568, 740, 844, 1024, 1440]) {
+    const world = 256 * 2 ** worldFillZoom(height);
+    assert.ok(world >= height && world < height * 1.012, `${height}: ${world}`);
+  }
+  assert.equal(worldFillZoom(200), 0);
+});
+
+/** An 844px-tall phone: the world is twice as wide as what is free. */
+const PHONE_VIEW = {
+  size: { width: 400, height: 800 },
+  free: { left: 20, top: 100, right: 380, bottom: 700 },
+  world: 800,
+};
+const at = (...xs) => xs.map((x) => ({ x, y: 300 }));
+
+test("openingCenter: the fullest stretch that fits, in the middle of the free part", () => {
+  const points = at(10, 200, 210, 500, 560, 790);
+  // 200 to 560 is exactly the 360px that are free.
+  assert.deepEqual(openingCenter({ ...PHONE_VIEW, points }), { x: 380, y: 400 });
+  const free = { ...PHONE_VIEW.free, left: 120 }; // a panel at the left
+  // 260px now, so the three on the left are the most, centred on 110.
+  assert.deepEqual(openingCenter({ ...PHONE_VIEW, free, points }), { x: 110 - 50, y: 400 });
+});
+
+test("openingCenter: up and down only as far as the world goes", () => {
+  const points = at(300, 400);
+  assert.equal(openingCenter({ ...PHONE_VIEW, points }).y, 400, "no room to move");
+  // Twice as tall: the cities, at 300, can come no lower than the top edge allows.
+  assert.equal(openingCenter({ ...PHONE_VIEW, world: 1600, points }).y, 400);
+  const south = points.map((p) => ({ ...p, y: 900 }));
+  assert.equal(openingCenter({ ...PHONE_VIEW, world: 1600, points: south }).y, 900);
+  assert.deepEqual(openingCenter({ ...PHONE_VIEW, points: [] }), { x: 400, y: 400 });
+});
+
+test("popupSide: above when it fits, else the roomier side, never under the controls", () => {
+  const spot = { anchor: 400, free: { top: 50, bottom: 750 }, above: 0, below: 0, wanted: 300 };
+  assert.deepEqual(popupSide(spot), { below: false, room: 350 });
+  assert.deepEqual(popupSide({ ...spot, anchor: 200 }), { below: true, room: 550 });
+  // Map to spare above the window can come down and make the room.
+  assert.deepEqual(popupSide({ ...spot, anchor: 200, above: 160 }), { below: false, room: 310 });
+  assert.deepEqual(popupSide({ ...spot, anchor: 600, below: 200, wanted: 600 }),
+    { below: false, room: 550 });
+  // A city behind the header, or behind the sheet, with no map to move.
+  assert.equal(popupSide({ ...spot, anchor: 20 }).room, 0);
+  assert.equal(popupSide({ ...spot, anchor: 790 }).room, 0);
 });

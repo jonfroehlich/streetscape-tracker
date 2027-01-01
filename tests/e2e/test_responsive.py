@@ -1,8 +1,9 @@
 """The overview page at every window size, with production's shape of data (issue #526).
 
 ``test_smoke.py`` checks that features work at one size. This file checks that the
-page is *laid out*: nothing covers anything else, everything is on screen, a
-finger can use it, and the map opens on the data, from a 320px phone to a desktop.
+page is *laid out*: nothing covers anything else, every control is on screen, a
+finger can use it, and the map fills the window and opens where the cities are,
+from a 320px phone to a desktop.
 
 The committed fixture has four cities, and a four-city page fits anywhere: its
 legend has a handful of buckets and no crowd to tap into. So each test serves
@@ -15,7 +16,9 @@ import copy
 import gzip
 import itertools
 import json
+import math
 import os
+import re
 
 import pytest
 
@@ -40,6 +43,7 @@ TABLET_SIDEWAYS = (1024, 768, False)
 LAPTOP = (1280, 800, False)
 DESKTOP = (1440, 900, False)
 LARGE = (1920, 1080, False)
+VERY_LARGE = (2560, 1440, False)
 VIEWPORTS = [
     NARROWEST,
     SMALL_PHONE,
@@ -141,12 +145,14 @@ def payloads():
 def landing(browser, base_url, payloads):  # noqa: F811
     """Return ``open(viewport, query="", **context)``: the loaded overview page.
 
-    ``fixture=True`` serves the committed four-city fixture instead. Teardown
-    fails the test on any console or page error.
+    ``fixture=True`` serves the committed four-city fixture instead, ``setup``
+    is called with the browser context before the page opens, and ``drawn=False``
+    returns without waiting for the cities. Teardown fails the test on any
+    console or page error.
     """
     contexts, errors = [], []
 
-    def open_page(viewport, query="", *, fixture=False, **options):
+    def open_page(viewport, query="", *, fixture=False, setup=None, drawn=True, **options):
         width, height, touch = viewport
         context = browser.new_context(
             viewport={"width": width, "height": height},
@@ -170,6 +176,8 @@ def landing(browser, base_url, payloads):  # noqa: F811
             )
 
         context.route("**/streetscape-tracker/data/**", serve)
+        if setup:
+            setup(context)
         page = context.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on(
@@ -181,6 +189,8 @@ def landing(browser, base_url, payloads):  # noqa: F811
             ),
         )
         page.goto(f"{base_url}/index.html{query}")
+        if not drawn:
+            return page
         page.wait_for_function("() => mapRectangles.length > 0")
         page.evaluate("() => document.fonts.ready.then(() => true)")
         if not fixture:
@@ -250,24 +260,114 @@ def test_nothing_floating_covers_anything_else(landing, viewport):
     assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
 
 
-@every_viewport
-def test_the_map_opens_on_the_data(landing, viewport):
-    """At least 95% of cities are on screen and under nothing."""
+# ── The opening view ──────────────────────────────────────────────────────────
+
+# Gap in px between the window's top and bottom edges and the map's: positive is
+# a band with no tiles. 85.0511 is where Web Mercator's tiles end.
+_BANDS_JS = """() => [
+  map.latLngToContainerPoint([85.0511287, 0]).y,
+  map.getSize().y - map.latLngToContainerPoint([-85.0511287, 0]).y,
+]"""
+
+
+def _assert_no_band(page, what):
+    top, bottom = page.evaluate(_BANDS_JS)
+    assert top <= 0.5 and bottom <= 0.5, (what, top, bottom)
+
+
+@pytest.mark.parametrize("viewport", [*VIEWPORTS, VERY_LARGE], ids=_ids)
+def test_the_map_fills_the_window_top_to_bottom(landing, viewport):
     page = landing(viewport)
-    chrome = page.evaluate(_CHROME_JS)
-    centers = page.evaluate("""() => mapRectangles.map((r) => {
-      const p = map.latLngToContainerPoint(r.getBounds().getCenter());
-      return [p.x, p.y];
-    })""")
+    _assert_no_band(page, "on load")
+
+    for _ in range(4):
+        page.evaluate("() => document.querySelector('.leaflet-control-zoom-out').click()")
+        _settle(page)
+        _assert_no_band(page, "zooming out")
+    expect(page.locator(".leaflet-control-zoom-out")).to_have_class(re.compile("leaflet-disabled"))
+
     width, height = viewport[:2]
-    free = [
-        (x, y)
-        for x, y in centers
-        if 0 <= x <= width
-        and 0 <= y <= height
-        and not any(_overlap((x - 1, y - 1, x + 1, y + 1), box) for box in chrome.values())
-    ]
-    assert len(free) >= 0.95 * len(centers), f"{len(free)} of {len(centers)}"
+    x, middle = width * 0.75, height / 2
+    for zoomed_in in (False, True):
+        if zoomed_in:
+            page.evaluate("() => map.setView([70, -40], map.getMinZoom() + 1, {animate: false})")
+        for way in (1, -1):
+            page.mouse.move(x, middle)
+            page.mouse.down()
+            for step in range(1, 9):
+                page.mouse.move(x, middle + way * step * height / 20, steps=2)
+                _assert_no_band(page, ("dragging", zoomed_in, way, step))
+            page.mouse.up()
+            _settle(page)
+            _assert_no_band(page, ("let go", zoomed_in, way))
+
+
+@every_viewport
+def test_the_map_opens_where_the_cities_are(landing, viewport):
+    """All of them where the world fits the width, else the most that any place shows.
+
+    ``best`` moves the same view around the world and counts at each stop.
+    """
+    page = landing(viewport)
+    chrome = list(page.evaluate(_CHROME_JS).values())
+    shown, best, total = page.evaluate(
+        """(chrome) => {
+      const size = map.getSize();
+      const zoom = map.getZoom();
+      const at = mapRectangles.map((r) => map.project(r.getBounds().getCenter(), zoom));
+      const count = (origin) => at.filter((p) => {
+        const x = p.x - origin.x, y = p.y - origin.y;
+        return x >= 0 && y >= 0 && x <= size.x && y <= size.y &&
+          !chrome.some(([l, t, r, b]) => x >= l && x <= r && y >= t && y <= b);
+      }).length;
+      const origin = map.project(map.getCenter(), zoom).subtract(size.divideBy(2));
+      let best = 0;
+      for (let x = -size.x; x < 256 * 2 ** zoom; x += 4) {
+        best = Math.max(best, count({ x, y: origin.y }));
+      }
+      return [count(origin), best, at.length];
+    }""",
+        chrome,
+    )
+    assert shown >= 0.97 * best, (shown, best)
+    if viewport in (PHONE_SIDEWAYS, LAPTOP, DESKTOP, LARGE):
+        assert shown >= 0.95 * total, (shown, total)
+    else:
+        assert shown >= 0.55 * total, (shown, total)
+
+
+_VIEW_JS = "() => [map.getZoom(), map.getCenter().lat, map.getCenter().lng]"
+
+
+@pytest.mark.parametrize("viewport", [PHONE, LAPTOP], ids=_ids)
+def test_reset_goes_back_to_the_opening_view(landing, viewport):
+    page = landing(viewport, reduced_motion="reduce")
+    opened = page.evaluate(_VIEW_JS)
+    page.evaluate("() => map.setView([51, 0], 9, { animate: false })")
+    page.locator("#city-search-reset").click()
+    assert page.evaluate(_VIEW_JS) == pytest.approx(opened, abs=0.01)
+
+
+def test_a_resized_window_gets_the_view_a_fresh_one_would(landing):
+    """Until the visitor moves the map: then it keeps their place."""
+    small, tall = {"width": 1110, "height": 620}, {"width": 1110, "height": 1000}
+    page = landing(LARGE)
+    page.set_viewport_size(small)
+    _settle(page)
+    fresh = landing((1110, 620, False))
+    assert page.evaluate(_VIEW_JS) == pytest.approx(fresh.evaluate(_VIEW_JS), abs=0.5)
+    assert page.evaluate("() => map.getMinZoom()") == fresh.evaluate("() => map.getMinZoom()")
+
+    page.evaluate("() => map.setView([51, 0], 6, { animate: false })")
+    page.set_viewport_size(tall)
+    _settle(page)
+    zoom, lat, lon = page.evaluate(_VIEW_JS)
+    assert zoom == 6 and lat == pytest.approx(51, abs=0.1) and lon == pytest.approx(0, abs=0.1)
+    # Zoomed right out, a taller window still has to be filled.
+    page.evaluate("() => map.setView([0, 100], map.getMinZoom(), { animate: false })")
+    page.set_viewport_size({"width": 1110, "height": 1300})
+    _settle(page)
+    _assert_no_band(page, "taller")
 
 
 # ── The legend ────────────────────────────────────────────────────────────────
@@ -313,6 +413,9 @@ def test_every_bucket_has_a_swatch_and_every_city_a_bar(landing):
     page.locator('.legend-column[data-bucket="3"]').hover()
     expect(count).to_have_text("3 years: 35 cities")
     page.mouse.move(700, 400)
+    expect(count).to_contain_text("1,")
+    page.locator('.legend-column[data-bucket="4"]').focus()
+    expect(count).to_have_text("4 years: 32 cities")
     page.locator('.legend-column[data-bucket="3"]').click()
     expect(page.locator(".panel-count")).to_contain_text("35 of 1,")
 
@@ -398,11 +501,15 @@ def test_touch_and_keyboard_users_can_read_what_each_option_means(landing, viewp
 
 
 def _city_point(page, name):
+    """Where a city is in the window, moving the map to it if it is not."""
     return page.evaluate(
         """(name) => {
           const rect = mapRectangles.find((r) => r.city.city === name);
-          const p = map.latLngToContainerPoint(rect.getBounds().getCenter());
-          return [p.x, p.y];
+          const at = () => map.latLngToContainerPoint(rect.getBounds().getCenter());
+          if (at().x < 30 || at().x > map.getSize().x - 30) {
+            map.panTo(rect.getBounds().getCenter(), { animate: false });
+          }
+          return [at().x, at().y];
         }""",
         name,
     )
@@ -445,6 +552,34 @@ def test_a_popup_opened_on_the_map_is_in_the_open(landing, viewport):
     _assert_popup_in_the_open(page, "clicked")
 
 
+@pytest.mark.parametrize(
+    "viewport", [NARROWEST, *[v for v in VIEWPORTS if v != NARROWEST]], ids=_ids
+)
+@pytest.mark.parametrize("lat", [70.4, -40.5], ids=["north", "south"])
+def test_a_popup_near_the_edge_of_the_map_is_in_the_open(landing, viewport, lat):
+    """The map cannot move past its own edge to make room, so the popup changes side."""
+    page = landing(viewport)
+    page.evaluate(
+        """(lat) => openCityPopup(
+          mapRectangles.find((r) => Math.abs(r.city.center.latitude - lat) < 0.01))""",
+        lat,
+    )
+    _assert_popup_in_the_open(page, f"at {lat}")
+    _assert_no_band(page, "with the popup open")
+    # The tip touches the city.
+    gap = page.evaluate("""() => {
+      const tip = document.querySelector(".leaflet-popup-tip-container").getBoundingClientRect();
+      const box = document.querySelector(".leaflet-popup-content-wrapper").getBoundingClientRect();
+      const city = lastHighlightedCity && mapRectangles.find((r) => r.city === lastHighlightedCity);
+      const at = map.latLngToContainerPoint(city.getCenter());
+      const below = box.top > at.y;
+      return [Math.abs((below ? tip.top : tip.bottom) - at.y),
+              Math.abs(below ? box.top - tip.bottom : tip.top - box.bottom),
+              Math.abs((tip.left + tip.right) / 2 - at.x)];
+    }""")
+    assert gap[0] <= 10 and gap[1] <= 2 and gap[2] <= 2, gap
+
+
 def test_searching_during_a_zoom_step_waits_for_it(landing):
     """Its moveend is not the one that says the map has reached the city."""
     page = landing(LAPTOP)
@@ -479,6 +614,16 @@ def test_search_opens_the_popup_without_an_animation_too(landing):
     page.locator("#city-search-input").fill("lonely")
     page.keyboard.press("Enter")
     expect(page.locator(".leaflet-popup-content h3")).to_contain_text(LONELY["name"], timeout=2000)
+    page.keyboard.press("Escape")
+    # No journey to wait for: it is open before the call returns.
+    assert page.evaluate("""() => {
+      selectCity(mapRectangles.find((r) => r.city.city === "Made 12").city);
+      return popupIsOpen;
+    }""")
+    assert (
+        page.locator("#map-panel-body").evaluate("(e) => getComputedStyle(e).transitionDuration")
+        == "0s"
+    )
 
 
 def test_a_popup_collapses_the_sheet_and_opening_the_sheet_closes_it(landing):
@@ -500,10 +645,14 @@ def test_a_popup_collapses_the_sheet_and_opening_the_sheet_closes_it(landing):
 @pytest.mark.parametrize("viewport", [PHONE, LAPTOP], ids=_ids)
 def test_every_city_is_big_enough_to_see_at_the_first_view(landing, viewport):
     page = landing(viewport)
-    smallest = page.evaluate("""() => Math.min(...mapRectangles.map((r) => {
-      const b = r.getElement().getBoundingClientRect();
-      return Math.min(b.width, b.height);
-    }))""")
+    smallest, drawn = page.evaluate("""() => {
+      // A city out of the view is not drawn until the map moves to it.
+      const view = map.getBounds();
+      const boxes = mapRectangles.filter((r) => view.contains(r.getBounds()))
+        .map((r) => r.getElement().getBoundingClientRect());
+      return [Math.min(...boxes.map((b) => Math.min(b.width, b.height))), boxes.length];
+    }""")
+    assert drawn > 500
     # The inner half of the 1px outline takes 1px of the 4px of colour's room.
     assert smallest >= 4.9
 
@@ -666,7 +815,111 @@ def test_rotating_rearranges_the_page_and_keeps_the_plots_sized(landing):
           return [c.getBoundingClientRect().width, c.parentElement.clientWidth];
         }""")
         assert canvas == pytest.approx(box, abs=1), what
-        assert page.evaluate("() => map.getMinZoom() <= 2"), what
+        assert page.evaluate("() => map.getMinZoom()") == pytest.approx(
+            math.log2(height / 256), abs=0.02
+        ), what
+        _assert_no_band(page, what)
+
+
+def test_escape_leaves_a_docked_panel_alone(landing):
+    page = landing(LAPTOP)
+    page.locator('#map-panel input[name="metric"]').first.focus()
+    page.keyboard.press("Escape")
+    expect(page.locator("#map-panel-body")).to_be_visible()
+
+
+def test_the_plots_start_closed_in_a_wide_but_low_window(landing):
+    page = landing((1600, 480, False))
+    page.locator("#map-panel-toggle").click()
+    expect(page.locator("#chart-drawer-toggle")).to_be_visible()
+    expect(page.locator("#chart-drawer-body")).to_be_hidden()
+
+
+@pytest.mark.parametrize("viewport", [PHONE_SIDEWAYS, TABLET_SIDEWAYS], ids=_ids)
+def test_a_long_attribution_wraps_beside_the_panel(landing, viewport):
+    page = landing(viewport)
+    page.evaluate(
+        "() => map.attributionControl.addAttribution('Imagery by contributors, '.repeat(6))"
+    )
+    if page.locator("#map-panel.collapsed").count():
+        page.locator("#map-panel-toggle").click()
+    _settle(page)
+    _assert_laid_out(page, "long attribution")
+
+
+# ── A page older than its scripts ─────────────────────────────────────────────
+
+
+def _serve_page_without_the_panel(times):
+    """Stand in for a cached index.html from before the one-panel layout."""
+    served = []
+
+    def setup(context):
+        def page(route):
+            served.append(route.request.url)
+            response = route.fetch()
+            body = response.text()
+            if len(served) <= times:
+                body = body.replace('id="map-panel"', 'id="old-panel"')
+            route.fulfill(response=response, body=body)
+
+        context.route("**/index.html*", page)
+
+    return served, setup
+
+
+def test_an_old_cached_page_reloads_itself_once(landing):
+    served, setup = _serve_page_without_the_panel(times=1)
+    page = landing(PHONE, "?metric=age", setup=setup)
+    assert len(served) == 2
+    expect(page.locator("#loading")).to_be_hidden()
+    assert page.evaluate("() => sessionStorage.length") == 0  # ready for the next time
+
+
+def test_an_old_page_that_stays_old_says_so(landing):
+    served, setup = _serve_page_without_the_panel(times=99)
+    page = landing(PHONE, setup=setup, drawn=False)
+    expect(page.locator("#loading")).to_contain_text("Please reload it")
+    page.wait_for_timeout(500)
+    assert len(served) == 2
+
+
+# ── Keyboard ──────────────────────────────────────────────────────────────────
+
+_FOCUS_JS = """() => {
+  let el = document.activeElement;
+  if (!el || el === document.body) return null;
+  const name = el.id || el.name || el.className || el.textContent.trim();
+  if (el.matches(".seg input")) el = el.closest("label");
+  // The slider draws its ring on the thumb, which no script can read.
+  if (el.matches("input[type=range]")) return { name, width: 2, opacity: 1 };
+  const style = getComputedStyle(el);
+  let opacity = 1;
+  for (let e = el; e; e = e.parentElement) opacity *= getComputedStyle(e).opacity;
+  const ring = style.outlineStyle === "none" ? 0 : parseFloat(style.outlineWidth);
+  return { name, width: ring, opacity };
+}"""
+
+
+@pytest.mark.parametrize("metric", ["age", "freshness"])
+def test_everything_the_keyboard_reaches_shows_a_full_strength_ring(landing, metric):
+    """With a filter set, so most legend steps are faded."""
+    page = landing(LAPTOP, f"?metric={metric}")
+    page.locator("button.legend-item").first.click()
+    dimmed = page.locator("button.legend-item.dimmed").first
+    assert dimmed.evaluate("(b) => getComputedStyle(b.firstElementChild).opacity") < "0.9"
+    page.locator("#city-search-input").focus()
+    seen = []
+    for _ in range(60):
+        page.keyboard.press("Tab")
+        focus = page.evaluate(_FOCUS_JS)
+        if focus is None or focus["name"] == "city-search-input":
+            break
+        seen.append(focus)
+    names = " ".join(f["name"] for f in seen)
+    for part in ("map-panel-toggle", "provider", "metric", "dimmed", "chart-drawer-toggle"):
+        assert part in names, part
+    assert [f for f in seen if f["width"] < 2 or f["opacity"] < 1] == []
 
 
 # ── Fingers ───────────────────────────────────────────────────────────────────
@@ -689,6 +942,7 @@ def test_targets_are_sized_for_a_finger(landing, viewport):
         "#city-search-reset",
         "#chart-drawer-toggle",
         ".site-nav a",
+        ".seg label",
     ):
         for box in page.locator(selector).all():
             assert box.bounding_box()["height"] >= 44, selector
@@ -709,3 +963,53 @@ def test_targets_are_sized_for_a_finger(landing, viewport):
         "() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--thumb'))"
     )
     assert thumb >= 24
+
+
+def _touch_scroll(page, selector, distance):
+    """Scroll with one finger from the middle of an element, through the browser."""
+    box = page.locator(selector).bounding_box()
+    page.context.new_cdp_session(page).send(
+        "Input.synthesizeScrollGesture",
+        {
+            "x": box["x"] + box["width"] / 2,
+            "y": box["y"] + box["height"] / 2,
+            "yDistance": distance,
+            "gestureSourceType": "touch",
+            "preventFling": True,
+        },
+    )
+
+
+@pytest.mark.parametrize("canvas", ["#panoScatter", "#areaScatter"])
+def test_a_finger_on_a_plot_scrolls_the_sheet_and_two_still_zoom(landing, canvas):
+    page = landing(PHONE)
+    page.locator("#map-panel-toggle").click()
+    page.locator("#chart-drawer-toggle").click()
+    _settle(page)
+    page.locator(canvas).evaluate("(c) => c.scrollIntoView({ block: 'center' })")
+    scrolled = "() => document.querySelector('#map-panel .panel-scroll').scrollTop"
+    before = page.evaluate(scrolled)
+    _touch_scroll(page, canvas, 100)
+    assert before - page.evaluate(scrolled) == pytest.approx(100, abs=20)
+
+    key = "pano" if canvas == "#panoScatter" else "area"
+    page.locator(canvas).evaluate("(c) => c.scrollIntoView({ block: 'center' })")
+    box = page.locator(canvas).bounding_box()
+    page.context.new_cdp_session(page).send(
+        "Input.synthesizePinchGesture",
+        {
+            "x": box["x"] + box["width"] / 2,
+            "y": box["y"] + box["height"] / 2,
+            "scaleFactor": 2,
+            "gestureSourceType": "touch",
+        },
+    )
+    page.wait_for_function("(key) => charts[key].isZoomedOrPanned()", arg=key)
+    assert page.evaluate("() => visualViewport.scale") == 1
+
+
+def test_freshness_rows_are_sized_for_a_finger(landing):
+    page = landing(PHONE, "?metric=freshness")
+    page.locator("#map-panel-toggle").click()
+    for row in page.locator("button.legend-row").all():
+        assert row.bounding_box()["height"] >= 44
