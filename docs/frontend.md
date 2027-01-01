@@ -32,7 +32,7 @@ Five separate floating boxes became one panel, because on a phone they lay on to
 - **`#map-panel` holds everything that says what the map shows**: provider, metric, the chosen option's description, legend, filter and the dataset line.
   Its head is a button that names the provider and metric, and closed it also shows the ramp with its end values and the city count, so a closed panel is still a legend.
 - **Four layouts** (`layoutMode`): `sheet`, `short`, `side`, `wide`.
-  The CSS places the parts; `applyLayout` does only what CSS cannot: open or close the panel for the new layout, move the scatter plots between the panel and the bottom-right corner, and resize their canvases.
+  The CSS places the parts; `applyLayout` does only what CSS cannot: open or close the panel for the new layout, and move the scatter plots between the panel and the bottom-right corner (Chart.js resizes them itself).
 - **The plots start open from 1440px wide**, where they fit beside an open popup.
   `streetscape-overview-charts-collapsed` is written only when someone clicks the toggle; a default written there would follow them to another window size.
 - **Popups open in the space the floating parts leave.**

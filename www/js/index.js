@@ -2046,14 +2046,6 @@ const CHARTS_COLLAPSED_KEY = "streetscape-overview-charts-collapsed";
 function setChartsCollapsed(collapsed) {
   document.querySelector(".chart-container").classList.toggle("collapsed", collapsed);
   document.getElementById("chart-drawer-toggle").setAttribute("aria-expanded", String(!collapsed));
-  // Chart.js cannot size a canvas inside display:none.
-  if (!collapsed) resizeCharts();
-}
-
-/** Re-measure both plots against their containers. */
-function resizeCharts() {
-  charts.pano?.resize();
-  charts.area?.resize();
 }
 
 /**
@@ -2101,7 +2093,6 @@ function applyLayout() {
   else document.querySelector("#map-panel .panel-scroll").append(chartBox);
   chartBox.classList.toggle("panel", mode === "wide");
   setPanelOpen(mode === "side" || mode === "wide");
-  resizeCharts();
   updateMinZoom();
 }
 

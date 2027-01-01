@@ -279,6 +279,9 @@ def test_the_whole_strip_legend_fits_the_panel_at_once(landing, viewport):
     if page.locator("#map-panel.collapsed").count():
         page.locator("#map-panel-toggle").click()
         _settle(page)
+    # scrollIntoView also moves a box a person cannot scroll.
+    scroller = page.locator("#map-panel .panel-scroll")
+    assert scroller.evaluate("(e) => getComputedStyle(e).overflowY") == "auto"
     top, bottom, view_top, view_bottom = page.evaluate("""() => {
       const strip = document.querySelector(".legend-strip"); // columns, axis and slider
       strip.scrollIntoView({ block: "end" });
