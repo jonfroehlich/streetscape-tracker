@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Measure the city map's dot tier before and after the viewport-true change (#77).
+Measure what the city map draws, and what it costs, before and after a change (#77).
 
 Serves one or more copies of ``www/`` from a local HTTP server, opens a dense
 synthetic city in headless Chromium (Playwright), and records, per page copy and
@@ -13,6 +13,9 @@ per city size:
   * three kinds of move, each timed to the end of the synchronous handler and to
     the second animation frame after it: zoom +2 from the fitted view, a jump to
     street level (zoom 16) at the city's centre, and a run of 300 px pans there;
+  * the wide view: back to the fitted view, two pans there, and the biggest
+    capture year switched on and off; each tile of squares built during any move
+    is timed on its own, where the copy draws squares;
   * after every move, the markers on the map, the markers inside the visible
     map, and (where the copy can say) how many panoramas the view truly holds.
 
@@ -32,7 +35,7 @@ Usage:
     python scripts/measure_city_map_render.py \\
         --www before=/path/to/main/www --www after=www \\
         --sizes 60000,200000,1000000 --repeats 3 --work-dir /tmp/dense \\
-        --out docs/experiments/city-map-viewport-dots_metrics.json
+        --out docs/experiments/city-map-wide-view_metrics.json
 """
 
 import argparse
@@ -76,13 +79,34 @@ _STATE_JS = """() => {
 # non-animated setView), then two animation frames, by which time the
 # renderer has painted what the handler added.
 _MOVE_JS = """async (move) => {
+  window.__tileMs = [];
   const t0 = performance.now();
   if (move.kind === "zoom") map.setZoom(map.getZoom() + move.dz, { animate: false });
+  else if (move.kind === "year") toggleYear(move.year);
   else if (move.kind === "view") map.setView(move.center, move.zoom, { animate: false });
   else map.panBy([move.px, 0], { animate: false });
   const t1 = performance.now();
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  return { sync_ms: t1 - t0, paint_ms: performance.now() - t0 };
+  return { sync_ms: t1 - t0, paint_ms: performance.now() - t0,
+           tile_ms: window.__tileMs };
+}"""
+
+# Times each tile of squares as Leaflet asks for it; a copy with none records none.
+_TIME_TILES_JS = """() => {
+  if (typeof PanoSquaresLayer === "undefined") return;
+  const build = PanoSquaresLayer.prototype.createTile;
+  PanoSquaresLayer.prototype.createTile = function (...args) {
+    const t0 = performance.now();
+    const tile = build.apply(this, args);
+    window.__tileMs.push(performance.now() - t0);
+    return tile;
+  };
+}"""
+
+_FITTED_JS = """() => {
+  const c = map.getCenter();
+  const years = [...inModeByYear].sort((a, b) => b[1].length - a[1].length);
+  return { center: [c.lat, c.lng], zoom: map.getZoom(), year: years[0][0] };
 }"""
 
 _INDEX_JS = """() => {
@@ -183,12 +207,21 @@ def _one_load(browser, base, data_dir, city):
     }
     record.update(page.evaluate(_INDEX_JS))
 
+    page.evaluate(_TIME_TILES_JS)
+    fitted = page.evaluate(_FITTED_JS)
     s, w, n, e = city["bounds"]
     moves = [("zoom_plus_2", {"kind": "zoom", "dz": 2})]
     moves.append(
         ("street_view", {"kind": "view", "center": [(s + n) / 2, (w + e) / 2], "zoom": STREET_ZOOM})
     )
     moves += [(f"pan_{i}", {"kind": "pan", "px": PAN_PX}) for i in range(N_PANS)]
+    moves += [
+        ("to_fitted", {"kind": "view", "center": fitted["center"], "zoom": fitted["zoom"]}),
+        ("wide_pan_0", {"kind": "pan", "px": PAN_PX}),
+        ("wide_pan_1", {"kind": "pan", "px": -PAN_PX}),
+        ("year_on", {"kind": "year", "year": fitted["year"]}),
+        ("year_off", {"kind": "year", "year": fitted["year"]}),
+    ]
     record["moves"] = []
     for name, move in moves:
         timing = page.evaluate(_MOVE_JS, move)
@@ -210,12 +243,18 @@ def _summarize(repeats):
     }
     if repeats[0]["index_ms"] is not None:
         out["index_ms"] = describe([r["index_ms"] for r in repeats], 2)
-    for name in ("zoom_plus_2", "street_view"):
-        ms = moves_named(name)
+    single = ("zoom_plus_2", "street_view", "to_fitted", "year_on", "year_off")
+    wide_pans = [m for r in repeats for m in r["moves"] if m["move"].startswith("wide_pan_")]
+    for name, ms in [*((n, moves_named(n)) for n in single), ("wide_pan", wide_pans)]:
         out[name] = {
             "sync_ms": describe([m["sync_ms"] for m in ms], 2),
             "paint_ms": describe([m["paint_ms"] for m in ms], 2),
+            "on_map": describe([m["on_map"] for m in ms], 0),
         }
+        tiles = [t for m in ms for t in m["tile_ms"]]
+        if tiles:
+            out[name]["tile_ms"] = describe(tiles, 2)
+            out[name]["tiles_per_move"] = describe([len(m["tile_ms"]) for m in ms], 0)
     out["pan"] = {
         "sync_ms": describe([m["sync_ms"] for m in pans], 2),
         "paint_ms": describe([m["paint_ms"] for m in pans], 2),

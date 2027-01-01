@@ -1,0 +1,256 @@
+{
+ "generated_by": "python scripts/measure_square_spacing.py --data-dir data --run pittsburgh--pa_width_19498_height_15510_step_20.csv.gz --run flint--mi_width_12362_height_14853_step_20.csv.gz --run anchorage--ak_width_105588_height_83676_step_20.csv.gz --run ames--iowa--united-states_width_14683_height_11442_step_20_panoramax_2026-09-06.csv.gz --run detroit--michigan--united-states_width_31104_height_21683_step_20_mapillary_2026-07-24.csv.gz --out docs/experiments/city-map-wide-view_spacing.json",
+ "near_m": 25.0,
+ "runs": [
+  {
+   "file": "pittsburgh--pa_width_19498_height_15510_step_20.csv.gz",
+   "dated_panos": 300587,
+   "median_lat": 40.44,
+   "with_neighbour_pct": 99.8,
+   "nearest_m": {
+    "p25": 9.7,
+    "p50": 10.1,
+    "p75": 10.5,
+    "p90": 14.7
+   },
+   "levels": [
+    {
+     "level": 19,
+     "cell_m": 58.2,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.0
+    },
+    {
+     "level": 20,
+     "cell_m": 29.1,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.0
+    },
+    {
+     "level": 21,
+     "cell_m": 14.5,
+     "nearest_not_touching_pct": 2.3,
+     "second_nearest_not_touching_pct": 6.9
+    },
+    {
+     "level": 22,
+     "cell_m": 7.3,
+     "nearest_not_touching_pct": 30.7,
+     "second_nearest_not_touching_pct": 53.5
+    },
+    {
+     "level": 23,
+     "cell_m": 3.6,
+     "nearest_not_touching_pct": 94.9,
+     "second_nearest_not_touching_pct": 99.0
+    },
+    {
+     "level": 24,
+     "cell_m": 1.8,
+     "nearest_not_touching_pct": 98.4,
+     "second_nearest_not_touching_pct": 99.8
+    }
+   ]
+  },
+  {
+   "file": "flint--mi_width_12362_height_14853_step_20.csv.gz",
+   "dated_panos": 111774,
+   "median_lat": 43.02,
+   "with_neighbour_pct": 99.9,
+   "nearest_m": {
+    "p25": 9.8,
+    "p50": 10.4,
+    "p75": 17.8,
+    "p90": 19.8
+   },
+   "levels": [
+    {
+     "level": 19,
+     "cell_m": 55.9,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.0
+    },
+    {
+     "level": 20,
+     "cell_m": 27.9,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.0
+    },
+    {
+     "level": 21,
+     "cell_m": 14.0,
+     "nearest_not_touching_pct": 10.8,
+     "second_nearest_not_touching_pct": 19.5
+    },
+    {
+     "level": 22,
+     "cell_m": 7.0,
+     "nearest_not_touching_pct": 54.6,
+     "second_nearest_not_touching_pct": 71.4
+    },
+    {
+     "level": 23,
+     "cell_m": 3.5,
+     "nearest_not_touching_pct": 97.2,
+     "second_nearest_not_touching_pct": 99.8
+    },
+    {
+     "level": 24,
+     "cell_m": 1.7,
+     "nearest_not_touching_pct": 99.3,
+     "second_nearest_not_touching_pct": 100.0
+    }
+   ]
+  },
+  {
+   "file": "anchorage--ak_width_105588_height_83676_step_20.csv.gz",
+   "dated_panos": 288852,
+   "median_lat": 61.23,
+   "with_neighbour_pct": 99.6,
+   "nearest_m": {
+    "p25": 9.7,
+    "p50": 10.2,
+    "p75": 12.6,
+    "p90": 19.9
+   },
+   "levels": [
+    {
+     "level": 19,
+     "cell_m": 36.8,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.0
+    },
+    {
+     "level": 20,
+     "cell_m": 18.4,
+     "nearest_not_touching_pct": 1.4,
+     "second_nearest_not_touching_pct": 3.4
+    },
+    {
+     "level": 21,
+     "cell_m": 9.2,
+     "nearest_not_touching_pct": 24.4,
+     "second_nearest_not_touching_pct": 41.6
+    },
+    {
+     "level": 22,
+     "cell_m": 4.6,
+     "nearest_not_touching_pct": 87.8,
+     "second_nearest_not_touching_pct": 93.8
+    },
+    {
+     "level": 23,
+     "cell_m": 2.3,
+     "nearest_not_touching_pct": 97.1,
+     "second_nearest_not_touching_pct": 99.4
+    },
+    {
+     "level": 24,
+     "cell_m": 1.1,
+     "nearest_not_touching_pct": 99.4,
+     "second_nearest_not_touching_pct": 99.9
+    }
+   ]
+  },
+  {
+   "file": "ames--iowa--united-states_width_14683_height_11442_step_20_panoramax_2026-09-06.csv.gz",
+   "dated_panos": 135389,
+   "median_lat": 42.02,
+   "with_neighbour_pct": 99.9,
+   "nearest_m": {
+    "p25": 0.0,
+    "p50": 0.8,
+    "p75": 1.9,
+    "p90": 2.9
+   },
+   "levels": [
+    {
+     "level": 19,
+     "cell_m": 56.8,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.0
+    },
+    {
+     "level": 20,
+     "cell_m": 28.4,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.0
+    },
+    {
+     "level": 21,
+     "cell_m": 14.2,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.0
+    },
+    {
+     "level": 22,
+     "cell_m": 7.1,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.0
+    },
+    {
+     "level": 23,
+     "cell_m": 3.5,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.1
+    },
+    {
+     "level": 24,
+     "cell_m": 1.8,
+     "nearest_not_touching_pct": 12.2,
+     "second_nearest_not_touching_pct": 29.5
+    }
+   ]
+  },
+  {
+   "file": "detroit--michigan--united-states_width_31104_height_21683_step_20_mapillary_2026-07-24.csv.gz",
+   "dated_panos": 15305890,
+   "median_lat": 42.39,
+   "with_neighbour_pct": 100.0,
+   "nearest_m": {
+    "p25": 0.4,
+    "p50": 0.6,
+    "p75": 1.0,
+    "p90": 1.4
+   },
+   "levels": [
+    {
+     "level": 19,
+     "cell_m": 56.5,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.0
+    },
+    {
+     "level": 20,
+     "cell_m": 28.2,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.0
+    },
+    {
+     "level": 21,
+     "cell_m": 14.1,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.0
+    },
+    {
+     "level": 22,
+     "cell_m": 7.1,
+     "nearest_not_touching_pct": 0.0,
+     "second_nearest_not_touching_pct": 0.0
+    },
+    {
+     "level": 23,
+     "cell_m": 3.5,
+     "nearest_not_touching_pct": 0.4,
+     "second_nearest_not_touching_pct": 0.7
+    },
+    {
+     "level": 24,
+     "cell_m": 1.8,
+     "nearest_not_touching_pct": 2.4,
+     "second_nearest_not_touching_pct": 5.1
+    }
+   ]
+  }
+ ]
+}
