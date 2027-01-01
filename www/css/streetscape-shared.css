@@ -51,11 +51,16 @@
   --accent: #2e7d32; /* 5.1:1 under white text */
   --accent-strong: #1b5e20;
   --accent-soft: #e6f2e7;
+  --change-added: #2e7d32; /* run to run: panoramas added, removed, re-dated */
+  --change-removed: #c62828;
+  --change-redated: #8a5a00;
   --link: #1a6b1d; /* 6.6:1 on white */
   --focus: #1a73e8;
   --focus-on-map: #8ab4f8; /* 9.1:1 on the basemap */
 
   --map-surface: #0f0f0f; /* the CARTO dark tiles: every ramp is judged on it */
+  --map-surface-clear: rgb(15 15 15 / 0.75); /* under text on the map */
+  --on-map-hover: rgb(255 255 255 / 0.14);
   --legend-bar: #9aa4ae;
 
   --space-1: 4px;
@@ -65,12 +70,14 @@
   --radius-sm: 4px;
   --radius: 8px;
   --shadow-1: 0 1px 3px rgb(0 0 0 / 0.12);
+  --shadow-header: 0 1px 4px rgb(0 0 0 / 0.3);
   --shadow-2: 0 4px 16px rgb(0 0 0 / 0.35);
   --ease: 160ms ease-out;
 
   --header-h: 44px;
   --edge: 12px; /* gap between the window and anything floating on a map */
   --control-h: 32px;
+  --row-h: 28px; /* an option of a segmented control, a legend row */
   --thumb: 14px;
 
   --z-chrome: 1000;
@@ -82,6 +89,7 @@
 @media (pointer: coarse) {
   :root {
     --control-h: 44px;
+    --row-h: 44px;
     --thumb: 24px;
   }
 }
@@ -125,14 +133,13 @@ body {
   gap: 20px;
   padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
   background: var(--surface);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.3);
+  box-shadow: var(--shadow-header);
   font: var(--text-body);
 }
 
 .site-brand {
-  font-weight: 800;
-  font-size: 15px;
   color: var(--ink);
+  font: var(--text-title);
   line-height: var(--header-h);
   text-decoration: none;
   white-space: nowrap;
@@ -304,7 +311,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: calc(var(--control-h) - 4px);
+  min-height: var(--row-h);
   padding: 0 10px;
   border-radius: var(--radius-sm);
   font: var(--text-small);
@@ -429,15 +436,15 @@ body {
    green/red/amber pair (≥4.5:1 on white) — the original light #7bd88f/#ff8a80
    pair was picked for a dark surface and was illegible here. */
 .change-added {
-  color: #2e7d32;
+  color: var(--change-added);
 }
 
 .change-removed {
-  color: #c62828;
+  color: var(--change-removed);
 }
 
 .change-redated {
-  color: #8a5a00;
+  color: var(--change-redated);
 }
 
 /* ── Screen-reader-only content ─────────────────────────────── */

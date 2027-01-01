@@ -17,7 +17,7 @@ _WWW = Path(__file__).resolve().parents[1] / "www"
 _SHARED = _WWW / "css" / "streetscape-shared.css"
 # Stylesheets whose colours are all tokens. city.css is not one of them yet, and
 # the table pages' sheets join when those pages are redesigned.
-_TOKEN_ONLY = ["index.css"]
+_TOKEN_ONLY = ["index.css", "streetscape-shared.css"]
 _PAGES = sorted(p.name for p in _WWW.glob("*.html"))
 
 
@@ -39,6 +39,7 @@ def test_no_raw_colour_outside_the_tokens(name):
     css = _outside_root(_css(_WWW / "css" / name))
     assert "var(--" in css
     assert re.findall(r"#[0-9a-fA-F]{3,8}\b(?=[^{}]*[;}])", css) == []
+    assert re.findall(r"\b(?:rgba?|hsla?|oklch|oklab)\(", css) == []
 
 
 def test_every_token_used_is_defined_and_every_token_defined_is_used():

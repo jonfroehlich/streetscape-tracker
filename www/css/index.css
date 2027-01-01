@@ -325,7 +325,7 @@ button.legend-column {
 }
 
 button.legend-column:hover {
-  background: rgb(255 255 255 / 0.14);
+  background: var(--on-map-hover);
 }
 
 button.legend-column.selected .legend-bar {
@@ -337,12 +337,13 @@ button.legend-column:focus-visible {
   outline-offset: -2px;
 }
 
-/* Buckets outside the filter fade as their cities do on the map. */
-.legend-item.dimmed {
+/* Buckets outside the filter fade as their cities do on the map. The button's
+   contents fade, not the button: its focus ring must stay at full strength. */
+.legend-item.dimmed > * {
   opacity: 0.35;
 }
 
-.legend-row.dimmed {
+.legend-row.dimmed > * {
   opacity: 0.55;
 }
 
@@ -413,7 +414,7 @@ button.legend-column:focus-visible {
 }
 
 button.legend-row {
-  min-height: calc(var(--control-h) - 4px);
+  min-height: var(--row-h);
 }
 
 button.legend-row:hover,
@@ -508,6 +509,12 @@ button.legend-row:focus-visible {
   height: 220px;
 }
 
+/* The zoom plugin sets "none" on the canvas, which would leave a finger no way
+   to scroll past the plots. A pinch still reaches the plugin. */
+.scatter-plot-container canvas {
+  touch-action: pan-y !important;
+}
+
 .chart-zoom-reset {
   position: absolute;
   top: 32px;
@@ -526,6 +533,11 @@ button.legend-row:focus-visible {
 /* ── Leaflet's own parts ────────────────────────────────────── */
 #map.leaflet-container {
   font: var(--text-small);
+}
+
+#map:focus-visible {
+  outline: 2px solid var(--focus-on-map);
+  outline-offset: -2px;
 }
 
 #map .leaflet-control-zoom {
@@ -584,9 +596,9 @@ body > #city-search-reset {
   /* Never under the panel at the left: it wraps instead. */
   max-width: calc(100vw - var(--left) - var(--panel-w) - var(--edge));
   padding: 1px 6px;
-  background: rgb(15 15 15 / 0.75);
+  background: var(--map-surface-clear);
   color: var(--line);
-  font: 400 11px/16px var(--font-ui);
+  font: var(--text-caption);
   text-align: right;
 }
 
@@ -594,10 +606,14 @@ body > #city-search-reset {
   color: var(--focus-on-map);
 }
 
+#map .leaflet-control-attribution a:focus-visible {
+  outline: 2px solid var(--focus-on-map);
+}
+
 /* ── City popup ─────────────────────────────────────────────── */
 /* The popup lives inside the map pane's stacking context and can never paint
    above the fixed chrome, so index.js measures what is free, sets these sizes
-   and has Leaflet pan the map until the popup sits there. */
+   and pans the map until the popup sits there. */
 #map .leaflet-popup-content-wrapper {
   border-radius: var(--radius);
 }
@@ -609,6 +625,19 @@ body > #city-search-reset {
   overscroll-behavior: contain;
   color: var(--ink);
   font: var(--text-small);
+}
+
+/* Under its city, where the top of the map leaves no room over it. */
+#map .popup-below {
+  top: 0;
+  bottom: auto !important;
+  margin: 20px 0 0;
+}
+
+#map .popup-below .leaflet-popup-tip-container {
+  top: -19px;
+  margin-top: 0;
+  transform: rotate(180deg);
 }
 
 #map .leaflet-popup:focus {
