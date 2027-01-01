@@ -1726,6 +1726,67 @@ def test_history_rows_duplicated_by_a_crash_between_appends_read_as_one_answer(
     assert len(dgh.load_sample_history(paths["history"], paths["queries"])) == 6
 
 
+def test_rows_a_requery_superseded_with_fewer_or_no_panos_are_not_read_back(tmp_path):
+    # "The greatest harvested_at among the history rows" is not always the
+    # key's last answer: a crash strands a key's rows before its ledger row,
+    # and when the re-query answers with no dated pano it appends no history
+    # row at all, so the stranded ones are still the newest on disk. With the
+    # ledger given, a row counts only when it carries the stamp of its key's
+    # LAST ANSWERED ledger row.
+    wl = _worklist(4)
+    rows = list(wl.itertuples(index=False))
+    paths = dgh.output_paths(str(tmp_path), "bend", 1)
+    first, second, third = (f"2026-10-2{d}T00:00:00+00:00" for d in (6, 7, 8))
+    two, none = dgh.parse_search(BODY), dgh.SearchResult(dgh.NO_IMAGES_CODE, (), 0)
+    one = dgh.SearchResult(0, two.panos[:1], 1)
+    refused = dgh.SearchResult(5, (), None, unanswered="response code 5: decommissioned")
+
+    def history(i, result, stamp):
+        text = dgh._csv_text(
+            dgh.history_rows(rows[i], result, 1, stamp),
+            dgh.SAMPLE_HISTORY_COLUMNS,
+            header=not os.path.exists(paths["history"]),
+        )
+        dgh._append_gz(paths["history"], text)
+
+    def ledger(i, result, stamp):
+        text = dgh._csv_text(
+            [dgh.query_row(rows[i], result, 200, stamp)],
+            dgh.QUERY_COLUMNS,
+            header=not os.path.exists(paths["queries"]),
+        )
+        dgh._append_gz(paths["queries"], text)
+
+    history(0, two, first)  # stranded, then re-queried with fewer
+    history(1, two, first)  # stranded, then re-queried with none
+    history(2, two, first)  # answered, then an unanswered row: still answered
+    ledger(2, two, first)
+    history(0, one, second)
+    ledger(0, one, second)
+    ledger(1, none, second)
+    ledger(2, refused, second)
+    history(3, two, first)  # answered twice: the last answer, not the first
+    ledger(3, two, first)
+    history(3, one, third)
+    ledger(3, one, third)
+
+    read = dgh.load_sample_history(paths["history"], paths["queries"])
+    got = {e: list(g["harvested_at"]) for e, g in read.groupby("edge_id")}
+    assert got == {
+        rows[0].edge_id: [second],
+        rows[2].edge_id: [first, first],
+        rows[3].edge_id: [third],
+    }
+    answers = dgh.read_last_answers(paths["queries"])
+    assert {k[0]: (a.fetched_at, a.panos_dated) for k, a in answers.items()} == {
+        rows[0].edge_id: (second, 1),
+        rows[1].edge_id: (second, 0),
+        rows[2].edge_id: (first, 2),
+        rows[3].edge_id: (third, 1),
+    }
+    assert set(answers) == dgh.read_done_keys(paths["queries"])
+
+
 # ── The CLI ──────────────────────────────────────────────────────────────────
 
 
