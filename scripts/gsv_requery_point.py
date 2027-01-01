@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Ask Google once more about the Newark grid point that got a pano in Nepal (#395).
+Ask Google once more about the Newark grid point that got a pano in India (#395).
 
 Sends exactly ONE documented Street View metadata request, for the stored
 point, in the collector's own form (``location=lat,lon``: no ``radius``, no

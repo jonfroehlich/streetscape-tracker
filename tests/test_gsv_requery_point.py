@@ -179,3 +179,14 @@ def test_the_stored_row_is_the_committed_audits_own():
     ]
     assert pano["capture_date"] == stored["capture_date"]
     assert pano["copyright_info"] == stored["copyright_info"]
+
+
+def test_the_committed_answer_says_what_the_writeup_says():
+    """Kills: an edited answer, or a comparison that no longer follows from its body."""
+    with open(requery.DEFAULT_OUT, encoding="utf-8") as fh:
+        record = json.load(fh)
+    assert list(record["request"]["params"]) == ["location"]
+    assert record["comparison"] == requery.compare(record["answer"]["body"])
+    assert record["comparison"]["same_pano_id"] is True
+    assert record["comparison"]["distance_from_stored_pano_m"] == 0.0
+    assert record["stored_row"] == requery.STORED_ROW

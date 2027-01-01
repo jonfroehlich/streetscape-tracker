@@ -1,0 +1,47 @@
+{
+  "_about": {
+    "experiment": "gsv-query-radius",
+    "writeup": "docs/experiments/gsv-query-radius.md",
+    "generated_by": "scripts/gsv_requery_point.py",
+    "note": "One Street View metadata request for a stored grid point, in the collector's form, beside the row its 2025 run stored (issue #395)."
+  },
+  "request": {
+    "sent_at": "2027-01-01T22:01:55+00:00",
+    "url": "https://maps.googleapis.com/maps/api/streetview/metadata",
+    "params": {
+      "location": "40.68360722624388,-74.16337647097963"
+    }
+  },
+  "answer": {
+    "http_status": 200,
+    "body": {
+      "copyright": "© 2027 Google",
+      "date": "2014-02",
+      "location": {
+        "lat": 27.51808131353313,
+        "lng": 82.04920811206296
+      },
+      "pano_id": "QH6cQO3HkezSmQY8xumenA",
+      "status": "OK"
+    },
+    "error": null
+  },
+  "comparison": {
+    "same_pano_id": true,
+    "distance_from_query_m": 12043873.9,
+    "distance_from_stored_pano_m": 0.0
+  },
+  "stored_row": {
+    "csv_filename": "newark--new-jersey_width_11586_height_12758_step_20.csv.gz",
+    "query_lat": 40.68360722624388,
+    "query_lon": -74.16337647097963,
+    "queried_at": "2025-02-01T16:28:25.617152+00:00",
+    "pano_id": "QH6cQO3HkezSmQY8xumenA",
+    "pano_lat": 27.51808131353313,
+    "pano_lon": 82.04920811206296,
+    "distance_m": 12043873.9,
+    "capture_date": "2014-02-01",
+    "copyright_info": "© Google",
+    "status": "OK"
+  }
+}
