@@ -13,7 +13,7 @@ from scripts import gsv_query_radius_audit as audit
 from scripts import gsv_requery_point as requery
 
 KEY = "AIzaFakeKeyForTests_0123456789"
-NEPAL = {
+SAME_PANO = {
     "copyright": "© Google",
     "date": "2014-02",
     "location": {"lat": 27.51808131353313, "lng": 82.04920811206296},
@@ -40,7 +40,7 @@ def _fetch(answer, calls):
 def test_the_question_is_the_collectors_and_the_record_holds_no_key(tmp_path, capsys):
     """Kills: adding ``radius`` or ``source``, and writing the params dict whole."""
     out, calls = tmp_path / "r.json", []
-    assert requery.main(["--out", str(out)], fetch=_fetch((200, json.dumps(NEPAL)), calls)) == 0
+    assert requery.main(["--out", str(out)], fetch=_fetch((200, json.dumps(SAME_PANO)), calls)) == 0
     ((url, sent),) = calls
     assert url == "https://maps.googleapis.com/maps/api/streetview/metadata"
     assert sent == {"location": "40.68360722624388,-74.16337647097963", "key": KEY}
@@ -50,7 +50,7 @@ def test_the_question_is_the_collectors_and_the_record_holds_no_key(tmp_path, ca
     record = json.loads(text)
     assert record["request"]["params"] == {"location": "40.68360722624388,-74.16337647097963"}
     assert record["answer"]["http_status"] == 200
-    assert record["answer"]["body"] == NEPAL
+    assert record["answer"]["body"] == SAME_PANO
     assert record["comparison"]["same_pano_id"] is True
     assert record["comparison"]["distance_from_query_m"] == pytest.approx(12_043_873.9, abs=0.1)
     assert record["comparison"]["distance_from_stored_pano_m"] == 0.0
@@ -58,7 +58,7 @@ def test_the_question_is_the_collectors_and_the_record_holds_no_key(tmp_path, ca
 
 def test_a_different_pano_nearby_is_told_apart_from_the_stored_one(tmp_path):
     """Kills: a comparison that reads the stored row instead of the answer."""
-    near = {**NEPAL, "pano_id": "elsewhere", "location": {"lat": 40.6837, "lng": -74.1634}}
+    near = {**SAME_PANO, "pano_id": "elsewhere", "location": {"lat": 40.6837, "lng": -74.1634}}
     out = tmp_path / "r.json"
     requery.main(["--out", str(out)], fetch=_fetch((200, json.dumps(near)), []))
     comparison = json.loads(out.read_text(encoding="utf-8"))["comparison"]
@@ -110,7 +110,7 @@ def test_an_existing_answer_is_never_asked_for_again(tmp_path, capsys):
     """Kills: dropping the refusal, under which a second run is a second request."""
     out, calls = tmp_path / "r.json", []
     out.write_text("{}", encoding="utf-8")
-    assert requery.main(["--out", str(out)], fetch=_fetch((200, json.dumps(NEPAL)), calls)) == 2
+    assert requery.main(["--out", str(out)], fetch=_fetch((200, json.dumps(SAME_PANO)), calls)) == 2
     assert calls == [] and out.read_text(encoding="utf-8") == "{}"
     assert "already" in capsys.readouterr().err
 
@@ -119,14 +119,14 @@ def test_an_unwritable_destination_is_found_before_the_request(tmp_path):
     """Kills: opening the output only after the one request is spent."""
     calls = []
     out = tmp_path / "missing" / "r.json"
-    assert requery.main(["--out", str(out)], fetch=_fetch((200, json.dumps(NEPAL)), calls)) == 2
+    assert requery.main(["--out", str(out)], fetch=_fetch((200, json.dumps(SAME_PANO)), calls)) == 2
     assert calls == []
 
 
 def test_a_dry_run_checks_the_key_and_sends_nothing(tmp_path, capsys, monkeypatch):
     """Kills: fetching on --dry-run, and a dry run that passes with no key to send."""
     out, calls = tmp_path / "r.json", []
-    fetch = _fetch((200, json.dumps(NEPAL)), calls)
+    fetch = _fetch((200, json.dumps(SAME_PANO)), calls)
     assert requery.main(["--out", str(out), "--dry-run"], fetch=fetch) == 0
     shown = capsys.readouterr()
     assert "40.68360722624388,-74.16337647097963" in shown.out and KEY not in shown.out + shown.err
@@ -143,7 +143,7 @@ def test_only_the_streets_key_is_taken_from_an_env_file(tmp_path, monkeypatch):
     env.write_text(f"GMAPS_API_KEY=grid\nGMAPS_STREETS_API_KEY={KEY}\n", encoding="utf-8")
     calls = []
     argv = ["--out", str(tmp_path / "r.json"), "--env-file", str(env)]
-    assert requery.main(argv, fetch=_fetch((200, json.dumps(NEPAL)), calls)) == 0
+    assert requery.main(argv, fetch=_fetch((200, json.dumps(SAME_PANO)), calls)) == 0
     assert calls[0][1]["key"] == KEY
     assert "GMAPS_API_KEY" not in requery.os.environ
 

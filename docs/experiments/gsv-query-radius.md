@@ -97,13 +97,13 @@ One metadata request was sent for the worst Newark row on 2027-01-01 at 22:01:55
 | status | `OK` | `OK` |
 
 **The fault is live and reproducible**: 23 months later Google returned the same pano at the same place, 12,044 km from the point asked about.
+It is not a storage error of ours: the coordinates Google sends are the ones in the CSV, digit for digit.
 What one request cannot say is whether the lookup matched the wrong pano or a Newark pano carries the wrong coordinates.
 The place is at least a plausible one for a real pano: it is 0.2 km from the coordinates Wikipedia gives for Shravasti, a historic town in Uttar Pradesh, which hints at the lookup rather than the coordinates.
+It was not asked whether the other ten Newark rows, or the other two far official panos, still come back.
 
 **Correction:** this writeup and #395 first put the pano in Nepal.
 It is in India: in the vendored GeoNames data (`data_sources/cities15000.txt`) the nearest city is Balrampur, India, 17 km away, the Indian town of Bhinga lies farther north than the pano, and the nearest Nepali city is 73 km away.
-
-Nor was it asked whether the other ten Newark rows, or the other two far official panos, still come back.
 
 The copyright year is the year of asking, not of capture: a 2014 pano answered on New Year's Day 2027 says 2027.
 That is one answer, but it agrees with the official-Google test accepting any four-digit year.
