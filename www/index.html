@@ -11,8 +11,11 @@
         integrity="sha512-Zcn6bjR/8RZbLEpLIeOwNtzREBAJnUKESxces60Mpoj+2okopSAcSUIUOseddDm0cxnGQzxIR7vJgsLZbdLE3w=="
         crossorigin="anonymous" />
   <link rel="preload" href="fonts/Mulish-latin.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="css/streetscape-shared.css" />
-  <link rel="stylesheet" href="css/index.css" />
+  <!-- The server sends no cache lifetime, so a browser may reuse a script it
+       fetched weeks ago. Change v with any edit that needs page and files to
+       match. -->
+  <link rel="stylesheet" href="css/streetscape-shared.css?v=526" />
+  <link rel="stylesheet" href="css/index.css?v=526" />
 </head>
 <body>
   <!-- Google Analytics -->
@@ -160,8 +163,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"
           integrity="sha512-g2TeAWw5GPnX7z0Kn8nFbYfeHcvAu/tx6d6mrLe/90mkCxO+RcptyYpksUz35EO337F83bZwcmUyHiHamspkfg=="
           crossorigin="anonymous"></script>
-  <script src="js/streetscape-utils.js"></script>
-  <script src="js/silhouette.js"></script>
-  <script src="js/index.js"></script>
+  <script src="js/streetscape-utils.js?v=526"></script>
+  <script src="js/silhouette.js?v=526"></script>
+  <script src="js/index.js?v=526"></script>
 </body>
 </html>

@@ -51,6 +51,9 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   A filter brings its matches forward and clearing it restores the order.
 - **A finger gets help aiming, a mouse does not.**
   A tap opens the nearest city within 22px; with more than three in reach it zooms in instead, because at a phone's first view a fingertip covers hundreds.
+- **`index.html` names its own files with `?v=`.**
+  The web server sends no cache lifetime, so a browser guesses one from the file's age and can run a weeks-old `index.js` on a new page, whose elements it does not know.
+  Change the number whenever the page and its scripts or styles have to change together.
 - **`minZoom` is the whole-dataset view**, at most 2, so a phone can show every city.
   `worldCopyJump` is not used here either, for the reasons measured for the city map ([writeup](experiments/city-map-world-copy-jump.md)).
 

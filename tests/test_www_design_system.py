@@ -94,3 +94,10 @@ def test_the_layout_record_covers_the_window_sizes_the_guide_names():
     for version in ("before", "after"):
         for page in ("index", *measure_www_layout.TABLE_PAGES):
             assert list(record[version][page]) == sizes
+
+
+def test_the_landing_page_asks_for_one_version_of_all_its_files():
+    html = (_WWW / "index.html").read_text(encoding="utf-8")
+    files = re.findall(r'(?:href|src)="((?:css|js)/[^"]+)"', html)
+    assert len(files) == 5
+    assert len({f.partition("?v=")[2] for f in files}) == 1 and "?v=" in files[0]
