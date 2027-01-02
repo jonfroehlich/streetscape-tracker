@@ -81,7 +81,7 @@ At 1,000,000 panoramas load rose 0.36 s at the median, about 5% (p25–p75 7,374
 Those columns hold 19 bytes of data per panorama, but they grow by doubling and the page keeps views of the grown buffers, so 19 to 38 bytes a panorama are retained (19 to 38 MB at 1,000,000), plus one marker reference per panorama in `panoMarkersById`.
 Heap at load is slightly LOWER after (both copies have the same 40,000 markers on the map at the fitted view, so why is not established here), and after the moves it is within 4% either way (`heap_bytes_after_moves`: 1,297 MB after against 1,335 MB before on the largest city); the index's own arrays, 8 MB there, are small beside it.
 **Both copies hold one Leaflet marker per panorama, built during streaming**: about 1.3 KB of heap per panorama on the 1,000,000 city, which is what makes a large city slow to load and large in memory.
-This change does not touch that, and was not meant to; it is the next step on #77 (lazy markers, section 5), and the measurement says it is where the time and memory are, not in the index.
+This change does not touch that, and was not meant to; it was left to the next step on #77 (lazy markers, section 5), and the measurement says it is where the time and memory are, not in the index.
 
 ## 4. The index alone, at sizes past a browser load
 
@@ -101,7 +101,7 @@ A city of 15,000,000 could not load in this page then, since its markers alone w
 
 ## 5. A marker only while its dot is on the map
 
-The next step on #77, measured 2027-01-01.
+The last step on #77, measured 2027-01-01.
 Before, main `26f30a5`, every panorama got a Leaflet marker as the run streamed in.
 After, the page keeps each panorama's position, date, id and credit, builds a marker when its dot goes on the map and forgets it when the dot comes off (`docs/frontend.md`).
 What is drawn is the same: both copies had the same number of dots on the map after every move.

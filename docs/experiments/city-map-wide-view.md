@@ -56,7 +56,7 @@ Zooming in, Leaflet asks the squares' layer for the new zoom's tiles before the 
 Load is 9% to 12% faster, presumably because no sample is added to the map.
 **Memory is what it was**: one Leaflet marker per panorama is still built while the run streams, whether or not it is ever drawn.
 That has since changed: [`city-map-viewport-dots.md`](city-map-viewport-dots.md), section 5.
-The squares read none of them, so building a marker only when it is first drawn (the next step on #77) no longer has a wide view to serve.
+The squares read none of them, so building a marker only when it is first drawn (the last step on #77) no longer has a wide view to serve.
 
 ## 3. How small a square can be
 

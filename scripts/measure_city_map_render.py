@@ -161,6 +161,11 @@ def _serve(directory):
     return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
 
 
+def _load_average():
+    """The 1, 5 and 15 minute load averages, or None on Windows, which has none."""
+    return [round(x, 1) for x in os.getloadavg()] if hasattr(os, "getloadavg") else None
+
+
 def _git(*args):
     try:
         return subprocess.run(
@@ -408,7 +413,7 @@ def main():
         "pan_px": PAN_PX,
         "id_width": args.id_width,
         "note": args.note,
-        "load_average_at_start": [round(x, 1) for x in os.getloadavg()],
+        "load_average_at_start": _load_average(),
         "copies": [{"label": label, "www": _portable(d)} for label, d in copies],
         "results": [],
     }
@@ -437,7 +442,7 @@ def main():
                 )
         for _, httpd, _ in servers:
             httpd.shutdown()
-        doc["load_average_at_end"] = [round(x, 1) for x in os.getloadavg()]
+        doc["load_average_at_end"] = _load_average()
         browser.close()
 
     text = json.dumps(doc, indent=1) + "\n"

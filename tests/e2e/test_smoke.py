@@ -4289,7 +4289,9 @@ _DENSE_EXPECTED_FN = """() => {
     (colours[y] ??= new Set()).add(m.options.fillColor);
   }
   for (const y in colours) colours[y] = [...colours[y]];
-  const unheld = dots.filter((m) => drawn.get(m.options.panoIdx) !== m).length + drawn.size - dots.length;
+  // Dots on the map the page has no record of, and recorded ones not on the map.
+  const held = dots.filter((m) => drawn.get(m.options.panoIdx) === m).length;
+  const unheld = (dots.length - held) + (drawn.size - held);
   return { mode, tier: mapTier, cap: RENDER_CAP, popSize: pop.length, modeSize: inMode.length,
            padded: within(inMode, padded).length, visible: within(pop, visible).length,
            notice: document.getElementById("map-drawn-notice").textContent, unheld, colours,
@@ -4297,7 +4299,7 @@ _DENSE_EXPECTED_FN = """() => {
 }"""
 
 
-def _gsv_age_colour(year: int) -> str:
+def _gsv_age_colour(year: int) -> list[int]:
     """The documented GSV age ramp, worked out here and not by the page's getColor:
     light yellow for this year, orange halfway, dark red at Street View's launch."""
     stops = [(255, 255, 178), (253, 141, 60), (189, 0, 38)]
@@ -4306,8 +4308,7 @@ def _gsv_age_colour(year: int) -> str:
     at = min((date.today().year - year) / oldest, 1) * 2
     lo, hi = (stops[0], stops[1]) if at < 1 else (stops[1], stops[2])
     t = at if at < 1 else at - 1
-    rgb = (math.floor(a + t * (b - a) + 0.5) for a, b in zip(lo, hi, strict=True))
-    return f"rgb({', '.join(map(str, rgb))})"
+    return [round(a + t * (b - a)) for a, b in zip(lo, hi, strict=True)]
 
 
 def _assert_drawn_as_expected(page: Page, what: str) -> dict:
@@ -4318,7 +4319,11 @@ def _assert_drawn_as_expected(page: Page, what: str) -> dict:
     bad = [s[k] for k in ("missing", "extra", "unheld", "badStyle")]
     assert bad == [0, 0, 0, 0], f"{what}: {s}"
     colours = s.pop("colours")
-    assert colours == {y: [_gsv_age_colour(int(y))] for y in colours}, f"{what}: {colours}"
+    for year, seen in colours.items():
+        assert len(seen) == 1, f"{what}: {year} is drawn in {seen}"
+        # Within 1 a channel: the page read the clock the ramp ends at a little earlier.
+        rgb = [int(c) for c in re.findall(r"\d+", seen[0])]
+        assert rgb == pytest.approx(_gsv_age_colour(int(year)), abs=1), f"{what}: {year} is {rgb}"
     if s["mode"] == "all":
         assert s["renderAll"] or s["modeSize"] <= s["cap"], f"{what}: {s}"
     elif s["padded"] <= s["cap"]:
