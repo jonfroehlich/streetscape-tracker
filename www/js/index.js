@@ -708,11 +708,14 @@ function onMapClick(e, rect) {
     return;
   }
   if (press.popupWasOpen) return; // this tap only closed it
-  // A city drawn as its area is big enough to mean itself.
-  if (rect && !rect.isDot) {
+  // A city drawn as its area is big enough to mean itself. During a zoom step so
+  // is a dot: the map reports where it will be, which is no help in aiming.
+  const stepping = map._animatingZoom;
+  if (rect && (!rect.isDot || stepping)) {
     openCityPopup(rect, e.latlng);
     return;
   }
+  if (stepping) return;
   const centers = mapRectangles.map((r) =>
     map.latLngToContainerPoint(boundsNear(r.city.bounds, e.latlng.lng).getCenter()));
   const near = citiesWithin(centers, e.containerPoint, TAP_RADIUS_PX)

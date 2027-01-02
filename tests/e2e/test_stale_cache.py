@@ -28,6 +28,8 @@ PAGES = {
     "driving.html": "tbody tr:visible",
 }
 
+LOADS_MS = 20_000  # two loads, with the libraries from their own servers
+
 
 def _scripts(page):
     with open(os.path.join(WWW_DIR, page.split("?")[0]), encoding="utf-8") as f:
@@ -109,8 +111,8 @@ def visit_twice(browser):
     """Return ``go(site, page)``: the page as a visitor from before the deploy sees it."""
     opened = []
 
-    def go(site, page, **options):
-        context = browser.new_context(**options)
+    def go(site, page, tab_name=None):
+        context = browser.new_context()
         opened.append((context, site))
         before = context.new_page()
         before.goto(site.url + page)
@@ -118,6 +120,9 @@ def visit_twice(browser):
         before.close()
         site.deployed, site.served = True, []
         after = context.new_page()
+        if tab_name:
+            after.goto(site.url + "css/city.css")
+            after.evaluate("(name) => { window.name = name; }", tab_name)
         after.goto(site.url + page)
         return after
 
@@ -135,7 +140,7 @@ _ALL_OF_ONE_BUILD = """() => [...document.scripts]
 def test_one_new_script_on_a_cached_page_brings_the_rest(visit_twice, page, script):
     site = _Site(replaced=[script])
     tab = visit_twice(site, page)
-    expect(tab.locator(PAGES[page]).first).to_be_visible()
+    expect(tab.locator(PAGES[page]).first).to_be_visible(timeout=LOADS_MS)
     assert tab.evaluate(_ALL_OF_ONE_BUILD)
     assert len(site.served) <= 2, "asked for past the cache, and by the one reload"
     expect(tab.get_by_role("alert").filter(has_text="updated")).to_have_count(0)
@@ -147,31 +152,31 @@ def test_a_page_that_stays_old_says_so_and_stops(visit_twice, page):
     site.html_stays_old = True
     tab = visit_twice(site, page)
     message = tab.get_by_role("alert").filter(has_text="Please reload it")
-    expect(message).to_be_visible()
+    expect(message).to_be_visible(timeout=LOADS_MS)
     tab.wait_for_timeout(700)
     assert len(site.served) <= 2
     # A reload by hand tries once more, and finds the site as it should be.
     site.html_stays_old = False
     tab.reload()
-    expect(tab.locator(PAGES[page]).first).to_be_visible()
+    expect(tab.locator(PAGES[page]).first).to_be_visible(timeout=LOADS_MS)
     expect(message).to_have_count(0)
 
 
-def test_the_next_page_in_the_same_tab_gets_its_own_try(visit_twice):
-    site = _Site(replaced=["js/grid.js", "js/streets.js"])
-    tab = visit_twice(site, "grid.html")
-    expect(tab.locator("tbody tr:visible").first).to_be_visible()
-    for page in ("streets.html", "grid.html"):
-        tab.goto(site.url + page)
-        expect(tab.locator("tbody tr:visible").first).to_be_visible()
-        assert tab.evaluate(_ALL_OF_ONE_BUILD)
+def test_a_tab_that_was_refreshed_once_can_be_again(visit_twice):
+    """Its name still says so, perhaps since the deploy before this one."""
+    site = _Site(replaced=["js/grid.js"])
+    tab = visit_twice(site, "grid.html", tab_name="refreshed /grid.html")
+    expect(tab.locator(PAGES["grid.html"]).first).to_be_visible(timeout=LOADS_MS)
+    assert tab.evaluate(_ALL_OF_ONE_BUILD)
 
 
 def test_a_page_the_server_cannot_give_says_so(visit_twice):
     site = _Site(replaced=["js/grid.js"])
     site.html_fails = True
     tab = visit_twice(site, "grid.html")
-    expect(tab.get_by_role("alert").filter(has_text="Please reload it")).to_be_visible()
+    expect(tab.get_by_role("alert").filter(has_text="Please reload it")).to_be_visible(
+        timeout=LOADS_MS
+    )
     assert site.served == ["grid.html"], "no reload into an error page"
 
 
@@ -186,5 +191,5 @@ def test_a_new_stylesheet_alone_can_only_say_so(visit_twice):
     }""")
     assert "Please reload it" in said[0] and said[1] == "visible"
     tab.reload()
-    expect(tab.locator("#map-panel")).to_be_visible()
+    expect(tab.locator("#map-panel")).to_be_visible(timeout=LOADS_MS)
     assert tab.evaluate("() => getComputedStyle(document.body, '::after').content") == "none"

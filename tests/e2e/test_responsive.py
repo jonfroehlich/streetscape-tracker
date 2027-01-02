@@ -911,19 +911,16 @@ def test_a_city_picked_while_the_map_is_moving_still_opens_in_the_open(landing, 
 
 # Press a city that is alone and in the open at this very moment, mid-move.
 _PRESS_A_LONE_CITY_JS = """([wait, touch]) => new Promise((done) => setTimeout(() => {
-  const box = map.getContainer().getBoundingClientRect();
-  const size = map.getSize();
-  const at = mapRectangles.map((r) => map.latLngToContainerPoint(
-    boundsNear(r.city.bounds, map.getCenter().lng).getCenter()));
-  const i = at.findIndex((p) => {
-    if (p.x < 30 || p.y < 30 || p.x > size.x - 30 || p.y > size.y - 30) return false;
-    const hit = document.elementFromPoint(box.left + p.x, box.top + p.y);
-    // A flight blows the dots up, so the one on top may be a neighbour's.
-    return hit === mapRectangles[at.indexOf(p)].getElement() &&
-      at.filter((q) => q.distanceTo(p) < 24).length === 1;
+  // Where the dots are on the screen; during a zoom step the map says otherwise.
+  const at = mapRectangles.map((r) => {
+    const box = r.getElement().getBoundingClientRect();
+    return L.point(box.left + box.width / 2, box.top + box.height / 2);
   });
+  const i = at.findIndex((p, k) =>
+    document.elementFromPoint(p.x, p.y) === mapRectangles[k].getElement() &&
+    (map._animatingZoom || at.filter((q) => q.distanceTo(p) < 24).length === 1));
   if (i < 0) return done(null);
-  const where = { clientX: box.left + at[i].x, clientY: box.top + at[i].y, bubbles: true,
+  const where = { clientX: at[i].x, clientY: at[i].y, bubbles: true,
     cancelable: true, view: window };
   const hit = document.elementFromPoint(where.clientX, where.clientY);
   hit.dispatchEvent(new PointerEvent("pointerdown",
