@@ -19,6 +19,7 @@ import json
 import math
 import os
 import re
+import time
 
 import pytest
 
@@ -1832,9 +1833,16 @@ def _touch(page, *fingers, steps=10, hold=False):
 
     Raw touches, which the browser itself turns into a scroll or a pinch. The
     protocol's ready-made gestures do nothing from Chromium 161 on. ``hold`` rests
-    before letting go; without it the end is a flick.
+    before letting go; without it the end is a flick. Each event carries the time of a
+    steady finger, 20ms apart, so a flick stays one on a machine that sends them slowly.
     """
     cdp = page.context.new_cdp_session(page)
+    start = time.time()
+
+    def send(kind, points, at):
+        event = {"type": kind, "touchPoints": points, "timestamp": start + at}
+        cdp.send("Input.dispatchTouchEvent", event)
+
     for step in range(steps + 1):
         points = [
             {
@@ -1845,10 +1853,10 @@ def _touch(page, *fingers, steps=10, hold=False):
             for i, ((x0, y0), (x1, y1)) in enumerate(fingers)
         ]
         kind = "touchMove" if step else "touchStart"
-        cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+        send(kind, points, step * 0.02)
         page.wait_for_timeout(20)
     page.wait_for_timeout(150 if hold else 0)
-    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    send("touchEnd", [], (steps + 1) * 0.02 + (0.15 if hold else 0))
 
 
 def _middle(page, selector):
