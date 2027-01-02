@@ -97,11 +97,32 @@ def test_the_layout_record_covers_the_window_sizes_the_guide_names():
             assert list(record[version][page]) == sizes
 
 
-def test_the_landing_page_asks_for_one_version_of_all_its_files():
-    html = (_WWW / "index.html").read_text(encoding="utf-8")
+def _build():
+    """The one number every page asks for its files by."""
+    return re.search(r"index\.js\?v=(\d+)", (_WWW / "index.html").read_text("utf-8")).group(1)
+
+
+@pytest.mark.parametrize("page", _PAGES)
+def test_a_page_asks_for_one_version_of_all_its_files(page):
+    html = (_WWW / page).read_text(encoding="utf-8")
     files = re.findall(r'(?:href|src)="((?:css|js)/[^"]+)"', html)
-    assert len(files) == 5
-    assert len({f.partition("?v=")[2] for f in files}) == 1 and "?v=" in files[0]
+    assert len(files) >= 5
+    assert {f.partition("?v=")[2] for f in files} == {_build()}
+
+
+@pytest.mark.parametrize(
+    "script", sorted(p.name for p in (_WWW / "js").glob("*.js") if p.name != "refresh-page.js")
+)
+def test_a_script_checks_its_page_s_build_before_anything_else(script):
+    """Any of them may be the only new file on a cached page."""
+    js = (_WWW / "js" / script).read_text(encoding="utf-8")
+    code = re.sub(r"/\*.*?\*/|^\s*//[^\n]*$", "", js, flags=re.S | re.M).lstrip()
+    assert code.startswith(
+        f"""if (globalThis.document?.currentScript?.src.endsWith("?v={_build()}") === false) {{
+  document.head.append(Object.assign(document.createElement("script"),
+    {{ src: "js/refresh-page.js?v={_build()}" }}));
+}}"""
+    )
 
 
 @pytest.mark.parametrize("name", _TOKEN_ONLY)

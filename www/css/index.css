@@ -36,6 +36,25 @@ body {
   font: var(--text-body);
 }
 
+/* A cached page from before the one panel (#526). Its own scripts may be as old
+   and know nothing of this sheet, which cannot reload a page but can say so.
+   Late, because a new script among them replaces the page (refresh-page.js). */
+body:not(:has(#map-panel))::after {
+  content: "This page was updated. Please reload it.";
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  background: var(--surface, Canvas);
+  font: 16px/1.4 system-ui, sans-serif;
+  animation: say-late 0s 3s both;
+}
+
+@keyframes say-late {
+  from { visibility: hidden; }
+}
+
 .loading {
   position: fixed;
   top: 50%;

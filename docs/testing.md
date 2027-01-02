@@ -2430,12 +2430,16 @@ A city can be in view more than once, so compare positions modulo the world's wi
 The `landing` fixture fails the test if the page ever has under 1,000 cities, under 20 buckets or no empty one.
 Open a popup by evaluating `openCityPopup(mapRectangles[i])` when a test needs every city's: opening one can pan the next out of the window, where a click cannot reach it.
 
+`tests/e2e/test_stale_cache.py` visits each of the five pages before and after a deploy, in the browser's real HTTP cache, with every script in turn as the only new file, and requires the new page after one reload.
+It also pins the message when the page stays old or cannot be fetched, and that there is no second reload.
+It may not use a Playwright route: one route turns the cache off, and the test would pass on nothing.
+
 The e2e CI job is advisory, so what must block is elsewhere:
 
 - `www/js/__tests__/index.test.js` has the arithmetic: the layout names, the popup's padding, the sheet's places, the nearest copy of a city, the dot size, when an area is drawn, the tap radius, the draw order, the axis ticks, the smallest zoom, the opening view's centre and the side a popup goes on.
 - `www/js/__tests__/streetscape-utils.test.js` computes each ramp's contrast with the basemap and its direction; the old freshness ramp failed it at 1.63:1.
 - `tests/test_www_design_system.py` refuses a hex or `rgb()` colour outside the tokens in `index.css` and `streetscape-shared.css`, a `var()` nobody defined, a token nobody uses, a page that blocks zooming, a hover style that a touch screen would keep after a tap, and a breakpoint or map tone spelled differently in `index.js` and the stylesheets.
-  It also checks that `scripts/measure_www_layout.py` measures the same window sizes.
+  It also refuses a page or script with another `?v=` than the rest, or a script that does anything before it checks that number, and checks that `scripts/measure_www_layout.py` measures the same window sizes.
 
 ## The e2e fixture cannot fall behind the provider set (issue #354)
 

@@ -25,6 +25,12 @@
  * createHistogramSlider, HISTOGRAM_SLIDER_BUCKETS.
  */
 
+// Asked for by a page of another build: replace it (docs/frontend.md).
+if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+  document.head.append(Object.assign(document.createElement("script"),
+    { src: "js/refresh-page.js?v=526" }));
+}
+
 // ── Text search ───────────────────────────────────────────────
 
 /**

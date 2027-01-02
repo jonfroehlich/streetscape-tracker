@@ -16,6 +16,12 @@
  *                (legend range slider); out-of-range cities are dimmed
  */
 
+// Asked for by a page of another build: replace it (docs/frontend.md).
+if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+  document.head.append(Object.assign(document.createElement("script"),
+    { src: "js/refresh-page.js?v=526" }));
+}
+
 // ── Global state ──────────────────────────────────────────────
 // The tiles end at 85.05 degrees; stopping a little short hides Leaflet's
 // rounding, which could otherwise show a pixel of nothing.
@@ -2766,27 +2772,10 @@ function initChartZoomReset() {
 
 // ── Data loading ──────────────────────────────────────────────
 
-/**
- * Whether the browser paired this script with a cached page from before the
- * one-panel layout, which has none of the elements it needs. A reload asks the
- * server for the page again, so do that once; if this is that reload, say so.
- * The browser itself remembers it was one, so blocked storage cannot make a loop.
- */
-function isStalePage() {
-  if (document.getElementById("map-panel")) return false;
-  if (performance.getEntriesByType("navigation")[0]?.type !== "reload") {
-    window.location.reload();
-    return true;
-  }
-  const message = document.getElementById("loading");
-  message.classList.add("panel"); // the old page's had no ground to be read on
-  message.textContent = "Page updated. Please reload it.";
-  return true;
-}
-
 /** Fetch cities.json.gz + the streetwalk manifest, then render the view. */
 async function loadData() {
-  if (isStalePage()) return;
+  // A cached page from before the one panel (#526); refresh-page.js replaces it.
+  if (!document.getElementById("map-panel")) return;
   // Wire the toggles BEFORE the fetch so a click during loading is
   // recorded (setProvider/setMetric defer the render until data arrives).
   initProviderToggle();

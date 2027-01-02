@@ -50,6 +50,12 @@
  * @module street-coverage
  */
 
+// Asked for by a page of another build: replace it (docs/frontend.md).
+if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+  document.head.append(Object.assign(document.createElement("script"),
+    { src: "js/refresh-page.js?v=526" }));
+}
+
 /** Covered segments with no capture date (age unknown) — solid green. */
 const STREET_COVERED_NODATE_COLOR = "#2fb974";
 /** Binary "covered" color for the coverage view mode. */

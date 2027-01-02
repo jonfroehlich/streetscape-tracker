@@ -349,6 +349,7 @@ The raw feed archive lives outside `data/` (mirroring a vendor's file is not our
 
 **Web frontend → [`docs/frontend.md`](docs/frontend.md).**
 Static vanilla JS + Leaflet + Chart.js 4 in `www/`, no build step, fetching the published `data/`.
+**Raise the one `?v=` number in every page and script when a deploy changes `www/` files that depend on each other**: the server sends no cache lifetime, so a returning browser mixes old files with new, and that number is what `refresh-page.js` notices it by.
 **Before any visual change read [`docs/design-guide.md`](docs/design-guide.md) (#526)**: colours, sizes and breakpoints are tokens in `streetscape-shared.css`, and the landing page's controls live in ONE panel that is a bottom sheet on a phone.
 `city.html` has ONE legend (the top-right Leaflet control) and ONE layer control (top-left `L.control.layers`); street coverage renders into them and into the bottom-right chart stack, never into a second control cluster (#104).
 Over `RENDER_CAP` the pano dots are view-dependent (#77): a view whose PADDED drawn area (the map plus `DRAWN_AREA_PAD`, with hysteresis) holds at most the cap draws every pano in it, a wider one 2 px squares coloured by median capture year (every dated pano counted, no dots, no popups), so no threshold on the visible count is ever promised, and a year filter never decides which; the planner and the slippy-map-aligned index are `www/js/pano-overview.js`, and the diff overlay still stride-samples at every zoom.

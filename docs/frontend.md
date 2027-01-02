@@ -87,11 +87,6 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   On the plot the first tap does what a hover does and a second one goes to the city.
 - **A finger that starts on the plot scrolls the sheet.**
   The zoom plugin sets `touch-action: none` on the canvas, so `index.css` overrides it with `pan-y`; two fingers still zoom the plot.
-- **`index.html` names its own files with `?v=`.**
-  The web server sends no cache lifetime, so a browser guesses one from the file's age and can run a weeks-old `index.js` on a new page, whose elements it does not know.
-  Change the number whenever the page and its scripts or styles have to change together.
-  The other way round, an old page with new scripts, cannot be prevented from here, so `isStalePage` reloads such a page once and then says to reload it.
-  The browser says whether a page is a reload, so this needs no storage, which a browser can refuse.
 - **The map fills the window top to bottom, always.**
   The world is a square of 256 x 2^zoom px, so the window's height sets `minZoom` (`worldFillZoom`), and `maxBounds` stops a pan at the top and bottom and leaves east and west open.
   It is not rounded to the map's half zoom steps: the next step up could cost 29% of the world's width, and the tiles are drawn for twice the density anyway.
@@ -103,6 +98,23 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   The reset button goes back to it, and a resized or rotated window gets a new one **only if the visitor has not moved the map**.
   Opening or closing the panel counts as a new window on a tablet only.
 - **Set `minZoom` through `updateMinZoom`**, which moves the map at once: Leaflet's own `setMinZoom` starts an animation, and ignores any view set before that ends.
+
+## A page and its files are one build (issue #526)
+
+The web server sends no cache lifetime, so a browser guesses one for each file from its age.
+A returning visitor can then run today's `city.js` with last month's `pano-overview.js`, which stopped the city page from loading.
+
+- **Every page names its scripts and styles with the same `?v=`**, so a new page never gets an old file.
+  Raise the number in all pages and scripts together whenever a deploy changes files that depend on each other: `grep -rl 'v=526' www tests | xargs sed -i '' 's/v=526/v=527/g'`.
+- **Every script first checks that number against the URL it was asked for by**, because on a cached page any of them may be the only new one.
+  If they differ it loads `refresh-page.js`, which asks for the page and its files past the cache and reloads, once; if that did not help, it says "This page was updated. Please reload it."
+  No cached page names that file, so no old copy of it can be in the way.
+- **It never loops.**
+  The tab's name carries the mark that it was tried, and the browser says whether a load is a reload; neither needs storage, which a browser can refuse.
+- **A new stylesheet alone cannot do this**, since no new script runs.
+  `index.css` shows the message on a page without the panel; on the other pages the new styles fit the old page.
+- `METRICS` keeps `legendTitle` and `titleNoun` for the old `index.js`, which writes "undefined" without them.
+  They, and the message in `index.css`, can go a month after the deploy of #526.
 
 ## A big enough city is drawn as the shape of its coverage (issue #139)
 

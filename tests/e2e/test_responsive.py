@@ -2088,66 +2088,6 @@ def test_a_long_attribution_wraps_beside_the_panel(landing, viewport):
     _assert_laid_out(page, "long attribution")
 
 
-# ── A page older than its scripts ─────────────────────────────────────────────
-
-
-def _serve_page_without_the_panel(times):
-    """Stand in for a cached index.html from before the one-panel layout.
-
-    Its ``#loading`` had no ``panel`` class either, so no ground of its own.
-    """
-    served = []
-
-    def setup(context):
-        def page(route):
-            served.append(route.request.url)
-            response = route.fetch()
-            body = response.text()
-            if len(served) <= times:
-                body = body.replace('id="map-panel"', 'id="old-panel"')
-                assert 'class="loading panel"' in body
-                body = body.replace('class="loading panel"', 'class="loading"')
-            route.fulfill(response=response, body=body)
-
-        context.route("**/index.html*", page)
-
-    return served, setup
-
-
-def test_an_old_cached_page_reloads_itself_once(landing):
-    served, setup = _serve_page_without_the_panel(times=1)
-    page = landing(PHONE, "?metric=age", setup=setup)
-    assert len(served) == 2
-    expect(page.locator("#loading")).to_be_hidden()
-
-
-_STORAGE_FAILS = """(() => {
-  const fail = () => { throw new DOMException("no room", "QuotaExceededError"); };
-  Storage.prototype.setItem = fail;
-  if (%s) Storage.prototype.getItem = fail;
-})()"""
-
-
-@pytest.mark.parametrize("storage", ["works", "is full", "is blocked"])
-def test_an_old_page_that_stays_old_says_so(landing, storage):
-    served, serve = _serve_page_without_the_panel(times=99)
-
-    def setup(context):
-        serve(context)
-        if storage != "works":
-            context.add_init_script(_STORAGE_FAILS % str(storage == "is blocked").lower())
-
-    page = landing(PHONE, setup=setup, drawn=False)
-    message = page.locator("#loading")
-    expect(message).to_contain_text("Please reload it")
-    # Readable: on a light ground of its own, not the map's.
-    ground = message.evaluate("(e) => getComputedStyle(e).backgroundColor")
-    red, *_, alpha = [*map(float, re.findall(r"[\d.]+", ground)), 1][:4]
-    assert red > 200 and alpha > 0.7, ground
-    page.wait_for_timeout(500)
-    assert len(served) == 2
-
-
 # ── Keyboard ──────────────────────────────────────────────────────────────────
 
 

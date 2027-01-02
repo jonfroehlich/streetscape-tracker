@@ -4280,7 +4280,7 @@ def _route_render_cap(page: Page, cap: int):
         body = response.text().replace("const RENDER_CAP = 40000;", f"const RENDER_CAP = {cap};")
         route.fulfill(response=response, body=body)
 
-    page.route("**/js/streetscape-utils.js", handler)
+    page.route("**/js/streetscape-utils.js*", handler)
 
 
 def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
