@@ -1342,18 +1342,23 @@ def test_the_attribution_rides_on_the_sheet(landing, viewport):
         page.locator("#map-panel-toggle").click()
 
 
-@pytest.mark.parametrize("viewport", [*VIEWPORTS, (1280, 560, False)], ids=_ids)
-def test_the_credit_shows_once_and_can_be_clicked(landing, viewport):
+@pytest.mark.parametrize("viewport", [*VIEWPORTS, (1280, 520, False)], ids=_ids)
+def test_the_credit_is_in_a_free_corner_or_ends_the_panel(landing, viewport):
     """In the map's corner, or in the panel where a small window has no free corner."""
     page = landing(viewport)
     if page.locator("#map-panel.collapsed").count():
         page.locator("#map-panel-toggle").click()
         _settle(page)
-    credit = page.locator(".map-credit, .panel-credit").filter(visible=True)
-    expect(credit).to_have_count(1)
+    credit = page.locator("#credit")
     for link in credit.locator("a").all():
         link.click(trial=True)  # fails if anything covers it
-    if credit.evaluate("(e) => e.matches('.map-credit')"):
+    assert not credit.evaluate("(e) => e.nextElementSibling"), "something comes after it"
+    if credit.evaluate("(e) => e.matches('body > *')"):
+        # A highlighted city behind it counts as covered.
+        assert page.evaluate("""() => {
+          const { left, top } = document.querySelector("#credit").getBoundingClientRect();
+          return coversAndFree().covers.some((r) => r?.left === left && r.top === top);
+        }""")
         mine = credit.bounding_box()
         attribution = page.locator(".leaflet-control-attribution").bounding_box()
         panel = page.locator("#map-panel").bounding_box()
@@ -2283,7 +2288,7 @@ def test_targets_are_sized_for_a_finger(landing, viewport):
       // slider under it does the same thing. Links in a sentence are exempt in
       // WCAG 2.5.8 itself.
       .filter((e) => !e.matches(".legend-column, .leaflet-control-attribution a, " +
-        "#stats a, .map-credit a, .panel-credit a"))
+        "#stats a, #credit a"))
       .map((e) => e.outerHTML.slice(0, 80))""")
     assert small == []
     thumb = page.evaluate(

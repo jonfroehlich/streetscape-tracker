@@ -1584,9 +1584,9 @@ function pointToward(at, free, covers, size) {
 function coversAndFree() {
   const size = { width: map.getSize().x, height: map.getSize().y };
   const box = (selector) => document.querySelector(selector)?.getBoundingClientRect() ?? null;
-  const [header, search, panel, zoom, charts, attribution] = [".site-header",
+  const [header, search, panel, zoom, charts, attribution, credit] = [".site-header",
     "#city-search-input", "#map-panel", ".leaflet-control-zoom", "#map ~ .chart-container",
-    ".leaflet-control-attribution"].map(box);
+    ".leaflet-control-attribution", "body > #credit"].map(box);
   const sheet = layoutMode() === "sheet";
   const across = sheet || (layoutMode() === "side" && isPanelClosed());
   // The arrow is round its point, so it stays half its size from the edge.
@@ -1597,7 +1597,7 @@ function coversAndFree() {
     right: (sheet ? size.width : zoom.left) - gap, // a row on a phone, a column elsewhere
     bottom: Math.min(attribution.top, sheet && panel.height ? panel.top : size.height, charts?.top ?? size.height) - gap,
   };
-  return { size, free, covers: [header, search, panel, zoom, charts, attribution] };
+  return { size, free, covers: [header, search, panel, zoom, charts, attribution, credit] };
 }
 
 /**
@@ -2891,6 +2891,9 @@ function applyLayout() {
   const chartBox = document.querySelector(".chart-container");
   if (mode === "wide") document.getElementById("map-panel").after(chartBox);
   else document.querySelector("#map-panel .panel-scroll").append(chartBox);
+  // The map's bottom left corner is free in these two; otherwise the panel ends with it.
+  (mode === "wide" || mode === "side" ? document.body : document.querySelector("#map-panel .panel-scroll"))
+    .append(document.getElementById("credit"));
   chartBox.classList.toggle("panel", mode === "wide");
   setPanelOpen(mode === "wide");
 }

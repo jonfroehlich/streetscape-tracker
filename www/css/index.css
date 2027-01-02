@@ -751,10 +751,23 @@ body > #city-search-reset {
 }
 
 /* ── Credit ─────────────────────────────────────────────────── */
-/* In the map's bottom left corner, as the attribution is in the right one. A
-   phone's sheet or a low window's panel needs that corner, so there it is the
-   panel's last line instead. */
-.map-credit {
+/* The panel's last line on a phone and in a low window. Elsewhere index.js puts
+   it in the map's bottom left corner, as the attribution is in the right one. */
+#credit {
+  padding: 0 var(--space-4) var(--space-3);
+  color: var(--ink-muted);
+  font: var(--text-caption);
+}
+
+#credit a {
+  color: var(--link);
+}
+
+#credit a:focus-visible {
+  outline: 2px solid var(--focus);
+}
+
+body > #credit {
   position: fixed;
   left: 0;
   bottom: 0;
@@ -762,28 +775,19 @@ body > #city-search-reset {
   padding: 1px 6px;
   background: var(--map-surface-clear);
   color: var(--line);
-  font: var(--text-caption);
 }
 
-.map-credit a {
+body > #credit a {
   color: var(--focus-on-map);
   text-decoration: none;
 }
 
-.map-credit a:focus-visible {
-  outline: 2px solid var(--focus-on-map);
-}
-
-.panel-credit {
-  display: none;
-  margin: 0;
-  padding: 0 var(--space-4) var(--space-3);
-  color: var(--ink-muted);
-  font: var(--text-caption);
+body > #credit a:focus-visible {
+  outline-color: var(--focus-on-map);
 }
 
 @media (hover: hover) {
-  .map-credit a:hover {
+  body > #credit a:hover {
     text-decoration: underline;
   }
 }
@@ -791,14 +795,6 @@ body > #city-search-reset {
 @media (width <= 700px) or (height <= 500px) {
   :root {
     --panel-gap: var(--edge);
-  }
-
-  .map-credit {
-    display: none;
-  }
-
-  .panel-credit {
-    display: block;
   }
 }
 
