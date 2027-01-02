@@ -79,7 +79,7 @@ def payloads():
     cities = [
         _city("a", (2.0, 12.0, years), (1.0, 1.0, {"2022": 5})),
         _city("b", (3.0, 3.1, {"2021": 400}), (4.0, 6.0, {"2020": 2, "2021": 3})),
-        _city("c", (5.0, 7.0, {"2019": 2, "2021": 98}), (2.0, 2.0, {"2022": 9})),
+        _city("c", (5.0, 7.0, {"2019": 1, "2021": 99}), (2.0, 2.0, {"2022": 9})),
     ]
     roads = {"motorway": (1, 0, None), "tertiary": (99, 99, 4.0), "residential": (10, 5, 6.5)}
     walks = [
@@ -102,7 +102,7 @@ def _dots(rows, plot, provider="gsv"):
 def test_each_plot_s_dots(payloads):
     rows = lpp.rows_from(*payloads)
     assert _dots(rows, "spread") == {"a": (2, 12), "b": (3, 3.1), "c": (5, 7)}
-    # 1 of 400 panoramas is too few to make a year; 2 of 100 are enough.
+    # 1 of 400 panoramas is too few to make a year; 1 of 100 is enough.
     assert _dots(rows, "years") == {"a": (400, 2), "b": (400, 1), "c": (400, 2)}
     # Kilometers add up; "b" has exactly 1 km of main road, which is not over 1.
     assert _dots(rows, "roads") == {"a": (99, 75), "c": (0, 0)}
