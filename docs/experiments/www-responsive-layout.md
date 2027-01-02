@@ -110,12 +110,12 @@ The numbers are in [`www-responsive-layout_city.json`](www-responsive-layout_cit
 | 768x1024 | 54.1% | 0 | 95.4% | 0 | 52.7% | 0 | 95.4% | 0 |
 | 1024x768 | 63.8% | 0 | 96.4% | 0 | 63.5% | 0 | 96.4% | 0 |
 | 1280x800 | 71.3% | 0 | 59.3% | 0 | 70.7% | 0 | 56.3% | 0 |
-| 1440x900 | 75% | 0 | 67.9% | 0 | 74.2% | 0 | 63.8% | 0 |
-| 1920x1080 | 81.8% | 0 | 80.1% | 0 | 81.3% | 0 | 77.5% | 0 |
+| 1440x900 | 75% | 0 | 67.9% | 0 | 74.2% | 0 | 65.6% | 0 |
+| 1920x1080 | 81.8% | 0 | 80.1% | 0 | 81.3% | 0 | 78.7% | 0 |
 
 **From 1280px of width up, the new page covers more of the map, not less.**
 The old card showed 160px of its 1,055px of controls at 1280x800, and the rest had to be scrolled to.
-The new panel shows 682 of 757.
+The new panel shows 682 of 685: the page opens with Panoramas off, and turning them on adds 40px, the line about the squares.
 The first view is fitted to what is left, and for both cities it opens at the same zoom as before at every size.
 
 ## Decisions

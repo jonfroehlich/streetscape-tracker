@@ -5,7 +5,7 @@
   "cities": 1335
  },
  "before_commit": "551c88fcfd15ed150da8262866a829c5be0b207e",
- "after_commit": "e8ddb195b70dc868c61e5c9f90fb81763b419b26",
+ "after_commit": "0253689bd550f8b0d02d72dd4b8cf7573d5a8c2f",
  "after_www_dirty": false,
  "chromium": "149.0.7827.55",
  "city_runs": {
@@ -330,23 +330,23 @@
     "overlaps": [],
     "outside_the_window": [],
     "controls_visible_px": 682,
-    "controls_full_px": 757
+    "controls_full_px": 685
    },
    "1440x900": {
     "zoom": 12,
-    "map_uncovered_pct": 63.8,
+    "map_uncovered_pct": 65.6,
     "overlaps": [],
     "outside_the_window": [],
-    "controls_visible_px": 757,
-    "controls_full_px": 757
+    "controls_visible_px": 685,
+    "controls_full_px": 685
    },
    "1920x1080": {
     "zoom": 13,
-    "map_uncovered_pct": 77.5,
+    "map_uncovered_pct": 78.7,
     "overlaps": [],
     "outside_the_window": [],
-    "controls_visible_px": 757,
-    "controls_full_px": 757
+    "controls_visible_px": 685,
+    "controls_full_px": 685
    }
   }
  }
