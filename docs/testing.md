@@ -403,7 +403,8 @@ Incidental coverage of a deprecated spelling trains readers to ignore the notice
   a far official pano with no date is still listed;
   a pano found in two files is listed for each and counted once;
   a record whose same arguments now draw other files is refused with exit 2 and left untouched, `--allow-new-sample` replaces it (or a file that is no record at all), and another `--sample` is simply another record;
-  and the committed metrics keep the original sample and its 17 / 1,000 / 0 split
+  the committed metrics keep the original sample and its 17 / 1,000 / 0 split;
+  and the farthest official pano's nearest city in each of two countries is what the vendored GeoNames file gives
 - The one-request re-query (`tests/test_gsv_requery_point.py`, issue #395, fetch injected): the request is the collector's own (`location` and key only) and is sent once even when it raises;
   an existing `--out`, an `--out` that cannot be created, a missing key and `--dry-run` each send nothing, and the dry run still shows the question when `--out` exists, as the committed one does;
   every answer shape is recorded, because the request is spent by then, and the key is in no output even when the body echoes it outside a URL;

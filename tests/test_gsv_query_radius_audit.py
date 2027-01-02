@@ -163,3 +163,17 @@ def test_committed_metrics_hold_the_recorded_sample_and_its_partition():
     assert [split[c] for c in counts] == [17, 1_000, 0]
     assert sum(p["rows"] for p in split["official_panos"]) == 17
     assert split["distinct_official_panos"] == len(split["official_panos"]) == 3
+
+
+def test_the_country_of_the_farthest_official_pano_is_committed():
+    """Kills: a hand-typed distance, and the nearest two cities in place of two countries."""
+    with open(COMMITTED, encoding="utf-8") as fh:
+        m = json.load(fh)
+    nearest = m["farthest_official_pano_nearest_cities"]
+    pano = m["beyond_1km_by_copyright"]["official_panos"][0]
+    assert nearest["pano_id"] == pano["pano_id"]
+    assert nearest["cities"] == audit.nearest_city_by_country(*pano["pano"])
+    assert [(c["country"], c["distance_km"]) for c in nearest["cities"]] == [
+        ("IN", 16.7),
+        ("NP", 72.7),
+    ]

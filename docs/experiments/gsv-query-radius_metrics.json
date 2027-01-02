@@ -941,5 +941,21 @@
       }
     ]
   },
-  "sample_files_sha256": "d8dc060c939c1cacde59b8f7cd35f3b58de111aafacca173b1801a5b09dfd319"
+  "sample_files_sha256": "d8dc060c939c1cacde59b8f7cd35f3b58de111aafacca173b1801a5b09dfd319",
+  "farthest_official_pano_nearest_cities": {
+    "source": "data_sources/cities15000.txt (GeoNames, vendored)",
+    "pano_id": "QH6cQO3HkezSmQY8xumenA",
+    "cities": [
+      {
+        "city": "Balrampur",
+        "country": "IN",
+        "distance_km": 16.7
+      },
+      {
+        "city": "Tulsipur",
+        "country": "NP",
+        "distance_km": 72.7
+      }
+    ]
+  }
 }

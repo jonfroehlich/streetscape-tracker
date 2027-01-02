@@ -16,7 +16,9 @@ the count and share beyond 50 / 100 / 1,000 m, how many files hold any row
 beyond each, the per-city distribution of the >50 m share, each file's worst
 case, and how many >50 m rows carry a non-Google copyright. Rows beyond
 1,000 m are also split by copyright (official Google / non-Google / unknown),
-with every far official pano listed (issue #395).
+with every far official pano listed (issue #395), and the farthest one is
+placed by its nearest city in each of the two nearest countries, from the
+vendored GeoNames file.
 
 The record names its sample by hash. Re-running onto an existing ``--out`` with
 the same ``--sample`` and ``--seed`` but different files -- a catalog that has
@@ -43,6 +45,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from scripts.build_worldwide_frame import load_cities  # noqa: E402
 from streetscape_metadata_tracker.analysis import (  # noqa: E402
     GSV_QUERY_RADIUS_M,
     PRESENT_STATUSES,
@@ -53,6 +56,7 @@ from streetscape_metadata_tracker.geoutils import haversine_m  # noqa: E402
 from streetscape_metadata_tracker.paths import get_default_data_dir, get_project_root  # noqa: E402
 
 THRESHOLDS_M = (50, 100, 1000)
+GEONAMES = os.path.join(get_project_root(), "data_sources", "cities15000.txt")
 FAR_M = 1000  # the "beyond 1 km" rows split by copyright (#395)
 DEFAULT_OUT = os.path.join(
     get_project_root(), "docs", "experiments", "gsv-query-radius_metrics.json"
@@ -89,6 +93,22 @@ def _recorded_sample_hash(out_path: str, generated_by: str) -> str | None:
     if record["_about"]["generated_by"] != generated_by:
         return None
     return record["sample_files_sha256"]
+
+
+def nearest_city_by_country(lat: float, lon: float, countries: int = 2) -> list[dict]:
+    """The nearest GeoNames city (``cities15000``) in each of the nearest ``countries``."""
+    nearest: dict[str, dict] = {}
+    cities = load_cities(GEONAMES)
+    km = haversine_m(lat, lon, np.array([c.lat for c in cities]), np.array([c.lon for c in cities]))
+    for i in np.argsort(km):
+        c = cities[i]
+        nearest.setdefault(
+            c.iso2,
+            {"city": c.name, "country": c.iso2, "distance_km": round(km[i] / 1000, 1)},
+        )
+        if len(nearest) == countries:
+            break
+    return list(nearest.values())
 
 
 def _far_by_copyright(panos: pd.DataFrame, d: np.ndarray) -> dict:
@@ -293,6 +313,13 @@ def main(argv=None) -> int:
             "official_panos": official_panos,
         },
         "sample_files_sha256": files_hash,
+        "farthest_official_pano_nearest_cities": {
+            "source": "data_sources/cities15000.txt (GeoNames, vendored)",
+            "pano_id": official_panos[0]["pano_id"],
+            "cities": nearest_city_by_country(*official_panos[0]["pano"]),
+        }
+        if official_panos
+        else None,
     }
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
