@@ -14,7 +14,7 @@ An edit that changes a rule belongs in both files; anything written since the sp
 `index.js` is the overview map with one radio per registered provider (persisted as `?provider=`, re-renders without refetching);
 `city.js` streams the run's csv.gz (provider derived from the filename token; GSV rows filtered to official `© Google`, Mapillary rows all kept) and has a snapshot `<select>` filtered to the active provider's runs.
 A snapshot whose census crawl began on an earlier UTC date than it completed reads `YYYY-MM-DD (observed from YYYY-MM-DD)` in that `<select>` (`runOptionLabel` in `streetscape-utils.js`, #508; `adaptCityRecord` also passes the latest run's as `latest_observed_from`), so a crawl that took weeks is never shown as a one-day snapshot.
-When the run has a street-coverage artifact, the legend gains a "Street coverage" section and a top-left layer control lists Panoramas and Streets (issue #104, below).
+When the run has a street-coverage artifact, the panel gains a "Street coverage" section and a row of layer checkboxes, Panoramas and Streets (issue #104, below).
 Data is fetched from `https://makeabilitylab.cs.washington.edu/public/streetscape-tracker/data/`, populated by `sync_data_to_server.sh` (which publishes only `*.csv.gz`/`*.json.gz` — logs, the DB, and bare CSVs are excluded).
 Mapillary attribution is required by their ToS and rendered in the Leaflet attribution control.
 `grid.html`/`streets.html`/`driving.html` are **configuration over a shared chassis**, not bespoke pages: `table-utils.js` + `table-controls.js` + `histogram-slider.js` provide sorting (nulls sink in both directions),
@@ -28,6 +28,8 @@ Two constraints that shape what a new page may do: there is **no pagination or v
 
 Look and shared rules are in [`design-guide.md`](design-guide.md); this is how the landing page is put together.
 Five separate floating boxes became one panel, because on a phone they lay on top of each other ([measured](experiments/www-responsive-layout.md)).
+
+The panel, its sheet and the (i) buttons are shared with the city page: `map-panel.js` and `map-panel.css`.
 
 - **`#map-panel` holds everything that says what the map shows**: provider, metric, legend, filter and the date of the data.
   Closed, its head names the provider and metric and shows the ramp with its end values, so a closed panel is still a legend.
@@ -114,24 +116,69 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   Opening or closing the panel counts as a new window on a tablet only.
 - **Set `minZoom` through `updateMinZoom`**, which moves the map at once: Leaflet's own `setMinZoom` starts an animation, and ignores any view set before that ends.
 
+## The city page's panel (issue #535)
+
+The city page had a card at the top right, a layer control, two dark charts and a zoom bar, and on a phone they covered 85% to 87% of the map and each other ([measured](experiments/www-responsive-layout.md)).
+It now has the landing page's one panel.
+
+- **`map-panel.js` and `map-panel.css` are the shared part**: the four layouts, the sheet and its drag, the (i) buttons, the attribution and the zoom bar.
+  A page calls `initMapPanel` with what differs: where its half sheet may end (`stops`), what it keeps clear of (`topInset`), and what to do when the panel is toggled or the layout changes.
+  The (i) listener is one on the document, so a button inside a section that is rebuilt goes on working.
+- **The panel is six sections, each rebuilt from state by `updateLegend`**: key figures, layers, capture years, streets, snapshots, capture history; then a closed "Details".
+  A section with nothing to say is empty and takes no room.
+  The rebuild puts back what it would lose: the focus, and the texts and lists that are open.
+- **Each fact is said once.**
+  The share of streets with imagery is a key figure and the segment counts are in Details; the definitions are behind three (i) buttons.
+- **The capture years are a strip** (`year-strip.js`, pure and node-tested): a bar per year in that year's color, standing on the whole ramp, as in the landing page's legend.
+  A year without imagery keeps its place and its color and has no bar.
+  Pointing at a bar, or focusing it, reads its count in the line below without filtering; a click filters.
+  A bar is 14 to 27px wide, too narrow for a finger, so the line has previous, next and clear buttons that do the same job, and "Counts by year" in Details lists every number.
+- **The charts** are docked at the bottom right in the `wide` layout and are sections of the panel in the others (`placeCharts`).
+  Docked, they share the height below the zoom bar: the capture-date chart keeps its height and the street chart gives way, scrolling inside its own box.
+  If less than one row is left (`STREET_CHART_MIN_BODY_PX`) it starts collapsed and its title says so.
+  Only a click is stored (`streetscape-temporal-collapsed`, `streetscape-street-chart-collapsed`).
+- **The first view is fitted to what nothing covers** (`freeArea`, `fitCity`), before the first plan, so the plan counts the view that is shown.
+  A map nobody has moved is fitted again when the window changes, on a tablet when the panel opens or closes, and on a phone when the sheet comes to rest half way or closes; a moved one stays.
+  A full sheet moves nothing, since nobody would see it, and neither does a phone too low for a half one (320x568 for some cities): the strip of map it leaves is under 60px.
+- **The page opens on its streets, with Panoramas off**, when the city has a street artifact; without one the dots show, as there is no layer row to turn them on with.
+  `loadData` asks for the artifact beside the run and awaits it before the first plan, so no dot is built, and no index, until the layer is turned on.
+  A capture year, a capture date and the imagery switch turn it on (`applyToDots`), since only the dots would answer; clearing a filter does not, and turning it off by hand stands.
+  The drawn notice and "Render all" are there only while it is on; flat-only points have their own switch and need nothing.
+  Another snapshot keeps the layer as it is (`?panoramas=1`, which `switchRun` adds); nothing is stored.
+  If the street layer fails to draw, the dots are turned on.
+- **The head's color bar keys what is drawn** (`drawnScale`): capture years while the dots are on, since they lie over the streets, else the streets' own scale ("Streets: partial" to "full"), and none by street type, whose legend is the chart, or with both layers off.
+- **A mouse over a dot gets a pointer and the capture date and age** (`tipOver`), flat-only and change dots what they are.
+  It is one tooltip for every dot, moved about: one per marker would undo #77's memory saving.
+  It asks Leaflet's own hit test, which has run by then, so it adds none; and a finger gets none (`byTouch`).
+  Squares have no dot to name.
+- **Popups open in the same free area** (`bindRoomyPopup`), all three kinds.
+  Leaflet still does the panning, since the planner listens for its `autopanstart`; only its padding is set, in the content function, which runs before the pan.
+  On a phone the sheet closes for a popup, and where a popup fits beside nothing the panel and the zoom bar go until it closes (`body.popup-alone`).
+- **A finger gets 8px of help aiming** (`DOT_TAP_PX`, a tolerance on the canvas renderers): a dot is 3px in radius.
+  A tap on a street with no dot near opens the street's tooltip.
+  Leaflet closes every tooltip at a click on a touch screen, so `relayHoverToStreets` opens it again.
+- **Escape in the capture-date chart clears the date**, and only the next one closes the panel: `map-panel.js` ignores an Escape that something has handled (`defaultPrevented`).
+- The panel stays hidden until the city's name is known, so an error is alone on the page.
+
 ## A page and its files are one build (issue #526)
 
 The web server sends no cache lifetime, so a browser guesses one for each file from its age.
 A returning visitor can then run today's `city.js` with last month's `pano-overview.js`, which stopped the city page from loading.
 
 - **Every page names its scripts and styles with the same `?v=`**, so a new page never gets an old file.
-  Raise the number in all pages and scripts together whenever a deploy changes files that depend on each other: `grep -rl 'v=529' www tests | xargs sed -i '' 's/v=529/v=530/g'`.
+  Raise the number in all pages and scripts together whenever a deploy changes files that depend on each other: `grep -rl 'v=535' www tests | xargs sed -i '' 's/v=535/v=536/g'`.
 - **Every script first checks that number against the URL it was asked for by**, because on a cached page any of them may be the only new one.
   If they differ it loads `refresh-page.js`, which asks for the page and its files past the cache and reloads, once; if that did not help, it says "This page was updated. Please reload it."
   No cached page names that file, so no old copy of it can be in the way.
 - **It never loops.**
   The tab's name carries the mark that it was tried, and the browser says whether a load is a reload; neither needs storage, which a browser can refuse.
 - **A new stylesheet alone cannot do this**, since no new script runs.
-  `index.css` shows the message on a page without the panel; on the other pages the new styles fit the old page.
+  `index.css` and `city.css` show the message on a page that does not link `map-panel.css`, which holds rules both once had; on the other pages the new styles fit the old page.
+  The test is on `:root`, because the link is in the `<head>`.
 - `#scatter-toggle` stays in `index.css` for the page of #526, which a browser may show with the new stylesheet and no new script.
   It can go a month after the deploy of #529.
 - `METRICS` keeps `legendTitle` and `titleNoun` for the old `index.js`, which writes "undefined" without them.
-  They, and the message in `index.css`, can go a month after the deploy of #526.
+  They can go a month after the deploy of #526, and the two stylesheets' messages a month after the deploy of #535.
 
 ## A big enough city is drawn as the shape of its coverage (issue #139)
 
@@ -384,33 +431,32 @@ The manifest helpers (`fetchStreetwalkManifest`/`lookupStreetwalk`) moved from `
 ## Street coverage renders into the legend and the layer control (issue #104)
 
 Written after the split.
-`city.html` has ONE legend (the top-right Leaflet control) and ONE layer control (top-left `L.control.layers`); street coverage renders into them and into the bottom-right chart stack, never into a second control cluster (#104).
+`city.html` has ONE panel, with one legend and one layer control in it; street coverage renders into it and into the charts, never into a second control cluster (#104, #535).
 The top-left street panel it replaced was deleted, not hidden, and its contents went three ways.
 
-- **The legend** gains a "Street coverage" section between the flat-only toggle and the year filter: the headline, the Color-by modes, Highlight gaps, and the per-mode chips.
-  The year list is the only unbounded section, so it stays last.
-  Since [#493](https://github.com/jonfroehlich/streetscape-tracker/issues/493) the best-area line (below) sits directly under the headline.
-- **The layer control** lists Panoramas and Streets, plus Best area when the walk has one, and only exists when a street layer was drawn — a one-entry control on a city without a walk would be noise.
-- **The street-type chart** moved to `#street-chart-container`, a panel stacked ABOVE the capture-date chart in `#bottom-right-panels`, so the capture-date chart keeps its corner.
+- **The panel** gains a "Street coverage" section: the best-area line ([#493](https://github.com/jonfroehlich/streetscape-tracker/issues/493), below), the Color-by modes, Highlight gaps, and the per-mode chips.
+  The share of streets is one of the panel's key figures, and the segment counts are in its Details.
+- **The layer control** lists Panoramas and Streets, plus Best area when the walk has one, and only exists when a street layer was drawn; it is Leaflet's own control, moved into the panel (`#city-layers`) — a one-entry control on a city without a walk would be noise.
+- **The street-type chart** moved to `#street-chart-container`, a box ABOVE the capture-date chart in `#bottom-right-panels`, so the capture-date chart keeps its corner; in a smaller window both are in the panel.
 
-Why the section is rebuilt from state, never patched in place: `updateLegend` rewrites the whole legend with `innerHTML` on every interaction, so a section that is not re-derivable is wiped by the next year toggle.
+Why the section is rebuilt from state, never patched in place: `updateLegend` rewrites every section with `innerHTML` on every interaction, so a section that is not re-derivable is wiped by the next year toggle.
 `renderStreetCoverage` therefore resolves a controller and reports a copy of its `StreetUiState` through `onChange` after every change; `city.js` stores it and rebuilds the legend, and the pure `streetLegendSectionHtml(state)` produces the section — which is also what makes it node-testable.
 The focus restore after that rebuild is generalised (by id, then year, then colour mode), or pressing Space on the Highlight-gaps checkbox drops keyboard focus to `<body>`.
 
-The Color-by group is a `role="radiogroup"` of `role="radio"` / `aria-checked` buttons wearing the `.gsv-mode-btn` pill, because it sits directly under the Imagery radiogroup of exactly that shape.
+The Color-by group is a `role="radiogroup"` of `role="radio"` / `aria-checked` buttons wearing the `.gsv-mode-btn` pill, because the Imagery radiogroup above it has exactly that shape.
 Its container is deliberately NOT `.gsv-mode-toggle`: that class means "this run has the Google-only filter", and the e2e suite asserts its absence on Panoramax and KartaView runs, which have walks.
 
 **Panoramas is a proxy layer.**
 The pano dots are reconciled individually (`reconcile()`), not held in a LayerGroup, and the reconcile model hides them in work proportional to what is drawn, never to the city's whole pano count.
 The wide view's squares follow the same switch.
-So `panoVisibilityLayer(setVisible)` is an empty `L.layerGroup()` whose `add`/`remove` events drive `panoDotsHidden` through `applyDesired()`; re-showing respects the mode, year, date and the view (see the next section).
-Hiding the dots never hides the flat-only points: those have their own legend toggle.
+So `panoVisibilityLayer(setVisible)` is an empty `L.layerGroup()`, off the map at first, whose `add`/`remove` events drive `panoDotsHidden` through `applyDesired()`; re-showing respects the mode, year, date and the view (see the next section).
+Hiding the dots never hides the flat-only points: those have their own checkbox.
 
 **Hovering a street names it, though the dots' canvas is on top.**
 Every canvas pane covers the whole map, so the topmost one takes each pointer event and Leaflet hit-tests only what that canvas draws: the tooltip bound to each street (its type, coverage and date) never opened until this was fixed in #77's wide-view PR.
 `relayHoverToStreets` (`street-coverage.js`) hands each `mousemove` over a map canvas to the street canvases' own hover code, and treats the legend, a control or a popup as leaving the map.
 There are two such canvases, the streets with no imagery over the covered ones; where they cross, only the upper street's tooltip opens.
-At street level a dot sits on its street, so the tooltip shows on dots too; it takes no clicks, so a dot under it still opens its popup.
+At street level a dot sits on its street; over a dot only the dot's own tooltip shows (`overDot`), since a click there is the dot's.
 The price is a hit test over the streets in view on every such `mousemove`.
 It listens on the DOM, not on the Leaflet map, because that hover code fires the map's own `mousemove` and would call itself; it uses two methods private to Leaflet 1.9.4, which has no public hit test.
 
@@ -453,7 +499,7 @@ The chassis hook is `offeredFor(values, visibleKeys)` on a range filter, applied
 **`city.html`.**
 The square is a white, long-dashed, unfilled rectangle in its own pane just above the streets (so the wide view's squares never cover it), on by default, with its own entry in the one layer control.
 The dash tells it apart without colour: the bounds polygon is solid and an uncovered street's dash is much shorter.
-It has no tooltip, because the pointer over it is asking about a street; the legend line carries the figures instead.
+It has no tooltip, because the pointer over it is asking about a street; the street section's (i) carries the figures instead.
 The two refusals get the legend line without a swatch, since there is no outline to key.
 
 ## Dots or squares on a city over the render cap (issue #77)
@@ -462,12 +508,11 @@ Before #77 a city over `RENDER_CAP` (40,000) drew ONE global spatial-stride samp
 What such a city draws is now **view-dependent**: a dot per panorama close in, and small squares coloured by median capture year in a wider view.
 `planMapView` (`www/js/pano-overview.js`, pure and node-tested) decides on every `moveend`:
 
-- **complete** — the map's area padded 10% each side (`DRAWN_AREA_PAD`) holds at most `RENDER_CAP` in-mode panoramas, so every one of them is drawn, and the legend says "Showing all N panoramas in view." with N counted over the visible map, not the padded area.
-  Under a year filter it says "Showing all N panoramas of this year in view.", because N then counts only that year's panoramas and the bare form would read as every panorama there (review 2 of the PR).
-- **overview** — more than that, so the squares are drawn and no dot, and the legend says "Showing all N dated panoramas as squares colored by their median capture year. Zoom in to see each one."
-  Under a year filter N is that year's count, it says "of this year", and it drops the colour clause, since every square is then that year's colour (but for those of a selected date in another year).
-  With a date selected it adds "The brighter squares hold the selected date."
-  While they lie over street lines it adds "The squares cover the streets with imagery: turn off Panoramas to see those streets' colors."
+- **complete** — the map's area padded 10% each side (`DRAWN_AREA_PAD`) holds at most `RENDER_CAP` in-mode panoramas, so every one of them is drawn, and the notice says "All N in view." with N counted over the visible map, not the padded area.
+  Under a year filter it says "All N of 2024 in view.", because N then counts only that year's panoramas and the bare form would read as every panorama there (review 2 of the PR).
+- **overview** — more than that, so the squares are drawn and no dot, and the notice says "N as squares. Zoom in for each."; what a square is, and that the squares cover the streets' colors, is behind the section's (i).
+  Under a year filter N is that year's count and it names the year.
+  With a date selected it adds "Brighter ones hold the date."
   It quotes **no threshold**: the tier is counted over the padded area (1.44 × the visible one) with hysteresis, so "every pano once 40,000 or fewer are in view" was false for any view holding about 28,000 to 40,000 that still shows squares (review 1 of #470).
 - A city at or under the cap is never view-dependent (`isViewDependent`): it draws everything, never counts a view and never builds the index, exactly as before.
 
@@ -485,7 +530,7 @@ What such a city draws is now **view-dependent**: a dot per panorama close in, a
 - **Nothing published is behind it.** It is binned in the browser from the columns the page holds, so it follows every filter.
 - **A tile is painted before `createTile` returns it**, so none can arrive late for a filter that has changed.
   `setSquares` redraws only when the filter changes (`squaresKey`: mode, year, date); a pan adds the tiles it uncovers and keeps the rest.
-- **They lie over the covered streets**, so the view a city with a road walk opens on shows capture age; under the lines, the street layer hid 90% of Seattle's lit pixels there.
+- **They lie over the covered streets**, so the wide view with Panoramas on shows capture age; under the lines, the street layer hid 90% of Seattle's lit pixels there.
   While squares are drawn a covered street keeps a third of its width and two thirds of its opacity (`STREET_UNDER_SQUARES`).
   At full width its edges stuck out on both sides of every row of squares and the two mixed into noise, worst at zoom 13 (ink worth 29% of Seattle's lit pixels, 4% thinned); thinned, a street shows mostly where no square is ([`docs/experiments/city-map-wide-view.md`](experiments/city-map-wide-view.md)).
   The street canvas's hit tolerance makes up the lost width, so hovering is no harder.
@@ -494,7 +539,7 @@ What such a city draws is now **view-dependent**: a dot per panorama close in, a
   In the covered streets' pane, 49% to 78% of their drawn length in Seattle was under a square at zooms 11 to 14: one panorama of a nearby street is enough to light the square a gap runs through.
 - **A question about the streets brings them all on top** at full width and fades the squares to 30%: "Highlight gaps", and pointing at or pinning a bar of the street-type chart.
   With the Streets layer off there is nothing to bring forward, so the squares stay at full strength.
-  Color-by is not such a question, since one mode is always on: its colors show with Panoramas off, which the legend's notice says.
+  Color-by is not such a question, since one mode is always on: its colors show with Panoramas off, as the page opens.
 - **The pane order**, bottom to top: basemap (200), covered streets (230), squares (240), covered streets when asked about or among dots (250), streets with no imagery (255), best-area outline (260), dots (400), change dots (420).
 - **The canvases are `aria-hidden`.** The stats table, the capture-date chart and the legend's sentence are the text alternative.
 - **Nothing on a square can be clicked.** A popup opened close in stays open, with its dot, when the reader zooms out, and closing it takes that dot off at once (`popupclose` re-plans).
@@ -521,13 +566,14 @@ Rules that must survive without a read:
   Decided on the year's own count, a year with 38,930 panoramas was thick dots and one with 71,651 fine squares, so less imagery looked like more.
   The price is that a tiny year is a few specks in a wide view; the chart and the legend carry its count.
 - **Nothing is planned until the run has streamed** (`mapReady`): a re-plan mid-stream once recorded a tier for an empty population, and the dense city then announced a change on load.
+  Since #535 no dot is drawn from inside the stream either: the map was not yet fitted, so nobody saw them, and a dense city built 40,000 to throw them away.
   **So the flat-only toggle acts directly** (`toggleFlatOnly` calls `setFlatShown`, not only `applyDesired`), and the stream adds each flat point by `flatOnMap`, the layer's own state: otherwise a toggle mid-stream did nothing to the points already streamed, and on-then-off left the points streamed in between on the map with the toggle off (review 3 of the PR).
 - **A selected date only adds**, and never decides the tier.
   Among dots its in-mode panoramas are unioned into the drawn set, as before #77.
   Among squares it adds no dot (one date can hold 56,915): the squares holding it are drawn at full strength and the rest dimmed, and a date outside the year filter is binned in too.
 - **A tier change is announced once** through the polite live region `#map-tier-status` (`TIER_ANNOUNCEMENTS`), never on the first plan, and never on a move whose tier the freeze held; a freeze `completeFromView` refused changed what is drawn, so it is announced (review 4 of the PR).
   Under a year filter the announcement says "of this year" (`TIER_ANNOUNCEMENTS_YEAR`), as the legend's notice does in every tier, so the live region never claims more than the visible text (review 4 of the PR).
-  The legend's notice `#map-drawn-notice` is patched in place on every move, without rebuilding the legend.
+  The panel's notice `#map-drawn-notice` is patched in place on every move, without rebuilding the legend.
 - **The first plan runs after `fitBounds`** (non-animated) on the fitted view, so a dense city is never counted at Leaflet's default view and re-tiered a frame later.
 - **"Render all" stays** as the opt-in override (its label back is "Limit to view"), and the diff overlay is untouched: it still stride-samples at `RENDER_CAP / 4` at every zoom.
 
@@ -582,35 +628,16 @@ Flat-only points are still built eagerly.
 Leaflet's collapsed control expands on hover, which is the part keyboard and touch users lose; expanded, each overlay is a natively labelled checkbox.
 
 **Chips on the light legend carry a dark hairline.**
-Measured, the covered green `#2fb974` and the gap slate `#9aa3ad` are each about 2.5:1 against the white legend, under WCAG 1.4.11's 3:1 for graphical objects; a `rgba(0,0,0,.55)` border clears it at the boundary.
+Measured, the covered green `#2fb974` and the gap slate `#9aa3ad` are each about 2.5:1 against the white panel, under WCAG 1.4.11's 3:1 for graphical objects; a `rgba(0,0,0,.55)` border clears it at the boundary.
 The scoped `.legend .street-chip i` rules exist to out-specify the generic 18px floating `.legend i` year-swatch rule.
 
-**One surface for the chart stack.**
-Both bottom-right panels share `.map-panel` on `#1b1f24`, the surface the street palette was validated on (`STREET_PANEL_BG`, which is also the chart's inter-bar gap colour, must stay equal to it).
-The one visible change to the capture-date chart is its surface, from `rgba(80,80,80,.9)` to `#1b1f24`; its `#ccc` ticks only gain contrast.
-Each panel collapses on its own and remembers it (`streetscape-temporal-collapsed`, `streetscape-street-chart-collapsed`).
-
-**The stack never covers the legend; the stack is what yields.**
-Both are right-anchored and the stack sits above Leaflet's controls, so on any viewport shorter than the two combined the stack covered the legend's lower sections — the new street section included, even at 1100px tall.
-The first fix only shortened the legend, down to a 160px floor, and below the floor the legend slid UNDER the stack: a 17-row `all_public` chart at 1440×900 left 0px of it visible, and the e2e gate passed because the fixture's chart has 2 rows.
-`fitLegendAboveBottomPanels` now reserves the legend `min(its content height, LEGEND_MIN_HEIGHT_PX)` and caps the stack to what remains below it.
-First the street chart's body gets a `max-height`, never below one row (`STREET_CHART_MIN_BODY_PX`, 84px), and scrolls inside its panel, so every row stays reachable.
-If that is still not enough — the body already at its one-row floor, or the capture-date panel alone too tall, which happens below about 500px of viewport (a landscape phone, a laptop at 150–200% zoom) — the whole stack caps and scrolls.
-That last step depends on `#bottom-right-panels > .map-panel { flex-shrink: 0 }`: with the flex default the panels shrank to the cap and clipped instead (at 1280×420 only 112 of the capture-date chart's 180px were reachable).
-The legend then gets every pixel above the stack, and scrolls as before.
-The fit runs on a ResizeObserver on the stack (deferred a frame, since the fit resizes the element it observes), on window resize, after every legend rebuild, and on every panel toggle — inside a capped stack a toggle changes the content but not the stack's box, so the observer never fires.
-With room for less than one chart row the street chart starts collapsed and its title says "collapsed to fit this screen"; that is never written to `streetscape-street-chart-collapsed`, because it describes the screen rather than a preference, so a stored "0" does not stop it on a later short screen either.
-The reader can still expand it, and then gets the one-row body inside a scrolling stack.
-Both panels carry `max-width: calc(100vw - 40px)`, or at 390px the 400px panels hang off the left edge and clip the chart's row labels.
+**One surface for the charts.**
+Every chart on the page stands on the map's own tone, `#0f0f0f` (`STREET_PANEL_BG`, which is also the street chart's inter-bar gap colour), where the street palette is at least 3.88:1.
+How the two share the corner is in "The city page's panel" above.
 
 The Color-by radios also answer the arrow keys (`nextStreetMode`, wrapping), as their `role="radio"` promises; Enter, Space and Tab are untouched, and each radio stays its own Tab stop, like the Imagery radiogroup above it, which still has no arrow keys.
 
 **The network is named only for a manifest walk** ("Street coverage · Roads + paths"): the derived grid artifact declares no network anywhere the page reads, so naming one would be a guess.
-
-Named follow-ups, deliberately not in #104:
-
-- Dim the legend section while Streets is unchecked in the layer control (today it stays as is).
-- Fold the diff-overlay and flat-only toggles into the layer control (each has its own count or status line in the legend today).
 
 ## Grid sample points in the aggregate
 
@@ -806,14 +833,14 @@ That table is a second `<table>` on the page, which is why the shared layout e2e
 
 *Written after the split.*
 
-A city with a harvested GSV capture history (#2) shows a "Capture history" section in `city.html`'s legend, after "Since <date>": a year bar chart, a closed `<details>` table of the years with imagery, and the harvest's caveat.
+A city with a harvested GSV capture history (#2) shows a "Capture history" section in `city.html`'s panel, after the snapshots: a year bar chart, a closed `<details>` table of the years with imagery, and the harvest's caveat behind an (i).
 The helpers live in `www/js/capture-history.js` (pure, with a Node export shim, so they are unit-tested); `city.js` only wires them, because `city.js` builds a Leaflet map at load and cannot be.
 
-- **Where, and why the legend.** It adds no layout surface; the legend already rebuilds a chart on every innerHTML repaint (the run-history chart), and this chart follows the same rule — the previous Chart is destroyed before the new canvas is drawn on, or Chart.js keeps a handle to a detached canvas.
+- **Where, and why the panel.** It adds no layout surface; the panel already rebuilds a chart on every innerHTML repaint (the run-history chart), and this chart follows the same rule — the previous Chart is destroyed before the new canvas is drawn on, or Chart.js keeps a handle to a detached canvas.
 - **Gated on presence in the adapted record, never on the provider name (#334).** The aggregate puts `capture_history` inside the provider block it belongs to, and `adaptCityRecord` reads it from the block it selected, so a Mapillary view of a harvested city reads null and shows nothing.
 - **The fetch happens only when the aggregate names a file.** An unharvested city, and every other provider's view of a harvested one, makes no request at all — no 404, no console noise; the e2e suite records requests to prove it.
 - **The summary JSON, never the CSV.** The section renders the pre-aggregated summary; a per-pano map layer would need `city.js`'s streaming pipeline to learn the history schema, and is a later slice of #109.
-- **One dataset, never overlaid.** The harvest counts Google's archive at the points it searched and the run beside it is a grid sample (`PROVIDERS.gsv.panoCountingModel`), so their counts are not comparable; the caveat says so next to the chart.
+- **One dataset, never overlaid.** The harvest counts Google's archive at the points it searched and the run beside it is a grid sample (`PROVIDERS.gsv.panoCountingModel`), so their counts are not comparable; the caveat says so, behind the (i) beside the heading.
 - **The caveat is shown verbatim** from the summary's `source.caveat`, whose wording lives once, in `json_summarizer` (`CAPTURE_HISTORY_CAVEAT`, or `capture_history_coverage_caveat` for a partial harvest) — the growth-screen rule above.
 - **A partial harvest is labelled partial (#442).** A summary with a `coverage` block renders "(partial harvest)" for "(harvested)", a headline that says "found", `coverage.note` verbatim under it, and "partial harvest" in the canvas's `aria-label`.
   All of it is gated on the block, so a grid-point harvest's HTML is unchanged.

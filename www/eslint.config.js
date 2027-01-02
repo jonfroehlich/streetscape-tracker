@@ -41,6 +41,7 @@ const sharedGlobals = {
   recencyColor: "readonly",
   FRESHNESS_BUCKETS: "readonly",
   escapeHtml: "readonly",
+  infoParts: "readonly",
   quoteForMessage: "readonly",
   cityDisplayLabel: "readonly",
   cityFullLabel: "readonly",
@@ -155,6 +156,20 @@ const tableControlGlobals = {
   wireSidebarDisclosure: "readonly",
 };
 
+// Symbols map-panel.js DEFINES and the two map pages CONSUME (issue #535).
+// Loaded after streetscape-utils.js and before the page script.
+const mapPanelGlobals = {
+  CHROME_GAP_PX: "readonly",
+  layoutMode: "readonly",
+  prefersReducedMotion: "readonly",
+  isPanelClosed: "readonly",
+  halfSheetHeight: "readonly",
+  fitSheet: "readonly",
+  setPanelOpen: "readonly",
+  liftAttribution: "readonly",
+  initMapPanel: "readonly",
+};
+
 const browserRules = {
   "no-undef": "error",
   "no-unused-vars": ["error", { args: "none" }],
@@ -183,7 +198,7 @@ module.exports = [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "script",
-      globals: { ...globals.browser, ...vendorGlobals, ...sharedGlobals },
+      globals: { ...globals.browser, ...vendorGlobals, ...sharedGlobals, ...mapPanelGlobals },
     },
     rules: browserRules,
   },
@@ -282,9 +297,20 @@ module.exports = [
     rules: browserRules,
   },
   {
-    // What a city over the cap draws (issue #77): pure index, binning and planner, no
-    // globals consumed. Node export shim (`module`) for the unit tests.
-    files: ["js/pano-overview.js", "js/refresh-page.js"],
+    // What a city over the cap draws (issue #77): pure index, binning and planner; and
+    // the capture-year strip (issue #535). No globals consumed. Node export shim (`module`) for the unit tests.
+    files: ["js/pano-overview.js", "js/refresh-page.js", "js/year-strip.js"],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: "script",
+      globals: { ...globals.browser, module: "readonly" },
+    },
+    rules: browserRules,
+  },
+  {
+    // The map pages' panel (issue #535): no shared globals consumed, it is given
+    // its map. Node export shim (`module`) for the unit tests.
+    files: ["js/map-panel.js"],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "script",
@@ -346,14 +372,22 @@ module.exports = [
     files: ["js/city.js"],
     languageOptions: {
       globals: {
+        loadStreetArtifact: "readonly",
         renderStreetCoverage: "readonly",
         streetLegendSectionHtml: "readonly",
+        streetScale: "readonly",
         nextStreetMode: "readonly",
         panoVisibilityLayer: "readonly",
         renderDiffOverlay: "readonly",
         // capture-history.js (issue #109), also loaded by city.html only.
         captureHistoryLegendHtml: "readonly",
         rebuildCaptureHistoryChart: "readonly",
+        // year-strip.js (issue #535), also loaded by city.html only.
+        stepYear: "readonly",
+        stripYears: "readonly",
+        yearReadoutHtml: "readonly",
+        yearStripHtml: "readonly",
+        yearText: "readonly",
         // pano-overview.js (issue #77), also loaded by city.html only.
         createPanoColumns: "readonly",
         dayNumber: "readonly",

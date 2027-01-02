@@ -31,9 +31,9 @@
  */
 
 // Asked for by a page of another build: replace it (docs/frontend.md).
-if (globalThis.document?.currentScript?.src.endsWith("?v=529") === false) {
+if (globalThis.document?.currentScript?.src.endsWith("?v=535") === false) {
   document.head.append(Object.assign(document.createElement("script"),
-    { src: "js/refresh-page.js?v=529" }));
+    { src: "js/refresh-page.js?v=535" }));
 }
 
 /** DOM id of the section's chart canvas. */
@@ -146,7 +146,7 @@ function pluralCount(n, singular, plural) {
  * @param {?Object} summary - A capture-history summary JSON, or null.
  * @param {string} provider - Provider key (unused for gating; kept so the
  *   signature matches the chart builder's).
- * @returns {string} HTML for the section, starting with its divider.
+ * @returns {string} HTML for the section, without its container.
  */
 function captureHistoryLegendHtml(summary, provider) {
   const years = captureHistoryYears(summary);
@@ -161,37 +161,37 @@ function captureHistoryLegendHtml(summary, provider) {
   const coverage = summary.coverage;
   const partial = Boolean(coverage) && coverage.complete === false;
   const found = coverage ? " found" : "";
+  const dropped = panos.implausible_dates_dropped ?? 0;
+  const info = infoParts("history-help", "About the capture history", [
+    escapeHtml(summary.source?.caveat ?? ""),
+    dropped > 0 && `${escapeHtml(pluralCount(dropped, "capture date", "capture dates"))} left out as
+      implausible or unreadable (before such imagery existed, after the harvest, or not a valid date).`,
+  ]);
   const note = coverage?.note
     ? `
-      <p class="legend-meta capture-history-note" style="margin:4px 0 0">${escapeHtml(coverage.note)}</p>`
+      <p class="control-hint capture-history-note">${escapeHtml(coverage.note)}</p>`
     : "";
 
   const rows = years
     .map((y) => `<tr><td>${y}</td><td>${Number(histogram[y]).toLocaleString()}</td></tr>`)
     .join("");
 
-  let html = `
-      <div class="legend-divider"></div>
-      <div class="legend-year-header">Capture history <span class="legend-meta">(${partial ? "partial harvest" : "harvested"})</span></div>
-      <p class="legend-meta" style="margin:4px 0 0">${escapeHtml(pluralCount(count, "official panorama", "official panoramas"))}${found} across ${escapeHtml(yearsText)} (${oldest} – ${newest}), harvested ${harvested}.</p>${note}
+  return `
+      <div class="panel-label-row">
+        <span class="panel-label legend-year-header">Capture history (${partial ? "partial harvest" : "harvested"})</span>${info.button}
+      </div>${info.text}
+      <p class="control-hint">${escapeHtml(pluralCount(count, "official panorama", "official panoramas"))}${found} across ${escapeHtml(yearsText)} (${oldest} – ${newest}), harvested ${harvested}.</p>${note}
       <div id="capture-history-wrap">
         <canvas id="${CAPTURE_HISTORY_CANVAS_ID}" role="img"
                 aria-label="Official Google panoramas by capture year, ${oldest} to ${newest}, ${escapeHtml(yearsText)} with imagery${partial ? ", partial harvest" : ""}"></canvas>
       </div>
-      <details class="capture-history-table">
+      <details id="capture-history-counts" class="capture-history-table">
         <summary>Counts by year</summary>
         <table class="capture-history-counts" aria-label="Harvested panoramas by capture year">
           <thead><tr><th scope="col">Year</th><th scope="col">Panoramas</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
-      </details>
-      <p class="legend-meta capture-history-caveat" style="margin:4px 0 0">${escapeHtml(summary.source?.caveat ?? "")}</p>`;
-  const dropped = panos.implausible_dates_dropped ?? 0;
-  if (dropped > 0) {
-    html += `
-      <p class="legend-meta" style="margin:4px 0 0">${escapeHtml(pluralCount(dropped, "capture date", "capture dates"))} left out as implausible or unreadable (before such imagery existed, after the harvest, or not a valid date).</p>`;
-  }
-  return html;
+      </details>`;
 }
 
 /**
@@ -228,8 +228,8 @@ function rebuildCaptureHistoryChart(summary, provider, previousChart) {
         },
       },
       scales: {
-        x: { ticks: { font: { size: 9 }, maxRotation: 0, autoSkip: true }, grid: { display: false } },
-        y: { beginAtZero: true, ticks: { font: { size: 9 }, precision: 0 } },
+        x: { ticks: { color: "#c3c7cc", maxRotation: 0, autoSkip: true }, grid: { display: false } },
+        y: { beginAtZero: true, ticks: { color: "#c3c7cc", precision: 0, maxTicksLimit: 4 } },
       },
     },
   });

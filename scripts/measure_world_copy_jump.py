@@ -51,7 +51,7 @@ RETURN_LINES = (
     "  if (returnToCityCopy()) return;\n",
     'map.on("click", returnToCityCopy);\n',
 )
-MAP_OPTIONS = "preferCanvas: true }"
+MAP_OPTIONS = "preferCanvas: true,"
 FIXTURE_DIR = os.path.join(_PROJECT_ROOT, "tests", "e2e", "fixture")
 ALPHA_RUN = "alpha-city--alphastate--testland_width_100_height_100_step_20_2026-04-15.csv.gz"
 LOW_ZOOM = 3
@@ -200,7 +200,7 @@ def _arrow(page, key, presses):
 
 
 def _open(page, base, csv, *, zoom=None):
-    page.goto(f"{base}/city.html?file={csv}")
+    page.goto(f"{base}/city.html?file={csv}&panoramas=1")
     page.wait_for_function("typeof mapReady !== 'undefined' && mapReady", timeout=180_000)
     page.wait_for_timeout(1000)  # the street overlay loads after the run
     if zoom is not None:
@@ -389,9 +389,7 @@ def main():
     main_js = city_js.replace(RETURN_LINES[0], "").replace(RETURN_LINES[1], "")
     variants = {
         "main": main_js,
-        "worldCopyJump": main_js.replace(
-            MAP_OPTIONS, MAP_OPTIONS.replace(" }", ", worldCopyJump: true }")
-        ),
+        "worldCopyJump": main_js.replace(MAP_OPTIONS, f"{MAP_OPTIONS} worldCopyJump: true,"),
         "shipped": city_js,
     }
 

@@ -51,9 +51,9 @@
  */
 
 // Asked for by a page of another build: replace it (docs/frontend.md).
-if (globalThis.document?.currentScript?.src.endsWith("?v=529") === false) {
+if (globalThis.document?.currentScript?.src.endsWith("?v=535") === false) {
   document.head.append(Object.assign(document.createElement("script"),
-    { src: "js/refresh-page.js?v=529" }));
+    { src: "js/refresh-page.js?v=535" }));
 }
 
 /** Covered segments with no capture date (age unknown) — solid green. */
@@ -89,7 +89,7 @@ const BEST_AREA_STYLE = { color: "#ffffff", weight: 3, opacity: 0.95, dashArray:
 
 /** Chart panel surface (the bottom-right .map-panel stack, city.css); also the
  *  inter-bar gap colour in the street-type chart, so the two must match. */
-const STREET_PANEL_BG = "#1b1f24";
+const STREET_PANEL_BG = "#0f0f0f";
 
 /**
  * Parse a #rrggbb hex to an [r, g, b] triple.
@@ -477,6 +477,7 @@ function normalizeStreetArtifact(fc, kind) {
  * @property {?Object} bestArea - The walk's `best_area` block, or null when it
  *   was not computed (issue #493).
  * @property {boolean} bestAreaDrawn - Its outline is on offer in the layer control.
+ * @property {boolean} shown - The Streets layer is on.
  */
 
 /** The three colour modes, in the order the legend radiogroup lists them. */
@@ -484,20 +485,39 @@ const STREET_MODES = [
   {
     mode: "age",
     label: "Age",
-    title: "Color covered streets by how old their imagery is (same scale as the pano dots)",
+    meaning: "how old a street's imagery is, in the colors of the dots.",
   },
   {
     mode: "coverage",
     label: "Amount",
-    title:
-      "Color covered streets by how much of their length is covered — pale (barely sampled) to full green (driven end to end)",
+    meaning: "how much of a street's length has imagery.",
   },
   {
     mode: "type",
     label: "Type",
-    title: "Color streets by their OSM classification (motorway, residential, …)",
+    meaning: "OpenStreetMap's class, such as residential.",
   },
 ];
+
+/**
+ * The scale the covered streets are colored by, newest or least covered first.
+ *
+ * @param {StreetUiState} state
+ * @returns {?{background: string, from: string, to: string}} A CSS background and the
+ *   words for its ends (`to` is "" for one color); null by type, whose legend is the
+ *   street-type chart.
+ */
+function streetScale(state) {
+  const ramp = (stops) => `linear-gradient(90deg,${stops.join(",")})`;
+  if (state.mode === "type") return null;
+  if (state.mode === "age") {
+    const stops = [0, 3, 6, 10].map((age) => getColor(age, state.provider));
+    return { background: ramp(stops), from: "newer", to: "older" };
+  }
+  if (!state.hasFractional) return { background: STREET_COVERED_COLOR, from: "covered", to: "" };
+  const stops = [STREET_PARTIAL_LOW_COLOR, STREET_PARTIAL_MID_COLOR, STREET_COVERED_COLOR];
+  return { background: ramp(stops), from: "partial", to: "full" };
+}
 
 /**
  * One legend chip. Dashed chips paint their stripes and border with
@@ -533,23 +553,15 @@ function streetChipHtml(background, label, dashed = false, thin = false) {
 function streetLegendChipsHtml(state) {
   const gapColor = state.gapsOnly ? STREET_GAP_HIGHLIGHT_COLOR : STREET_UNCOVERED_COLOR;
   const gapChip = streetChipHtml(gapColor, "no coverage", true);
-  if (state.mode === "coverage") {
-    if (state.hasFractional) {
-      const stops = [STREET_PARTIAL_LOW_COLOR, STREET_PARTIAL_MID_COLOR, STREET_COVERED_COLOR].join(
-        ","
-      );
-      return streetChipHtml(`linear-gradient(90deg,${stops})`, "partial → full") + gapChip;
-    }
-    return streetChipHtml(STREET_COVERED_COLOR, "covered") + gapChip;
-  }
-  if (state.mode === "type") return gapChip;
-  const stops = [0, 3, 6, 10].map((a) => getColor(a, state.provider)).join(",");
-  return streetChipHtml(`linear-gradient(90deg,${stops})`, "newer → older") + gapChip;
+  const scale = streetScale(state);
+  if (!scale) return gapChip;
+  const label = [scale.from, scale.to].filter(Boolean).join(" → ");
+  return streetChipHtml(scale.background, label) + gapChip;
 }
 
 /**
- * The legend's best-area line (issue #493): the same words as the table cell,
- * then the figures or the reason. Empty when not computed. The swatch
+ * The best-area line (issue #493): the same words as the table cell. The figures
+ * or the reason are behind the section's (i). Empty when not computed. The swatch
  * appears only with an outline to key.
  *
  * @param {StreetUiState} state
@@ -562,9 +574,7 @@ function bestAreaLegendHtml(state) {
     ? `<span class="street-chip"><i class="best-area" aria-hidden="true"></i></span>`
     : "";
   return `
-      <p class="legend-meta street-best-area">${swatch}Best area: <strong>${escapeHtml(text)}</strong>
-        <span class="street-headline-sub">${escapeHtml(bestAreaSentence(state.bestArea))}</span>
-      </p>`;
+      <p class="street-best-area">${swatch}Best area: <strong>${escapeHtml(text)}</strong></p>`;
 }
 
 /**
@@ -612,45 +622,42 @@ function nextStreetMode(mode, key) {
 }
 
 /**
- * The legend's "Street coverage" section (issue #104): header, headline,
- * Color-by radiogroup, Highlight-gaps checkbox and the per-mode chips. Pure,
- * so it is node-testable; city.js inserts it into the legend on every rebuild.
- *
- * The headline is stated in the positive — "98.9% of street-km has imagery" —
- * the same orientation as the coverage numbers everywhere else on the site.
- * The Color-by group is a radiogroup like the Imagery one directly above it in
- * the legend: two adjacent same-shaped controls expose the same role.
+ * The panel's "Street coverage" section (issue #104): header, best area, Color-by
+ * radiogroup, Highlight-gaps checkbox and the per-mode chips. Pure, so it is
+ * node-testable; city.js inserts it on every redraw. The percentage is one of
+ * the panel's key figures, and the segment counts are in its Details.
  *
  * @param {StreetUiState} state
- * @returns {string} HTML, starting with the section divider.
+ * @returns {string} HTML.
  */
 function streetLegendSectionHtml(state) {
   const header = state.networkLabel
     ? `Street coverage · ${escapeHtml(state.networkLabel)}`
     : "Street coverage";
-  const buttons = STREET_MODES.map(({ mode, label, title }) => {
+  const sentence = bestAreaSentence(state.bestArea);
+  const info = infoParts("streets-help", "About street coverage", [
+    `<strong>Streets with imagery:</strong> the share of street length with ${
+      escapeHtml(state.providerLabel)} imagery.`,
+    sentence && `<strong>Best area:</strong> ${escapeHtml(sentence)}.`,
+    ...STREET_MODES.map(({ label, meaning }) => `<strong>${label}:</strong> ${meaning}`),
+    "<strong>Highlight gaps:</strong> the streets without imagery, in red.",
+  ]);
+  const buttons = STREET_MODES.map(({ mode, label }) => {
     const on = mode === state.mode;
     return `
         <button type="button" class="gsv-mode-btn street-mode-btn${on ? " active" : ""}"
                 role="radio" aria-checked="${on}" data-mode="${mode}"
-                title="${title}"
                 onclick="setStreetMode('${mode}')">${label}</button>`;
   }).join("");
   return `
-    <div class="legend-divider"></div>
     <div id="street-legend-section">
-      <div class="legend-year-header">${header}</div>
-      <p class="legend-meta street-headline">
-        <strong class="street-headline-pct">${state.coveredPct}%</strong>
-        of street-km has ${escapeHtml(state.providerLabel)} imagery
-        <span class="street-headline-sub">(${Number(state.covered).toLocaleString()} of
-        ${Number(state.segments).toLocaleString()} segments covered)</span>
-      </p>${bestAreaLegendHtml(state)}
+      <div class="panel-label-row">
+        <span class="panel-label legend-year-header">${header}</span>${info.button}
+      </div>${info.text}${bestAreaLegendHtml(state)}
       <div class="street-mode" role="radiogroup" aria-label="Color streets by"
            onkeydown="streetModeKeydown(event)">${buttons}
       </div>
-      <label class="street-gaps-toggle legend-meta"
-             title="Spotlight the streets with NO imagery in red; everything covered fades back">
+      <label class="check-row street-gaps-toggle">
         <input type="checkbox" id="street-gaps-toggle"${state.gapsOnly ? " checked" : ""}
                onchange="toggleStreetGaps(this.checked)"> Highlight gaps
       </label>
@@ -667,8 +674,8 @@ function streetLegendSectionHtml(state) {
  * the city's whole pano count.
  *
  * @example
- *   const panoLayer = panoVisibilityLayer((v) => { panoDotsHidden = !v; applyDesired(); })
- *     .addTo(map); // on the map from the start, so its checkbox starts checked
+ *   const panoLayer = panoVisibilityLayer((v) => { panoDotsHidden = !v; applyDesired(); });
+ *   panoLayer.addTo(map); // checks its box and shows the dots
  *
  * @param {function(boolean):void} setVisible - Called with true on add, false on remove.
  * @returns {L.LayerGroup}
@@ -687,29 +694,44 @@ function panoVisibilityLayer(setVisible) {
  * the change dots') takes each mouse event and Leaflet hit-tests only what that
  * canvas draws: a street's tooltip never opened. This hands the same event to
  * the street canvas, whose own hover code then opens and closes the tooltips.
- * Dots keep theirs too: a dot sits on its street, so both are under the pointer.
+ * Not over a dot, which has its own (city.js): never two at once.
  *
  * Listens on the DOM, not on the map: that hover code fires the map's own
  * `mousemove`, which would come straight back here. `_onMouseMove` and
  * `_handleMouseOut` are private to Leaflet (1.9.4); there is no public hit test.
  *
  * @param {L.Map} map
+ * A tap sends the same `mousemove` before its click, but on a touch screen Leaflet
+ * closes every tooltip at a click, so the click opens the street's again. A popup
+ * that the click opened takes the tooltip's place.
+ *
  * @param {L.Canvas[]} renderers - The street canvases, top first. Where a street on
  *   one crosses a street on the next, only the upper one's tooltip opens.
+ * @param {function(MouseEvent): boolean} [overDot] - Whether a dot is under the pointer.
  */
-function relayHoverToStreets(map, renderers) {
+function relayHoverToStreets(map, renderers, overDot = () => false) {
   const container = map.getContainer();
   const mapPane = map.getPane("mapPane");
+  let last = null;
   container.addEventListener("mousemove", (e) => {
+    last = e;
     const onMap = e.target === container
       || (e.target.tagName === "CANVAS" && mapPane.contains(e.target));
-    let found = !onMap; // over the legend, a control or a popup, no street is
+    // Over the legend, a control or a popup, no street is; a dot answers for itself.
+    let found = !onMap || overDot(e);
     for (const renderer of renderers) {
       if (found) renderer._handleMouseOut(e);
       // The canvas on top has had the event from Leaflet already.
       else if (e.target !== renderer._container) renderer._onMouseMove(e);
       found ||= Boolean(renderer._hoveredLayer);
     }
+  });
+  container.addEventListener("click", (e) => {
+    const street = renderers.map((renderer) => renderer._hoveredLayer).find(Boolean);
+    street?.openTooltip(map.mouseEventToLatLng(e));
+  });
+  map.on("popupopen", () => {
+    if (last) for (const renderer of renderers) renderer._handleMouseOut(last);
   });
   container.addEventListener("mouseleave", (e) => {
     for (const renderer of renderers) renderer._handleMouseOut(e);
@@ -733,8 +755,41 @@ function relayHoverToStreets(map, renderers) {
  *   spotlight without pinning it; null goes back to what is pinned.
  * @property {function(boolean): void} setSquaresDrawn - Say whether the wide view's
  *   squares are on the map.
- * @property {function(): boolean} isUnderSquares - Whether they now hide the covered streets' colors.
  */
+
+/**
+ * A run's street-coverage artifact, fetched and checked.
+ *
+ * Prefers the road-walk (streetwalk) artifact when the caller supplies its filename
+ * (from the manifest); otherwise derives the grid-attribution `_streets.json.gz` from
+ * the run file.
+ *
+ * @param {string} dataFile - The active run's CSV filename.
+ * @param {?string} [streetwalkFile] - Road-walk coverage artifact filename.
+ * @returns {Promise<?{fc: Object, meta: Object, hasFractional: boolean,
+ *   kind: "grid"|"streetwalk"}>} null when there is none that can be drawn; never rejects.
+ */
+async function loadStreetArtifact(dataFile, streetwalkFile) {
+  const kind = streetwalkFile ? "streetwalk" : "grid";
+  let fc;
+  try {
+    fc = await fetchGzippedJson(streetwalkFile
+      ? STREETSCAPE_DATA_BASE_URL + streetwalkFile
+      : streetsUrlForDataFile(dataFile));
+  } catch (e) {
+    console.info("No street-coverage artifact for this run (skipping):", e.message);
+    return null;
+  }
+  if (!fc?.features?.length) return null;
+  const artifact = { ...normalizeStreetArtifact(fc, kind), kind };
+  // A malformed artifact (partial upload, schema mismatch): the legend section and
+  // the chart are driven entirely by these two blocks.
+  if (!artifact.meta?.totals || !artifact.meta.coverage_by_highway) {
+    console.warn("Street-coverage artifact missing its metadata block (skipping overlay).");
+    return null;
+  }
+  return artifact;
+}
 
 /**
  * Fetch and render the street-coverage overlay, its layer control and its
@@ -742,10 +797,8 @@ function relayHoverToStreets(map, renderers) {
  * through `options.onChange` and city.js re-derives the section from it with
  * `streetLegendSectionHtml` on every legend rebuild (issue #104).
  *
- * Prefers the road-walk (streetwalk) artifact when the caller supplies its
- * filename (via `options.streetwalkFile`, from the manifest); otherwise falls
- * back to deriving the grid-attribution `_streets.json.gz` from the run file.
- * Resolves null — touching nothing — when no usable artifact exists.
+ * Resolves null — touching nothing — when no usable artifact exists
+ * (`loadStreetArtifact`).
  *
  * @param {L.Map} map - The Leaflet map (pano markers already added).
  * @param {string} dataFile - The active run's CSV filename.
@@ -753,41 +806,23 @@ function relayHoverToStreets(map, renderers) {
  * @param {Object} [options] - Optional hooks from the caller.
  * @param {string} [options.streetwalkFile] - Road-walk coverage artifact filename
  *   (from the streetwalk manifest); when set, render it instead of the grid file.
+ * @param {Object} [options.artifact] - What loadStreetArtifact resolved to, when
+ *   the caller has asked for it already.
  * @param {?string} [options.networkType] - The walk's OSM network type; named in
  *   the legend header, and only for a manifest walk (the grid artifact has none).
  * @param {L.Layer} [options.panoLayer] - The pano-dot proxy (panoVisibilityLayer),
- *   already on the map; listed in the layer control as "Panoramas".
+ *   listed in the layer control as "Panoramas", checked when it is on the map.
+ * @param {number} [options.tolerance] - Px beside a street that still hit it.
  * @param {function(StreetUiState): void} [options.onChange] - Called with a copy of
  *   the state once the overlay exists and after every change.
- * @param {function(): void} [options.onStack] - Called when the covered streets have
- *   gone under the squares or come out (`isUnderSquares`), which the reported state
- *   does not carry.
+ * @param {function(MouseEvent): boolean} [options.overDot] - Whether a dot is under the
+ *   pointer; then no street's tooltip opens.
  * @returns {Promise<?StreetCoverageController>}
  */
 async function renderStreetCoverage(map, dataFile, provider, options = {}) {
-  const kind = options.streetwalkFile ? "streetwalk" : "grid";
-  let fc;
-  try {
-    const url = options.streetwalkFile
-      ? STREETSCAPE_DATA_BASE_URL + options.streetwalkFile
-      : streetsUrlForDataFile(dataFile);
-    fc = await fetchGzippedJson(url);
-  } catch (e) {
-    console.info("No street-coverage artifact for this run (skipping):", e.message);
-    return null;
-  }
-  if (!fc || !fc.features || !fc.features.length) return null;
-
-  const { meta, hasFractional } = normalizeStreetArtifact(fc, kind);
-
-  // Guard against a malformed artifact (partial upload, schema mismatch): the
-  // legend section and chart are driven entirely by
-  // properties.metadata.{totals,coverage_by_highway}, so bail out of the whole
-  // overlay if that block is absent rather than throw from this un-awaited call.
-  if (!meta || !meta.totals || !meta.coverage_by_highway) {
-    console.warn("Street-coverage artifact missing its metadata block (skipping overlay).");
-    return null;
-  }
+  const artifact = await (options.artifact ?? loadStreetArtifact(dataFile, options.streetwalkFile));
+  if (!artifact) return null;
+  const { fc, meta, hasFractional, kind } = artifact;
 
   // For the fractional (road-walk) artifact the coverage ramp is the payoff, so
   // open on it; the binary grid artifact opens on the age scale (matches the
@@ -803,6 +838,12 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
   (map.getPane("streetGaps") ?? map.createPane("streetGaps")).style.zIndex = 255;
   (map.getPane("bestArea") ?? map.createPane("bestArea")).style.zIndex = 260;
 
+  // Before the lines are: each works out its hit box as it is added.
+  const rendererOf = (pane) => map.getRenderer({ options: { pane } });
+  const streetRenderer = rendererOf("streetCoverage");
+  const tapPx = options.tolerance ?? 0;
+  for (const pane of ["streetCoverage", "streetGaps"]) rendererOf(pane).options.tolerance = tapPx;
+
   const layer = L.geoJSON(fc, {
     pane: "streetCoverage",
     style: (feature) => styleForMode(feature, initialMode, provider),
@@ -817,9 +858,7 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
       lyr.bindTooltip(`${p.highway} · ${status}`, { sticky: true });
     },
   }).addTo(map);
-  const rendererOf = (pane) => map.getRenderer({ options: { pane } });
-  const streetRenderer = rendererOf("streetCoverage");
-  relayHoverToStreets(map, [rendererOf("streetGaps"), streetRenderer]);
+  relayHoverToStreets(map, [rendererOf("streetGaps"), streetRenderer], options.overDot);
 
   // ── Layer control (top-left) ─────────────────────────────────
   // Expanded, never collapsed: Leaflet's collapsed control expands on hover,
@@ -857,14 +896,13 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
     segments: totals.segments,
     bestArea,
     bestAreaDrawn: bestAreaRect != null,
+    shown: true,
   };
 
   /** Whether the wide view's squares are on the map (city.js says so). */
   let squaresDrawn = false;
   /** The spotlight last painted, pinned or only pointed at. */
   let spotlight = null;
-  /** Whether the covered streets were last painted under the squares. */
-  let under = false;
 
   /**
    * Repaint the street layer for the current mode and gaps state and a spotlight.
@@ -875,21 +913,24 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
    * With the Streets layer off there is nothing to cover or to bring forward.
    */
   function repaint(selection = controller.selection) {
-    const wasUnder = under;
     const onMap = map.hasLayer(layer);
     const asked = onMap && (state.gapsOnly || Boolean(selection));
     spotlight = selection;
-    under = squaresDrawn && onMap && !asked;
+    const under = squaresDrawn && onMap && !asked;
     const squaresPane = map.getPane("panoSquares");
     if (squaresPane) squaresPane.style.opacity = asked ? SQUARES_FADED_OPACITY : 1;
     streetPane.style.zIndex = under ? STREET_PANE_Z.under : STREET_PANE_Z.over;
     // Give the pointer back what thinning takes from each side of a 3 px line.
     // Before the restyle, which is when each line's hit box is worked out.
-    streetRenderer.options.tolerance = under ? (3 * (1 - STREET_UNDER_SQUARES.weight)) / 2 : 0;
+    streetRenderer.options.tolerance =
+      tapPx + (under ? (3 * (1 - STREET_UNDER_SQUARES.weight)) / 2 : 0);
     applyStreetStyles(layer, state.mode, provider, selection, state.gapsOnly, under);
-    if (under !== wasUnder) options.onStack?.();
   }
-  layer.on("add remove", () => repaint());
+  layer.on("add remove", () => {
+    state.shown = map.hasLayer(layer);
+    repaint();
+    emit();
+  });
 
   /** Report a copy of the state so city.js can rebuild the legend section. */
   function emit() {
@@ -945,7 +986,6 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
       squaresDrawn = on;
       repaint();
     },
-    isUnderSquares: () => under,
   };
 
   controller.chart = buildStreetCoverageChart(controller, meta);
@@ -1035,8 +1075,8 @@ function buildStreetCoverageChart(controller, meta) {
       scales: {
         x: {
           stacked: true,
-          title: { display: true, text: "Street length (km)", color: "#c3c2b7" },
-          ticks: { color: "#a9a9a4" },
+          title: { display: true, text: "Street length (km)", color: "#c3c7cc" },
+          ticks: { color: "#c3c7cc" },
           grid: { color: "rgba(255,255,255,0.10)" },
         },
         y: {
@@ -1206,7 +1246,7 @@ const coveragePctLabelPlugin = {
     const meta = chart.getDatasetMeta(0); // covered dataset
     if (!meta || meta.hidden) return;
     ctx.save();
-    ctx.font = "600 10px system-ui, -apple-system, sans-serif";
+    ctx.font = `600 11px ${Chart.defaults.font.family}`;
     ctx.textBaseline = "middle";
     ctx.textAlign = "right";
     meta.data.forEach((bar, i) => {
@@ -1252,8 +1292,10 @@ const streetTypeSwatchPlugin = {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     streetsUrlForDataFile,
+    loadStreetArtifact,
     streetLegendChipsHtml,
     streetLegendSectionHtml,
+    streetScale,
     nextStreetMode,
     panoVisibilityLayer,
     styleStreetFeature,

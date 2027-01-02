@@ -22,9 +22,9 @@
  */
 
 // Asked for by a page of another build: replace it (docs/frontend.md).
-if (globalThis.document?.currentScript?.src.endsWith("?v=529") === false) {
+if (globalThis.document?.currentScript?.src.endsWith("?v=535") === false) {
   document.head.append(Object.assign(document.createElement("script"),
-    { src: "js/refresh-page.js?v=529" }));
+    { src: "js/refresh-page.js?v=535" }));
 }
 
 /** Dot colors per change type: presence green / absence red / changed amber. */
@@ -108,6 +108,21 @@ function diffCaptureDateText(raw, provider) {
 }
 
 /**
+ * What a change dot says on hover: the change and its dates.
+ *
+ * @param {Object} row - A diff CSV row.
+ * @param {?string} [provider="gsv"] - As for diffPopupHtml.
+ * @returns {string} Escaped text.
+ */
+function diffTipText(row, provider) {
+  const dates = [
+    row.change_type !== "pano_added" && diffCaptureDateText(row.old_capture_date, provider),
+    row.change_type !== "pano_removed" && diffCaptureDateText(row.new_capture_date, provider),
+  ].filter(Boolean).join(" → ");
+  return `${escapeHtml(DIFF_LABELS[row.change_type] ?? row.change_type)} · ${dates}`;
+}
+
+/**
  * Popup HTML for one diff row. Everything data-derived is escaped.
  *
  * @param {Object} row - A diff CSV row.
@@ -126,7 +141,7 @@ function diffPopupHtml(row, provider) {
         ? `<br><strong>Was captured:</strong> ${oldDate}`
         : `<br><strong>Captured:</strong> ${newDate}`;
   return `
-    <div style="font-family:sans-serif">
+    <div class="pano-popup">
       <strong>${escapeHtml(label)}</strong> since the previous run${dates}<br>
       <strong>Pano ID:</strong> ${escapeHtml(row.pano_id)}
     </div>`;
@@ -140,13 +155,18 @@ function diffPopupHtml(row, provider) {
  *   runs isValidDiffFilename first).
  * @param {?string} [provider="gsv"] - Provider key, threaded through to the
  *   popups' capture-date plausibility bounds.
- * @returns {Promise<{layer: L.LayerGroup,
+ * @param {Object} [options]
+ * @param {number} [options.tolerance] - Px round a dot that still hit it.
+ * @param {function(L.CircleMarker, function(): string): L.CircleMarker} [options.bindPopup] -
+ *   The page's own way to give a marker a popup.
+ * @returns {Promise<{layer: L.LayerGroup, renderer: L.Canvas,
  *   counts: {added: number, removed: number, redated: number},
  *   drawn: {added: number, removed: number, redated: number}}>}
  * @throws {Error} On HTTP/decompression failure (e.g. the pair predates diff
  *   publishing) — the caller renders the graceful message.
  */
-async function renderDiffOverlay(map, diffFile, provider) {
+async function renderDiffOverlay(map, diffFile, provider, options = {}) {
+  const bindPopup = options.bindPopup ?? ((marker, html) => marker.bindPopup(html));
   // Own pane above the streets overlay (250) and the pano-dot canvas
   // (overlayPane, 400) — change dots are the question being asked, so they
   // draw on top. The map runs preferCanvas, and a marker's `pane` option
@@ -156,7 +176,7 @@ async function renderDiffOverlay(map, diffFile, provider) {
     map.createPane("diffOverlay");
     map.getPane("diffOverlay").style.zIndex = 420;
   }
-  const renderer = L.canvas({ pane: "diffOverlay" });
+  const renderer = L.canvas({ pane: "diffOverlay", tolerance: options.tolerance ?? 0 });
 
   const text = await fetchGzippedText(STREETSCAPE_DATA_BASE_URL + diffFile);
   // Same per-column typing discipline as the run CSV: pano_id must stay a
@@ -184,17 +204,18 @@ async function renderDiffOverlay(map, diffFile, provider) {
     drawn[key] = subset.length;
     for (const row of subset) {
       layer.addLayer(
-        L.circleMarker([row.pano_lat, row.pano_lon], {
+        bindPopup(L.circleMarker([row.pano_lat, row.pano_lon], {
           ...diffMarkerStyle(row.change_type),
           pane: "diffOverlay",
           renderer,
-        }).bindPopup(diffPopupHtml(row, provider))
+          tip: diffTipText(row, provider),
+        }), () => diffPopupHtml(row, provider))
       );
     }
   }
 
   layer.addTo(map);
-  return { layer, counts, drawn };
+  return { layer, renderer, counts, drawn };
 }
 
 // Node/CommonJS export shim for the unit tests. No-op in the browser, where
@@ -209,6 +230,7 @@ if (typeof module !== "undefined" && module.exports) {
     diffMarkerStyle,
     diffCaptureDateText,
     diffPopupHtml,
+    diffTipText,
     renderDiffOverlay,
   };
 }

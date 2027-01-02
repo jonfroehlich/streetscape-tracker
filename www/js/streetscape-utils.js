@@ -12,9 +12,9 @@
  */
 
 // Asked for by a page of another build: replace it (docs/frontend.md).
-if (globalThis.document?.currentScript?.src.endsWith("?v=529") === false) {
+if (globalThis.document?.currentScript?.src.endsWith("?v=535") === false) {
   document.head.append(Object.assign(document.createElement("script"),
-    { src: "js/refresh-page.js?v=529" }));
+    { src: "js/refresh-page.js?v=535" }));
 }
 
 /** Base URL for all Streetscape Tracker data files. */
@@ -847,7 +847,6 @@ function getProviderFromFilename(filename) {
  * @returns {string} HTML string; empty when neither link is addressable.
  */
 function viewerLinksHtml(provider, panoId, row) {
-  const style = 'style="color:#2196F3;text-decoration:none"';
   const fallbackUrl = provider.fallbackViewerUrl ? provider.fallbackViewerUrl(row) : null;
   const links = [
     [fallbackUrl, provider.fallbackViewerLabel],
@@ -855,8 +854,30 @@ function viewerLinksHtml(provider, panoId, row) {
   ];
   return links
     .filter(([url]) => url)
-    .map(([url, label]) => `<a href="${url}" target="_blank" rel="noopener" ${style}>${label}</a>`)
+    .map(([url, label]) => `<a href="${url}" target="_blank" rel="noopener">${label}</a>`)
     .join("<br>");
+}
+
+/**
+ * An (i) button and the definitions it shows (docs/design-guide.md). The page's
+ * map-panel.js opens and closes them.
+ *
+ * @param {string} id - For the text, unique in the page.
+ * @param {string} label - The button's name, such as "About these streets".
+ * @param {Array<string|false|null|undefined|0>} definitions - HTML, one paragraph
+ *   each; what is not truthy is left out.
+ * @returns {{button: string, text: string}} HTML: the button goes beside the word
+ *   it explains, the text below that row. Both are empty with nothing to define.
+ */
+function infoParts(id, label, definitions) {
+  if (!definitions.some(Boolean)) return { button: "", text: "" };
+  return {
+    button: `<button type="button" class="info-button" aria-label="${escapeHtml(label)}"
+      aria-expanded="false" aria-controls="${id}"><svg viewBox="0 0 16 16" aria-hidden="true"><circle
+      cx="8" cy="8" r="6.5" /><path d="M8 7.5v3.5M8 5v.01" /></svg></button>`,
+    text: `<div id="${id}" class="control-hint" hidden>${
+      definitions.filter(Boolean).map((html) => `<p>${html}</p>`).join("")}</div>`,
+  };
 }
 
 /**
@@ -2410,6 +2431,7 @@ if (typeof module !== "undefined" && module.exports) {
     recencyColor,
     FRESHNESS_BUCKETS,
     escapeHtml,
+    infoParts,
     viewerLinksHtml,
     isValidRunFilename,
     quoteForMessage,

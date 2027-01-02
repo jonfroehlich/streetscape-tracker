@@ -36,15 +36,20 @@ def _scripts(page):
         return re.findall(r'src="(js/[^"?]+)', f.read())
 
 
-CASES = [(page, script) for page in PAGES for script in _scripts(page)]
+CASES = [
+    (page, script)
+    for page in PAGES
+    for script in _scripts(page)
+    if script != "js/map-panel.js"  # the cached page does not name it
+]
 
 
 class _Site:
     """The site before a deploy, then after it.
 
-    Before, no page names a build, no script checks for one, the landing page
-    has no panel, and every script but the ones in ``replaced`` breaks what is
-    new. What is in ``replaced`` is not cached, so a later visit fetches it.
+    Before, every page names build 529, the map pages have no map-panel files,
+    and every script but the ones in ``replaced`` breaks what is new. What is in
+    ``replaced`` is not cached, so a later visit fetches it.
     """
 
     def __init__(self, replaced=()):
@@ -97,7 +102,8 @@ class _Site:
                 return 503, {}, b""
         if not self.deployed or (kind == "html" and self.html_stays_old):
             if kind == "html":
-                body = re.sub(rb"\?v=\d+", b"", body).replace(b'id="map-panel"', b'id="old"')
+                body = re.sub(rb"\?v=\d+", b"?v=529", body)
+                body = re.sub(rb"\n[^\n]*/map-panel\.(css|js)[^\n]*", b"", body)
             elif kind == "js":
                 body = b""
         if not self.deployed:
@@ -133,7 +139,7 @@ def visit_twice(browser):
 
 
 _ALL_OF_ONE_BUILD = """() => [...document.scripts]
-  .filter((s) => s.src.startsWith(location.origin)).every((s) => s.src.includes("?v="))"""
+  .filter((s) => s.src.startsWith(location.origin)).every((s) => !s.src.endsWith("?v=529"))"""
 
 
 @pytest.mark.parametrize("page, script", CASES)
@@ -185,10 +191,11 @@ def test_a_page_the_server_cannot_give_says_so(visit_twice):
     assert site.served == ["grid.html"], "no reload into an error page"
 
 
-def test_a_new_stylesheet_alone_can_only_say_so(visit_twice):
-    """The old landing page runs no new script then, and looks wrong."""
-    site = _Site(replaced=["css/index.css"])
-    tab = visit_twice(site, "index.html")
+@pytest.mark.parametrize("name", ["index", "city"])
+def test_a_new_stylesheet_alone_can_only_say_so(visit_twice, name):
+    """The old map page runs no new script then, and looks wrong."""
+    site = _Site(replaced=[f"css/{name}.css"])
+    tab = visit_twice(site, next(p for p in PAGES if p.startswith(name)))
     tab.wait_for_timeout(3300)
     said = tab.evaluate("""() => {
       const s = getComputedStyle(document.body, "::after");

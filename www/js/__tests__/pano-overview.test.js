@@ -786,43 +786,28 @@ test("drawnNoticeText makes no claim the overview tier's own band falsifies", ()
   const budget = 2000;
   const plan = planMapView(state({ budget, populationSize: 59316, prevTier: "overview", countInView: () => 2577 }));
   assert.equal(plan.tier, "overview");
-  const text = drawnNoticeText({ mode: plan.mode, population: 59316, visible: null });
-  assert.doesNotMatch(text, /in view/);
-  assert.doesNotMatch(text, /or fewer/);
-  assert.equal(text, "Showing all 59,316 dated panoramas as squares colored by their median capture year. "
-    + "Zoom in to see each one.");
+  const text = drawnNoticeText({ mode: plan.mode, population: 59316, visible: null, year: null });
+  assert.equal(text, "59,316 as squares. Zoom in for each.");
 });
 
-test("drawnNoticeText says, in words, which state the map is in", () => {
-  const n = (v) => v.toLocaleString();
-  const squares = drawnNoticeText({ mode: "squares", population: 250000, visible: null });
-  assert.equal(squares, `Showing all ${n(250000)} dated panoramas as squares colored by their median capture year. `
-    + "Zoom in to see each one.");
-  const view = drawnNoticeText({ mode: "view", population: 250000, visible: 1234 });
-  assert.equal(view, `Showing all ${n(1234)} panoramas in view.`);
-  assert.equal(drawnNoticeText({ mode: "view", population: 9, visible: 1 }), "Showing all 1 panorama in view.");
-  assert.equal(drawnNoticeText({ mode: "all", population: 9, yearFiltered: true }),
-    "Showing all 9 panoramas of this year.");
-  // Under a year filter the in-view count is that year's, so the words say so
-  // (review 2: "all 498 in view" while 7,195 dated panoramas were in view).
-  assert.equal(drawnNoticeText({ mode: "view", population: 3420, visible: 498, yearFiltered: true }),
-    "Showing all 498 panoramas of this year in view.");
-  // ...and so is the count of panoramas in the squares.
-  assert.equal(drawnNoticeText({ mode: "squares", population: 3420, visible: null, yearFiltered: true }),
-    `Showing all ${n(3420)} dated panoramas of this year as squares. Zoom in to see each one.`);
-  // A date dims every square but its own, which would otherwise go unexplained...
-  assert.equal(drawnNoticeText({ mode: "squares", population: 3420, visible: null, dateSelected: true }),
-    `Showing all ${n(3420)} dated panoramas as squares colored by their median capture year. `
-    + "The brighter squares hold the selected date. Zoom in to see each one.");
-  // The squares lie over the streets, whose own legend would otherwise describe colors nobody sees.
-  assert.equal(drawnNoticeText({ mode: "squares", population: 3420, visible: null, overStreets: true }),
-    `Showing all ${n(3420)} dated panoramas as squares colored by their median capture year. `
-    + "The squares cover the streets with imagery: turn off Panoramas to see those streets' colors. Zoom in to see each one.");
-  assert.equal(drawnNoticeText({ mode: "view", population: 250000, visible: 1234, overStreets: true }), view);
-  // ...and among dots there is no square to explain.
-  assert.equal(drawnNoticeText({ mode: "view", population: 250000, visible: 1234, dateSelected: true }), view);
-  assert.match(drawnNoticeText({ mode: "all", population: 50001, renderAll: true }), /all 50,001.*slow/);
-  assert.match(drawnNoticeText({ mode: "hidden" }), /hidden/);
+test("drawnNoticeText: one short line for each thing the map can show", () => {
+  const say = (s) => drawnNoticeText({ population: 250000, visible: null, year: null, ...s });
+  const view = { mode: "view", visible: 1234 };
+  const squares = "250,000 as squares. Zoom in for each.";
+  for (const [state, line] of [
+    [{ mode: "all", renderAll: true }, "Drawing all 250,000; can be slow."],
+    [{ mode: "all" }, "All 250,000 panoramas."],
+    [view, "All 1,234 in view."],
+    [{ mode: "squares" }, squares],
+    // A year filter counts that year only, so the words name it.
+    [{ mode: "all", year: 2024 }, "All 250,000 panoramas of 2024."],
+    [{ mode: "all", year: 2024, population: 1 }, "All 1 panorama of 2024."],
+    [{ ...view, year: 2024 }, "All 1,234 of 2024 in view."],
+    [{ mode: "squares", year: 2024 }, "250,000 of 2024 as squares. Zoom in for each."],
+    // A date dims every square but its own; among dots it needs no word.
+    [{ mode: "squares", dateSelected: true }, `${squares} Brighter ones hold the date.`],
+    [{ ...view, dateSelected: true }, "All 1,234 in view."],
+  ]) assert.equal(say(state), line);
 });
 
 // --- what is kept per pano instead of a marker ---------------------------------

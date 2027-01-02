@@ -451,7 +451,7 @@ def test_city_page_shows_the_harvested_capture_history(page: Page, base_url):
     expect(legend).to_contain_text("1 capture date left out")
 
     # The AT path: the <details> table lists the years WITH imagery.
-    page.locator("details.capture-history-table summary").click()
+    page.locator("#city-history details.capture-history-table summary").click()
     rows = page.locator("table.capture-history-counts tbody tr")
     expect(rows).to_have_count(4)
     assert "2611" not in page.locator("table.capture-history-counts").inner_text()
@@ -581,14 +581,14 @@ def test_city_page_folds_street_coverage_into_the_legend_and_layer_control(page:
     expect(section).to_be_visible()
     expect(page.locator("#street-coverage-container")).to_have_count(0)
 
-    # Headline reads the streetwalk totals through the key aliasing
-    # (edges/edges_any_coverage → segments/covered): 85.1% of street-km covered
-    # by length, 2 of 2 edges with some coverage. Stated in the positive — the
-    # complement (uncovered_pct_by_length, 14.9) is deliberately NOT quoted.
-    headline = section.locator(".street-headline")
-    expect(headline).to_contain_text("85.1%")
-    expect(headline).to_contain_text("has Google Street View imagery")
-    expect(headline).to_contain_text("2 of 2 segments covered")
+    # The key figure and Details read the streetwalk totals through the key
+    # aliasing (edges/edges_any_coverage → segments/covered): 85.1% of street-km
+    # covered by length, 2 of 2 edges with some coverage. Stated in the positive —
+    # the complement (uncovered_pct_by_length, 14.9) is deliberately NOT quoted.
+    expect(page.locator("#city-key")).to_contain_text(re.compile(r"85\.1%\s*Streets with imagery"))
+    expect(page.locator("#city-details")).to_contain_text(
+        re.compile(r"Street segments with imagery\s*2 of 2")
+    )
     # Alpha's default walk is the 'drive' network, named in the header.
     expect(section.locator(".legend-year-header")).to_contain_text("Street coverage · Roads")
 
@@ -620,21 +620,8 @@ def test_city_page_folds_street_coverage_into_the_legend_and_layer_control(page:
     temporal_right = temporal_box["x"] + temporal_box["width"]
     assert abs(chart_right - temporal_right) < 2, (chart_box, temporal_box)
 
-    # The stack must not cover the legend's lower sections (where the street
-    # section lives): the legend's box ends above the stack, and scrolls.
-    stack = page.locator("#bottom-right-panels")
-    legend = page.locator(".legend")
-    page.wait_for_function(
-        "() => document.querySelector('.legend').getBoundingClientRect().bottom"
-        " <= document.getElementById('bottom-right-panels').getBoundingClientRect().top"
-    )
-    section.scroll_into_view_if_needed()
-    section_box = section.bounding_box()
-    assert section_box["y"] + section_box["height"] <= stack.bounding_box()["y"] + 1
-    assert legend.bounding_box()["height"] > 0
-
     # The layer control: expanded (never hover-to-open, which keyboard and
-    # touch users lose), below the fixed header, Panoramas then Streets.
+    # touch users lose), in the panel, Panoramas then Streets.
     ctl = page.locator(".leaflet-control-layers")
     expect(ctl).to_have_count(1)
     expect(ctl).to_be_visible()
@@ -642,13 +629,11 @@ def test_city_page_folds_street_coverage_into_the_legend_and_layer_control(page:
     expect(ctl).to_have_attribute("aria-label", "Map layers")
     boxes = ctl.locator("input.leaflet-control-layers-selector")
     expect(boxes).to_have_count(2)
-    expect(boxes.nth(0)).to_be_checked()
+    expect(boxes.nth(0)).not_to_be_checked()  # the page opens on its streets
     expect(boxes.nth(1)).to_be_checked()
     labels = [t.strip() for t in ctl.locator("label").all_inner_texts()]
     assert labels == ["Panoramas", "Streets"], labels
-    header_bottom = page.locator(".site-header").bounding_box()
-    header_bottom = header_bottom["y"] + header_bottom["height"]
-    assert ctl.bounding_box()["y"] >= header_bottom
+    expect(page.locator("#map-panel .leaflet-control-layers")).to_have_count(1)
 
     # Streets toggles from the KEYBOARD, both ways.
     streets_cb = ctl.locator("label", has_text="Streets").locator("input")
@@ -662,9 +647,15 @@ def test_city_page_folds_street_coverage_into_the_legend_and_layer_control(page:
 
     # Panoramas goes through the reconcile model. The dots share the overlay
     # pane's canvas with the bounds polygon, so assert a DROP, then recovery.
-    before = _overlay_pane_ink(page)
-    assert before > 0
     pano_cb = ctl.locator("label", has_text="Panoramas").locator("input")
+    bare = _overlay_pane_ink(page)
+    assert bare > 0
+    pano_cb.check()
+    page.wait_for_function(
+        "(b) => (() => {" + _pane_ink_js("overlay") + "})() > b",
+        arg=bare,
+    )
+    before = _overlay_pane_ink(page)
     pano_cb.uncheck()
     page.wait_for_function(
         "(b) => (() => {" + _pane_ink_js("overlay") + "})() < b",
@@ -823,7 +814,7 @@ def test_city_page_street_section_names_the_broad_network(page: Page, base_url):
     section = page.locator(".legend #street-legend-section")
     expect(section).to_be_visible()
     expect(section.locator(".legend-year-header")).to_contain_text("Roads + paths")
-    expect(section.locator(".street-headline")).to_contain_text("85.1%")
+    expect(page.locator("#city-key")).to_contain_text("85.1%")
     _expect_street_ink(page, drawn=True)
 
     assert errors == []
@@ -882,8 +873,9 @@ def test_city_page_outlines_the_best_area_and_toggles_it(page: Page, base_url):
 
     line = section.locator(".street-best-area")
     expect(line).to_contain_text("Best area: 2 km")
-    expect(line).to_contain_text("100.0% of 49.0 km of street covered")
-    expect(line).to_contain_text("64.6% captured within 2 years")
+    about = section.locator("#streets-help")
+    expect(about).to_contain_text("100.0% of 49.0 km of street covered")
+    expect(about).to_contain_text("64.6% captured within 2 years")
     expect(line.locator("i.best-area")).to_have_count(1)
 
     ctl = page.locator(".leaflet-control-layers")
@@ -936,8 +928,8 @@ def test_city_page_without_a_best_area_block_renders_as_before(page: Page, base_
     page.goto(f"{base_url}/city.html?file={CORE_LATEST}")
     section = page.locator(".legend #street-legend-section")
     expect(section).to_be_visible()
-    expect(section.locator(".street-headline")).to_contain_text("80.6%")
-    expect(section).not_to_contain_text(re.compile("best area", re.I))
+    expect(page.locator("#city-key")).to_contain_text("80.6%")
+    expect(section).not_to_contain_text("Best area:")
     assert page.evaluate(_BEST_AREA_RECTS_JS) == []
     assert [t.strip() for t in page.locator(".leaflet-control-layers label").all_inner_texts()] == [
         "Panoramas",
@@ -946,179 +938,40 @@ def test_city_page_without_a_best_area_block_renders_as_before(page: Page, base_
     assert errors == []
 
 
-# The legend never yields below this (city.js LEGEND_MIN_HEIGHT_PX) while it
-# has that much content; the bottom-right stack yields instead (#104 review).
-_LEGEND_FLOOR_PX = 160
-
-# The smallest expanded street-chart body (city.js STREET_CHART_MIN_BODY_PX).
+# The smallest open street-chart body (city.js STREET_CHART_MIN_BODY_PX).
 _STREET_CHART_MIN_BODY_PX = 84
-
-# The street-chart wrap height street-coverage.js computes for N street types
-# (`types × 30 + 44`). 17 is what an `all_public` walk carries.
-_TALL_CHART_ROWS = 17
-
-_LEGEND_CLEAR_OF_STACK_JS = (
-    "() => document.querySelector('.legend').getBoundingClientRect().bottom"
-    " <= document.getElementById('bottom-right-panels').getBoundingClientRect().top"
-)
 
 
 @pytest.mark.parametrize("viewport", [(1440, 900), (1280, 720)], ids=["1440x900", "1280x720"])
-def test_a_tall_street_chart_never_covers_the_legend(page: Page, base_url, viewport):
+def test_a_tall_street_chart_scrolls_beside_a_whole_date_chart(page: Page, base_url, viewport):
     """
-    The bottom-right stack yields to the legend, never the reverse (#104
-    review, finding 1). The fixture's walk has 2 street types; a broad
-    ``all_public`` walk has 17, and at that height the old fit let the legend
-    keep its 160px floor UNDER the stack (0px of it visible at 1440×900). The
-    chart's wrap is grown to the 17-row height the JS computes, and then: the
-    legend still ends above the stack with at least its floor, the chart body
-    scrolls rather than growing (its last row reachable), and a legend control
-    is the topmost element at its own centre — which is what "not covered"
-    means to a pointer.
+    The two docked charts share the height below the zoom bar, and the street
+    chart is the one that gives way. The fixture's walk has 2 street types; a
+    broad ``all_public`` walk has 17, so the chart is grown to the 17-row height
+    the JS computes (``types × 30 + 44``). Every row must stay reachable inside
+    the chart's own box, the date chart keep its axis, and nothing meet the zoom
+    bar.
     """
     errors = _capture_errors(page)
     page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
     page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
-    expect(page.locator(".legend #street-legend-section")).to_be_visible()
     expect(page.locator("#street-coverage-chart")).to_be_visible()
-
-    page.evaluate(
-        "(rows) => { document.getElementById('street-chart-wrap').style.height ="
-        " `${rows * 30 + 44}px`; }",
-        _TALL_CHART_ROWS,
-    )
-    # The stack's ResizeObserver refits on the next frame: wait for the body
-    # to have been capped (it scrolls) rather than for any fixed time.
-    page.wait_for_function(
-        "() => { const b = document.getElementById('street-chart-body');"
-        " return b.scrollHeight > b.clientHeight + 1; }"
-    )
-    page.wait_for_function(_LEGEND_CLEAR_OF_STACK_JS)
-    assert page.locator(".legend").bounding_box()["height"] >= _LEGEND_FLOOR_PX - 1
-
-    # Every row is still reachable, by scrolling inside the chart's own panel.
-    reach = page.evaluate(
-        "() => { const b = document.getElementById('street-chart-body');"
-        " b.scrollTop = b.scrollHeight;"
-        " return {top: b.scrollTop, client: b.clientHeight, full: b.scrollHeight}; }"
-    )
-    assert reach["top"] > 0 and reach["top"] + reach["client"] >= reach["full"] - 1, reach
-
-    # The legend's street controls are on top where they are drawn.
-    gaps = page.locator("#street-gaps-toggle")
-    gaps.scroll_into_view_if_needed()
-    hit = page.evaluate(
-        "() => { const e = document.getElementById('street-gaps-toggle');"
-        " const r = e.getBoundingClientRect();"
-        " return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === e; }"
-    )
-    assert hit, "the Highlight-gaps checkbox is covered at its own centre"
-    gaps.click(timeout=5000)
-    expect(page.locator("#street-gaps-toggle")).to_be_checked()
-    page.wait_for_function(_LEGEND_CLEAR_OF_STACK_JS)
-
+    page.evaluate("document.getElementById('street-chart-wrap').style.height = `${17 * 30 + 44}px`")
+    got = page.evaluate("""() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect().toJSON();
+      const body = document.getElementById("street-chart-body");
+      body.scrollTop = body.scrollHeight;
+      const stack = document.getElementById("bottom-right-panels");
+      return { stack: box("#bottom-right-panels"), date: box("#temporal-plot"),
+        zoom: box(".leaflet-control-zoom"), body: box("#street-chart-body"),
+        end: box("#street-chart-wrap").bottom, scrolled: body.scrollTop,
+        stackScrolls: stack.scrollHeight > stack.clientHeight + 1, window: innerHeight };
+    }""")
+    assert got["scrolled"] > 0 and got["end"] <= got["body"]["bottom"] + 1, got
+    assert got["body"]["height"] >= _STREET_CHART_MIN_BODY_PX, got
+    assert not got["stackScrolls"] and got["stack"]["top"] >= got["zoom"]["bottom"], got
+    assert got["date"]["height"] >= 130 and got["date"]["bottom"] <= got["window"], got
     assert errors == []
-
-
-def test_the_street_chart_starts_collapsed_when_not_even_one_row_fits(page: Page, base_url):
-    """
-    With less room below the legend's floor than one chart row, the street
-    chart starts collapsed and its header says why (#104 review) — never a
-    silent collapse, and never persisted: it describes this screen, not a
-    preference. Expanding it anyway is honoured with at least one row of body
-    (never a padding-only sliver under a "–" button), and still never covers
-    the legend: the stack caps and scrolls the rest.
-    """
-    errors = _capture_errors(page)
-    page.set_viewport_size({"width": 1280, "height": 520})
-    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
-    expect(page.locator(".legend #street-legend-section")).to_be_visible()
-
-    container = page.locator("#street-chart-container")
-    toggle = page.locator("#street-chart-toggle")
-    title = page.locator("#street-chart-title")
-    expect(container).to_have_class(re.compile(r"\bcollapsed\b"))
-    expect(toggle).to_have_attribute("aria-expanded", "false")
-    expect(title).to_contain_text("collapsed to fit this screen")
-    stored = page.evaluate("localStorage.getItem('streetscape-street-chart-collapsed')")
-    assert stored is None, stored
-    page.wait_for_function(_LEGEND_CLEAR_OF_STACK_JS)
-
-    toggle.click()
-    expect(toggle).to_have_attribute("aria-expanded", "true")
-    expect(title).to_have_text("Coverage by street type (km)")
-    stored = page.evaluate("localStorage.getItem('streetscape-street-chart-collapsed')")
-    assert stored == "0", stored
-    page.wait_for_function(_LEGEND_CLEAR_OF_STACK_JS)
-    # One row's worth of body (city.js STREET_CHART_MIN_BODY_PX), not padding.
-    page.wait_for_function(
-        "(min) => document.getElementById('street-chart-body').clientHeight >= min",
-        arg=_STREET_CHART_MIN_BODY_PX,
-    )
-
-    assert errors == []
-
-
-def test_a_capped_stack_scrolls_rather_than_clipping_its_panels(page: Page, base_url):
-    """
-    Below about 500px of viewport even the capture-date panel does not fit
-    under the legend's floor, so the whole stack caps itself (#104 final
-    review). It must SCROLL: with the flex default the panels shrank to the
-    cap and clipped (1280×420: the stack's scrollHeight equalled its height,
-    and 112 of the capture-date chart's 180px were reachable). Scrolled to the
-    end, the capture-date canvas's bottom edge must be inside the stack.
-    """
-    errors = _capture_errors(page)
-    page.set_viewport_size({"width": 1280, "height": 420})
-    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
-    expect(page.locator(".legend #street-legend-section")).to_be_visible()
-    page.wait_for_function(_LEGEND_CLEAR_OF_STACK_JS)
-    page.wait_for_function(
-        "() => { const s = document.getElementById('bottom-right-panels');"
-        " return s.scrollHeight > s.clientHeight + 1; }"
-    )
-    reach = page.evaluate(
-        """() => {
-          const s = document.getElementById('bottom-right-panels');
-          s.scrollTop = s.scrollHeight;
-          const c = document.getElementById('temporal-plot').getBoundingClientRect();
-          const r = s.getBoundingClientRect();
-          return {canvasBottom: c.bottom, canvasHeight: c.height, stackBottom: r.bottom};
-        }"""
-    )
-    assert reach["canvasHeight"] >= 170, reach  # the 190px body less its padding
-    assert reach["canvasBottom"] <= reach["stackBottom"] + 1, reach
-    page.wait_for_function(_LEGEND_CLEAR_OF_STACK_JS)
-
-    # Expanding the (auto-collapsed) street chart inside an already-capped
-    # stack changes the stack's content but not its box, so the ResizeObserver
-    # never fires: the toggle itself must refit, which caps the new body at
-    # its one-row floor instead of leaving it at its natural height.
-    expect(page.locator("#street-chart-toggle")).to_have_attribute("aria-expanded", "false")
-    # A fit while collapsed first, so no cap left over from the pre-collapse
-    # fit can stand in for the one the toggle must compute.
-    page.evaluate("window.dispatchEvent(new Event('resize'))")
-    page.wait_for_function(
-        "() => document.getElementById('street-chart-body').style.maxHeight === ''"
-    )
-    page.locator("#street-chart-toggle").click()
-    page.wait_for_function(
-        "(min) => { const b = document.getElementById('street-chart-body');"
-        " return b.style.maxHeight === `${min}px` && b.clientHeight === min; }",
-        arg=_STREET_CHART_MIN_BODY_PX,
-    )
-    page.wait_for_function(_LEGEND_CLEAR_OF_STACK_JS)
-
-    assert errors == []
-
-
-def test_a_short_street_chart_does_not_start_collapsed(page: Page, base_url):
-    """The negative of the auto-collapse: at the default 1280×720 the fixture's
-    2-row chart fits, so it opens expanded with its plain title."""
-    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
-    expect(page.locator("#street-coverage-chart")).to_be_visible()
-    expect(page.locator("#street-chart-toggle")).to_have_attribute("aria-expanded", "true")
-    expect(page.locator("#street-chart-title")).to_have_text("Coverage by street type (km)")
 
 
 def _street_bar_center(page: Page, dataset: int, row: int) -> dict:
@@ -1246,6 +1099,7 @@ def test_city_page_renders_a_panoramax_run_as_panoramax(page: Page, base_url):
     page.goto(f"{base_url}/city.html?file={ALPHA_PANORAMAX_LATEST}")
 
     expect(page.locator("table.legend-stats")).to_be_visible()  # page finished
+    page.get_by_label("Panoramas", exact=True).check()
 
     # The provider's own attribution, and NOT Google's.
     attribution = page.locator(".leaflet-control-attribution")
@@ -1261,7 +1115,7 @@ def test_city_page_renders_a_panoramax_run_as_panoramax(page: Page, base_url):
     # and the fixture run carries a FLAT_ONLY point. This is the pair: the
     # capability flags decide both, and getting the provider wrong got both
     # backwards.
-    expect(page.get_by_role("button", name="Toggle flat-only imagery markers")).to_have_count(1)
+    expect(page.get_by_role("checkbox", name=re.compile("Flat-only points"))).to_have_count(1)
 
     # A marker popup links the federation viewer, addressed by picture id.
     # city.js builds the map with preferCanvas, so a pano marker is painted
@@ -1330,6 +1184,7 @@ def test_city_page_offers_the_kartaview_map_link_before_the_photo_link(page: Pag
     page.goto(f"{base_url}/city.html?file={ALPHA_KARTAVIEW_LATEST}")
 
     expect(page.locator("table.legend-stats")).to_be_visible()  # page finished
+    page.get_by_label("Panoramas", exact=True).check()
 
     # The provider's own attribution, and NOT Google's.
     attribution = page.locator(".leaflet-control-attribution")
@@ -1341,7 +1196,7 @@ def test_city_page_offers_the_kartaview_map_link_before_the_photo_link(page: Pag
     # outside the Grab fleet markets is flat dashcam imagery, so the flat-only
     # toggle does render.
     expect(page.locator(".gsv-mode-toggle")).to_have_count(0)
-    expect(page.get_by_role("button", name="Toggle flat-only imagery markers")).to_have_count(1)
+    expect(page.get_by_role("checkbox", name=re.compile("Flat-only points"))).to_have_count(1)
 
     # Markers are painted pixels (preferCanvas), so click where Leaflet put one
     # and let its own hit-testing find it — the same approach as the Panoramax
@@ -2423,7 +2278,7 @@ def test_overview_chart_drawer_collapses_and_persists(page: Page, base_url):
 
 def test_city_page_change_overlay_draws_the_published_diff(page: Page, base_url):
     """
-    "Show changes on map" fetches the published diff detail CSV (Alpha City's
+    "Show changes" fetches the published diff detail CSV (Alpha City's
     two fixture runs differ by one added pano) and draws it as a dot layer;
     the run-history mini-chart renders alongside the snapshot selector.
     """
@@ -2438,7 +2293,7 @@ def test_city_page_change_overlay_draws_the_published_diff(page: Page, base_url)
     expect(page.locator(".legend")).to_contain_text("Since 2026-01-15")
 
     btn = page.locator("#diff-overlay-btn")
-    expect(btn).to_have_text("Show changes on map")
+    expect(btn).to_have_text("Show changes")
     btn.click()
 
     # The fetch resolves, counts appear, and the dots land on their own pane.
@@ -2446,7 +2301,7 @@ def test_city_page_change_overlay_draws_the_published_diff(page: Page, base_url)
     expect(status).to_contain_text("1 added")
     expect(status).to_contain_text("0 removed")
     _expect_pane_ink(page, "diffOverlay", drawn=True)
-    expect(page.locator("#diff-overlay-btn")).to_have_text("Hide changes on map")
+    expect(page.locator("#diff-overlay-btn")).to_have_text("Hide changes")
 
     # Toggling off clears the pane; back on restores it from the cached layer.
     page.locator("#diff-overlay-btn").click()
@@ -3786,7 +3641,7 @@ def test_zooming_into_a_dense_city_draws_every_pano_in_view(page: Page, base_url
     from their pixels, in districts of one known capture year.
     """
     errors = _capture_errors(page)
-    page.set_viewport_size({"width": 1440, "height": 900})
+    page.set_viewport_size({"width": 1920, "height": 1080})
     url = f"{base_url}/city.html?file={dense_cities['gsv']['csv']}"
     page.goto(url)
     expect(page.locator("#map-drawn-notice")).to_be_visible()
@@ -3795,10 +3650,7 @@ def test_zooming_into_a_dense_city_draws_every_pano_in_view(page: Page, base_url
     s = _dense_state(page)
     in_mode = 60_000 - dense_cities["gsv"]["n_contributor"]  # Google-only by default
     assert (s["tier"], s["mode"], s["onMap"]) == ("overview", "squares", 0)
-    assert s["notice"] == (
-        f"Showing all {in_mode:,} dated panoramas as squares colored by their median capture "
-        "year. Zoom in to see each one."
-    )
+    assert s["notice"] == f"{in_mode:,} as squares. Zoom in for each."
     assert s["status"] == "", "the first plan must not announce anything"
     # Each district in its own year's colour; the one with no imagery is empty.
     for district in ((0, 0), (0, 1), (1, 0), (3, 3)):
@@ -3830,7 +3682,7 @@ def test_zooming_into_a_dense_city_draws_every_pano_in_view(page: Page, base_url
     assert s["inViewTotal"] > 0
     assert s["onMap"] == s["paddedTotal"]
     assert s["drawnInView"] == s["inViewTotal"]
-    assert s["notice"] == f"Showing all {s['inViewTotal']:,} panoramas in view."
+    assert s["notice"] == f"All {s['inViewTotal']:,} in view."
     assert s["squareTiles"] == 0
     assert _said(page) == [_COMPLETE]
 
@@ -3863,7 +3715,7 @@ def test_an_open_popup_survives_its_auto_pan_and_a_pan_away(page: Page, base_url
     pano is therefore pinned while the map moves, and released on close.
     """
     errors = _capture_errors(page)
-    page.set_viewport_size({"width": 1440, "height": 900})
+    page.set_viewport_size({"width": 1920, "height": 1080})
     page.goto(f"{base_url}/city.html?file={dense_cities['gsv']['csv']}")
     expect(page.locator("#map-drawn-notice")).to_be_visible()
     _zoom_by(page, 2, "complete")
@@ -3982,12 +3834,10 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
     about the streets or dots take over (#77)."""
     errors = _capture_errors(page)
     _route_render_cap(page, 1)
-    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
+    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}&panoramas=1")
     page.wait_for_function("streetController !== null")
     expect(page.locator(".pano-squares canvas").first).to_be_visible()
-    notice = page.locator("#map-drawn-notice")
     gaps = page.locator("#street-gaps-toggle")
-    over_streets = re.compile("turn off Panoramas to see those streets' colors")
     below, thin = ["streetCoverage", "panoSquares"], [1]
 
     def stack(faded=False):
@@ -4000,7 +3850,6 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
 
     under, on_top = (below, thin), (below[::-1], [3])
     assert stack() == under
-    expect(notice).to_have_text(over_streets)
 
     # A street still says its type over its whole usual width, which is past the edge of
     # the thinned line.
@@ -4014,18 +3863,14 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
 
     gaps.check()
     assert stack(faded=True)[0] == on_top[0]
-    expect(notice).not_to_have_text(over_streets)
     gaps.uncheck()
     assert stack() == under
 
-    # Pointing at a street type, and leaving the chart; the notice goes with it, though no
-    # legend rebuild follows.
+    # Pointing at a street type, and leaving the chart.
     bar = _street_bar_center(page, 0, 0)
     page.mouse.move(bar["x"], bar["y"])
-    expect(notice).not_to_have_text(over_streets)
     assert stack(faded=True)[0] == on_top[0]
     page.mouse.move(5, 5)
-    expect(notice).to_have_text(over_streets)
     assert stack() == under
 
     # Pinning one.
@@ -4033,15 +3878,12 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
     expect(page.locator("#street-clear-selection")).to_be_visible()
     page.mouse.move(5, 5)
     assert stack(faded=True)[0] == on_top[0]
-    expect(notice).not_to_have_text(over_streets)
     page.locator("#street-clear-selection").click()
     page.mouse.move(5, 5)
     assert stack() == under
-    expect(notice).to_have_text(over_streets)
 
     streets = page.get_by_label("Streets", exact=True)
     streets.uncheck()
-    expect(notice).not_to_have_text(over_streets)
     # With no street on the map, a question about streets fades nothing.
     gaps.check()
     assert stack()
@@ -4051,23 +3893,19 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
     assert stack()
     gaps.uncheck()
     streets.check()
-    expect(notice).to_have_text(over_streets)
     assert stack() == under
 
     # No squares, by the layer control or by zooming in to dots: today's lines.
     panoramas = page.get_by_label("Panoramas", exact=True)
     panoramas.uncheck()
     assert stack() == on_top
-    expect(notice).not_to_have_text(over_streets)
     panoramas.check()
     assert stack() == under
-    expect(notice).to_have_text(over_streets)
     page.evaluate(
         "void map.setView(__panos.at(__panos.ids()[0]), map.getMaxZoom(), {animate: false})"
     )
     assert page.evaluate("lastPlan.mode") == "view"
     assert stack() == on_top
-    expect(notice).not_to_have_text(over_streets)
     assert errors == []
 
 
@@ -4100,7 +3938,7 @@ def test_a_street_with_no_imagery_is_drawn_over_the_squares(page: Page, base_url
     errors = _capture_errors(page)
     _route_render_cap(page, 1)
     _serve_with_a_gap(page)
-    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
+    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}&panoramas=1")
     page.wait_for_function("streetController !== null")
     expect(page.locator(".pano-squares canvas").first).to_be_visible()
     _expect_pane_ink(page, "streetGaps", drawn=True)
@@ -4163,7 +4001,7 @@ def test_the_squares_follow_the_imagery_mode_the_layer_and_the_date(
     page.evaluate("setPanoLayerVisible(false)")
     s = _dense_state(page)
     assert (s["squareTiles"], s["onMap"]) == (0, 0), s
-    assert s["notice"] == "Panoramas are hidden (the Panoramas layer is off)."
+    assert s["notice"] is None  # with what it was about
     page.evaluate("setPanoLayerVisible(true)")
     _assert_square(page, google, _FULL)
 
@@ -4180,10 +4018,10 @@ def test_the_squares_follow_the_imagery_mode_the_layer_and_the_date(
     _assert_square(page, _district(0, 1), _DIM)
     s = _dense_state(page)
     assert s["onMap"] == 0
-    assert "The brighter squares hold the selected date." in s["notice"]
+    assert "Brighter ones hold the date." in s["notice"]
     page.keyboard.press("Escape")
     _assert_square(page, _district(0, 1), _FULL)
-    assert "brighter" not in _dense_state(page)["notice"]
+    assert "Brighter" not in _dense_state(page)["notice"]
     assert _said(page) == [], "no filter changes the tier"
     assert errors == []
 
@@ -4203,12 +4041,12 @@ def test_flat_only_points_stay_independent_of_the_panoramas_layer(
     expect(page.locator("#map-drawn-notice")).to_be_visible()
     assert _dense_state(page)["tier"] == "overview"
 
-    flat_toggle = page.get_by_role("button", name=re.compile(r"Toggle flat-only imagery markers"))
+    flat_toggle = page.get_by_role("checkbox", name=re.compile("Flat-only points"))
     flat_toggle.click()
     page.evaluate("setPanoLayerVisible(false)")
     s = _dense_state(page)
     assert (s["flatsOnMap"], s["onMap"]) == (2_000, 0)
-    assert s["notice"] == "Panoramas are hidden (the Panoramas layer is off)."
+    assert s["notice"] is None  # with what it was about
 
     # Moves with the pano layer off, and a flat popup open while they happen.
     page.evaluate("void flatOnlyMarkers[0].openPopup()")
@@ -4243,7 +4081,7 @@ def test_a_city_under_the_cap_never_counts_a_view(page: Page, base_url):
     No index, no drawn-dots notice, every pano drawn whatever the zoom.
     """
     errors = _capture_errors(page)
-    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
+    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}&panoramas=1")
     expect(page.locator("#temporal-plot")).to_be_visible()
     for dz in (2, -3):
         page.evaluate(f"void map.setZoom(map.getZoom() + ({dz}), {{animate: false}})")
@@ -4332,7 +4170,7 @@ def _assert_drawn_as_expected(page: Page, what: str) -> dict:
     elif s["padded"] > s["cap"] * 1.25:
         assert s["tier"] == "overview", f"{what}: {s}"
     quoted = s["visible"] if s["mode"] == "view" else s["popSize"]
-    assert f" all {quoted:,} " in s["notice"], f"{what}: {s}"
+    assert re.search(rf"(^|\s){quoted:,}(\s|;)", s["notice"]), f"{what}: {s}"
     return s
 
 
@@ -4564,9 +4402,7 @@ def test_a_year_never_changes_how_the_map_draws(page: Page, base_url, dense_citi
     assert (s["mode"], s["onMap"]) == ("squares", 0), s
     n = page.evaluate(f"__panos.ids({mine[1]}).length")
     assert n < 40_000, "precondition: the year fits the cap"
-    assert s["notice"] == (
-        f"Showing all {n:,} dated panoramas of this year as squares. Zoom in to see each one."
-    )
+    assert s["notice"] == f"{n:,} of {mine[1]} as squares. Zoom in for each."
     _assert_square(page, mine, _FULL)
     _assert_square(page, other, 0)
     button.click()
@@ -4666,12 +4502,12 @@ def test_a_pan_at_one_zoom_still_holds_the_band(page: Page, base_url, dense_citi
     _open_census_city(page, base_url, dense_cities)
 
     # Off to one side, few enough are left in the drawn area to earn the tier.
-    page.evaluate("void map.panBy([600, 0], {animate: false})")
+    page.evaluate("void map.panBy([800, 0], {animate: false})")
     s = _dense_state(page)
     assert s["tier"] == "complete", s
     assert s["paddedTotal"] <= 40_000, s
 
-    page.evaluate("void map.panBy([-600, 0], {animate: false})")
+    page.evaluate("void map.panBy([-800, 0], {animate: false})")
     s = _dense_state(page)
     assert (s["tier"], s["mode"]) == ("complete", "view"), s
     assert s["onMap"] == s["paddedTotal"] == 45_000, s
@@ -4738,7 +4574,7 @@ _COUNT_BUILT_JS = """(() => {
 
 
 def test_a_marker_exists_only_while_its_dot_is_on_the_map(page: Page, base_url, dense_cities):
-    """Loading builds no marker past the cap, and a view only the ones it shows.
+    """Loading builds no marker for a city of squares, and a view only the ones it shows.
 
     Every pano used to get a marker as it streamed in, 1.3 KB each. Counted where
     the page calls Leaflet, so a marker built and never drawn is seen too;
@@ -4749,7 +4585,7 @@ def test_a_marker_exists_only_while_its_dot_is_on_the_map(page: Page, base_url, 
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(f"{base_url}/city.html?file={dense_cities['gsv']['csv']}")
     expect(page.locator("#map-drawn-notice")).to_be_visible()
-    assert page.evaluate("window.__built") == 40_000, "the dots shown while the run streams"
+    assert page.evaluate("window.__built") == 0
     assert _dense_state(page)["onMap"] == 0
 
     page.evaluate("window.__built = 0; void map.setView(map.getCenter(), 16, {animate: false})")
@@ -4816,36 +4652,6 @@ def test_each_popup_says_what_its_own_row_says(page: Page, base_url, dense_citie
     assert check((0, 2), "Google") == official
     theirs = check(bf.DENSE_CONTRIBUTOR_DISTRICT, "© A Contributor")
     assert theirs["copyright_info"] == "© A Contributor"
-    assert errors == []
-
-
-def test_a_popup_opens_with_its_content_while_the_run_streams(page: Page, base_url, dense_cities):
-    """A dot on the map before the run has loaded can be clicked, and says what it is.
-
-    The page's columns are finished only at the end, so a popup built from them
-    would throw here. Driven from inside the stream, as the flat toggle above.
-    """
-    errors = _capture_errors(page)
-    release = _open_with_the_run_held(page, base_url, dense_cities["census"]["csv"])
-    page.evaluate("""() => {
-      const original = buildFlatOnlyPopupHtml;
-      let n = 0;
-      window.buildFlatOnlyPopupHtml = (...args) => {
-        if (++n === 1000) {
-          const dot = __panos.dots().find((m) => m.options.panoIdx === 1234);
-          dot.openPopup();
-          window.__midStream = [mapReady, dot.getPopup().getElement().textContent];
-        }
-        return original(...args);
-      };
-    }""")
-    release()
-    expect(page.locator("#map-drawn-notice")).to_be_visible()
-    ready, text = page.evaluate("window.__midStream")
-    assert ready is False, "precondition: the run had not finished"
-    row = _csv_rows(dense_cities, "census")[1234]
-    for line in _popup_lines(page, row, row["copyright_info"]):
-        assert line in " ".join(text.split()), (line, text)
     assert errors == []
 
 
@@ -4963,7 +4769,7 @@ def _log_plans(page: Page):
 
 def _open_alpha_at_z3(page: Page, base_url):
     page.set_viewport_size({"width": 1440, "height": 900})
-    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
+    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}&panoramas=1")
     expect(page.locator("table.legend-stats")).to_be_visible()
     page.wait_for_function("mapReady")
     _expect_pane_ink(page, "streetCoverage", drawn=True)  # fetched after the dots

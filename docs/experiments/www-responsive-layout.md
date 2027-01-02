@@ -1,10 +1,10 @@
 # What a visitor sees first, from a phone to a desktop
 
-Issue #526.
+Issues #526 and #535.
 Measured 2027-01-01 in headless Chromium, with the files the site published on 2026-12-31 (1,335 cities).
 The question: how badly did the pages fit small screens, and does the redesigned landing page fix it.
 
-Every number here is in [`www-responsive-layout_metrics.json`](www-responsive-layout_metrics.json), produced by `scripts/measure_www_layout.py`.
+Every number but section 6's is in [`www-responsive-layout_metrics.json`](www-responsive-layout_metrics.json), produced by `scripts/measure_www_layout.py`.
 "Before" is main at 4322836 and "after" is the commit named in the file.
 The five narrowest windows are opened as touch screens.
 Basemap tiles and analytics were aborted, and no imagery provider, Overpass or Nominatim was contacted.
@@ -95,18 +95,43 @@ On a phone a reader scrolls past more than a full screen of filters before the f
 These are the "before" numbers for the tables' own redesign.
 With only the font and header changed, "after" is within 30px of them everywhere.
 
+## 6. On the city page too, a phone showed one seventh of the map
+
+Issue #535, measured 2027-01-02 for a small city (Newport, Kentucky: 15,405 panoramas) and a dense one (Zurich: 84,495), both Google Street View.
+The numbers are in [`www-responsive-layout_city.json`](www-responsive-layout_city.json); "before" is main at 551c88fc.
+"Uncovered" is the share of the map below the header that no floating part lies on, and "pairs" counts the parts that intersect, both at the first view.
+
+| Window | Newport before: uncovered | pairs | Newport after: uncovered | pairs | Zurich before: uncovered | pairs | Zurich after: uncovered | pairs |
+|---|---|---|---|---|---|---|---|---|
+| 320x568 | 12.9% | 4 | 78.6% | 0 | 12.9% | 4 | 78.6% | 0 |
+| 360x740 | 14.3% | 4 | 84.1% | 0 | 14.3% | 4 | 84.1% | 0 |
+| 390x844 | 15.5% | 4 | 86.3% | 0 | 13.7% | 4 | 86.3% | 0 |
+| 844x390 | 58.7% | 1 | 90.8% | 0 | 58.7% | 1 | 90.8% | 0 |
+| 768x1024 | 54.1% | 0 | 95.4% | 0 | 52.7% | 0 | 95.4% | 0 |
+| 1024x768 | 63.8% | 0 | 96.4% | 0 | 63.5% | 0 | 96.4% | 0 |
+| 1280x800 | 71.3% | 0 | 59.3% | 0 | 70.7% | 0 | 56.3% | 0 |
+| 1440x900 | 75% | 0 | 67.9% | 0 | 74.2% | 0 | 65.6% | 0 |
+| 1920x1080 | 81.8% | 0 | 80.1% | 0 | 81.3% | 0 | 78.7% | 0 |
+
+**From 1280px of width up, the new page covers more of the map, not less.**
+The old card showed 160px of its 1,055px of controls at 1280x800, and the rest had to be scrolled to.
+The new panel shows 682 of 685: the page opens with Panoramas off, and turning them on adds 40px, the line about the squares.
+The first view is fitted to what is left, and for both cities it opens at the same zoom as before at every size.
+
 ## Decisions
 
 - One panel, placed four ways, instead of five boxes.
 - The map fills the window at every size, at the cost of 21 to 66 cities out of the first view on phones and tablets held upright.
 - A 5px dot for a city, and a tap rule that zooms into a crowd.
 - The freshness ramp re-stepped; the other two kept.
+- The city page on the same panel, closed at first below 1100px of width, with its two charts inside the panel there.
 
 ## Caveats
 
 - Chromium only, headless. Safari and Firefox were not measured, and neither was a real phone.
 - A city counts once, on whichever copy of the world it is in the open.
-- One provider (Google Street View), one metric (median age) for sections 1 to 3.
+- One provider (Google Street View) for sections 1 to 3 and 6, and one metric (median age) for sections 1 to 3.
+- Section 6 is two cities. A longer one, with every section and 17 street types, is a browser test, not a measurement.
 - "In the open" looks at a city's centre, not at whether its neighbours hide it: in the eastern United States many dots overlap at every size.
 
 ## Replicate
@@ -120,3 +145,12 @@ python scripts/measure_www_layout.py --data-dir /tmp/payload \
 
 `/tmp/payload` holds `cities`, `streetwalks`, `driving_plan` and `provider_screen` (`.json.gz`), downloaded from the public site's `data/`.
 Later files give later numbers.
+
+Section 6 needs each city's run, its summary and its walk's coverage file as well, all named in `CITY_RUNS` and the streetwalk manifest:
+
+```bash
+mkdir -p /tmp/before && git archive 551c88fc www | tar x -C /tmp/before
+python scripts/measure_www_layout.py --data-dir /tmp/payload --city \
+    --before /tmp/before/www --before-ref 551c88fc \
+    --out docs/experiments/www-responsive-layout_city.json
+```

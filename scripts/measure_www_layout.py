@@ -24,6 +24,12 @@ Usage:
     # Only the landing page's plot, with the text about it closed and open (#529).
     python scripts/measure_www_layout.py --data-dir /tmp/payload --plots \\
         --out docs/experiments/landing-plot-pairs_layout.json
+
+    # Only the city page, for a small city and a dense one (#535). The payload also
+    # needs each run's .csv.gz and .json.gz, and its walk's coverage file.
+    python scripts/measure_www_layout.py --data-dir /tmp/payload --city \\
+        --before /tmp/before/www --before-ref 551c88fc \\
+        --out docs/experiments/www-responsive-layout_city.json
 """
 
 import argparse
@@ -51,6 +57,10 @@ VIEWPORTS = [
     (1440, 900, False),
     (1920, 1080, False),
 ]
+CITY_RUNS = {
+    "newport": "newport--kentucky--united-states_width_3892_height_4182_step_20_2026-11-26.csv.gz",
+    "zurich": "zurich--zurich--switzerland_width_13399_height_12724_step_20_2026-12-17.csv.gz",
+}
 TABLE_PAGES = ("grid", "streets", "driving")
 SNAP_RADIUS_PX = 22
 SNAP_ZOOMS = (0, 2, 4, 6)
@@ -103,6 +113,43 @@ LANDING_JS = """() => {
            empty_band_px: [Math.max(0, Math.round(edge(85.0511287))),
                            Math.max(0, Math.round(innerHeight - edge(-85.0511287)))],
            overlaps, outside_the_window: outside, sizes };
+}"""
+
+# The city page, either version: what is over the map, and how long its text is.
+CITY_JS = """() => {
+  const names = {
+    header: ".site-header", panel: "#map-panel", legend: ".leaflet-control.legend",
+    layers: ".leaflet-control-layers", zoom: ".leaflet-control-zoom",
+    streets: "#street-chart-container", dates: "#temporal-plot-container",
+    attribution: ".leaflet-control-attribution",
+  };
+  const panel = document.querySelector("#map-panel");
+  const parts = Object.entries(names).map(([name, s]) => [name, document.querySelector(s)])
+    .filter(([, el]) => el && (el === panel || !panel?.contains(el)))
+    .map(([name, el]) => [name, el.getBoundingClientRect()]).filter(([, box]) => box.width > 0);
+  const overlaps = [], outside = [];
+  parts.forEach(([a, boxA], i) => {
+    if (boxA.left < -0.5 || boxA.right > innerWidth + 0.5
+      || boxA.top < -0.5 || boxA.bottom > innerHeight + 0.5) outside.push(a);
+    parts.slice(i + 1).forEach(([b, boxB]) => {
+      if (Math.min(boxA.right, boxB.right) - Math.max(boxA.left, boxB.left) > 0.5
+        && Math.min(boxA.bottom, boxB.bottom) - Math.max(boxA.top, boxB.top) > 0.5) {
+        overlaps.push(`${a}+${b}`);
+      }
+    });
+  });
+  // The map below the header, sampled every 4px.
+  const top = parts.find(([name]) => name === "header")[1].bottom;
+  let free = 0, all = 0;
+  for (let x = 2; x < innerWidth; x += 4) for (let y = top + 2; y < innerHeight; y += 4) {
+    all += 1;
+    if (!parts.some(([, b]) => x >= b.left && x < b.right && y >= b.top && y < b.bottom)) free += 1;
+  }
+  const text = document.querySelector("#map-panel .panel-scroll, .leaflet-control.legend");
+  return { zoom: map.getZoom(), map_uncovered_pct: Math.round((1000 * free) / all) / 10,
+           overlaps, outside_the_window: outside,
+           // 0 where it is closed.
+           controls_visible_px: text.clientHeight, controls_full_px: text.clientHeight && text.scrollHeight };
 }"""
 
 TABLE_JS = """() => {
@@ -182,6 +229,24 @@ def _measure_plots(browser, www, data_dir):
     return out
 
 
+def _measure_city(browser, www, data_dir):
+    """The city page's first view, for each of CITY_RUNS."""
+    httpd, base = _serve(www)
+    out = {}
+    for viewport in VIEWPORTS:
+        for city, run in CITY_RUNS.items():
+            context = _context(browser, viewport, data_dir)
+            page = context.new_page()
+            page.goto(f"{base}/city.html?file={run}")
+            page.wait_for_function("() => streetController !== null", timeout=120_000)
+            page.wait_for_timeout(1000)
+            key = f"{viewport[0]}x{viewport[1]}"
+            out.setdefault(city, {})[key] = page.evaluate(CITY_JS)
+            context.close()
+    httpd.shutdown()
+    return out
+
+
 def _measure(browser, www, data_dir, pages):
     httpd, base = _serve(www)
     out = {}
@@ -220,11 +285,14 @@ def main():
     parser.add_argument(
         "--plots", action="store_true", help="measure only the landing page's plot, as it is now"
     )
+    parser.add_argument("--city", action="store_true", help="measure only the city page")
     parser.add_argument("--before-ref", default="origin/main", help="the commit --before is from")
     parser.add_argument("--out", help="write the JSON here instead of to stdout")
     args = parser.parse_args()
     if args.plots == bool(args.before):
         parser.error("give one of --before and --plots")
+    if args.plots and args.city:
+        parser.error("give one of --plots and --city")
     from playwright.sync_api import sync_playwright
 
     with gzip.open(os.path.join(args.data_dir, "cities.json.gz")) as f:
@@ -233,6 +301,7 @@ def main():
     if args.plots:
         command += " --plots"
     else:
+        command += " --city" if args.city else ""
         command += f" --before {_portable(os.path.abspath(args.before))}"
         command += f" --before-ref {args.before_ref}"
     if args.out:
@@ -260,6 +329,11 @@ def main():
         www = os.path.join(_PROJECT_ROOT, "www")
         if args.plots:
             doc["plots"] = _measure_plots(browser, www, args.data_dir)
+        elif args.city:
+            doc["city_runs"] = CITY_RUNS
+            del doc["snap_radius_px"]
+            doc["before"] = _measure_city(browser, args.before, args.data_dir)
+            doc["after"] = _measure_city(browser, www, args.data_dir)
         else:
             pages = ("index", *TABLE_PAGES)
             doc["before"] = _measure(browser, args.before, args.data_dir, pages)

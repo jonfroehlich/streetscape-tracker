@@ -4,8 +4,8 @@
  *
  * Depends on globals from streetscape-utils.js (PROVIDERS, METRICS, PLOTS, getColor,
  * fetchGzippedJson, adaptCitiesPayload, STREETSCAPE_DATA_BASE_URL), from
- * silhouette.js (the coverage shapes, issue #139), and the Leaflet / Chart.js
- * libraries.
+ * silhouette.js (the coverage shapes, issue #139), from map-panel.js (the panel
+ * and the layout modes), and the Leaflet / Chart.js libraries.
  *
  * View state, all persisted in the URL:
  *   ?provider= — which imagery provider's data to show (a PROVIDERS key)
@@ -17,9 +17,9 @@
  */
 
 // Asked for by a page of another build: replace it (docs/frontend.md).
-if (globalThis.document?.currentScript?.src.endsWith("?v=529") === false) {
+if (globalThis.document?.currentScript?.src.endsWith("?v=535") === false) {
   document.head.append(Object.assign(document.createElement("script"),
-    { src: "js/refresh-page.js?v=529" }));
+    { src: "js/refresh-page.js?v=535" }));
 }
 
 // ── Global state ──────────────────────────────────────────────
@@ -132,22 +132,11 @@ addBasemapLayer(map);
 
 // ── Layout (issue #526) ───────────────────────────────────────
 //
-// One panel holds every control, and the window decides where it sits. The
-// queries are the ones index.css uses, tried in the same order: short beats
-// wide, because a phone on its side has no height to spare.
-
-/** Layout modes and the media query that selects each; "wide" is the rest. */
-const LAYOUT_QUERIES = [
-  ["sheet", "(width <= 700px)"],
-  ["short", "(height <= 500px)"],
-  ["side", "(width < 1100px)"],
-];
+// One panel holds every control (map-panel.js), and the window decides where it
+// sits.
 
 /** From here the scatter plot starts open: of 1,335 cities it covers 3 at most. */
 const CHARTS_OPEN_QUERY = "(width >= 1280px) and (height >= 700px)";
-
-/** Gap kept between a popup (or the first view) and anything floating. */
-const CHROME_GAP_PX = 12;
 
 /** What Leaflet adds around a popup's content: its side margins, and its top
  *  and bottom margins plus the tip. */
@@ -164,22 +153,6 @@ const POPUP_TALL_PX = 520;
 const POPUP_MIN_PX = 160;
 /** Unless the window is lower than that: its title, date and button. */
 const POPUP_LEAST_PX = 110;
-
-/**
- * Name the current layout.
- *
- * @param {function(string): boolean} [matches] - Media query test; injected by
- *   the unit tests.
- * @returns {"sheet"|"short"|"side"|"wide"}
- */
-function layoutMode(matches = (query) => window.matchMedia(query).matches) {
-  return LAYOUT_QUERIES.find(([, query]) => matches(query))?.[0] ?? "wide";
-}
-
-/** True when the visitor asked their system for less motion. */
-function prefersReducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 /**
  * How much of the map each side's chrome covers, and the largest popup that
@@ -230,11 +203,6 @@ function popupPanPadding({ mode, size, chrome, besideCharts = true }) {
     maxWidth: Math.min(POPUP_MAX_PX, width - POPUP_SIDES_PX),
     maxHeight: Math.min(POPUP_TALL_PX, Math.max(POPUP_MIN_PX, height - POPUP_ENDS_PX)),
   };
-}
-
-/** True while only the panel's head shows. */
-function isPanelClosed() {
-  return document.getElementById("map-panel").classList.contains("collapsed");
 }
 
 /** popupPanPadding for what is on screen now; the opening view keeps clear of the same parts. */
@@ -404,10 +372,11 @@ function isAtOpeningView() {
  * map, most cities with it, so a map nobody has moved makes room.
  *
  * @param {boolean} open
+ * @param {boolean} [half] - As setPanelOpen's.
  */
-function togglePanel(open) {
+function togglePanel(open, half) {
   const untouched = (openingMove || isAtOpeningView()) && !popupIsOpen;
-  setPanelOpen(open);
+  setPanelOpen(open, half);
   if (untouched && layoutMode() === "side") showOpeningView(!prefersReducedMotion(), 0.5);
 }
 
@@ -2623,223 +2592,6 @@ function updatePanelHead() {
   ramp.querySelectorAll(".ramp-end").forEach((el, i) => { el.textContent = ends[i]; });
 }
 
-// ── The phone's sheet ─────────────────────────────────────────
-//
-// Three heights: closed (its head), half (the imagery and color choices, with
-// the map above them answering) and full. Everywhere else the panel is open or
-// closed.
-
-/** Less than this between half and full is no place of its own. */
-const SHEET_MIN_STEP_PX = 64;
-
-/** The header, the search and the zoom bar on a phone, which the sheet keeps clear of. */
-const SHEET_TOP_PX = 190;
-
-/** The least map the half sheet leaves between those and itself, the attribution's lines included. */
-const SHEET_MAP_PX = 80;
-
-/**
- * The heights of the open sheet's body. Pure.
- *
- * @param {Object} sheet
- * @param {number} sheet.content - Height of all it holds.
- * @param {number[]} sheet.stops - Heights it may end at, lowest first: under each
- *   row of choices, and last under the sentence that explains the chosen one.
- * @param {number} sheet.head - Height of its head.
- * @param {number} sheet.window - Height of the window.
- * @returns {{half: ?number, full: number}} `half` is null where there is no room
- *   for a third place, as on a small phone on its side.
- *
- * @example
- *   sheetHeights({ content: 800, stops: [80, 124, 300], head: 64, window: 844 });
- *   // { half: 300, full: 544 }
- */
-function sheetHeights({ content, stops, head, window }) {
-  // A window too low for every choice ends between two rows, never through one.
-  const whole = (room) => stops.findLast((stop) => stop <= room) ?? room;
-  const room = Math.max(80, Math.min(content, 0.72 * window - head, window - SHEET_TOP_PX - head));
-  const full = room < stops.at(-1) ? whole(room) : room;
-  const half = whole(Math.max(window / 2, window - SHEET_TOP_PX - SHEET_MAP_PX) - head);
-  return { half: full - half >= SHEET_MIN_STEP_PX ? Math.round(half) : null, full: Math.round(full) };
-}
-
-/** sheetHeights for the page as it is. */
-function currentSheetHeights() {
-  const scroller = document.querySelector("#map-panel .panel-scroll");
-  const top = scroller.getBoundingClientRect().top - scroller.scrollTop;
-  const end = (el) => Math.ceil(el.getBoundingClientRect().bottom - top);
-  const rows = [...scroller.querySelectorAll("#provider-toggle label, #metric-toggle label")].map(end);
-  return sheetHeights({
-    content: [...scroller.children].reduce((sum, el) => sum + el.offsetHeight, 0),
-    stops: [...new Set(rows)].concat(end(document.getElementById("metric-help")) + CHROME_GAP_PX),
-    head: document.querySelector(".panel-head").offsetHeight,
-    window: window.innerHeight,
-  });
-}
-
-/** Give the sheet's body the height of its place, which depends on its contents. */
-function fitSheet() {
-  const panel = document.getElementById("map-panel");
-  if (layoutMode() !== "sheet" || panel.classList.contains("dragging")) return;
-  const { half, full } = currentSheetHeights();
-  const atHalf = panel.classList.contains("half") && half !== null;
-  const size = document.getElementById("map-panel-size");
-  size.hidden = half === null || panel.classList.contains("collapsed");
-  size.setAttribute("aria-pressed", String(!atHalf));
-  panel.style.setProperty("--sheet-body",
-    `${panel.classList.contains("collapsed") ? 0 : atHalf ? half : full}px`);
-}
-
-/**
- * Open or collapse the panel.
- *
- * @param {boolean} open
- * @param {boolean} [half=true] - A phone's sheet stops half way, if it can.
- */
-function setPanelOpen(open, half = true) {
-  const panel = document.getElementById("map-panel");
-  if (open && layoutMode() === "sheet") map.closePopup(); // the sheet would cover it
-  panel.classList.toggle("collapsed", !open);
-  panel.classList.toggle("half", half);
-  document.getElementById("map-panel-toggle").setAttribute("aria-expanded", String(open));
-  fitSheet();
-}
-
-/**
- * Where a dragged sheet comes to rest. Pure.
- *
- * @param {number[]} places - Heights it can have, lowest first.
- * @param {number} height - Where it was let go.
- * @param {number} speed - Upward, in px per ms.
- * @returns {number} Index into `places`: the next one a flick points at, else
- *   the nearest.
- */
-function sheetRest(places, height, speed) {
-  if (speed > 0.4) {
-    const above = places.findIndex((p) => p > height);
-    return above === -1 ? places.length - 1 : above;
-  }
-  if (speed < -0.4) return Math.max(0, places.findLastIndex((p) => p < height));
-  const far = places.map((p) => Math.abs(p - height));
-  return far.indexOf(Math.min(...far));
-}
-
-/**
- * Let the sheet follow a finger on its head. Only the head: what is under it
- * scrolls, and holds a plot and a slider with gestures of their own.
- */
-function initSheetDrag() {
-  const panel = document.getElementById("map-panel");
-  const head = panel.querySelector(".panel-head");
-  let drag = null;
-  let dragged = false; // the click that ends a drag is not one
-
-  head.addEventListener("pointerdown", (e) => {
-    dragged = false;
-    if (layoutMode() !== "sheet" || !e.isPrimary || e.button !== 0) return;
-    const height = document.getElementById("map-panel-body").offsetHeight;
-    drag = { id: e.pointerId, y: e.clientY, from: height, height, trail: [] };
-  });
-  // With text selected on the page, the browser would drag that and cancel this.
-  window.addEventListener("dragstart", (e) => { if (drag) e.preventDefault(); });
-  // On the window: a fast mouse is off the head before it has moved far enough.
-  window.addEventListener("pointermove", (e) => {
-    if (e.pointerId !== drag?.id || (!dragged && Math.abs(e.clientY - drag.y) < 6)) return;
-    if (!dragged) {
-      dragged = true;
-      head.setPointerCapture(e.pointerId);
-      map.closePopup();
-      const { half, full } = currentSheetHeights();
-      drag.places = [0, half, full].filter((p) => p !== null);
-      panel.classList.add("dragging");
-    }
-    drag.height = Math.max(0, Math.min(drag.places.at(-1), drag.from + drag.y - e.clientY));
-    drag.trail = [...drag.trail, { y: e.clientY, t: e.timeStamp }].slice(-4);
-    panel.style.setProperty("--sheet-body", `${drag.height}px`);
-  });
-  const end = (e) => {
-    if (e.pointerId !== drag?.id) return;
-    if (dragged) {
-      const [first, last] = [drag.trail[0], drag.trail.at(-1)];
-      // A finger that rested before it lifted did not flick.
-      const flick = e.timeStamp - last.t < 80 && last.t > first.t;
-      const rest = sheetRest(drag.places, drag.height,
-        flick ? (first.y - last.y) / (last.t - first.t) : 0);
-      panel.classList.remove("dragging");
-      setPanelOpen(rest > 0, rest < drag.places.length - 1);
-    }
-    drag = null;
-  };
-  window.addEventListener("pointerup", end);
-  window.addEventListener("pointercancel", end);
-  head.addEventListener("click", (e) => {
-    // Chromium sends it to the head, which ignores it; others may not.
-    if (dragged && e.detail > 0) e.stopPropagation(); // not one from the keyboard
-  }, true);
-}
-
-/** The (i) buttons with their text and the part of the page they are in, inner first. */
-const INFOS = [["plot-info", "plot-help", ".chart-container"],
-  ["info-toggle", "provider-help", "#map-panel"]];
-
-/** Wire the (i) buttons. Escape closes a text before it closes anything else. */
-function initInfo() {
-  const infos = INFOS.map(([button, text, part]) => ({
-    button: document.getElementById(button),
-    text: document.getElementById(text),
-    part: document.querySelector(part),
-  }));
-  const show = ({ button, text }, open) => {
-    text.hidden = !open;
-    button.setAttribute("aria-expanded", String(open));
-  };
-  infos.forEach((info) =>
-    info.button.addEventListener("click", () => show(info, info.text.hidden)));
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    // Safari does not focus a clicked button, so the key may come from <body>.
-    const from = document.activeElement;
-    const info = infos.find(({ text, part }) =>
-      text.getClientRects().length > 0 && getComputedStyle(text).visibility === "visible" &&
-      (from === document.body || part.contains(from)));
-    if (!info) return;
-    e.stopPropagation();
-    show(info, false);
-    info.button.focus();
-  }, true);
-}
-
-/** Wire the panel's head, and keep the attribution above the phone's sheet. */
-function initMapPanel() {
-  const panel = document.getElementById("map-panel");
-  const toggle = document.getElementById("map-panel-toggle");
-  toggle.addEventListener("click", () => togglePanel(panel.classList.contains("collapsed")));
-  document.getElementById("map-panel-size").addEventListener("click", () =>
-    setPanelOpen(true, !panel.classList.contains("half")));
-  initSheetDrag();
-  panel.addEventListener("keydown", (e) => {
-    // Only where the panel opened over the map: docked, it is part of the page,
-    // and Escape after moving a slider is not a wish to lose it.
-    if (e.key !== "Escape" || layoutMode() === "wide") return;
-    if (panel.classList.contains("collapsed")) return;
-    togglePanel(false);
-    toggle.focus();
-  });
-  new ResizeObserver(() => {
-    liftAttribution();
-    placeHighlight();
-  }).observe(panel);
-  // Its contents change height: the (i) text, a legend, larger type.
-  const contents = new ResizeObserver(fitSheet);
-  panel.querySelectorAll(".panel-section").forEach((section) => contents.observe(section));
-}
-
-/** Keep the attribution on top of the phone's sheet. */
-function liftAttribution() {
-  map.getContainer().style.setProperty("--map-bottom-inset", layoutMode() === "sheet"
-    ? `${document.getElementById("map-panel").offsetHeight}px` : "0px");
-}
-
 const CHARTS_COLLAPSED_KEY = "streetscape-overview-charts-collapsed";
 
 /** Show or collapse the docked scatter plot; in the panel it is always shown. */
@@ -2877,31 +2629,36 @@ function initChartDrawer() {
   applyChartDefault();
 }
 
-let appliedLayout = null;
+/** The header, the search and the zoom bar on a phone, which the sheet keeps clear of. */
+const SHEET_TOP_PX = 190;
 
-/**
- * Arrange the page for the current layout mode. Runs on load and when the
- * window crosses into another mode; within a mode the visitor's own choices
- * stand.
- */
-function applyLayout() {
-  const mode = layoutMode();
-  if (mode === appliedLayout) return; // one resize can trip several queries
-  appliedLayout = mode;
+/** The half sheet may end under any row of choices, or under what the chosen one means. */
+function sheetStops(end) {
+  const rows = [...document.querySelectorAll("#provider-toggle label, #metric-toggle label")];
+  return [...new Set(rows.map(end))]
+    .concat(end(document.getElementById("metric-help")) + CHROME_GAP_PX);
+}
+
+/** Dock the plot at the bottom right, or put it at the end of the panel. */
+function placeChart(mode) {
   const chartBox = document.querySelector(".chart-container");
   if (mode === "wide") document.getElementById("map-panel").after(chartBox);
   else document.querySelector("#map-panel .panel-scroll").append(chartBox);
   chartBox.classList.toggle("panel", mode === "wide");
-  setPanelOpen(mode === "wide");
 }
 
-/** Put zoom and reset in one bar at the top right, and follow the layout. */
+/** Put zoom and reset in one bar at the top right, wire the panel, and follow the window. */
 function initLayout() {
   const zoom = L.control.zoom({ position: "topright" }).addTo(map);
   zoom.getContainer().append(document.getElementById("city-search-reset"));
-  LAYOUT_QUERIES.forEach(([, query]) =>
-    window.matchMedia(query).addEventListener("change", applyLayout));
-  applyLayout();
+  initMapPanel({
+    map,
+    stops: sheetStops,
+    topInset: SHEET_TOP_PX,
+    onToggle: togglePanel,
+    onLayout: placeChart,
+    onResize: placeHighlight,
+  });
   updateMinZoom();
   // Leaflet reports a resize a frame later, when the layout above has followed.
   map.on("resize", onMapResize);
@@ -2927,8 +2684,6 @@ async function loadData() {
   // recorded (setProvider/setMetric defer the render until data arrives).
   initProviderToggle();
   initMetricToggle();
-  initInfo();
-  initMapPanel();
   initChartDrawer();
   initScatterPlot();
   initLayout();
@@ -2980,7 +2735,6 @@ if (typeof module !== "undefined" && module.exports) {
     cityDrawOrder,
     createTooltip,
     initProviderToggle,
-    layoutMode,
     legendAxisTicks,
     dotRadius,
     legendBarHeight,
@@ -2990,8 +2744,6 @@ if (typeof module !== "undefined" && module.exports) {
     pointToward,
     popupPanPadding,
     popupSide,
-    sheetHeights,
-    sheetRest,
     providerToggleHtml,
     worldFillZoom,
   };

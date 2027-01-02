@@ -1,552 +1,669 @@
 /**
  * city.css
- * Styles specific to the per-city detail page (city.html).
+ * What the city page (city.html) has of its own: the sections of its panel, the
+ * two charts, its popups and its loading box.
+ *
+ * The panel, the zoom bar, the attribution and the four layout modes come from
+ * map-panel.css; colours, sizes and the shared primitives from
+ * streetscape-shared.css. Both are loaded before this file.
  */
 
-/* ── Map surface cursor ─────────────────────────────────────────
-   The city map runs `preferCanvas`, so Leaflet hit-tests its layers itself
-   and toggles the `leaflet-interactive` class (cursor: pointer) on the
-   marker canvas as the pointer enters and leaves each shape. With tens of
-   thousands of ~3px dots — and street lines under them — that fires every
-   few pixels of mouse travel, so the cursor visibly flickers between the
-   pan hand and the pointer while you move across the city.
+:root {
+  --panel-top: calc(var(--header-h) + var(--edge));
+  --chart-w: 320px;
+}
 
-   The map is one big pannable surface, so pin the pan cursor for it. Dots
-   still open their popup on click; the flickering pointer was never a
-   usable affordance at this density. The second rule keeps Leaflet's
-   grabbing cursor during an actual drag (it must out-specify the first). */
+/* A cached page from before the one panel (#535), which needs map-panel.css. Its
+   own scripts may be as old and know nothing of this sheet, which cannot reload a
+   page but can say so. Late, because a new script among them replaces the page
+   (refresh-page.js). */
+:root:not(:has(link[href*="map-panel.css"])) body::after {
+  content: "This page was updated. Please reload it.";
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  background: var(--surface, Canvas);
+  font: 16px/1.4 system-ui, sans-serif;
+  animation: say-late 0s 3s both;
+}
+
+@keyframes say-late {
+  from { visibility: hidden; }
+}
+
+/* ── The map ────────────────────────────────────────────────── */
+/* A street or a dot is no button: a press anywhere drags the map. */
 #map .leaflet-interactive {
   cursor: grab;
+}
+
+/* A dot is small enough to be one: it opens its popup (city.js). */
+#map.over-dot .leaflet-interactive {
+  cursor: pointer;
 }
 
 .leaflet-dragging #map .leaflet-interactive {
   cursor: grabbing;
 }
 
-/* The wide view's squares (#77): one canvas pixel per square, scaled up with
-   hard edges. */
+/* One square is one pixel of its tile's canvas (pano-overview.js), so it has to
+   stay a square when the canvas is stretched to the tile. */
 .pano-squares canvas {
   image-rendering: pixelated;
 }
 
-/* ── Legend (Leaflet control, top-right) ────────────────────── */
-.legend {
-  padding: 8px 10px;
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 0 15px rgba(0, 0, 0, 0.2);
-  border-radius: 5px;
-  min-width: 180px;
-  /* Bound the panel so content-heavy cities (many capture years, the cap
-     notice, snapshot/imagery sections) scroll inside it instead of growing
-     past the viewport. Scroll propagation to the map is already disabled in
-     legendControl.onAdd, so wheel-scrolling the legend won't zoom the map. */
-  max-width: 300px;
-  max-height: calc(100vh - 90px);
-  overflow-y: auto;
+/* ── The panel's head ───────────────────────────────────────── */
+#map-panel[hidden],
+.panel-section[hidden] {
+  display: none;
 }
 
-.legend h4 {
-  margin: 0 0 6px;
-  line-height: 1.2;
-  font-size: 14px;
+#map-panel .panel-title {
+  overflow: hidden;
+  font: var(--text-title);
+  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
-.legend .legend-meta {
-  color: #666;
-  margin-top: 2px;
-  margin-bottom: 0;
-  line-height: 1.2;
-  font-size: 12px;
+/* Closed, the head is one line of name and one of ramp, whatever the name. */
+#map-panel.collapsed .panel-title {
+  white-space: nowrap;
 }
 
-/* ── Legend data overview table ─────────────────────────────── */
+.panel-source {
+  grid-row: 2;
+  color: var(--ink-muted);
+  font: var(--text-caption);
+}
+
+#map-panel:not(.collapsed) .panel-summary,
+#map-panel.collapsed .panel-source {
+  display: none;
+}
+
+#map-panel .ramp-strip {
+  width: 96px;
+}
+
+/* ── Sections ───────────────────────────────────────────────── */
+#map-panel .panel-section {
+  padding: var(--space-2) var(--space-4);
+}
+
+.panel-label-row .info-button {
+  margin-block: -6px;
+}
+
+.control-hint p {
+  margin: 0 0 var(--space-1);
+}
+
+.control-hint strong {
+  color: var(--ink);
+}
+
+/* One row of figures, each over its name. */
 .legend-stats {
-  border-collapse: collapse;
-  font-size: 12px;
   width: 100%;
-  color: #333;
+  border-collapse: collapse;
+  table-layout: fixed;
 }
 
 .legend-stats td {
-  padding: 2px 4px 2px 0;
-  line-height: 1.5;
-  vertical-align: baseline;
+  padding: 0 var(--space-2) 0 0;
+  vertical-align: top;
 }
 
-.legend-stats td:first-child {
-  color: #666; /* ≥4.5:1 on the near-white legend background */
-  padding-right: 10px;
-  white-space: nowrap;
+.legend-stats strong {
+  display: block;
+  font: var(--text-title);
+  font-variant-numeric: tabular-nums;
 }
 
-.legend-stats td:last-child {
-  font-weight: 500;
-  text-align: right;
-  white-space: nowrap;
+.legend-stats span {
+  display: block;
+  color: var(--ink-muted);
+  font: var(--text-caption);
 }
 
-/* Row group dividers (e.g. before date range, before collection date) */
-.legend-stats-divider td {
-  padding-top: 6px;
-  border-top: 1px solid #e0e0e0;
-}
-
-/* De-emphasize standard deviation */
-.legend-stats-sd {
-  font-weight: normal;
-  color: #666;
-}
-
-/* ── Run-history mini-chart (under the snapshot selector) ────── */
-/* Chart.js needs an explicitly-sized positioned box (maintainAspectRatio is
-   off); one point per run, so 90px is plenty. */
-#run-history-wrap {
-  position: relative;
-  height: 90px;
-  margin-top: 6px;
-}
-
-/* ── Harvested capture history (issue #109) ──────────────────── */
-/* Same sizing contract as the run-history chart above. The <details> table
-   is the screen-reader path to the chart's numbers. */
-#capture-history-wrap {
-  position: relative;
-  height: 90px;
-  margin-top: 6px;
-}
-
-.capture-history-table summary {
-  cursor: pointer;
-  font-size: 12px;
-  color: #666;
-  margin-top: 4px;
-}
-
-.capture-history-table summary:focus-visible {
-  outline: 2px solid #1a73e8;
-  outline-offset: 2px;
-}
-
-/* Deliberately NOT .legend-stats: that class names the overview table, and the
-   e2e suite (and any reader) locates THE stats table by it. Same look. */
-.capture-history-counts {
-  border-collapse: collapse;
-  font-size: 12px;
-  width: 100%;
-  color: #333;
-}
-
-.capture-history-counts th,
-.capture-history-counts td {
-  padding: 2px 4px 2px 0;
-  line-height: 1.5;
-  text-align: left;
-}
-
-.capture-history-counts th {
-  color: #666;
-  font-weight: normal;
-}
-
-.capture-history-counts td:last-child,
-.capture-history-counts th:last-child {
-  text-align: right;
-}
-
-.capture-history-caveat {
-  font-style: italic;
-}
-
-/* ── Divider between overview and year filter sections ───────── */
-.legend-divider {
+/* Leaflet's layer control, as one row of the panel. */
+#city-layers .leaflet-control-layers {
+  float: none;
+  margin: 0;
+  padding: 0;
   border: none;
-  border-top: 1px solid #ddd;
-  margin: 8px 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+  font: var(--text-small);
 }
 
-/* ── GSV imagery mode toggle (Google-only vs all GSV) ────────── */
-.gsv-mode-toggle {
+#city-layers .leaflet-control-layers-overlays {
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
+#city-layers :is(.leaflet-control-layers-base, .leaflet-control-layers-separator) {
+  display: none;
+}
+
+#city-layers label > span,
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--row-h);
+  font: var(--text-small);
+  cursor: pointer;
+}
+
+#city-layers input,
+.check-row input {
+  flex: none;
+  position: static;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* ── Capture year ───────────────────────────────────────────── */
+/* One bar per year in the colour it has on the map, on the map's own tone,
+   which the pale years need. */
+.year-columns {
+  display: flex;
+  height: 58px;
+  border-radius: var(--radius-sm);
+  background: var(--map-surface);
+  overflow: hidden;
+}
+
+.year-column {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+.year-item {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.year-bar {
+  flex: none;
+  margin: 0 1px;
+}
+
+.year-ramp {
+  flex: none;
+  height: 8px;
+  margin-top: 2px;
+}
+
+@media (hover: hover) {
+  .year-item:hover {
+    background: var(--on-map-hover);
+  }
+
+  .year-step:not([aria-disabled="true"]):hover,
+  .map-panel-head > button:hover {
+    background: var(--well);
+  }
+}
+
+.year-item:focus-visible {
+  outline: 2px solid var(--focus-on-map);
+  outline-offset: -2px;
+}
+
+.year-column.dimmed > * {
+  opacity: 0.3;
+}
+
+/* Centred under its year, except the two ends. */
+.year-axis {
+  display: flex;
+  height: 16px;
+  color: var(--ink-muted);
+  font: var(--text-caption);
+}
+
+.year-axis span {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.year-axis span:first-child {
+  justify-content: flex-start;
+}
+
+.year-axis span:last-child:not(:first-child) {
+  justify-content: flex-end;
+}
+
+.year-readout-row {
+  display: grid;
+  grid-template-columns: var(--control-h) 1fr var(--control-h) var(--control-h);
+  align-items: center;
+  margin-inline: calc((16px - var(--control-h)) / 2);
+  font: var(--text-small);
+}
+
+#year-readout {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+#year-later {
+  grid-column: 4;
+}
+
+.year-step {
+  display: grid;
+  place-items: center;
+  height: var(--control-h);
+  padding: 0;
+  border-color: transparent;
+  background: none;
+}
+
+.year-step[aria-disabled="true"] {
+  color: var(--line-control);
+  cursor: default;
+}
+
+.year-step svg,
+.map-panel-head svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── Switches ───────────────────────────────────────────────── */
+/* .seg's look on role="radio" buttons, which city.js's sections are built of. */
+.gsv-mode-toggle,
+.street-mode {
+  display: flex;
+  gap: 2px;
+  margin-top: var(--space-1);
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--well);
 }
 
 .gsv-mode-btn {
   flex: 1;
-  padding: 4px 6px;
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.3;
-  border: 1px solid #ccc;
-  border-radius: 4px;
-  background: #f5f5f5;
-  color: #333;
+  min-height: var(--row-h);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink);
+  font: var(--text-small);
   cursor: pointer;
-  text-align: center;
-}
-
-.gsv-mode-btn:focus-visible {
-  outline: 2px solid #1a73e8;
-  outline-offset: 1px;
 }
 
 .gsv-mode-btn.active {
-  background: #1a73e8;
-  border-color: #1a73e8;
-  color: #fff;
-  font-weight: 600;
+  background: var(--accent);
+  color: var(--ink-on-accent);
+  font-weight: 700;
 }
 
-/* Keep the parenthetical count legible on the active (blue) button */
-.gsv-mode-btn.active .year-count {
-  color: #dbe8ff;
-}
-
-/* ── Render-cap notice (issues #77/#58) ─────────────────────── */
-/* Shown for cities above RENDER_CAP: says what the map draws (every pano in
-   view, or squares by capture year), patched on every map move,
-   and the opt-in "Render all" override. Reuses .legend-meta typography and the .gsv-mode-btn
-   pill (which gets a real focus outline and hover/active styling for free). */
-.legend-cap-notice {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.legend-cap-notice .gsv-mode-btn {
-  width: 100%;
-}
-
-/* ── Year filter section header ─────────────────────────────── */
-.legend-year-header {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #666;
-  margin-bottom: 4px;
-}
-
-/* ── Year filter rows ────────────────────────────────────────── */
-.legend .legend-meta + .year-item {
-  margin-top: 8px;
-}
-
-.legend .year-item {
-  line-height: 24px;
-  font-size: 13px;
-}
-
-/* Year rows are real <button>s — strip chrome, keep the row look */
-.legend button.year-item {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.legend button.year-item:focus-visible {
-  outline: 2px solid #1a73e8;
+.gsv-mode-btn:focus-visible,
+.map-panel-head > button:focus-visible,
+.capture-history-table summary:focus-visible,
+#city-details summary:focus-visible {
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
-.legend i {
-  width: 18px;
-  height: 18px;
-  float: left;
-  margin-right: 8px;
-  cursor: pointer;
-  transition: all 0.2s ease-in-out;
-}
-
-.legend i.inactive {
-  opacity: 0.2;
-}
-
-.legend i.active {
-  border: 1px solid black;
-}
-
-.legend .active-item {
-  font-weight: bold;
-}
-
-/* De-emphasize pano counts in year rows */
 .year-count {
-  color: #666;
-  font-weight: normal;
+  color: var(--ink-muted);
+  font: var(--text-caption);
 }
 
-/* The standalone "← Back to Overview Map" link was replaced by the shared
-   .site-header's "Map" nav item (see streetscape-shared.css). */
-
-/* ── Progress bar ───────────────────────────────────────────── */
-#progress-container {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 450px;
-  background: white;
-  padding: 20px;
-  border-radius: 8px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
-  z-index: 1000;
-  display: none;
+.gsv-mode-btn.active .year-count {
+  color: inherit;
 }
 
-#progress-bar {
-  width: 100%;
-  height: 20px;
-  background-color: #f0f0f0;
-  border-radius: 10px;
-  overflow: hidden;
-  margin: 10px 0;
+/* The flat-only points' own mark. */
+.flat-chip {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--map-surface);
+  margin-inline: var(--space-1);
 }
 
-#progress-fill {
-  height: 100%;
-  background-color: #4CAF50;
-  width: 0%;
-  transition: width 0.3s ease;
-}
-
-#progress-text {
-  text-align: center;
-  font-family: sans-serif;
-  margin-top: 5px;
-}
-
-/* ── Bottom-right panel stack (collapsible) ─────────────────────
-   The street-type chart (issue #104, hidden until a run has a street
-   artifact) sits above the capture-date chart, so the capture-date chart
-   keeps its corner. Both share one surface, the dataviz-validated #1b1f24 —
-   the street palette was validated on it, and STREET_PANEL_BG (the chart's
-   inter-bar gap colour, street-coverage.js) must stay equal to it. */
-#bottom-right-panels {
-  position: absolute;
-  bottom: 20px;
-  right: 20px;
-  z-index: 1000;
+.legend-cap-notice {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
 }
 
-.map-panel {
-  width: 400px;
-  /* Phones: 400px + the stack's 20px right inset overflows a 390px screen and
-     clips the street chart's row labels off the left edge. */
-  max-width: calc(100vw - 40px);
-  background: #1b1f24;
-  border-radius: 4px;
-  box-shadow: 0 0 15px rgba(0, 0, 0, 0.35);
-  overflow: hidden;
-  color: #e6e6e6;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+.legend-cap-notice p {
+  flex: 1;
 }
 
-/* When fitLegendAboveBottomPanels (city.js) caps the stack it scrolls; that
-   only works if the panels keep their height. With the default flex-shrink: 1
-   (and overflow: hidden) they would shrink to the cap and clip instead —
-   measured at 1280×420, 112 of the capture-date chart's 180px reachable. */
-#bottom-right-panels > .map-panel {
-  flex-shrink: 0;
+/* ── Streets ────────────────────────────────────────────────── */
+.street-best-area {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font: var(--text-small);
 }
 
-/* Explicit, because a flex item's display is easy to override by accident. */
+.street-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  color: var(--ink-muted);
+  font: var(--text-caption);
+}
+
+.street-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Every swatch stands on the map's tone, as its line does. */
+.street-chip i {
+  width: 36px;
+  height: 14px;
+  border: 5px solid var(--map-surface);
+  border-radius: var(--radius-sm);
+}
+
+.street-chip i.thin {
+  border-width: 6px 5px;
+}
+
+/* The lines without imagery are dashed; currentColor carries their hue. */
+.street-chip i.dashed {
+  background: repeating-linear-gradient(
+      90deg, currentColor 0 4px, var(--map-surface) 4px 7px);
+}
+
+.street-chip i.best-area {
+  width: 16px;
+  height: 16px;
+  border: 2px dashed var(--surface);
+  background: var(--map-surface);
+  box-shadow: 0 0 0 2px var(--map-surface);
+  margin-inline: 2px;
+}
+
+/* ── Snapshots, capture history, details ────────────────────── */
+#run-select {
+  flex: 1;
+  min-width: 0;
+  margin-left: var(--space-3);
+}
+
+#run-history-wrap,
+#capture-history-wrap {
+  position: relative;
+  height: 84px;
+  margin: var(--space-1) 0;
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--map-surface);
+}
+
+.run-change {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--control-h);
+}
+
+.run-change p {
+  flex: 1;
+}
+
+.capture-history-table summary,
+#city-details summary {
+  display: list-item;
+  align-content: center;
+  min-height: max(24px, var(--row-h));
+  font: var(--text-small);
+  cursor: pointer;
+}
+
+#city-details > summary {
+  font-weight: 700;
+}
+
+.city-facts,
+.capture-history-counts {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.city-facts td:first-child,
+.capture-history-counts th {
+  color: var(--ink-muted);
+  font-weight: 400;
+  text-align: left;
+}
+
+.city-facts td,
+.capture-history-counts :is(td, th) {
+  padding: 1px 0;
+}
+
+.city-facts td:last-child,
+.capture-history-counts :is(td, th):last-child {
+  text-align: right;
+}
+
+/* ── The two charts ─────────────────────────────────────────── */
 .map-panel[hidden] {
   display: none;
 }
 
 .map-panel-head {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 6px 6px 10px;
+  min-height: 32px;
+  padding-left: var(--space-4);
 }
 
 .map-panel-title {
   flex: 1;
-  font-size: 12px;
-  font-weight: 600;
-  color: #eee;
+  font: var(--text-small);
+  font-weight: 700;
 }
 
-.map-panel-head > button[aria-expanded] {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  font-size: 16px;
-  line-height: 1;
-  color: #eee;
-  background: transparent;
-  border: 1px solid #999;
-  border-radius: 4px;
+.map-panel-head > button {
+  display: grid;
+  place-items: center;
+  height: max(32px, var(--control-h));
+  min-width: max(36px, var(--control-h));
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink-muted);
   cursor: pointer;
 }
 
-.map-panel-head > button[aria-expanded]:hover {
-  background: rgba(255, 255, 255, 0.12);
+.map-panel-head > button[hidden] {
+  display: none;
 }
 
-.map-panel-head > button:focus-visible {
-  outline: 2px solid #7fb0f0;
-  outline-offset: 1px;
+#street-clear-selection {
+  padding: 0 var(--space-2);
+  color: var(--link);
+  font: var(--text-small);
+  text-decoration: underline;
 }
 
+/* Under one scroll bar with the panel, or on its own where it is docked. */
 .map-panel-body {
   position: relative;
-  padding: 0 10px 10px;
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--map-surface);
 }
 
-/* The capture-date body needs an explicit height so the chart
-   (maintainAspectRatio:false) has a box to fill. The street chart's wrapper
-   is sized inline by street-coverage.js, one row per street type. */
 #temporal-plot-body {
-  height: 190px;
+  height: 150px;
 }
 
-/* fitLegendAboveBottomPanels (city.js) caps this body's max-height when the
-   chart would otherwise reach the legend; it then scrolls, so every row stays
-   reachable. border-box so the cap includes the bottom padding. */
-#street-chart-body {
-  box-sizing: border-box;
-  overflow-y: auto;
+#temporal-plot:focus-visible {
+  outline: 2px solid var(--focus-on-map);
 }
 
 #street-chart-wrap {
   position: relative;
 }
 
-/* Collapsed: only the header bar shows, and the panel shrinks to its width. */
-.map-panel.collapsed {
-  width: auto;
+/* In the panel a chart is a section, always open. */
+.panel-scroll > .map-panel {
+  padding: 0 0 var(--space-3);
 }
 
-.map-panel.collapsed .map-panel-body {
+.panel-scroll > :is(.map-panel, .map-panel + .panel-section) {
+  border-top: 1px solid var(--line-float);
+}
+
+.panel-scroll .map-panel-body {
+  margin: 0 var(--space-4);
+}
+
+.panel-scroll .map-panel-head > button[aria-expanded] {
   display: none;
 }
 
-#street-clear-selection {
-  font: inherit;
-  font-size: 11px;
-  color: #d6d6d0;
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 0;
-  text-decoration: underline;
+/* ── Popups ─────────────────────────────────────────────────── */
+#map .leaflet-popup-content {
+  margin: var(--space-3) var(--space-4);
+  color: var(--ink);
+  font: var(--text-small);
+  overflow-wrap: anywhere;
 }
 
-#street-clear-selection:hover {
-  color: #fff;
+#map .leaflet-container a.leaflet-popup-close-button,
+#map a.leaflet-popup-close-button {
+  color: var(--ink-muted);
 }
 
-/* ── Street-coverage legend section (issue #104) ────────────────
-   Rendered into the main legend by streetLegendSectionHtml. The colour-by
-   buttons reuse the .gsv-mode-btn pill of the Imagery radiogroup above. */
-/* Two classes, so it out-specifies `.legend .legend-meta`'s grey and margins. */
-.legend .street-headline {
-  margin: 2px 0 6px;
-  color: #333;
-}
-
-.street-headline-pct {
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.street-headline-sub {
-  display: block;
-  color: #666;
-  font-size: 11px;
-}
-
-/* Laid out like .gsv-mode-toggle but deliberately NOT that class: tests (and
-   readers) use .gsv-mode-toggle to mean "this run has the Google-only filter". */
-.street-mode {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 6px;
-}
-
-.street-gaps-toggle {
-  display: block;
-  cursor: pointer;
-}
-
-.street-gaps-toggle input {
-  vertical-align: middle;
-  margin-right: 3px;
-}
-
-.street-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: 11px;
-  color: #333;
-  margin-top: 6px;
-}
-
-/* Chips are 12px squares with a dark hairline: the covered green (#2fb974)
-   and the gap slate (#9aa3ad) are both about 2.5:1 against the white legend,
-   under WCAG 1.4.11's 3:1 for graphical objects, so the border is what clears
-   it. Out-specifies the generic 18px floating `.legend i` year-swatch rule. */
-.legend .street-chip i {
-  float: none;
+#map .leaflet-popup-content a {
   display: inline-block;
-  width: 12px;
-  height: 12px;
-  margin-right: 4px;
-  vertical-align: middle;
-  border-radius: 2px;
-  border: 1px solid rgba(0, 0, 0, 0.55);
-  cursor: default;
-  transition: none;
+  min-height: max(24px, var(--row-h));
+  align-content: center;
+  color: var(--link);
 }
 
-/* The best-area outline (#493), as it looks on the dark map: a white dashed
-   square. The dark fill is what makes white readable on the light legend. The
-   dashes are gradients because a dashed border this small closes into a solid
-   ring. */
-.legend .street-chip i.best-area {
-  width: 18px;
-  height: 18px;
-  border: 2px solid #1b1f24;
-  background:
-    repeating-linear-gradient(90deg, #fff 0 4px, transparent 4px 5px) top / 100% 2px no-repeat,
-    repeating-linear-gradient(90deg, #fff 0 4px, transparent 4px 5px) bottom / 100% 2px no-repeat,
-    repeating-linear-gradient(0deg, #fff 0 4px, transparent 4px 5px) left / 2px 100% no-repeat,
-    repeating-linear-gradient(0deg, #fff 0 4px, transparent 4px 5px) right / 2px 100% no-repeat,
-    #1b1f24;
+/* Measures a popup before it opens (city.js). */
+.popup-measure {
+  position: absolute;
+  visibility: hidden;
+  width: max-content;
 }
 
-.legend .street-best-area {
-  margin: 8px 0 0;
-  color: #333;
+/* ── Loading, and what could not be loaded ──────────────────── */
+#progress-container {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  display: none;
+  width: min(420px, 100vw - 2 * var(--edge));
+  padding: var(--space-4);
+  transform: translate(-50%, -50%);
+  z-index: var(--z-loading);
+  text-align: center;
 }
 
-/* Non-motorized ways are drawn a step thinner on the map (styleStreetByType). */
-.legend .street-chip i.thin {
-  height: 5px;
-  border-radius: 1px;
+#progress-bar {
+  height: 6px;
+  margin-bottom: var(--space-2);
+  border-radius: 3px;
+  background: var(--well);
+  overflow: hidden;
 }
 
-/* The no-coverage chip is drawn dashed, like the map lines. Its hue rides in
-   on the chip's inline `color`, so the same chip renders slate normally and
-   red while "Highlight gaps" is on; the dark hairline stays for contrast. */
-.legend .street-chip i.dashed {
-  background-image: repeating-linear-gradient(
-    90deg,
-    currentColor 0 3px,
-    transparent 3px 6px
-  );
-  background-color: transparent !important;
+#progress-fill {
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+}
+
+#progress-text {
+  overflow-wrap: anywhere;
+}
+
+/* ── Modes ──────────────────────────────────────────────────── */
+@media (width >= 1100px) and (height > 500px) {
+  /* Under the zoom bar, never over it. The date chart keeps its height; the
+     street chart takes what is left and its rows scroll inside it. */
+  #bottom-right-panels {
+    position: fixed;
+    right: var(--right);
+    bottom: 28px; /* clear of the attribution */
+    z-index: var(--z-chrome);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: var(--chart-w);
+    max-height: calc(100dvh - var(--panel-top) - 2 * var(--control-h) - var(--edge) - 28px);
+    pointer-events: none; /* the gap between the two is map */
+  }
+
+  #bottom-right-panels > .map-panel {
+    flex: none;
+    pointer-events: auto;
+    overflow: hidden;
+  }
+
+  #bottom-right-panels > #street-chart-container {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  #bottom-right-panels > #street-chart-container[hidden] {
+    display: none;
+  }
+
+  #bottom-right-panels .map-panel-body {
+    margin: 0 var(--space-2) var(--space-2);
+  }
+
+  #bottom-right-panels #street-chart-body {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  #bottom-right-panels .map-panel.collapsed .map-panel-body {
+    display: none;
+  }
+
+  #bottom-right-panels .map-panel.collapsed .chevron {
+    transform: rotate(180deg);
+  }
 }

@@ -25,9 +25,9 @@
  */
 
 // Asked for by a page of another build: replace it (docs/frontend.md).
-if (globalThis.document?.currentScript?.src.endsWith("?v=529") === false) {
+if (globalThis.document?.currentScript?.src.endsWith("?v=535") === false) {
   document.head.append(Object.assign(document.createElement("script"),
-    { src: "js/refresh-page.js?v=529" }));
+    { src: "js/refresh-page.js?v=535" }));
 }
 
 // ── Cell geometry ───────────────────────────────────────────────
@@ -1159,44 +1159,35 @@ function planMapView(s) {
 
 /**
  * The legend's line about what the pano layer is drawing, true in every
- * state. Shown only for a city over RENDER_CAP (city.js decides that).
+ * state. Shown only for a city over RENDER_CAP, while its dots or squares are on
+ * (city.js decides that).
  *
  * @example
- *   drawnNoticeText({ mode: "squares", population: 250000, visible: null, yearFiltered: false });
- *   // "Showing all 250,000 dated panoramas as squares colored by their median
- *   //  capture year. Zoom in to see each one."
+ *   drawnNoticeText({ mode: "squares", population: 250000, visible: null, year: null });
+ *   // "250,000 as squares. Zoom in for each."
  *
  * @param {Object} s
  * @param {string} s.mode - A plan's mode.
  * @param {number} s.population - Panos in the current mode and year.
  * @param {?number} s.visible - Population panos inside the visible map (not
  *   the padded drawn area), for the "view" mode.
- * @param {boolean} s.yearFiltered - A year filter is active.
+ * @param {?number} s.year - The year filtered to, or null.
  * @param {boolean} [s.renderAll]
  * @param {boolean} [s.dateSelected] - A capture date is selected; said among
  *   squares only, where it dims the others.
- * @param {boolean} [s.overStreets] - The squares lie over the lines of the
- *   streets with imagery, hiding their colors.
  * @returns {string}
  */
 function drawnNoticeText(s) {
   const f = (v) => Number(v).toLocaleString();
-  const ofYear = s.yearFiltered ? " of this year" : "";
-  if (s.mode === "hidden") return "Panoramas are hidden (the Panoramas layer is off).";
-  if (s.renderAll) return `Drawing all ${f(s.population)} panoramas; this can be slow.`;
-  if (s.mode === "all") return `Showing all ${f(s.population)} panoramas${ofYear}.`;
-  if (s.mode === "view") {
-    return `Showing all ${f(s.visible)} panorama${s.visible === 1 ? "" : "s"}${ofYear} in view.`;
-  }
+  const ofYear = s.year == null ? "" : ` of ${s.year}`;
+  if (s.renderAll) return `Drawing all ${f(s.population)}${ofYear}; can be slow.`;
+  if (s.mode === "all") return `All ${f(s.population)} panorama${s.population === 1 ? "" : "s"}${ofYear}.`;
+  if (s.mode === "view") return `All ${f(s.visible)}${ofYear} in view.`;
   // No threshold is quoted: the tier is counted over the drawn area (the view
   // plus a margin) with hysteresis, so "N or fewer in view" would be false for
   // a view holding fewer than N that still shows squares.
-  const meaning = s.yearFiltered ? "" : " colored by their median capture year";
-  const date = s.dateSelected ? "The brighter squares hold the selected date. " : "";
-  const streets = s.overStreets
-    ? "The squares cover the streets with imagery: turn off Panoramas to see those streets' colors. " : "";
-  return `Showing all ${f(s.population)} dated panoramas${ofYear} as squares${meaning}. `
-    + `${date}${streets}Zoom in to see each one.`;
+  return `${f(s.population)}${ofYear} as squares. Zoom in for each.${
+    s.dateSelected ? " Brighter ones hold the date." : ""}`;
 }
 
 if (typeof module !== "undefined" && module.exports) {

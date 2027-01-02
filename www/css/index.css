@@ -3,22 +3,14 @@
  * Layout of the overview map page (index.html), and the parts only it has.
  *
  * Colours, sizes and the shared primitives come from streetscape-shared.css.
- * Four layout modes, one media query each, tried in this order (index.js's
- * LAYOUT_QUERIES must match):
- *   sheet  width <= 700px                 phone: the panel is a bottom sheet
- *   short  otherwise, height <= 500px     phone on its side: panel at the left
- *   side   otherwise, width < 1100px      tablet: panel at the left
- *   wide   the rest                       plus the scatter plot, docked
+ * The panel and the four layout modes come from map-panel.css, which is loaded
+ * before this file.
  */
 
 :root {
-  --panel-w: 320px;
   --search-h: 40px;
   --panel-top: calc(var(--header-h) + var(--edge) + var(--search-h) + var(--space-2));
-  --left: max(var(--edge), env(safe-area-inset-left));
-  --right: max(var(--edge), env(safe-area-inset-right));
-  /* Set by index.js on the map: the phone sheet's height, and a popup's size. */
-  --map-bottom-inset: 0px;
+  /* Set by index.js on the map: a popup's size. */
   --popup-w: 340px;
   --popup-max-h: 520px;
 }
@@ -29,17 +21,11 @@
   }
 }
 
-/* The map fills the window; only the panels scroll. */
-body {
-  overflow: hidden;
-  color: var(--ink);
-  font: var(--text-body);
-}
-
-/* A cached page from before the one panel (#526). Its own scripts may be as old
-   and know nothing of this sheet, which cannot reload a page but can say so.
-   Late, because a new script among them replaces the page (refresh-page.js). */
-body:not(:has(#map-panel))::after {
+/* A cached page from before map-panel.css (#535), which needs its rules. Its own
+   scripts may be as old and know nothing of this sheet, which cannot reload a
+   page but can say so. Late, because a new script among them replaces the page
+   (refresh-page.js). */
+:root:not(:has(link[href*="map-panel.css"])) body::after {
   content: "This page was updated. Please reload it.";
   position: fixed;
   inset: 0;
@@ -85,10 +71,7 @@ body:not(:has(#map-panel))::after {
 }
 
 .city-search-icon,
-.chevron,
 .chart-icon,
-.info-button svg,
-#map-panel-size svg,
 #city-search-reset svg {
   width: 16px;
   height: 16px;
@@ -141,175 +124,7 @@ body:not(:has(#map-panel))::after {
   }
 }
 
-/* ── The panel ──────────────────────────────────────────────── */
-#map-panel {
-  position: fixed;
-  top: var(--panel-top);
-  left: var(--left);
-  width: var(--panel-w);
-  max-height: calc(100dvh - var(--panel-top) - var(--edge));
-  z-index: var(--z-chrome);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-#map-panel-toggle,
-#map-panel-size,
-#chart-drawer-toggle,
-.info-button {
-  border: none;
-  background: none;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.panel-head {
-  flex: none;
-  display: flex;
-  position: relative;
-}
-
-#map-panel-toggle {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  align-items: center;
-  grid-template-columns: 1fr auto;
-  column-gap: var(--space-3);
-  min-height: 44px;
-  padding: 6px var(--space-4);
-}
-
-/* Not on touch, where hover stays after a tap. */
-@media (hover: hover) {
-  #map-panel-toggle:hover,
-  #map-panel-size:hover,
-  #chart-drawer-toggle:hover {
-    background: var(--well);
-  }
-}
-
-#map-panel-toggle:focus-visible,
-#map-panel-size:focus-visible,
-#chart-drawer-toggle:focus-visible,
-.info-button:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-  border-radius: var(--radius);
-}
-
-.panel-title {
-  font: var(--text-small);
-  font-weight: 700;
-}
-
-/* What is open scrolls under the head, so the head says what the map shows. */
-#map-panel-size {
-  display: none;
-}
-
-.panel-summary {
-  grid-row: 2;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  color: var(--ink-muted);
-  font: var(--text-caption);
-  white-space: nowrap;
-}
-
-#panel-ramp {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* Open, the legend itself says it; not on a phone, where it may be out of sight. */
-#map-panel:not(.collapsed) .panel-summary,
-#panel-ramp[hidden] {
-  display: none;
-}
-
-.ramp-strip {
-  width: 72px;
-  height: 10px;
-  border: 1px solid var(--map-surface);
-  border-radius: 2px;
-}
-
-.chevron {
-  color: var(--ink-muted);
-  transition: transform var(--ease);
-}
-
-#map-panel-toggle .chevron {
-  grid-area: 1 / 2 / 3 / 3;
-  align-self: center;
-}
-
-/* A chevron points the way the part will move. */
-#map-panel.collapsed #map-panel-toggle .chevron {
-  transform: rotate(180deg);
-}
-
-/* Height from 0 to auto, without measuring it: a grid row can animate that. */
-#map-panel-body {
-  display: grid;
-  grid-template-rows: 1fr;
-  min-height: 0;
-  transition: grid-template-rows var(--ease), visibility var(--ease);
-}
-
-#map-panel.collapsed #map-panel-body {
-  grid-template-rows: 0fr;
-  visibility: hidden; /* out of the tab order too */
-}
-
-.panel-scroll {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-#map-panel.collapsed .panel-scroll {
-  overflow: hidden;
-}
-
-.panel-section {
-  padding: 0 var(--space-4) var(--space-3);
-}
-
-.panel-section + .panel-section {
-  border-top: 1px solid var(--line-float);
-}
-
-.panel-label {
-  font: var(--text-small);
-  font-weight: 700;
-}
-
-.panel-label-row {
-  display: flex;
-  align-items: center;
-  height: 32px;
-}
-
-.info-button {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-left: -10px;
-  color: var(--ink-muted);
-}
-
-.info-button[aria-expanded="true"] {
-  color: var(--ink);
-}
-
+/* ── What is in the panel ───────────────────────────────────── */
 #provider-help {
   margin-bottom: var(--space-3);
 }
@@ -527,6 +342,23 @@ body:not(:has(#map-panel))::after {
 /* Only the docked plot can be closed. */
 #chart-drawer-toggle {
   display: none;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+  #chart-drawer-toggle:hover {
+    background: var(--well);
+  }
+}
+
+#chart-drawer-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: var(--radius);
 }
 
 #chart-drawer-body {
@@ -665,105 +497,15 @@ body:not(:has(#map-panel))::after {
   left: auto;
 }
 
-/* ── Leaflet's own parts ────────────────────────────────────── */
-#map.leaflet-container {
-  font: var(--text-small);
-}
-
-#map:focus-visible {
-  outline: 2px solid var(--focus-on-map);
-  outline-offset: -2px;
-}
-
-#map .leaflet-control-zoom {
-  margin: calc(var(--header-h) + var(--edge)) var(--right) 0 0;
-  border: none;
-  border-radius: var(--radius);
-  background: var(--surface-float);
-  backdrop-filter: var(--float-filter);
-  box-shadow: var(--shadow-2);
-  overflow: hidden;
-}
-
-#map .leaflet-control-zoom :is(a, button) {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--control-h);
-  height: var(--control-h);
-  padding: 0;
-  border: none;
-  border-bottom: 1px solid var(--line-float);
-  border-radius: 0;
-  background: none;
-  color: var(--ink);
-  font: 400 20px/1 var(--font-ui);
-  text-indent: 0;
-  cursor: pointer;
-}
-
-#map .leaflet-control-zoom button {
-  border-bottom: none;
-}
-
-@media (hover: hover) {
-  #map .leaflet-control-zoom :is(a, button):hover {
-    background: var(--well);
-  }
-}
-
-#map .leaflet-control-zoom :is(a, button):focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-}
-
-#map .leaflet-control-zoom a.leaflet-disabled {
-  color: var(--line-control);
-  cursor: default;
-}
-
 /* Until index.js has put it in the bar. */
 body > #city-search-reset {
   display: none;
-}
-
-#map .leaflet-bottom {
-  bottom: var(--map-bottom-inset);
-}
-
-#map .leaflet-control-attribution {
-  /* Never under the panel at the left: it wraps instead. */
-  max-width: calc(100vw - var(--left) - var(--panel-w) - var(--edge));
-  padding: 1px 6px;
-  background: var(--map-surface-clear);
-  color: var(--line);
-  font: var(--text-caption);
-  text-align: right;
-}
-
-#map .leaflet-control-attribution a {
-  color: var(--focus-on-map);
-}
-
-#map .leaflet-control-attribution a:focus-visible {
-  outline: 2px solid var(--focus-on-map);
 }
 
 /* ── City popup ─────────────────────────────────────────────── */
 /* The popup lives inside the map pane's stacking context and can never paint
    above the fixed chrome, so index.js measures what is free, sets these sizes
    and pans the map until the popup sits there. */
-#map .leaflet-popup-content-wrapper {
-  border-radius: var(--radius);
-  background: var(--surface-float);
-  backdrop-filter: var(--float-filter);
-}
-
-#map .leaflet-popup-tip {
-  background: var(--surface-float);
-  box-shadow: none;
-}
-
 #map .leaflet-popup-content {
   width: var(--popup-w) !important;
   color: var(--ink);
@@ -850,116 +592,11 @@ body > #city-search-reset {
   text-align: right;
 }
 
-/* No room beside the controls for a popup, so they go until it closes. */
-.popup-alone :is(.city-search, #map-panel, .leaflet-control-zoom) {
-  display: none !important;
-}
-
 /* ── Modes ──────────────────────────────────────────────────── */
 @media (width <= 700px) {
   .city-search {
     width: auto;
     right: var(--right);
-  }
-
-  #map-panel {
-    top: auto;
-    bottom: 0;
-    left: 0;
-    width: 100%;
-    max-height: none;
-    padding-bottom: env(safe-area-inset-bottom);
-    border-radius: 14px 14px 0 0;
-    background: var(--surface-sheet);
-    backdrop-filter: none;
-  }
-
-  .panel-head {
-    touch-action: none; /* dragging it moves the sheet */
-  }
-
-  .panel-head::before {
-    content: "";
-    position: absolute;
-    top: 6px;
-    left: calc(50% - 18px);
-    width: 36px;
-    height: 4px;
-    border-radius: 2px;
-    background: var(--line-control);
-  }
-
-  #map-panel-toggle {
-    min-height: 64px;
-    padding-top: 14px;
-  }
-
-  /* Lower than elsewhere: half a low phone has to show every choice. */
-  .panel-label-row {
-    height: 26px;
-  }
-
-  .panel-section {
-    padding-bottom: var(--space-2);
-  }
-
-  #map-panel-size:not([hidden]) {
-    display: grid;
-    place-items: center;
-    position: absolute; /* beside the chevron, which stays where it was */
-    top: 14px;
-    right: 44px;
-    width: 44px;
-    height: 44px;
-    color: var(--ink-muted);
-  }
-
-  #map-panel:not(.collapsed) #map-panel-toggle {
-    column-gap: 52px;
-  }
-
-  #map-panel:not(.collapsed) .panel-summary {
-    display: flex;
-  }
-
-  /* Its height is one of three, set by index.js (the phone's sheet). */
-  #map-panel-body,
-  #map-panel.collapsed #map-panel-body {
-    display: block;
-    height: var(--sheet-body, 0px);
-    transition: height var(--ease), visibility var(--ease);
-  }
-
-  #map-panel.dragging #map-panel-body {
-    visibility: visible;
-    transition: none;
-  }
-
-  .panel-scroll {
-    height: 100%;
-  }
-
-  #map-panel:not(.collapsed) #map-panel-toggle .chevron {
-    transform: rotate(180deg);
-  }
-
-  #map-panel.collapsed #map-panel-toggle .chevron {
-    transform: none;
-  }
-
-  /* A row, not a column: it takes a strip under the search, not half the map. */
-  #map .leaflet-control-zoom {
-    display: flex;
-    margin-top: calc(var(--panel-top));
-  }
-
-  #map .leaflet-control-zoom a {
-    border-right: 1px solid var(--line-float);
-    border-bottom: none;
-  }
-
-  #map .leaflet-control-attribution {
-    max-width: 100vw;
   }
 }
 
@@ -1005,12 +642,5 @@ body > #city-search-reset {
   .chart-container.collapsed :is(#plot-select, #scatter-toggle, #plot-info, #plot-help, #chart-drawer-body, .chevron),
   .chart-container:not(.collapsed) .chart-icon {
     display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  #map-panel-body,
-  .chevron {
-    transition: none;
   }
 }

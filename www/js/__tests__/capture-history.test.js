@@ -20,6 +20,7 @@ global.escapeHtml = (s) =>
 global.getColor = (age, provider) => `color(${age},${provider})`;
 // The REAL gap-filler, not a stub: the section's zero bars are its behaviour.
 global.buildFilledHistogram = require("../streetscape-utils.js").buildFilledHistogram;
+global.infoParts = require("../streetscape-utils.js").infoParts;
 
 const {
   CAPTURE_HISTORY_CANVAS_ID,
@@ -132,7 +133,7 @@ test("captureHistoryLegendHtml: an accessible chart, a table of years WITH image
   const html = captureHistoryLegendHtml(fixtureSummary(), "gsv");
   assert.ok(html.includes(`id="${CAPTURE_HISTORY_CANVAS_ID}"`));
   assert.ok(html.includes('role="img"'));
-  const label = /aria-label="([^"]*)"/.exec(html)[1];
+  const label = /<canvas[^>]*aria-label="([^"]*)"/.exec(html)[1];
   assert.ok(label.includes("2009-06-01") && label.includes("2024-06-01"), label);
   // One row per year that HAS imagery -- 4, not the 18 gap-filled bars.
   const tbody = /<tbody>(.*)<\/tbody>/s.exec(html)[1];
@@ -185,7 +186,7 @@ test("captureHistoryLegendHtml: a partial harvest is labelled partial, note verb
   assert.ok(html.indexOf("official panoramas") < html.indexOf("Partial harvest:"));
   assert.ok(html.indexOf("Partial harvest:") < html.indexOf("<canvas"));
   assert.ok(html.includes("5 official panoramas found across 4 years"));
-  assert.match(/aria-label="([^"]*)"/.exec(html)[1], /partial harvest/);
+  assert.match(/<canvas[^>]*aria-label="([^"]*)"/.exec(html)[1], /partial harvest/);
 });
 
 test("captureHistoryLegendHtml: a complete coverage block is not called partial", () => {
@@ -201,7 +202,7 @@ test("captureHistoryLegendHtml: a coverage block without a note leaves no empty 
 
 test("captureHistoryLegendHtml: a summary with no coverage renders exactly as before", () => {
   const legacy = captureHistoryLegendHtml(fixtureSummary(), "gsv");
-  assert.ok(legacy.includes('<span class="legend-meta">(harvested)</span>'));
+  assert.ok(legacy.includes("Capture history (harvested)</span>"));
   assert.ok(legacy.includes("5 official panoramas across 4 years (2009-06-01 – 2024-06-01), harvested 2026-04-10."));
   assert.ok(legacy.includes('2009-06-01 to 2024-06-01, 4 years with imagery"'));
   assert.ok(!/partial|found|undefined|null/.test(legacy), legacy);

@@ -21,7 +21,7 @@ const assert = require("node:assert/strict");
 // directly, so keep one binding of each rather than two spellings that could
 // drift apart.
 const streetscapeUtils = require("../streetscape-utils.js");
-Object.assign(global, streetscapeUtils);
+Object.assign(global, streetscapeUtils, require("../map-panel.js"));
 const { PROVIDERS, adaptCityRecord } = streetscapeUtils;
 
 /** Minimal Leaflet: index.js builds a map and one tile layer at load. */
@@ -48,7 +48,6 @@ const {
   cityDrawOrder,
   createTooltip,
   initProviderToggle,
-  layoutMode,
   legendAxisTicks,
   dotRadius,
   legendBarHeight,
@@ -59,8 +58,6 @@ const {
   popupPanPadding,
   popupSide,
   providerToggleHtml,
-  sheetHeights,
-  sheetRest,
   worldFillZoom,
 } = require("../index.js");
 
@@ -399,24 +396,6 @@ function escapeRegExp(s) {
 
 // ── Layout and map geometry (issue #526) ───────────────────────────────────
 
-/** A media-query test for a window of this size, reading index.js's own syntax. */
-const windowOf = (width, height) => (query) => {
-  const [, side, op, px] = query.match(/^\((width|height) (<=|<) (\d+)px\)$/);
-  const value = { width, height }[side];
-  return op === "<" ? value < Number(px) : value <= Number(px);
-};
-
-test("layoutMode: the narrowest rule wins, and short beats wide", () => {
-  for (const [width, height, mode] of [
-    [320, 568, "sheet"], [700, 1000, "sheet"], [600, 400, "sheet"],
-    [701, 1000, "side"], [1024, 768, "side"], [1099, 501, "side"],
-    [844, 390, "short"], [1100, 500, "short"], [1920, 400, "short"],
-    [1100, 501, "wide"], [1920, 1080, "wide"],
-  ]) {
-    assert.equal(layoutMode(windowOf(width, height)), mode, `${width}x${height}`);
-  }
-});
-
 const box = (left, top, right, bottom) => ({ left, top, right, bottom });
 
 const header = box(0, 0, 1280, 44);
@@ -477,31 +456,6 @@ test("popupPanPadding: a tablet's closed panel leaves the whole width below it",
   assert.deepEqual(closed.bottomRight, [12, 46]);
   const open = { ...chrome, panel: box(12, 108, 332, 900) };
   assert.deepEqual(popupPanPadding({ mode: "side", size, chrome: open }).topLeft, [344, 56]);
-});
-
-test("sheetHeights: half shows the choices, and only where it is a place of its own", () => {
-  const sheet = { content: 800, stops: [75, 119, 205, 249, 300], head: 64, window: 844 };
-  assert.deepEqual(sheetHeights(sheet), { half: 300, full: 544 });
-  // A phone whose browser takes some of the height still gets every choice...
-  assert.equal(sheetHeights({ ...sheet, window: 634 }).half, 300);
-  // ...and one too low for that gets whole rows, with a strip of map left.
-  assert.equal(sheetHeights({ ...sheet, window: 633 }).half, 249);
-  assert.equal(sheetHeights({ ...sheet, window: 568 }).half, 205);
-  // A small phone on its side has two places, and one short sheet has too.
-  assert.deepEqual(sheetHeights({ ...sheet, window: 375 }), { half: null, full: 119 });
-  assert.deepEqual(sheetHeights({ ...sheet, content: 340 }), { half: null, full: 340 });
-});
-
-test("sheetRest: the nearest place, or the next one a flick points at", () => {
-  const places = [0, 300, 540];
-  assert.equal(sheetRest(places, 130, 0), 0);
-  assert.equal(sheetRest(places, 170, 0.1), 1);
-  assert.equal(sheetRest(places, 30, 0.8), 1);
-  assert.equal(sheetRest(places, 310, 0.8), 2);
-  assert.equal(sheetRest(places, 540, 0.8), 2);
-  assert.equal(sheetRest(places, 520, -0.8), 1);
-  assert.equal(sheetRest(places, 290, -0.8), 0);
-  assert.equal(sheetRest(places, 0, -0.8), 0);
 });
 
 test("pointToward: the city itself in view, else the edge of the open map, turned to it", () => {
