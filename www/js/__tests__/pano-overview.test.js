@@ -803,6 +803,7 @@ test("drawnNoticeText: one short line for each thing the map can show", () => {
     // A year filter counts that year only, so the words name it. Its squares are
     // all one color, which is then no median to explain.
     [{ mode: "all", year: 2024 }, "All 250,000 panoramas of 2024."],
+    [{ mode: "all", year: 2024, population: 1 }, "All 1 panorama of 2024."],
     [{ ...view, year: 2024 }, "All 1,234 of 2024 in view."],
     [{ mode: "squares", year: 2024 }, "250,000 of 2024 as squares. Zoom in for each."],
     // A date dims every square but its own, and the squares hide the streets'

@@ -1183,7 +1183,7 @@ function drawnNoticeText(s) {
   const ofYear = s.year == null ? "" : ` of ${s.year}`;
   if (s.mode === "hidden") return "Panoramas hidden.";
   if (s.renderAll) return `Drawing all ${f(s.population)}${ofYear}; can be slow.`;
-  if (s.mode === "all") return `All ${f(s.population)} panoramas${ofYear}.`;
+  if (s.mode === "all") return `All ${f(s.population)} panorama${s.population === 1 ? "" : "s"}${ofYear}.`;
   if (s.mode === "view") return `All ${f(s.visible)}${ofYear} in view.`;
   // No threshold is quoted: the tier is counted over the drawn area (the view
   // plus a margin) with hysteresis, so "N or fewer in view" would be false for
