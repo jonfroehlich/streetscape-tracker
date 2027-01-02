@@ -11,6 +11,12 @@
  * @module streetscape-utils
  */
 
+// Asked for by a page of another build: replace it (docs/frontend.md).
+if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+  document.head.append(Object.assign(document.createElement("script"),
+    { src: "js/refresh-page.js?v=526" }));
+}
+
 /** Base URL for all Streetscape Tracker data files. */
 const STREETSCAPE_DATA_BASE_URL =
   "https://makeabilitylab.cs.washington.edu/public/streetscape-tracker/data/";
@@ -167,7 +173,7 @@ const PROVIDERS = {
     // "Panoramas" leaves, which is the one place the two numbers sit side by
     // side and most invite being subtracted.
     panoCountingModel: "sample",
-    description: "Official Google Street View metadata, sampled at each grid point",
+    description: "the nearest panorama to each grid point",
     panoNoun: "Google Panoramas",
     launchDate: new Date("2007-05-25"),
     earliestPlausibleCapture: new Date(2007, 0, 1), // local midnight; see above
@@ -200,7 +206,7 @@ const PROVIDERS = {
     label: "Mapillary",
     shortLabel: "Mapillary",
     panoCountingModel: "census",
-    description: "Crowdsourced Mapillary imagery: a census of every 360° panorama",
+    description: "every 360° panorama, crowdsourced",
     panoNoun: "Mapillary Panoramas",
     launchDate: new Date("2014-01-01"),
     earliestPlausibleCapture: new Date(2004, 0, 1), // local midnight; see above
@@ -232,8 +238,7 @@ const PROVIDERS = {
     // label stopping a reader from subtracting KartaView's 52,224 panos at
     // Krabi from GSV's sampled 18,784.
     panoCountingModel: "census",
-    description:
-      "Crowdsourced KartaView imagery: a census of every 360° panorama, mostly Grab fleet capture",
+    description: "every 360° panorama, mostly from Grab's fleet",
     panoNoun: "KartaView Panoramas",
     // KartaView launched as OpenStreetView in 2016. The ramp anchor only.
     launchDate: new Date("2016-01-01"),
@@ -313,8 +318,7 @@ const PROVIDERS = {
     // Mapillary's and KartaView's are, and must not be subtracted from GSV's
     // sampled one.
     panoCountingModel: "census",
-    description:
-      "Crowdsourced Panoramax imagery: a census of every picture in the open federation, 360° and flat",
+    description: "every picture, 360° and flat, crowdsourced",
     panoNoun: "Panoramax Panoramas",
     // Panoramax (IGN + OSM France) dates from 2022. The ramp anchor only:
     // imported older imagery (Paris reaches back to 2015) clamps to the dark
@@ -493,38 +497,53 @@ function coverageColor(pct) {
 /**
  * "Color by" metric registry for the overview map. Each metric supplies
  * everything the UI needs to render one scalar per city consistently
- * across the map rectangles, legend buckets, and scatter plots — so adding
+ * across the map's marks, the legend's bars and the scatter plot — so adding
  * a metric (e.g. street coverage, #102) is one new entry here.
  *
  * Contract per metric:
  *   valueOf(city)  → the adapted city record's value, or null when absent
  *                    (null renders as the no-data gray and joins the
- *                    "No data" legend row)
+ *                    "No data" legend entry)
  *   color(value, provider) → fill color for a value
  *   bucketOf(value) → integer legend-bucket id for a (non-null) value
- *   bucketLabel/bucketColor(bucket[, provider]) → legend row text/swatch
- *   legendBuckets(values) → bucket ids in display order (given the
- *                    non-null values present, for data-driven ranges)
+ *   bucketLabel/bucketColor(bucket[, provider]) → legend text and colour
+ *   legendBuckets(values) → bucket ids, low first (given the non-null values
+ *                    present, for data-driven ranges)
+ *   best           → "low" or "high": which values are good. The legend and the
+ *                    panel's color ramp put that end at the right
  *   rangeLabel(minBucket, maxBucket) → filter-readout text for an inclusive
  *                    bucket range, e.g. "2–5 years" / "30–80%"
  *   sliderLabel    → metric noun for the range-slider thumbs' aria-labels,
  *                    e.g. "Minimum median age (years)"
  *   formatValue(value) → tooltip text, e.g. "4.2 years" / "51.2%"
  *   yMax           → scatter y-axis cap (null = auto)
+ *   description    → one short sentence, always shown under the buttons: what the
+ *                    value is. One line at the panel's width
+ *   axisTicks      → [column, text] pairs under the legend's bars, where the
+ *                    bucket ids themselves would not read well
+ *   noDataLabel    → what having no value means, where it is not "No data"
+ *   rampEnds(buckets) → [low, high] text at the ends of the collapsed panel's
+ *                    color ramp, where the lowest and highest bucket ids are
+ *
+ * legendTitle and titleNoun are read only by the index.js from before the one
+ * panel (#526), which a browser may keep beside this file. Without them it
+ * writes "undefined". They can go a month after that deploy, when no cache
+ * holds it.
  */
 const METRICS = {
   age: {
     label: "Median age",
     legendTitle: "Median Age (years)",
     titleNoun: "Median Age",
-    axisTitle: "Median Age (years)",
+    axisTitle: "Median age (years)",
     yMax: null,
     valueOf: (city) => city.pano_age_stats?.median_pano_age_years ?? null,
     color: (value, provider) => getColor(value, provider),
     bucketOf: (value) => Math.floor(value),
     bucketLabel: (bucket) => `${bucket} year${bucket !== 1 ? "s" : ""}`,
     bucketColor: (bucket, provider) => getColor(bucket, provider),
-    // 0..ceil(max median) ascending — newest (best) first, as before
+    best: "low",
+    // 0..ceil(max median)
     legendBuckets: (values) => {
       const maxYears = Math.ceil(Math.max(0, ...values));
       return Array.from({ length: maxYears + 1 }, (_, i) => i);
@@ -533,13 +552,15 @@ const METRICS = {
       ? `${min} year${min !== 1 ? "s" : ""}`
       : `${min}–${max} years`,
     sliderLabel: "median age (years)",
+    description: "Age of the city's typical 360° image.",
+    rampEnds: (buckets) => [String(Math.min(...buckets)), `${Math.max(...buckets)} yr`],
     formatValue: (v) => `${v.toFixed(1)} years`,
   },
   coverage: {
     label: "Coverage",
     legendTitle: "Grid Coverage (%)",
     titleNoun: "Coverage %",
-    axisTitle: "Grid Coverage (%)",
+    axisTitle: "Coverage (%)",
     yMax: 100,
     valueOf: (city) => city.coverage_rate_percent ?? null,
     // Coverage is cross-provider comparable (same frozen grid), so its
@@ -550,11 +571,16 @@ const METRICS = {
     bucketOf: (value) => Math.min(Math.floor(value / 10), 9),
     bucketLabel: (bucket) => `${bucket * 10}–${bucket * 10 + 10}%`,
     bucketColor: (bucket) => coverageColor(bucket * 10 + 5),
-    // 90–100% first — best-coverage top, mirroring newest-first for age
-    legendBuckets: () => Array.from({ length: 10 }, (_, i) => 9 - i),
+    best: "high",
+    legendBuckets: () => Array.from({ length: 10 }, (_, i) => i),
     // Decile bucket b spans [10b, 10b+10), so the upper edge is (max+1)*10
     rangeLabel: (min, max) => `${min * 10}–${(max + 1) * 10}%`,
-    sliderLabel: "grid coverage (%)",
+    sliderLabel: "coverage (%)",
+    description: "Share of the searched area with 360° imagery.",
+    // At the edges between deciles, which is where round numbers fall. The
+    // stylesheet pins the first and last to the strip's ends.
+    axisTicks: [[-0.5, "0%"], [4.5, "50%"], [9.5, "100%"]],
+    rampEnds: () => ["0%", "100%"],
     formatValue: (v) => `${v.toFixed(1)}%`,
   },
 };
@@ -570,10 +596,12 @@ METRICS.coverage_any = {
   label: "Any imagery",
   legendTitle: "Any-Imagery Coverage (%)",
   titleNoun: "Any-Imagery Coverage %",
-  axisTitle: "Any-Imagery Coverage (%)",
+  axisTitle: "Any imagery (%)",
   valueOf: (city) =>
     city.any_imagery_coverage_rate_percent ?? city.coverage_rate_percent ?? null,
   sliderLabel: "any-imagery coverage (%)",
+  // True of Google too: it has no flat photos, so there the two are equal.
+  description: "Like Coverage, but flat photos count too.",
 };
 
 // Road-walk street coverage (issue #99/#155). A DIFFERENT denominator from the
@@ -590,9 +618,12 @@ METRICS.streets = {
   label: "Street coverage",
   legendTitle: "Street Coverage (% of street-km)",
   titleNoun: "Street Coverage %",
-  axisTitle: "Street Coverage (% of street-km)",
+  axisTitle: "Street coverage (%)",
   valueOf: (city) => city.street_coverage_pct_by_length ?? null,
   sliderLabel: "street coverage (%)",
+  description: "Share of street length with 360° imagery.",
+  // Cities are walked over a collection cycle, so many have no value yet.
+  noDataLabel: "Not measured yet",
 };
 
 // Data freshness (how recently each city was collected). The distribution is
@@ -614,14 +645,15 @@ const FRESHNESS_BUCKETS = [
 /**
  * Color for a freshness bucket: a violet sequential ramp, bright (just
  * collected — glows on the dark basemap) → dark (stale — recedes), monotone
- * in lightness. Deliberately a third hue family, so age (YlOrRd), coverage
+ * in lightness, and 3:1 against the basemap even at the stale end, where the
+ * ramp this replaced had 1.6:1. Deliberately a third hue family, so age (YlOrRd), coverage
  * (teal), and freshness are never confusable.
  *
  * @param {number} bucket - FRESHNESS_BUCKETS index (clamped).
  * @returns {string} CSS hex color.
  */
 function recencyColor(bucket) {
-  const colors = ["#ecdcff", "#c19cf0", "#9666d1", "#6d3fa6", "#452a69"];
+  const colors = ["#ecdcff", "#c9a8f3", "#a67fe3", "#8a5fcf", "#7149b5"];
   return colors[Math.min(Math.max(bucket, 0), colors.length - 1)];
 }
 
@@ -641,12 +673,16 @@ METRICS.freshness = {
   bucketOf: (months) => FRESHNESS_BUCKETS.findIndex((b) => months <= b.maxMonths),
   bucketLabel: (bucket) => FRESHNESS_BUCKETS[bucket].label,
   bucketColor: (bucket) => recencyColor(bucket),
-  // Fixed bucket set, freshest first — unlike age's data-driven range
+  best: "low",
+  // Fixed bucket set, unlike age's data-driven range
   legendBuckets: () => FRESHNESS_BUCKETS.map((_, i) => i),
   rangeLabel: (min, max) => min === max
     ? FRESHNESS_BUCKETS[min].label
     : `${FRESHNESS_BUCKETS[min].label} – ${FRESHNESS_BUCKETS[max].label.toLowerCase()}`,
   sliderLabel: "data age",
+  description: "How recently we last checked the city.",
+  axisTicks: [[0, "<3 mo"], [1, "3–6"], [2, "6–12"], [3, "12–18"], [4, ">18 mo"]],
+  rampEnds: () => ["<3 mo", ">18 mo"],
   formatValue: (v) => (v < 1 ? "collected this month" : `collected ${v.toFixed(1)} months ago`),
 };
 
@@ -1875,6 +1911,8 @@ function runOptionLabel(run) {
  */
 function formatChangeSummary(change) {
   if (!change) return null;
+  // Rounded before its sign is asked for: -0.004 is "+0.00", not "-0.00".
+  const coverage = Math.round((change.coverage_delta_pct ?? 0) * 100) / 100;
   return {
     from: change.from ?? change.from_run_date ?? "",
     added: `+${(change.panos_added ?? 0).toLocaleString()} new`,
@@ -1883,7 +1921,7 @@ function formatChangeSummary(change) {
       ? `${change.capture_date_changed.toLocaleString()} panos re-dated`
       : null,
     coverage: change.coverage_delta_pct != null
-      ? `${change.coverage_delta_pct >= 0 ? "+" : ""}${change.coverage_delta_pct.toFixed(2)} pct points`
+      ? `${coverage >= 0 ? "+" : ""}${coverage.toFixed(2)} pct points`
       : null,
   };
 }

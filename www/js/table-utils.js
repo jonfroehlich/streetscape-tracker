@@ -26,6 +26,12 @@
  * PROVIDERS.
  */
 
+// Asked for by a page of another build: replace it (docs/frontend.md).
+if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+  document.head.append(Object.assign(document.createElement("script"),
+    { src: "js/refresh-page.js?v=526" }));
+}
+
 // `cityDisplayLabel` used to live here. It moved to streetscape-utils.js when
 // it learned to abbreviate: index.html loads that file and not this one, so
 // index.js could not have shared this copy and carried a duplicate instead.

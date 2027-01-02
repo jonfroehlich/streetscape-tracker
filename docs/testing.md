@@ -2235,7 +2235,7 @@ Every mutation named here was applied and watched to fail its test.
 The browser half is in `tests/e2e/test_smoke.py`, on Alpha City, whose one shape zoom is 14.
 
 - `test_zooming_in_swaps_a_city_for_its_shape_and_back`: nothing is requested before it is big enough, one request in all, the outline moves to the raster's bounds and back, the legend section comes and goes, and only the raster's west column has ink.
-- `test_hover_filter_and_click_act_on_a_swapped_city` uses a real mouse, since the rectangle's own fill is fully transparent by then; each restyling path that bypasses `styleCityRectangle` fails it.
+- `test_hover_filter_and_click_act_on_a_swapped_city` uses a real mouse, since the rectangle's own fill is fully transparent by then; each restyling path that bypasses `styleMark` fails it.
 - `test_a_metric_switch_repaints_from_the_cache`, `test_a_provider_switch_mid_fetch_never_draws_the_old_providers_shape` and `test_leaving_and_returning_mid_fetch_asks_once_and_draws_once` hold the per-run file to order the events.
 - `test_a_city_without_a_shape_keeps_its_rectangle`: no flag means no request, and a file that fails is asked for once, with the popup opened too (drop the flag from the popup's check).
 - `test_an_unanswered_share_is_hatched_and_named_in_the_popup` opens the popup before the file arrives, as the search box does, and requires one request (drop the in-flight check from the popup's); `test_the_popup_names_the_unanswered_share_at_any_zoom_and_metric` opens it where no shape is drawn, with a failed request (line) and without (none), and requires one request.
@@ -2415,6 +2415,31 @@ And the per-row search haystack cache is asserted to be keyed by the **field lis
   An autouse fixture answers the screen's fetch primitive with a connection fault by default, so no import test can reach Panoramax.
 - Imported spend never reaches this host's rolling-24h window (issue #385): a bundle's KartaView row — ledgered here because the credential is shared, and metered per host — charges `api_usage` and writes no `host_usage`, since the requests came from the laptop's IP; killed by `meter_host=True` in `bundle_import`.
 - **A crash at the ledger leaves the cadence rows already written**, pinned by making `add_api_usage` raise: the success rows exist, the retry is refused, and the ledger holds nothing. The `--enable` branch for an already-registered, disabled city is reached through the importer, not through the `set_city_enabled` helper it uses.
+
+## The landing page's layout (issue #526)
+
+**Added after the 2026-08-22 split.**
+
+`tests/e2e/test_responsive.py` opens the page at nine window sizes (more for the opening view and the empty bands, which went wrong between the usual ones), five of them as a touch screen, and asks what `test_smoke.py` does not: whether the parts fit.
+It pins that no two floating parts intersect, that the map leaves no empty band above or below it on load, zoomed out, dragged or during a pinch, that the first view shows as many cities as any place at that zoom could, that a popup opens clear of everything and its button can be pressed, that a tap near a city means that city, and that targets are sized for a finger.
+It also pins that a hover in the plot rings the city on the map without restyling the others, that the edge arrow shows when the city is out of sight, that text on the translucent panels keeps its contrast over black and over white, the sheet's three places, that every legend has its best value at the right with each slider thumb under the value it filters to, and that a city works the same on every copy of the world.
+What a sheet or a popup shows is asked of the scrolling box and of `elementFromPoint`, never of `to_be_visible`, which is true of a line scrolled out of sight.
+A phone's browser bars take a quarter of its height, so the sheet is also opened at 360x640 to 393x659.
+A city can be in view more than once, so compare positions modulo the world's width.
+**Each test serves about 1,300 generated cities**, made in memory from the fixture's four-provider one, because the committed fixture's four cities fit any layout: 21 age buckets, two of them empty, most cities in three.
+The `landing` fixture fails the test if the page ever has under 1,000 cities, under 20 buckets or no empty one.
+Open a popup by evaluating `openCityPopup(mapRectangles[i])` when a test needs every city's: opening one can pan the next out of the window, where a click cannot reach it.
+
+`tests/e2e/test_stale_cache.py` visits each of the five pages before and after a deploy, in the browser's real HTTP cache, with every script in turn as the only new file, and requires the new page after one reload.
+It also pins the message when the page stays old or cannot be fetched, and that there is no second reload.
+It may not use a Playwright route: one route turns the cache off, and the test would pass on nothing.
+
+The e2e CI job is advisory, so what must block is elsewhere:
+
+- `www/js/__tests__/index.test.js` has the arithmetic: the layout names, the popup's padding, the sheet's places, the nearest copy of a city, the dot size, when an area is drawn, the tap radius, the draw order, the axis ticks, the smallest zoom, the opening view's centre and the side a popup goes on.
+- `www/js/__tests__/streetscape-utils.test.js` computes each ramp's contrast with the basemap and its direction; the old freshness ramp failed it at 1.63:1.
+- `tests/test_www_design_system.py` refuses a hex or `rgb()` colour outside the tokens in `index.css` and `streetscape-shared.css`, a `var()` nobody defined, a token nobody uses, a page that blocks zooming, a hover style that a touch screen would keep after a tap, and a breakpoint or map tone spelled differently in `index.js` and the stylesheets.
+  It also refuses a page or script with another `?v=` than the rest, or a script that does anything before it checks that number, and checks that `scripts/measure_www_layout.py` measures the same window sizes.
 
 ## The e2e fixture cannot fall behind the provider set (issue #354)
 

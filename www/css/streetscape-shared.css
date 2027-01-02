@@ -1,8 +1,113 @@
 /**
  * streetscape-shared.css
- * Common styles for the Streetscape City Explorer (index.html) and
- * per-city detail view (city.html).
+ * What every page shares: the font, the design tokens, the site header and the
+ * primitives (button, field, segmented control, panel, dual-thumb slider).
+ * docs/design-guide.md says how they are meant to be used.
  */
+
+/* ── Fonts ──────────────────────────────────────────────────────
+   Mulish (SIL OFL 1.1, fonts/OFL.txt), the typeface Project Sidewalk uses.
+   Two files split by script, so a page of English fetches one of them. Two
+   Vietnamese letters in live city names (ộ, ẵ) are in neither and fall back. */
+@font-face {
+  font-family: Mulish;
+  src: url("../fonts/Mulish-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 200 1000;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: Mulish;
+  src: url("../fonts/Mulish-latin-ext.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 200 1000;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF,
+    U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* ── Design tokens ──────────────────────────────────────────────
+   The only place a colour, size or shadow is spelled (docs/design-guide.md).
+   The data ramps are the exception: they are functions in
+   streetscape-utils.js, because the map and the charts need them too. */
+:root {
+  --font-ui: "Mulish", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --text-caption: 400 12px/16px var(--font-ui);
+  --text-small: 400 13px/18px var(--font-ui);
+  --text-body: 400 14px/20px var(--font-ui);
+  --text-control: 400 16px/22px var(--font-ui);
+  --text-title: 700 16px/22px var(--font-ui);
+
+  --ink: #1f2328; /* 15.8:1 on white */
+  --ink-muted: #4a535d; /* 7.8:1 on white */
+  --ink-on-accent: #ffffff;
+  --surface: #ffffff;
+  --surface-sunken: #eef0f2;
+
+  /* Everything that floats on a map. The text, control and focus colours here
+     keep their contrast on it over black and over white (design-guide.md). */
+  --surface-float: rgb(244 246 248 / 0.82);
+  --surface-sheet: #f4f6f8; /* opaque: bright dots show through anything less */
+  --float-filter: blur(10px) saturate(1.2);
+  --well: rgb(31 35 40 / 0.1); /* a control's trough, a hover, on the above */
+  --line-float: rgb(31 35 40 / 0.18);
+
+  --line: #d8dce1;
+  --line-control: #646c74; /* 5.3:1 on white: control borders (WCAG 1.4.11) */
+  --accent: #2e7d32; /* 5.1:1 under white text */
+  --accent-strong: #1b5e20;
+  --accent-soft: #e6f2e7;
+  --change-added: #1b5e20; /* run to run: panoramas added, removed, re-dated */
+  --change-removed: #a31515;
+  --change-redated: #6b4400;
+  --link: #175e1a; /* 7.8:1 on white */
+  --focus: #1558b8;
+  --focus-on-map: #8ab4f8; /* 9.1:1 on the basemap */
+
+  --map-surface: #0f0f0f; /* the CARTO dark tiles: every ramp is judged on it */
+  --map-surface-clear: rgb(15 15 15 / 0.75); /* under text on the map */
+  --on-map-hover: rgb(255 255 255 / 0.14);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --radius-sm: 4px;
+  --radius: 8px;
+  --shadow-1: 0 1px 3px rgb(0 0 0 / 0.12);
+  --shadow-header: 0 1px 4px rgb(0 0 0 / 0.3);
+  --shadow-2: 0 4px 16px rgb(0 0 0 / 0.35);
+  --ease: 160ms ease-out;
+
+  --header-h: 44px;
+  --edge: 12px; /* gap between the window and anything floating on a map */
+  --control-h: 32px;
+  --row-h: 28px; /* an option of a segmented control, a legend row */
+  --thumb: 14px;
+
+  --z-chrome: 1000;
+  --z-header: 1100;
+  --z-loading: 2000;
+}
+
+/* A finger, not a mouse: bigger targets everywhere, whatever the width. */
+@media (pointer: coarse) {
+  :root {
+    --control-h: 44px;
+    --row-h: 44px;
+    --thumb: 24px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --surface-float: #f4f6f8;
+    --float-filter: none;
+  }
+}
 
 /* ── Reset ──────────────────────────────────────────────────── */
 *,
@@ -14,23 +119,21 @@
 body {
   margin: 0;
   padding: 0;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-ui);
 }
 
 /* ── Full-bleed Leaflet map ─────────────────────────────────── */
 #map {
   position: absolute;
   inset: 0;
-  background-color: #0f0f0f; /* Matches CARTO dark map tiles */
+  background-color: var(--map-surface);
 }
 
 /* ── Site header ────────────────────────────────────────────────
    The map is full-bleed (inset: 0) and every panel floats over it at
    position: fixed, so the header floats too rather than reflowing the
-   document. Everything below it is offset by SITE_HEADER_H (44px):
-   the fixed panels in index.css / city.css carry the offset in their
-   own `top` values, and Leaflet's own controls get it from the
-   .leaflet-top rule at the bottom of this block.
+   document. Everything below it is offset by --header-h: index.css reads the
+   token, city.css and data-table.css spell 44px, so the height is fixed.
    z-index sits above the 1000-level panels, below the 2000-level
    loading overlay. */
 .site-header {
@@ -38,58 +141,63 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  height: 44px;
-  z-index: 1100;
+  height: var(--header-h);
+  z-index: var(--z-header);
   display: flex;
   align-items: center;
   gap: 20px;
-  padding: 0 16px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
-  font-size: 14px;
+  padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+  background: var(--surface);
+  box-shadow: var(--shadow-header);
+  font: var(--text-body);
 }
 
 .site-brand {
-  font-weight: bold;
-  font-size: 15px;
-  color: #222;
+  color: var(--ink);
+  font: var(--text-title);
+  line-height: var(--header-h);
   text-decoration: none;
   white-space: nowrap;
 }
 
+/* Full-height tabs: the whole 44px of the bar is the target. */
 .site-nav {
   display: flex;
-  gap: 4px;
+  align-self: stretch;
 }
 
 .site-nav a,
 .site-external {
-  padding: 4px 10px;
-  border-radius: 4px;
-  color: #333;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 12px;
+  color: var(--ink-muted);
   text-decoration: none;
   white-space: nowrap;
 }
 
-.site-nav a:hover,
-.site-external:hover {
-  background: rgba(0, 0, 0, 0.07);
+@media (hover: hover) {
+  .site-nav a:hover,
+  .site-external:hover {
+    color: var(--ink);
+    background: var(--surface-sunken);
+  }
 }
 
-/* The active page. A darker green than the checked toggle pills (#4CAF50),
-   which only carries ~2.8:1 against white — under WCAG AA for body text.
-   #2E7D32 clears 4.5:1 while reading as the same accent. aria-current carries
-   the state for assistive tech regardless of the color. */
+/* The active page. aria-current carries the state for assistive tech; the
+   underline and the weight carry it without relying on colour. */
 .site-nav a[aria-current="page"] {
-  background-color: #2E7D32;
-  color: #fff;
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: inset 0 -3px 0 var(--accent);
 }
 
 .site-nav a:focus-visible,
 .site-brand:focus-visible,
 .site-external:focus-visible {
-  outline: 2px solid #1a73e8;
-  outline-offset: 1px;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 /* Pushed to the right edge */
@@ -104,12 +212,246 @@ body {
   margin-top: 54px;
 }
 
-/* On narrow viewports the brand alone would crowd out the nav; the
-   nav is the part that has to survive. */
-@media (max-width: 560px) {
+/* On a phone the brand would crowd out the navigation, which is the part that
+   has to survive. If it still does not fit, the tabs scroll sideways. */
+@media (width <= 560px) {
+  .site-header {
+    gap: 0;
+    padding-inline: max(4px, env(safe-area-inset-left)) max(4px, env(safe-area-inset-right));
+  }
+
   .site-brand {
     display: none;
   }
+
+  .site-nav {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .site-nav a,
+  .site-external {
+    padding: 0 10px;
+  }
+}
+
+/* The narrowest phones: room for all four tabs without scrolling. */
+@media (width <= 350px) {
+  .site-nav a,
+  .site-external {
+    padding: 0 7px;
+  }
+}
+
+/* ── Primitives ─────────────────────────────────────────────────
+   Shared parts, styled once. A page stylesheet places them. */
+
+/* A card floating over the map. */
+.panel {
+  background: var(--surface-float);
+  backdrop-filter: var(--float-filter);
+  color: var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-2);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--text-small);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .btn:hover {
+    background: var(--surface-sunken);
+  }
+}
+
+/* Scoped to beat Leaflet's `.leaflet-container a` link colour in a popup. */
+.btn.btn--primary.btn--primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--ink-on-accent);
+}
+
+@media (hover: hover) {
+  .btn.btn--primary.btn--primary:hover {
+    background: var(--accent-strong);
+  }
+}
+
+/* A text input. 16px on touch screens: iOS zooms the page into a smaller one. */
+.field {
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--text-body);
+}
+
+@media (pointer: coarse) {
+  .field {
+    font: var(--text-control);
+  }
+}
+
+.field::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+
+/* Segmented radio group: a <fieldset> whose options wrap to fill their rows. */
+.seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  border: none;
+  border-radius: 6px;
+  background: var(--well);
+}
+
+.seg label {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--row-h);
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font: var(--text-small);
+  text-align: center;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .seg label:hover {
+    background: var(--well);
+  }
+}
+
+/* Visually hidden but still focusable and announced. */
+.seg input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.seg label:has(input:checked) {
+  background: var(--accent);
+  color: var(--ink-on-accent);
+  font-weight: 700;
+}
+
+/* Help text that is always on screen: never a title alone, which touch and
+   keyboard users cannot reach. */
+.control-hint {
+  margin: 0;
+  color: var(--ink-muted);
+  font: var(--text-caption);
+}
+
+/* Dual-thumb slider: two native range inputs on one drawn track. The inputs
+   ignore the pointer and only their thumbs take it, so both handles work with
+   mouse, touch and keyboard. The track spans the thumbs' centres; the inputs
+   stick out by half a thumb each way, so value and position agree. */
+.dual-range {
+  position: relative;
+  height: max(24px, var(--control-h));
+}
+
+.dual-range-track {
+  position: absolute;
+  top: calc(50% - 2px);
+  left: 0;
+  right: 0;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line-float);
+}
+
+.dual-range-fill {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.dual-range input[type="range"] {
+  position: absolute;
+  top: 0;
+  left: calc(var(--thumb) / -2);
+  width: calc(100% + var(--thumb));
+  height: 100%;
+  margin: 0;
+  background: none;
+  outline: none;
+  pointer-events: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+/* The two engines need separate rules: one unknown selector drops the list. */
+.dual-range input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.dual-range input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.dual-range input[type="range"]:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.dual-range input[type="range"]:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* One focus ring for every primitive. */
+.btn:focus-visible,
+.field:focus-visible,
+.seg label:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 /* ── Run-change colors ──────────────────────────────────────────
@@ -118,15 +460,15 @@ body {
    green/red/amber pair (≥4.5:1 on white) — the original light #7bd88f/#ff8a80
    pair was picked for a dark surface and was illegible here. */
 .change-added {
-  color: #2e7d32;
+  color: var(--change-added);
 }
 
 .change-removed {
-  color: #c62828;
+  color: var(--change-removed);
 }
 
 .change-redated {
-  color: #8a5a00;
+  color: var(--change-redated);
 }
 
 /* ── Screen-reader-only content ─────────────────────────────── */

@@ -2,15 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Streetscape Tracker — Grid Coverage</title>
 
   <!-- Stylesheets (CDN assets carry SRI hashes: a compromised or tampered
        CDN response is refused by the browser rather than executed).
        No Leaflet here — this page is a list, not a map; each row links to
        the city page for the actual map. -->
-  <link rel="stylesheet" href="css/streetscape-shared.css" />
-  <link rel="stylesheet" href="css/data-table.css" />
+  <link rel="preload" href="fonts/Mulish-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="css/streetscape-shared.css?v=526" />
+  <link rel="stylesheet" href="css/data-table.css?v=526" />
   <!-- Apply a stored "filters collapsed" preference before first paint
        (#438): the sidebar itself mounts only after the data loads, so a
        preference read there would shift the page 236px sideways on every
@@ -161,10 +162,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"
           integrity="sha512-g2TeAWw5GPnX7z0Kn8nFbYfeHcvAu/tx6d6mrLe/90mkCxO+RcptyYpksUz35EO337F83bZwcmUyHiHamspkfg=="
           crossorigin="anonymous"></script>
-  <script src="js/streetscape-utils.js"></script>
-  <script src="js/table-utils.js"></script>
-  <script src="js/histogram-slider.js"></script>
-  <script src="js/table-controls.js"></script>
-  <script src="js/grid.js"></script>
+  <script src="js/streetscape-utils.js?v=526"></script>
+  <script src="js/table-utils.js?v=526"></script>
+  <script src="js/histogram-slider.js?v=526"></script>
+  <script src="js/table-controls.js?v=526"></script>
+  <script src="js/grid.js?v=526"></script>
 </body>
 </html>
