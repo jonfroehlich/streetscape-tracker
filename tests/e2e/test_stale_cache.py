@@ -21,7 +21,7 @@ pytestmark = pytest.mark.e2e
 
 # What says that a page has drawn its data.
 PAGES = {
-    "index.html": "#map-panel-toggle:visible",
+    "index.html": "#map-panel #map-panel-toggle",
     f"city.html?file={ALPHA_LATEST}": ".leaflet-control-layers label",
     "grid.html": "tbody tr:visible",
     "streets.html": "tbody tr:visible",
@@ -140,8 +140,8 @@ _ALL_OF_ONE_BUILD = """() => [...document.scripts]
 def test_one_new_script_on_a_cached_page_brings_the_rest(visit_twice, page, script):
     site = _Site(replaced=[script])
     tab = visit_twice(site, page)
+    tab.wait_for_function(_ALL_OF_ONE_BUILD, timeout=LOADS_MS)
     expect(tab.locator(PAGES[page]).first).to_be_visible(timeout=LOADS_MS)
-    assert tab.evaluate(_ALL_OF_ONE_BUILD)
     assert len(site.served) <= 2, "asked for past the cache, and by the one reload"
     expect(tab.get_by_role("alert").filter(has_text="updated")).to_have_count(0)
 
@@ -166,8 +166,8 @@ def test_a_tab_that_was_refreshed_once_can_be_again(visit_twice):
     """Its name still says so, perhaps since the deploy before this one."""
     site = _Site(replaced=["js/grid.js"])
     tab = visit_twice(site, "grid.html", tab_name="refreshed /grid.html")
+    tab.wait_for_function(_ALL_OF_ONE_BUILD, timeout=LOADS_MS)
     expect(tab.locator(PAGES["grid.html"]).first).to_be_visible(timeout=LOADS_MS)
-    assert tab.evaluate(_ALL_OF_ONE_BUILD)
 
 
 def test_a_page_the_server_cannot_give_says_so(visit_twice):
