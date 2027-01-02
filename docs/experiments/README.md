@@ -116,11 +116,12 @@ The growth rate, ~1,220 new panos per day per million Google samples, is a singl
 
 ### `gsv-query-radius.md`
 
-Issue #367 — how far from its grid point the pano Google returns actually is, measured over 60 archived GSV files with no API calls.
-**The metadata `radius` is a hint, not a bound**: 10.4% of rows with a pano sat more than 50 m away in the issue's sample and 11.2% in a re-measure (per-file median 12.5%), 0.02–0.04% more than 1 km, and a few on other continents or at Null Island — including an official `© Google` pano 12,044 km from its Newark query point.
+Issue #367 — how far from its grid point the pano Google returns actually is, measured over 60 archived GSV files with no API calls, plus one re-query.
+**The metadata `radius` is a hint, not a bound**: 10.4% of rows with a pano sat more than 50 m away in the issue's sample and 11.2% in a re-measure (per-file median 12.5%), 0.02–0.04% more than 1 km, and a few on other continents or at Null Island — including an official `© Google` pano 12,044 km from its Newark query point, which Google still returned for that point on 2027-01-01 (#395).
+Of the rows beyond 1 km, 98.3% are third-party and 1.7% (17 rows, 3 panos) official, so neither distance nor copyright stands in for the other.
 It is not even monotone (in Teaneck a smaller radius returned a farther pano).
 The transferable lesson is the one READ THIS FIRST states for pacing, arriving for a request parameter: a documented parameter describes what you ask for, not what comes back, so check the answer against it.
-The issue's original numbers trace to nothing committed (its sampling script lived in the issue); the re-measure's trace to `gsv-query-radius_metrics.json`, from `scripts/gsv_query_radius_audit.py`.
+The issue's original numbers trace to nothing committed (its sampling script lived in the issue); the re-measure's trace to `gsv-query-radius_metrics.json`, from `scripts/gsv_query_radius_audit.py`, and the re-query's to `gsv-query-radius_requery.json`, from `scripts/gsv_requery_point.py`.
 
 ### `gsv-throughput.md`
 

@@ -414,6 +414,16 @@ Incidental coverage of a deprecated spelling trains readers to ignore the notice
   and after k acquisitions at clock t, k never exceeds capacity + t × rate, whatever the sleeps overran by — the ceiling the credit must not break;
   a single sleep that overruns by 5 s credits at most the one-second capacity, so exactly 9 more acquisitions go out at once rather than 49 (deep review: the random ceiling test's overruns all stay under one capacity's worth, where capped and uncapped agree, so dropping the cap survived it)
 - Tainted-run purge tool
+- The query-radius audit (`tests/test_gsv_query_radius_audit.py`, issues #367 and #395, offline): rows beyond 1 km split into official, non-Google and unknown copyright, over run files with an undated and a dated Google string, a user named "A Google User", a missing copyright and official panos at 60 m and 900 m (an exact match, a substring match, a smaller threshold, unknown folded into non-Google, and panos counted for rows each fail it);
+  a far official pano with no date is still listed;
+  a pano found in two files is listed for each and counted once;
+  a record whose same arguments now draw other files is refused with exit 2 and left untouched, `--allow-new-sample` replaces it (or a file that is no record at all), and another `--sample` is simply another record;
+  the committed metrics keep the original sample and its 17 / 1,000 / 0 split;
+  and the farthest official pano's nearest city in each of two countries is what the vendored GeoNames file gives
+- The one-request re-query (`tests/test_gsv_requery_point.py`, issue #395, fetch injected): the request is the collector's own (`location` and key only) and is sent once even when it raises;
+  an existing `--out`, an `--out` that cannot be created, a missing key and `--dry-run` each send nothing, and the dry run still shows the question when `--out` exists, as the committed one does;
+  every answer shape is recorded, because the request is spent by then, and the key is in no output even when the body echoes it outside a URL;
+  only the streets key is taken from `--env-file`, and a file without it is refused rather than covered by the environment's; no redirect is followed; the hand-carried stored row equals the committed audit's; and the committed answer's comparison is what the code derives from its body
 - The query radius on the collector's side (`tests/test_download_gsv_batch.py`, issue #367): with one of nine points answered by a pano ~1.1 km away, the frame the downloader returns holds one `OUT_OF_RADIUS` row, while the file it wrote still says `OK` everywhere.
   That returned frame feeds the new run's stats, diff and JSON, so a reload that skipped the seam would make a far pano churn on one side of every diff.
 
