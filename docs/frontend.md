@@ -59,6 +59,7 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   A popup is as tall as what it holds if there is room; if not, its rows and chart scroll and the details button stays.
   A phone on its side has no room for a popup beside the controls, so the search, the zoom bar and the sheet go until it closes (`setPopupAlone`), and its title and button can be reached.
   An open popup is fitted again when the window changes.
+  It is placed for where the map is, so a city pressed during a flight ends the flight, and one picked by search waits for its own (`afterMove`).
   A popup reached from the search box takes the focus, and Escape gives it back.
 - **The attribution rides on the sheet** (`liftAttribution`), because CARTO's, OpenStreetMap's and the providers' terms all want it visible.
 - **The legend has one form for every metric**: a bar per bucket in the bucket's colour, standing on the whole ramp.
@@ -100,7 +101,7 @@ Five separate floating boxes became one panel, because on a phone they lay on to
 - **The opening view is the closest one with every city in the open, or else the one with the most** (`showOpeningView`, `openingCenter`).
   It counts the cities, so there is no longitude to keep up to date as cities are added; on a phone it shows the Americas, western Europe and west Africa.
   The reset button goes back to it, and a resized or rotated window gets a new one **only if the visitor has not moved the map**.
-  Opening or closing the panel never moves the map.
+  Opening or closing the panel counts as a new window on a tablet only.
 - **Set `minZoom` through `updateMinZoom`**, which moves the map at once: Leaflet's own `setMinZoom` starts an animation, and ignores any view set before that ends.
 
 ## A big enough city is drawn as the shape of its coverage (issue #139)
@@ -345,7 +346,7 @@ Three additions, all fed by the existing manifest (no `cities.json.gz` v3→v4 b
 (1) A shared `.site-header` (44px, `position: fixed`, styles in `streetscape-shared.css`) on all three pages — brand, Map/Streets nav, About→GitHub; it replaced city.html's standalone `#back-link`.
 Because the map is full-bleed (`#map { inset: 0 }`) with every panel `position: fixed`, the header **floats** and each panel carries its own 44px-clearing `top` (index.css), with one `.leaflet-top .leaflet-control { margin-top: 54px }` rule for Leaflet's own controls.
 (2) `METRICS.streets` — a fourth color-by metric reading `street_coverage_pct_by_length`, which `mergeStreetwalkStats(cities, manifest)` (streetscape-utils.js) joins onto the adapted records by (city_id, provider).
-It is **not** a fallback to grid coverage: a different denominator (street-km driven vs. grid points with imagery), so an unwalked city is "No data", rendered at reduced fill (`baseFillOpacity`) with the panel's last line stating "N of M cities walked".
+It is **not** a fallback to grid coverage: a different denominator (street-km driven vs. grid points with imagery), so an unwalked city is "No data", drawn in the no-data gray with the panel's last line stating "N of M cities walked".
 The overview popup's street line shows in **every** metric mode — it is the main discovery surface.
 (3) `streets.html`/`streets.js`/`streets.css` — a top-level listing of published road-walks, joining the manifest (keyed by `city_id`, no display name or run filename) against the aggregate to get labels and the `city.html?file=` link.
 Deliberately not a second map.
