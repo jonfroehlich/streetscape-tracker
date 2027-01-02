@@ -159,7 +159,7 @@ from .best_area import attach_best_area
 from .collect_kartaview import collect_kartaview_street_samples_async
 from .collect_mapillary import collect_mapillary_street_samples_async
 from .collect_panoramax import collect_panoramax_street_samples_async
-from .download_street_network import fetch_street_edges
+from .download_street_network import EDGES_WINDOW_ATTR, fetch_street_edges
 from .road_sampling import dedupe_query_points, generate_samples
 from .street_coverage import (
     DEFAULT_MATCH_DIST_M,
@@ -865,6 +865,7 @@ def run_collect(args: argparse.Namespace) -> int:
             match_dist_m=args.match_dist,
             source_csv=csv_name,
             network_type=args.network_type,
+            network_window=edges.attrs.get(EDGES_WINDOW_ATTR),
         )
         # The largest >= 90%-covered square (issue #493), into the artifact's
         # metadata and so into the row below. Never fail a paid-for crawl over

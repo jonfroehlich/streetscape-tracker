@@ -194,6 +194,16 @@ The steps below are per (city, provider, run_date):
    — csv renamed `*.rejected` (excluded from the publish glob), nonzero exit so the scheduler counts a failure.
    Otherwise `analysis.calculate_run_stats()` + `db.register_run()`.
 5. `diff.compute_run_diff()` vs the previous run of the same provider → `run_diffs` row + published detail file (`{city_id}_diff_[PROVIDER_]{FROM}_to_{TO}.csv.gz`; gsv keeps the tokenless form).
+   **A pair whose two runs sampled different rectangles is not diffed** (#185): no row, no detail file, no change block, and diffs resume once two runs share a window.
+   The filenames' width, height and step must match (`naming.same_grid_geometry`), and so must the bounds of the two CSVs' query points (`diff.window_moved`), because a city re-centered at unchanged size keeps its filenames and nothing else records a past run's center.
+   The CSV is exact evidence, since every provider writes its whole lattice, empty and failed points included.
+   The tolerance is 20 m plus width² · tan(latitude) / 24R, because a migrated baseline's frozen center is the mean of its query points, which is not exactly the center its lattice was drawn from:
+   an odd step count puts it half a step off (covered by the 20 m at the 20 m and the 30 m step alike), and lattice rows sag toward the equator, which puts it 10 m south on a 40 km side at 45° and 18 m at 60°.
+   So a real move of up to 30 m (45°) or 38 m (60°) on a 40 km grid is not noticed, and is diffed: an edge strip of at most two rows or columns out of 2,000.
+   The allowance grows with width², so a grid wider than the 40 km cap gets more: about 150 m on a 105 km wide one at 61°.
+   Longitudes are compared as plain numbers, so a window that straddles ±180° is not guarded at all: its width reads as nearly the whole globe, so the allowance hides a move in any direction.
+   `grid_aligned` is not this test, for that same reason.
+   `recompute_run_diffs.py` skips such a stored row, names its shift and leaves it as it is; the ad-hoc `streetscape_compare_data.py` warns and continues.
    **A diff detail file is a function of the diff result, and the row's pointer is what gets removed** (#265): written (overwriting) when the diff has changes, removed when it has none, and for road walks also removed by the cleared row's own `detail_filename` before any re-diff decides anything (`db.delete_walk_diff_for_walk` returns those names).
    Both families go through one remover, `fileutils.remove_stale_diff_detail`, which tolerates a missing file and logs rather than raises on any other `OSError`, because it runs after a paid-for crawl is cataloged.
    Before #265 the file was only ever written, so a re-diff that came out with no changes, or a skipped walk re-diff, left it in `data/` with nothing pointing at it;

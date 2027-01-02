@@ -239,6 +239,15 @@ def main() -> int:
     print(f"No change:               {len(nochange)}")
     print(f"Skipped:                 {len(skip)}")
 
+    # Every target is checked before the first write, so a refusal never leaves
+    # the batch half applied (issue #185).
+    held = db.cities_holding_networks(conn, (p.city_id for p in apply), args.data_dir)
+    if held:
+        print(f"\n{db.networks_held_message(held, execute=args.execute)}", file=sys.stderr)
+        if args.execute:
+            conn.close()
+            return 2
+
     if not args.execute:
         print("\nDRY RUN — no catalog changes made. Re-run with --execute to apply.")
         conn.close()

@@ -790,3 +790,27 @@ def test_estimate_says_when_it_fetched_the_network_from_overpass(tmp_path, monke
     out = capsys.readouterr().out
     assert "cold, so it was fetched from Overpass" in out
     assert "re-fetched" not in out
+
+
+def test_the_artifact_carries_the_networks_window_or_none(tmp_path, monkeypatch):
+    """What the NETWORK recorded (issue #185), never the city row's window: a
+    network that records nothing must not be vouched for."""
+    data_dir = _setup(tmp_path, monkeypatch)
+    monkeypatch.setenv("GMAPS_STREETS_API_KEY", "TESTKEY")
+    window = (-121.4, 44.0, -121.2, 44.1)  # not the city row's
+
+    def stamped(*args, **kwargs):
+        edges = _edges()
+        edges.attrs["network_window"] = window
+        return edges
+
+    def metadata(run_date):
+        (name,) = [f for f in os.listdir(data_dir) if f.endswith(".json.gz") and run_date in f]
+        with gzip.open(os.path.join(data_dir, name), "rt") as fh:
+            return json.load(fh)["properties"]["metadata"]
+
+    assert _collect_ok(data_dir, monkeypatch) == 0
+    assert "network_window" not in metadata(RUN_DATE)
+    monkeypatch.setattr(collect, "fetch_street_edges", stamped)
+    assert _collect_ok(data_dir, monkeypatch, **{"run-date": SECOND_DATE}) == 0
+    assert metadata(SECOND_DATE)["network_window"] == list(window)

@@ -1459,6 +1459,29 @@ def grid_bbox(
     return west.longitude, south.latitude, east.longitude, north.latitude
 
 
+# How far the window recorded with a frozen street network may sit from another
+# (issue #185). Not zero, because a file can cross machines and `grid_bbox` is
+# geodesic math; 1 m is far above that noise and far below any real move.
+NETWORK_WINDOW_TOLERANCE_M = 1.0
+
+
+def bbox_shift_m(old: tuple, new: tuple) -> float:
+    """
+    The largest distance, in meters, that any one edge moved between two
+    (min_lon, min_lat, max_lon, max_lat) boxes. NaN when an edge is NaN.
+
+    The one measure behind both moved-window guards (issue #185): the query
+    bounds of two grid runs, and the windows recorded with two street networks.
+
+    Example:
+        >>> round(bbox_shift_m((10.0, 60.0, 10.1, 60.1), (10.01, 60.0, 10.11, 60.1)))
+        557
+    """
+    m_lat, m_lon = _meters_per_degree((old[1] + old[3]) / 2)
+    shift = np.abs(np.asarray(new, dtype=float) - np.asarray(old, dtype=float))
+    return float(np.max(shift * np.array([m_lon, m_lat, m_lon, m_lat])))
+
+
 def assign_to_grid(
     image_lats: np.ndarray,
     image_lons: np.ndarray,
