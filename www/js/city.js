@@ -123,7 +123,7 @@ const drawn = new Map();        // pano id -> its marker: exactly the pano dots 
 let desiredShown = new Set();   // ids of the panos that SHOULD be drawn right now
 let renderAllOverride = false;  // user opted out of the cap ("Render all")
 let panoDotsHidden = false;     // the Panoramas layer is off, as it is at first where there are streets
-let panoLayer = null;           // that layer's stand-in (panoVisibilityLayer), once there are streets
+const panoLayer = panoVisibilityLayer(setPanoLayerVisible); // that layer's stand-in
 
 // The view-dependent map's state (issue #77). A dated pano's id is its push
 // order, for both GSV modes: its index in the columns and in `panoDetails`, and
@@ -588,7 +588,7 @@ function setPanoLayerVisible(visible) {
  * they are off. Clearing a filter calls applyDesired, and leaves the layer as it is.
  */
 function applyToDots() {
-  if (panoDotsHidden) panoLayer?.addTo(map); // checks its box and plans the map
+  if (panoDotsHidden) panoLayer.addTo(map); // checks its box and plans the map
   else applyDesired();
 }
 
@@ -1091,12 +1091,11 @@ function updateLegend() {
   ramp.querySelector(".visually-hidden").hidden = !scale?.to;
   ramp.querySelector(".ramp-strip").style.background = scale?.background ?? "";
 
-  // What a redraw would lose: the focus, the place, and the texts and lists that
-  // are open.
+  // What a redraw would lose: the focus, and the texts and lists that are open. The
+  // scroll position stays, as nothing measures the panel while it is half written.
   const focusSelector = legendFocusSelectorFor(
     scroller.contains(document.activeElement) ? document.activeElement : null
   );
-  const { scrollTop } = scroller;
   const openTexts = [...scroller.querySelectorAll(".info-button[aria-expanded='true']")]
     .map((button) => button.getAttribute("aria-controls"));
   const openLists = [...scroller.querySelectorAll("details[id][open]")].map((el) => el.id);
@@ -1130,7 +1129,6 @@ function updateLegend() {
     (scroller.querySelector(focusSelector) ?? document.getElementById("year-later"))
       ?.focus({ preventScroll: true });
   }
-  scroller.scrollTop = scrollTop;
 
   // The redraw destroyed the sections' chart canvases.
   rebuildRunHistoryChart();
@@ -2626,7 +2624,6 @@ async function loadData() {
     //
     // Deliberately NOT awaited: an overlay failure must not turn into "Failed
     // to load city data" for a page that has already rendered.
-    panoLayer = panoVisibilityLayer(setPanoLayerVisible);
     if (!panoDotsHidden) panoLayer.addTo(map); // then its box starts checked
     renderStreetCoverage(map, targetFile, providerGlobal, {
       artifact,

@@ -126,7 +126,7 @@ It now has the landing page's one panel.
   The (i) listener is one on the document, so a button inside a section that is rebuilt goes on working.
 - **The panel is six sections, each rebuilt from state by `updateLegend`**: key figures, layers, capture years, streets, snapshots, capture history; then a closed "Details".
   A section with nothing to say is empty and takes no room.
-  The rebuild puts back what it would lose: the focus, the scroll position, and the texts and lists that are open.
+  The rebuild puts back what it would lose: the focus, and the texts and lists that are open.
 - **Each fact is said once.**
   The share of streets with imagery is a key figure and the segment counts are in Details; the definitions are behind three (i) buttons.
 - **The capture years are a strip** (`year-strip.js`, pure and node-tested): a bar per year in that year's color, standing on the whole ramp, as in the landing page's legend.

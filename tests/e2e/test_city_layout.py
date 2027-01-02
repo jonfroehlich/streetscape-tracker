@@ -487,6 +487,14 @@ def test_the_map_shows_the_city_over_the_half_sheet_until_it_is_moved(city, view
     _settle(page)
     assert page.evaluate(view) == pytest.approx(first, abs=1e-6)
     _assert_city_is_clear(page, "closed")
+    # Dragged straight to full, then to half by its button.
+    page.evaluate("() => togglePanel(true, false)")
+    _settle(page)
+    size.tap()
+    _settle(page)
+    _assert_city_is_clear(page, "half from full")
+    toggle.tap()
+    _settle(page)
     # Two taps before the map has arrived end where the second asks.
     page.evaluate("() => { togglePanel(true); setTimeout(() => togglePanel(false), 60); }")
     page.wait_for_timeout(900)
@@ -529,6 +537,15 @@ def test_the_page_opens_on_the_streets_and_builds_no_dot(city, longest):
     box.uncheck()
     assert page.evaluate(_LAYERS_JS) == _STREETS_ONLY
     assert page.evaluate("() => Object.keys(localStorage)") == []
+
+
+def test_a_year_picked_before_the_streets_are_drawn_shows_its_dots(city):
+    page = city(LAPTOP, walk=False)
+    page.wait_for_function("() => mapReady")
+    # As at the first plan, when the layer row is not there yet.
+    page.evaluate("""() => { const was = streetController; streetController = null;
+      toggleYear(yearStrip()[0].year); streetController = was; }""")
+    assert page.evaluate("() => drawn.size") == 1
 
 
 @pytest.mark.parametrize("ask", ["year", "stepper", "date", "imagery"])
@@ -711,6 +728,14 @@ def test_a_dot_s_tooltip_goes_with_the_dot(city):
     page.evaluate("() => void panoLayer.addTo(map)")
     page.mouse.move(dot["x"] - 60, dot["y"])
     page.wait_for_timeout(60)
+    page.mouse.move(dot["x"], dot["y"])
+    expect(page.locator(".leaflet-tooltip")).to_have_count(1)
+    # A popup takes its place at once, before the mouse has moved again.
+    assert page.evaluate("""() => { const dot = tipDot; dot.openPopup();
+      const gone = !map.hasLayer(dotTip); map.closePopup(); return gone; }""")
+    page.mouse.move(dot["x"] - 60, dot["y"])
+    page.wait_for_timeout(400)
+    dot = page.evaluate(_DOT_AT_JS, "pano")
     page.mouse.move(dot["x"], dot["y"])
     expect(page.locator(".leaflet-tooltip")).to_have_count(1)
     page.mouse.move(5, 5)  # the header
@@ -1065,14 +1090,17 @@ def test_a_redraw_keeps_the_place_the_lists_and_the_focus_on_a_definition(city):
     lists = ["#year-counts", "details.capture-history-table[id]:not(#year-counts)"]
     for each in lists:
         page.locator(f"{each} > summary").click()
-    scroller.evaluate("(e) => { e.scrollTop = 150; }")
+    # At the very end, where a panel that was shorter for a moment would lose its place.
+    at = scroller.evaluate("(e) => { e.scrollTop = 1e6; return e.scrollTop; }")
+    assert at > 150
     page.evaluate("""() => document.querySelector('[aria-controls="streets-help"]')
       .focus({ preventScroll: true })""")
-    page.evaluate("() => toggleYear(2024)")
+    page.evaluate("() => setStreetMode('age')")
+    assert scroller.evaluate("(e) => e.scrollTop") == at
     _settle(page)
     for each in lists:
         expect(page.locator(each)).to_have_attribute("open", "")
-    assert scroller.evaluate("(e) => e.scrollTop") == 150
+    assert scroller.evaluate("(e) => e.scrollTop") == at
     expect(page.locator('[aria-controls="streets-help"]')).to_be_focused()
 
 
