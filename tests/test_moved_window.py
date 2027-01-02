@@ -78,23 +78,33 @@ def test_a_window_is_moved_only_past_the_tolerance(lat, east_m, north_m, moved):
         assert "500 m" in reason
 
 
-def test_an_unmoved_large_window_is_allowed_its_geodesic_sag():
+@pytest.mark.parametrize(
+    "lat, width_steps, height_steps",
+    [(65.0, 100, 100), (-65.0, 100, 100), (45.0, 100, 100), (65.0, 100, 24), (65.0, 24, 100)],
+    ids=["65N", "65S", "45N", "wide", "tall"],
+)
+def test_the_tolerance_is_20_m_plus_the_windows_own_sag(lat, width_steps, height_steps):
     """scripts/migrate_to_db.py froze a baseline's center as the MEAN of its
     query points. Lattice rows are geodesics that sag toward the equator, so
-    that mean is south of the true center: 22 m on a 40 km side at 65 N."""
+    that mean is off the true center: 23 m on a 40 km side at 65 degrees. The
+    sag is measured here from real lattices, never from the formula. Step counts
+    are even: an odd one adds half a step."""
 
-    def lattice(lat, lon):
-        lats, lons, _, _ = generate_grid_arrays(geopy.Point(lat, lon), 100, 100, 400)
+    def lattice(center):
+        lats, lons, _, _ = generate_grid_arrays(center, width_steps, height_steps, 400)
         return pd.DataFrame({"query_lat": lats, "query_lon": lons})
 
-    baseline = lattice(65.0, 25.0)
-    today = lattice(baseline["query_lat"].mean(), baseline["query_lon"].mean())
-    south_m = (baseline["query_lat"].max() - today["query_lat"].max()) * 111_500
-    assert 20 < south_m < 25  # premise: past the small-grid tolerance
-    assert window_moved(baseline, today) is None
-    # The same 40 km window really moved 60 m is still caught.
-    north = geopy.distance.distance(meters=60).destination(geopy.Point(65.0, 25.0), 0)
-    assert window_moved(baseline, lattice(north.latitude, 25.0)) is not None
+    def north(meters):
+        return lattice(geopy.distance.distance(meters=meters).destination(center, 0))
+
+    center = geopy.Point(lat, 25.0)
+    baseline = lattice(center)
+    mean = geopy.Point(baseline["query_lat"].mean(), baseline["query_lon"].mean())
+    assert window_moved(baseline, lattice(mean)) is None
+
+    sag_m = geopy.distance.distance(center, mean).meters
+    assert window_moved(baseline, north(20 + sag_m - 2)) is None
+    assert window_moved(baseline, north(20 + sag_m + 2)) is not None
 
 
 def test_a_resize_about_one_center_is_a_moved_window():

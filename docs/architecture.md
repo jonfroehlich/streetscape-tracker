@@ -200,7 +200,8 @@ The steps below are per (city, provider, run_date):
    The tolerance is 20 m plus width² · tan(latitude) / 24R, because a migrated baseline's frozen center is the mean of its query points, which is not exactly the center its lattice was drawn from:
    an odd step count puts it half a step off (covered by the 20 m at the 20 m and the 30 m step alike), and lattice rows sag toward the equator, which puts it 10 m south on a 40 km side at 45° and 18 m at 60°.
    So a real move of up to 30 m (45°) or 38 m (60°) on a 40 km grid is not noticed, and is diffed: an edge strip of at most two rows or columns out of 2,000.
-   Longitudes are compared as plain numbers, so a window that straddles ±180° is not guarded against an east-west move.
+   The allowance grows with width², so a grid wider than the 40 km cap gets more: about 150 m on a 105 km wide one at 61°.
+   Longitudes are compared as plain numbers, so a window that straddles ±180° is not guarded at all: its width reads as nearly the whole globe, so the allowance hides a move in any direction.
    `grid_aligned` is not this test, for that same reason.
    `recompute_run_diffs.py` skips such a stored row, names its shift and leaves it as it is; the ad-hoc `streetscape_compare_data.py` warns and continues.
    **A diff detail file is a function of the diff result, and the row's pointer is what gets removed** (#265): written (overwriting) when the diff has changes, removed when it has none, and for road walks also removed by the cleared row's own `detail_filename` before any re-diff decides anything (`db.delete_walk_diff_for_walk` returns those names).
