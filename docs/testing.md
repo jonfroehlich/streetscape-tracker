@@ -2450,7 +2450,7 @@ What a sheet or a popup shows is asked of the scrolling box and of `elementFromP
 A phone's browser bars take a quarter of its height, so the sheet is also opened at 360x640 to 393x659.
 A city can be in view more than once, so compare positions modulo the world's width.
 **Each test serves about 1,300 generated cities**, made in memory from the fixture's four-provider one, because the committed fixture's four cities fit any layout: 21 age buckets, two of them empty, most cities in three.
-The `landing` fixture fails the test if the page ever has under 1,000 cities, under 20 buckets or no empty one.
+The `landing` fixture fails the test if the page ever has under 1,000 cities, under 20 buckets, no empty one, or under 50 distinct dots on any scatter plot.
 Open a popup by evaluating `openCityPopup(mapRectangles[i])` when a test needs every city's: opening one can pan the next out of the window, where a click cannot reach it.
 
 `tests/e2e/test_stale_cache.py` visits each of the five pages before and after a deploy, in the browser's real HTTP cache, with every script in turn as the only new file, and requires the new page after one reload.
@@ -2459,10 +2459,22 @@ It may not use a Playwright route: one route turns the cache off, and the test w
 
 The e2e CI job is advisory, so what must block is elsewhere:
 
-- `www/js/__tests__/index.test.js` has the arithmetic: the layout names, the popup's padding, the sheet's places, the nearest copy of a city, the dot size, when an area is drawn, the tap radius, the draw order, the axis ticks, the smallest zoom, the opening view's centre and the side a popup goes on.
+- `www/js/__tests__/index.test.js` has the arithmetic: the layout names, the popup's padding, the sheet's places, the nearest copy of a city, the dot size, when an area is drawn, the tap radius, the draw order, the smallest zoom, the opening view's centre and the side a popup goes on.
 - `www/js/__tests__/streetscape-utils.test.js` computes each ramp's contrast with the basemap and its direction; the old freshness ramp failed it at 1.63:1.
 - `tests/test_www_design_system.py` refuses a hex or `rgb()` colour outside the tokens in `index.css` and `streetscape-shared.css`, a `var()` nobody defined, a token nobody uses, a page that blocks zooming, a hover style that a touch screen would keep after a tap, and a breakpoint or map tone spelled differently in `index.js` and the stylesheets.
   It also refuses a page or script with another `?v=` than the rest, or a script that does anything before it checks that number, and checks that `scripts/measure_www_layout.py` measures the same window sizes.
+
+## The landing page's scatter plots (issue #529)
+
+**Added after the 2026-08-22 split.**
+
+- `www/js/__tests__/landing-plots.test.js` (blocking) has the registry `PLOTS` and what its axes read: a city without a value is left out and a measured zero is kept; road classes add kilometers up and never average percentages; each minimum exactly at its edge; no grid plot reads a walk and no street plot a grid run; and the numbers on a square-root or log axis, zoomed in too.
+  Its cities go through `adaptCityRecord` and `mergeStreetwalkStats`.
+  The last test reads two whole published records from `landing-plot-sample.json`, with the dots `scripts/landing_plot_pairs.py` has for them, so the page's definitions and the analysis's check each other.
+- `tests/test_landing_plot_pairs.py` runs that script on a small payload, recomputes the committed record from the committed CSV, and checks every number in the writeup against the record by the `<!-- path -->` comment beside it.
+- `tests/e2e/test_responsive.py` asks what only a drawn chart can answer: that every dot is where its city's numbers put it **on the axis's own numbers**, that the dashed line runs through equal values, and that the menu, "Color by", the legend and the URL never disagree.
+  The expected values are worked out again from the served payload, never read from the chart.
+  One test leaves the page and comes back, since the browser then puts its own values into the page's controls.
 
 ## The e2e fixture cannot fall behind the provider set (issue #354)
 

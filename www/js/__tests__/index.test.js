@@ -50,11 +50,11 @@ const {
   initProviderToggle,
   layoutMode,
   legendAxisTicks,
-  logTickText,
   dotRadius,
   legendBarHeight,
   nearestCopy,
   openingCenter,
+  plotSelectHtml,
   pointToward,
   popupPanPadding,
   popupSide,
@@ -541,12 +541,18 @@ test("legendAxisTicks: both ends, every fifth between, none crowding the last", 
   assert.deepEqual(legendAxisTicks(21), [0, 5, 10, 15, 20]);
 });
 
-test("logTickText: whole powers of ten only, compact", () => {
-  assert.equal(logTickText(1000), "1K");
-  assert.equal(logTickText(1e6), "1M");
-  assert.equal(logTickText(1), "1");
-  assert.equal(logTickText(0.01), "0.01");
-  assert.equal(logTickText(2000), null);
+test("plotSelectHtml: every plot once, in its group, with one selected", () => {
+  const { PLOTS, PLOT_GROUPS } = streetscapeUtils;
+  for (const current of Object.keys(PLOTS)) {
+    const html = plotSelectHtml(PLOTS, PLOT_GROUPS, current);
+    const groups = html.split("<optgroup ").slice(1);
+    assert.deepEqual(groups.map((g) => g.match(/label="([^"]+)"/)[1]), ["City grid", "Streets"]);
+    assert.deepEqual(groups.map((g) => [...g.matchAll(/value="(\w+)"/g)].map((m) => m[1])),
+      [["spread", "years", "size"], ["roads", "roadAge", "providers"]]);
+    assert.deepEqual([...html.matchAll(/value="(\w+)" selected/g)].map((m) => m[1]), [current]);
+  }
+  assert.match(plotSelectHtml({ a: { dataset: "g", name: "<b>" } }, { g: "&" }, "a"),
+    /label="&amp;".*>&lt;b&gt;</s);
 });
 
 test("worldFillZoom: the world is at least as tall as the map, and only just", () => {

@@ -1,0 +1,1276 @@
+{
+ "generated_by": "scripts/landing_plot_pairs.py --sample",
+ "cities": [
+  {
+   "city_id": "ackley--iowa--united-states",
+   "city": {
+    "name": "Ackley",
+    "state": {
+     "name": "Iowa",
+     "code": "IA"
+    },
+    "country": {
+     "name": "United States",
+     "code": "US"
+    },
+    "center": {
+     "latitude": 42.55394426928919,
+     "longitude": -93.05267879999998
+    },
+    "bounds": {
+     "min_lat": 42.53917956485817,
+     "max_lat": 42.56870841106003,
+     "min_lon": -93.07216510237016,
+     "max_lon": -93.0331924976298
+    }
+   },
+   "providers": {
+    "gsv": {
+     "latest": {
+      "run_date": "2026-12-31",
+      "is_baseline": false,
+      "data_file": {
+       "filename": "ackley--iowa--united-states_width_3219_height_3283_step_20_2026-12-31.csv.gz",
+       "size_bytes": 492989
+      },
+      "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_2026-12-31.json.gz",
+      "search_area_km2": 10.567977,
+      "total_search_points": 26565,
+      "grid": {
+       "width_meters": 3219,
+       "height_meters": 3283,
+       "step_length_meters": 20
+      },
+      "coverage_rate_percent": 22.522115565593825,
+      "any_imagery_coverage_rate_percent": 22.522115565593825,
+      "num_flat_images": null,
+      "panorama_counts": {
+       "unique_panos": 1960,
+       "unique_google_panos": 1619
+      },
+      "all_panos_age_stats": {
+       "count": 1960,
+       "oldest_pano_date": "2009-08-01T00:00:00",
+       "newest_pano_date": "2025-06-01T00:00:00",
+       "avg_pano_age_years": 1.8647515679783209,
+       "median_pano_age_years": 1.5824777549623545,
+       "stdev_pano_age_years": 0.85554725132042,
+       "age_percentiles_years": {
+        "p10": 1.5824777549623545,
+        "p25": 1.5824777549623545,
+        "p75": 1.5824777549623545,
+        "p90": 2.2477754962354553
+       }
+      },
+      "collection_info": {
+       "start_time": "2026-12-31T16:14:02.300259+00:00",
+       "end_time": "2026-12-31T16:14:34.240432+00:00",
+       "duration_seconds": 31.940173
+      },
+      "histogram_of_capture_dates_by_year": {
+       "all_panos": {
+        "counts": {
+         "2009": 1,
+         "2019": 4,
+         "2021": 77,
+         "2023": 5,
+         "2024": 332,
+         "2025": 1541
+        }
+       },
+       "google_panos": {
+        "counts": {
+         "2009": 1,
+         "2021": 77,
+         "2025": 1541
+        }
+       }
+      },
+      "copyright_info_available": true,
+      "google_panos_age_stats": {
+       "count": 1619,
+       "oldest_pano_date": "2009-08-01T00:00:00",
+       "newest_pano_date": "2025-06-01T00:00:00",
+       "avg_pano_age_years": 1.7666121717675836,
+       "median_pano_age_years": 1.5824777549623545,
+       "stdev_pano_age_years": 0.8721151966840759,
+       "age_percentiles_years": {
+        "p10": 1.5824777549623545,
+        "p25": 1.5824777549623545,
+        "p75": 1.5824777549623545,
+        "p90": 1.5824777549623545
+       }
+      }
+     },
+     "runs": [
+      {
+       "run_date": "2025-01-25",
+       "is_baseline": true,
+       "data_file": "ackley--iowa_width_3219_height_3283_step_20.csv.gz",
+       "json_file": "ackley--iowa_width_3219_height_3283_step_20.json.gz",
+       "unique_panos": 1617,
+       "unique_google_panos": 1271,
+       "coverage_rate_percent": 18.772821381517034,
+       "any_imagery_coverage_rate_percent": 18.772821381517034,
+       "median_pano_age_years": 3.3182751540041067
+      },
+      {
+       "run_date": "2026-07-16",
+       "is_baseline": false,
+       "data_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_2026-07-16.csv.gz",
+       "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_2026-07-16.json.gz",
+       "unique_panos": 1954,
+       "unique_google_panos": 1614,
+       "coverage_rate_percent": 22.525879917184266,
+       "any_imagery_coverage_rate_percent": 22.525879917184266,
+       "median_pano_age_years": 1.1225188227241616
+      },
+      {
+       "run_date": "2026-10-08",
+       "is_baseline": false,
+       "data_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_2026-10-08.csv.gz",
+       "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_2026-10-08.json.gz",
+       "unique_panos": 1953,
+       "unique_google_panos": 1613,
+       "coverage_rate_percent": 22.525879917184266,
+       "any_imagery_coverage_rate_percent": 22.525879917184266,
+       "median_pano_age_years": 1.352498288843258
+      },
+      {
+       "run_date": "2026-12-31",
+       "is_baseline": false,
+       "data_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_2026-12-31.csv.gz",
+       "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_2026-12-31.json.gz",
+       "unique_panos": 1960,
+       "unique_google_panos": 1619,
+       "coverage_rate_percent": 22.522115565593825,
+       "any_imagery_coverage_rate_percent": 22.522115565593825,
+       "median_pano_age_years": 1.5824777549623545
+      }
+     ],
+     "change": {
+      "from": "2026-10-08",
+      "to": "2026-12-31",
+      "panos_added": 216,
+      "panos_removed": 209,
+      "capture_date_changed": 0,
+      "coverage_delta_pct": -0.0037643515904385466,
+      "diff_file": "ackley--iowa--united-states_diff_2026-10-08_to_2026-12-31.csv.gz"
+     }
+    },
+    "mapillary": {
+     "latest": {
+      "run_date": "2026-12-31",
+      "is_baseline": false,
+      "data_file": {
+       "filename": "ackley--iowa--united-states_width_3219_height_3283_step_20_mapillary_2026-12-31.csv.gz",
+       "size_bytes": 397156
+      },
+      "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_mapillary_2026-12-31.json.gz",
+      "search_area_km2": 10.567977,
+      "total_search_points": 26565,
+      "grid": {
+       "width_meters": 3219,
+       "height_meters": 3283,
+       "step_length_meters": 20
+      },
+      "coverage_rate_percent": 1.0427253905514775,
+      "any_imagery_coverage_rate_percent": 1.0427253905514775,
+      "num_flat_images": 0,
+      "panorama_counts": {
+       "unique_panos": 2282
+      },
+      "all_panos_age_stats": {
+       "count": 2282,
+       "oldest_pano_date": "2024-10-18T00:00:00",
+       "newest_pano_date": "2024-10-18T00:00:00",
+       "avg_pano_age_years": 2.20123203285421,
+       "median_pano_age_years": 2.2012320328542097,
+       "stdev_pano_age_years": 4.441865444725684e-16,
+       "age_percentiles_years": {
+        "p10": 2.2012320328542097,
+        "p25": 2.2012320328542097,
+        "p75": 2.2012320328542097,
+        "p90": 2.2012320328542097
+       }
+      },
+      "collection_info": {
+       "start_time": "2026-12-31T16:14:00.042642+00:00",
+       "end_time": "2026-12-31T16:14:00.042642+00:00",
+       "duration_seconds": 0.0
+      },
+      "histogram_of_capture_dates_by_year": {
+       "all_panos": {
+        "counts": {
+         "2024": 2282
+        }
+       }
+      },
+      "mapillary_meta": {
+       "n_images": 2282,
+       "n_distinct_orgs": 0,
+       "pct_with_org": 0.0,
+       "pct_on_foot": 0.0,
+       "median_quality_score": 0.778,
+       "quality": {
+        "n_scored": 2282,
+        "p10": 0.731,
+        "p25": 0.757,
+        "p50": 0.778,
+        "p75": 0.795,
+        "p90": 0.812,
+        "pct_ge_good": 0.0,
+        "pct_lt_poor": 0.0,
+        "n_sequences": 6,
+        "seq_p25": 0.774,
+        "seq_p50": 0.778,
+        "seq_p75": 0.78,
+        "p50_on_foot": null,
+        "p50_vehicle": 0.778,
+        "n_on_foot": 0,
+        "n_foot_known": 2282
+       }
+      }
+     },
+     "runs": [
+      {
+       "run_date": "2026-07-16",
+       "is_baseline": false,
+       "data_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_mapillary_2026-07-16.csv.gz",
+       "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_mapillary_2026-07-16.json.gz",
+       "unique_panos": 2282,
+       "unique_google_panos": null,
+       "coverage_rate_percent": 1.0427253905514775,
+       "any_imagery_coverage_rate_percent": null,
+       "median_pano_age_years": 1.7412731006160165
+      },
+      {
+       "run_date": "2026-10-08",
+       "is_baseline": false,
+       "data_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_mapillary_2026-10-08.csv.gz",
+       "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_mapillary_2026-10-08.json.gz",
+       "unique_panos": 2282,
+       "unique_google_panos": null,
+       "coverage_rate_percent": 1.0427253905514775,
+       "any_imagery_coverage_rate_percent": 1.0427253905514775,
+       "median_pano_age_years": 1.9712525667351128
+      },
+      {
+       "run_date": "2026-12-31",
+       "is_baseline": false,
+       "data_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_mapillary_2026-12-31.csv.gz",
+       "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_mapillary_2026-12-31.json.gz",
+       "unique_panos": 2282,
+       "unique_google_panos": null,
+       "coverage_rate_percent": 1.0427253905514775,
+       "any_imagery_coverage_rate_percent": 1.0427253905514775,
+       "median_pano_age_years": 2.2012320328542097
+      }
+     ],
+     "change": {
+      "from": "2026-10-08",
+      "to": "2026-12-31",
+      "panos_added": 0,
+      "panos_removed": 0,
+      "capture_date_changed": 0,
+      "coverage_delta_pct": 0.0,
+      "diff_file": null
+     }
+    },
+    "kartaview": {
+     "latest": {
+      "run_date": "2026-12-07",
+      "is_baseline": false,
+      "data_file": {
+       "filename": "ackley--iowa--united-states_width_3219_height_3283_step_20_kartaview_2026-12-07.csv.gz",
+       "size_bytes": 316449
+      },
+      "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_kartaview_2026-12-07.json.gz",
+      "search_area_km2": 10.567977,
+      "total_search_points": 26565,
+      "grid": {
+       "width_meters": 3219,
+       "height_meters": 3283,
+       "step_length_meters": 20
+      },
+      "coverage_rate_percent": 0.0,
+      "any_imagery_coverage_rate_percent": 0.5759457933370977,
+      "num_flat_images": 235,
+      "panorama_counts": {
+       "unique_panos": 0
+      },
+      "all_panos_age_stats": {
+       "count": 0,
+       "oldest_pano_date": null,
+       "newest_pano_date": null,
+       "avg_pano_age_years": null,
+       "median_pano_age_years": null,
+       "stdev_pano_age_years": null,
+       "age_percentiles_years": null
+      },
+      "collection_info": {
+       "start_time": "2026-12-07T10:25:09.480834+00:00",
+       "end_time": "2026-12-07T10:25:09.480834+00:00",
+       "duration_seconds": 0.0
+      },
+      "histogram_of_capture_dates_by_year": {
+       "all_panos": {
+        "counts": {}
+       }
+      }
+     },
+     "runs": [
+      {
+       "run_date": "2026-09-14",
+       "is_baseline": false,
+       "data_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_kartaview_2026-09-14.csv.gz",
+       "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_kartaview_2026-09-14.json.gz",
+       "unique_panos": 0,
+       "unique_google_panos": null,
+       "coverage_rate_percent": 0.0,
+       "any_imagery_coverage_rate_percent": 0.5759457933370977,
+       "median_pano_age_years": null
+      },
+      {
+       "run_date": "2026-12-07",
+       "is_baseline": false,
+       "data_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_kartaview_2026-12-07.csv.gz",
+       "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_kartaview_2026-12-07.json.gz",
+       "unique_panos": 0,
+       "unique_google_panos": null,
+       "coverage_rate_percent": 0.0,
+       "any_imagery_coverage_rate_percent": 0.5759457933370977,
+       "median_pano_age_years": null
+      }
+     ],
+     "change": {
+      "from": "2026-09-14",
+      "to": "2026-12-07",
+      "panos_added": 0,
+      "panos_removed": 0,
+      "capture_date_changed": 0,
+      "coverage_delta_pct": 0.0,
+      "diff_file": null
+     }
+    },
+    "panoramax": {
+     "latest": {
+      "run_date": "2026-12-29",
+      "is_baseline": false,
+      "data_file": {
+       "filename": "ackley--iowa--united-states_width_3219_height_3283_step_20_panoramax_2026-12-29.csv.gz",
+       "size_bytes": 400103
+      },
+      "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_panoramax_2026-12-29.json.gz",
+      "search_area_km2": 10.567977,
+      "total_search_points": 26565,
+      "grid": {
+       "width_meters": 3219,
+       "height_meters": 3283,
+       "step_length_meters": 20
+      },
+      "coverage_rate_percent": 1.0427253905514775,
+      "any_imagery_coverage_rate_percent": 1.0427253905514775,
+      "num_flat_images": 0,
+      "panorama_counts": {
+       "unique_panos": 2431
+      },
+      "all_panos_age_stats": {
+       "count": 2431,
+       "oldest_pano_date": "2024-10-18T00:00:00",
+       "newest_pano_date": "2024-10-18T00:00:00",
+       "avg_pano_age_years": 2.195756331279945,
+       "median_pano_age_years": 2.195756331279945,
+       "stdev_pano_age_years": 0.0,
+       "age_percentiles_years": {
+        "p10": 2.195756331279945,
+        "p25": 2.195756331279945,
+        "p75": 2.195756331279945,
+        "p90": 2.195756331279945
+       }
+      },
+      "collection_info": {
+       "start_time": "2026-12-29T13:30:04.076189+00:00",
+       "end_time": "2026-12-29T13:30:04.076189+00:00",
+       "duration_seconds": 0.0
+      },
+      "histogram_of_capture_dates_by_year": {
+       "all_panos": {
+        "counts": {
+         "2024": 2431
+        }
+       }
+      }
+     },
+     "runs": [
+      {
+       "run_date": "2026-10-06",
+       "is_baseline": false,
+       "data_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_panoramax_2026-10-06.csv.gz",
+       "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_panoramax_2026-10-06.json.gz",
+       "unique_panos": 2431,
+       "unique_google_panos": null,
+       "coverage_rate_percent": 1.0427253905514775,
+       "any_imagery_coverage_rate_percent": 1.0427253905514775,
+       "median_pano_age_years": 1.9657768651608487
+      },
+      {
+       "run_date": "2026-12-29",
+       "is_baseline": false,
+       "data_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_panoramax_2026-12-29.csv.gz",
+       "json_file": "ackley--iowa--united-states_width_3219_height_3283_step_20_panoramax_2026-12-29.json.gz",
+       "unique_panos": 2431,
+       "unique_google_panos": null,
+       "coverage_rate_percent": 1.0427253905514775,
+       "any_imagery_coverage_rate_percent": 1.0427253905514775,
+       "median_pano_age_years": 2.195756331279945
+      }
+     ],
+     "change": {
+      "from": "2026-10-06",
+      "to": "2026-12-29",
+      "panos_added": 0,
+      "panos_removed": 0,
+      "capture_date_changed": 0,
+      "coverage_delta_pct": 0.0,
+      "diff_file": null
+     }
+    }
+   }
+  },
+  {
+   "city_id": "ahuimanu--hawaii--united-states",
+   "city": {
+    "name": "Ahuimanu",
+    "state": {
+     "name": "Hawaii",
+     "code": "HI"
+    },
+    "country": {
+     "name": "United States",
+     "code": "US"
+    },
+    "center": {
+     "latitude": 21.440479992748116,
+     "longitude": -157.83531396707946
+    },
+    "bounds": {
+     "min_lat": 21.425035636634625,
+     "max_lat": 21.455924143673254,
+     "min_lon": -157.84891726732275,
+     "max_lon": -157.82171068714564
+    }
+   },
+   "providers": {
+    "gsv": {
+     "latest": {
+      "run_date": "2026-11-07",
+      "is_baseline": false,
+      "data_file": {
+       "filename": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_2026-11-07.csv.gz",
+       "size_bytes": 542648
+      },
+      "json_file": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_2026-11-07.json.gz",
+      "search_area_km2": 9.73237,
+      "total_search_points": 24424,
+      "grid": {
+       "width_meters": 2830,
+       "height_meters": 3439,
+       "step_length_meters": 20
+      },
+      "coverage_rate_percent": 35.2112676056338,
+      "any_imagery_coverage_rate_percent": 35.2112676056338,
+      "num_flat_images": null,
+      "panorama_counts": {
+       "unique_panos": 3697,
+       "unique_google_panos": 3629
+      },
+      "all_panos_age_stats": {
+       "count": 3697,
+       "oldest_pano_date": "2009-04-01T00:00:00",
+       "newest_pano_date": "2026-09-01T00:00:00",
+       "avg_pano_age_years": 4.270974653033695,
+       "median_pano_age_years": 1.8480492813141685,
+       "stdev_pano_age_years": 5.157229884134915,
+       "age_percentiles_years": {
+        "p10": 1.8480492813141685,
+        "p25": 1.8480492813141685,
+        "p75": 1.8480492813141685,
+        "p90": 15.436002737850787
+       }
+      },
+      "collection_info": {
+       "start_time": "2026-11-07T13:41:44.400146+00:00",
+       "end_time": "2026-11-07T13:42:13.866060+00:00",
+       "duration_seconds": 29.465914
+      },
+      "histogram_of_capture_dates_by_year": {
+       "all_panos": {
+        "counts": {
+         "2009": 141,
+         "2011": 399,
+         "2012": 1,
+         "2013": 6,
+         "2014": 64,
+         "2015": 3,
+         "2016": 11,
+         "2017": 11,
+         "2018": 17,
+         "2019": 44,
+         "2020": 2,
+         "2021": 3,
+         "2022": 3,
+         "2023": 1,
+         "2025": 2988,
+         "2026": 3
+        }
+       },
+       "google_panos": {
+        "counts": {
+         "2009": 141,
+         "2011": 399,
+         "2014": 62,
+         "2019": 39,
+         "2025": 2988
+        }
+       }
+      },
+      "copyright_info_available": true,
+      "google_panos_age_stats": {
+       "count": 3629,
+       "oldest_pano_date": "2009-04-01T00:00:00",
+       "newest_pano_date": "2025-02-01T00:00:00",
+       "avg_pano_age_years": 4.185979208856182,
+       "median_pano_age_years": 1.8480492813141685,
+       "stdev_pano_age_years": 5.152120313513282,
+       "age_percentiles_years": {
+        "p10": 1.8480492813141685,
+        "p25": 1.8480492813141685,
+        "p75": 1.8480492813141685,
+        "p90": 15.436002737850787
+       }
+      }
+     },
+     "runs": [
+      {
+       "run_date": "2026-11-07",
+       "is_baseline": false,
+       "data_file": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_2026-11-07.csv.gz",
+       "json_file": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_2026-11-07.json.gz",
+       "unique_panos": 3697,
+       "unique_google_panos": 3629,
+       "coverage_rate_percent": 35.2112676056338,
+       "any_imagery_coverage_rate_percent": 35.2112676056338,
+       "median_pano_age_years": 1.8480492813141685
+      }
+     ],
+     "change": null
+    },
+    "mapillary": {
+     "latest": {
+      "run_date": "2026-11-07",
+      "is_baseline": false,
+      "data_file": {
+       "filename": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_mapillary_2026-11-07.csv.gz",
+       "size_bytes": 539013
+      },
+      "json_file": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_mapillary_2026-11-07.json.gz",
+      "search_area_km2": 9.73237,
+      "total_search_points": 24424,
+      "grid": {
+       "width_meters": 2830,
+       "height_meters": 3439,
+       "step_length_meters": 20
+      },
+      "coverage_rate_percent": 8.168195217818539,
+      "any_imagery_coverage_rate_percent": 9.981984932852932,
+      "num_flat_images": 8281,
+      "panorama_counts": {
+       "unique_panos": 4917
+      },
+      "all_panos_age_stats": {
+       "count": 4917,
+       "oldest_pano_date": "2025-09-12T00:00:00",
+       "newest_pano_date": "2025-09-12T00:00:00",
+       "avg_pano_age_years": 1.1526351813826148,
+       "median_pano_age_years": 1.1526351813826146,
+       "stdev_pano_age_years": 2.2206718764616014e-16,
+       "age_percentiles_years": {
+        "p10": 1.1526351813826146,
+        "p25": 1.1526351813826146,
+        "p75": 1.1526351813826146,
+        "p90": 1.1526351813826146
+       }
+      },
+      "collection_info": {
+       "start_time": "2026-11-07T13:42:15.938314+00:00",
+       "end_time": "2026-11-07T13:42:15.938314+00:00",
+       "duration_seconds": 0.0
+      },
+      "histogram_of_capture_dates_by_year": {
+       "all_panos": {
+        "counts": {
+         "2025": 4917
+        }
+       }
+      },
+      "mapillary_meta": {
+       "n_images": 4917,
+       "n_distinct_orgs": 1,
+       "pct_with_org": 100.0,
+       "pct_on_foot": 0.0,
+       "median_quality_score": 0.779,
+       "quality": {
+        "n_scored": 4917,
+        "p10": 0.653,
+        "p25": 0.721,
+        "p50": 0.779,
+        "p75": 0.814,
+        "p90": 0.837,
+        "pct_ge_good": 0.0,
+        "pct_lt_poor": 4.474,
+        "n_sequences": 6,
+        "seq_p25": 0.749,
+        "seq_p50": 0.78,
+        "seq_p75": 0.785,
+        "p50_on_foot": null,
+        "p50_vehicle": 0.779,
+        "n_on_foot": 0,
+        "n_foot_known": 4917
+       }
+      }
+     },
+     "runs": [
+      {
+       "run_date": "2026-11-07",
+       "is_baseline": false,
+       "data_file": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_mapillary_2026-11-07.csv.gz",
+       "json_file": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_mapillary_2026-11-07.json.gz",
+       "unique_panos": 4917,
+       "unique_google_panos": null,
+       "coverage_rate_percent": 8.168195217818539,
+       "any_imagery_coverage_rate_percent": 9.981984932852932,
+       "median_pano_age_years": 1.1526351813826146
+      }
+     ],
+     "change": null
+    },
+    "kartaview": {
+     "latest": {
+      "run_date": "2026-11-10",
+      "is_baseline": false,
+      "data_file": {
+       "filename": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_kartaview_2026-11-10.csv.gz",
+       "size_bytes": 283827
+      },
+      "json_file": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_kartaview_2026-11-10.json.gz",
+      "search_area_km2": 9.73237,
+      "total_search_points": 24424,
+      "grid": {
+       "width_meters": 2830,
+       "height_meters": 3439,
+       "step_length_meters": 20
+      },
+      "coverage_rate_percent": 0.0,
+      "any_imagery_coverage_rate_percent": 0.7369800196528005,
+      "num_flat_images": 218,
+      "panorama_counts": {
+       "unique_panos": 0
+      },
+      "all_panos_age_stats": {
+       "count": 0,
+       "oldest_pano_date": null,
+       "newest_pano_date": null,
+       "avg_pano_age_years": null,
+       "median_pano_age_years": null,
+       "stdev_pano_age_years": null,
+       "age_percentiles_years": null
+      },
+      "collection_info": {
+       "start_time": "2026-11-10T12:17:54.330642+00:00",
+       "end_time": "2026-11-10T12:17:54.330642+00:00",
+       "duration_seconds": 0.0
+      },
+      "histogram_of_capture_dates_by_year": {
+       "all_panos": {
+        "counts": {}
+       }
+      }
+     },
+     "runs": [
+      {
+       "run_date": "2026-11-10",
+       "is_baseline": false,
+       "data_file": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_kartaview_2026-11-10.csv.gz",
+       "json_file": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_kartaview_2026-11-10.json.gz",
+       "unique_panos": 0,
+       "unique_google_panos": null,
+       "coverage_rate_percent": 0.0,
+       "any_imagery_coverage_rate_percent": 0.7369800196528005,
+       "median_pano_age_years": null
+      }
+     ],
+     "change": null
+    }
+   }
+  }
+ ],
+ "walks": [
+  {
+   "city_id": "ackley--iowa--united-states",
+   "provider": "gsv",
+   "network_type": "drive",
+   "coverage_filename": "ackley--iowa--united-states_width_3219_height_3283_step_20_streetwalk_sp15_2026-12-07_coverage.json.gz",
+   "run_date": "2026-12-07",
+   "spacing_m": 15.0,
+   "match_dist_m": 25.0,
+   "coverage_pct_by_length": 79.3,
+   "coverage_pct_by_length_any": 79.3,
+   "uncovered_pct_by_length": 20.7,
+   "edges": 236,
+   "edges_fully_covered": 172,
+   "mean_edge_coverage": 0.8633,
+   "length_km": 46.671,
+   "length_km_covered": 36.989,
+   "length_km_covered_any": 36.989,
+   "median_covered_age_years": 1.52,
+   "coverage_by_highway": {
+    "primary": {
+     "edges": 16,
+     "length_km": 4.009,
+     "length_km_covered": 4.009,
+     "length_km_covered_any": 4.009,
+     "coverage_pct_by_length": 100.0,
+     "coverage_pct_by_length_any": 100.0,
+     "median_covered_age_years": 1.52
+    },
+    "secondary": {
+     "edges": 27,
+     "length_km": 7.313,
+     "length_km_covered": 5.85,
+     "length_km_covered_any": 5.85,
+     "coverage_pct_by_length": 80.0,
+     "coverage_pct_by_length_any": 80.0,
+     "median_covered_age_years": 1.52
+    },
+    "residential": {
+     "edges": 193,
+     "length_km": 35.349,
+     "length_km_covered": 27.13,
+     "length_km_covered_any": 27.13,
+     "coverage_pct_by_length": 76.7,
+     "coverage_pct_by_length_any": 76.7,
+     "median_covered_age_years": 1.52
+    }
+   },
+   "change": {
+    "from": "2026-09-14",
+    "to": "2026-12-07",
+    "edges_gained_coverage": 0,
+    "edges_lost_coverage": 0,
+    "coverage_pct_by_length_delta": 0.2,
+    "coverage_pct_by_length_any_delta": 0.2,
+    "nearest_pano_date_changed": 1,
+    "diff_file": "ackley--iowa--united-states_streetwalkdiff_2026-09-14_to_2026-12-07.csv.gz"
+   }
+  },
+  {
+   "city_id": "ackley--iowa--united-states",
+   "provider": "kartaview",
+   "network_type": "drive",
+   "coverage_filename": "ackley--iowa--united-states_width_3219_height_3283_step_20_kartaview_streetwalk_sp15_2026-12-07_coverage.json.gz",
+   "run_date": "2026-12-07",
+   "spacing_m": 15.0,
+   "match_dist_m": 25.0,
+   "coverage_pct_by_length": 0.0,
+   "coverage_pct_by_length_any": 11.3,
+   "uncovered_pct_by_length": 100.0,
+   "edges": 236,
+   "edges_fully_covered": 0,
+   "mean_edge_coverage": 0.0,
+   "length_km": 46.671,
+   "length_km_covered": 0.0,
+   "length_km_covered_any": 5.251,
+   "median_covered_age_years": null,
+   "coverage_by_highway": {
+    "primary": {
+     "edges": 16,
+     "length_km": 4.009,
+     "length_km_covered": 0.0,
+     "length_km_covered_any": 2.415,
+     "coverage_pct_by_length": 0.0,
+     "coverage_pct_by_length_any": 60.3,
+     "median_covered_age_years": null
+    },
+    "secondary": {
+     "edges": 27,
+     "length_km": 7.313,
+     "length_km_covered": 0.0,
+     "length_km_covered_any": 2.022,
+     "coverage_pct_by_length": 0.0,
+     "coverage_pct_by_length_any": 27.6,
+     "median_covered_age_years": null
+    },
+    "residential": {
+     "edges": 193,
+     "length_km": 35.349,
+     "length_km_covered": 0.0,
+     "length_km_covered_any": 0.814,
+     "coverage_pct_by_length": 0.0,
+     "coverage_pct_by_length_any": 2.3,
+     "median_covered_age_years": null
+    }
+   },
+   "change": {
+    "from": "2026-09-14",
+    "to": "2026-12-07",
+    "edges_gained_coverage": 0,
+    "edges_lost_coverage": 0,
+    "coverage_pct_by_length_delta": 0.0,
+    "coverage_pct_by_length_any_delta": 0.0,
+    "nearest_pano_date_changed": 0,
+    "diff_file": null
+   }
+  },
+  {
+   "city_id": "ackley--iowa--united-states",
+   "provider": "mapillary",
+   "network_type": "drive",
+   "coverage_filename": "ackley--iowa--united-states_width_3219_height_3283_step_20_mapillary_streetwalk_sp15_2026-12-31_coverage.json.gz",
+   "run_date": "2026-12-31",
+   "spacing_m": 15.0,
+   "match_dist_m": 25.0,
+   "coverage_pct_by_length": 15.1,
+   "coverage_pct_by_length_any": 15.1,
+   "uncovered_pct_by_length": 84.9,
+   "edges": 236,
+   "edges_fully_covered": 36,
+   "mean_edge_coverage": 0.2066,
+   "length_km": 46.671,
+   "length_km_covered": 7.064,
+   "length_km_covered_any": 7.064,
+   "median_covered_age_years": 2.2,
+   "coverage_by_highway": {
+    "primary": {
+     "edges": 16,
+     "length_km": 4.009,
+     "length_km_covered": 0.0,
+     "length_km_covered_any": 0.0,
+     "coverage_pct_by_length": 0.0,
+     "coverage_pct_by_length_any": 0.0,
+     "median_covered_age_years": null
+    },
+    "secondary": {
+     "edges": 27,
+     "length_km": 7.313,
+     "length_km_covered": 3.224,
+     "length_km_covered_any": 3.224,
+     "coverage_pct_by_length": 44.1,
+     "coverage_pct_by_length_any": 44.1,
+     "median_covered_age_years": 2.2
+    },
+    "residential": {
+     "edges": 193,
+     "length_km": 35.349,
+     "length_km_covered": 3.84,
+     "length_km_covered_any": 3.84,
+     "coverage_pct_by_length": 10.9,
+     "coverage_pct_by_length_any": 10.9,
+     "median_covered_age_years": 2.2
+    }
+   },
+   "change": {
+    "from": "2026-11-14",
+    "to": "2026-12-31",
+    "edges_gained_coverage": 0,
+    "edges_lost_coverage": 0,
+    "coverage_pct_by_length_delta": 0.0,
+    "coverage_pct_by_length_any_delta": 0.0,
+    "nearest_pano_date_changed": 0,
+    "diff_file": null
+   }
+  },
+  {
+   "city_id": "ackley--iowa--united-states",
+   "provider": "panoramax",
+   "network_type": "drive",
+   "coverage_filename": "ackley--iowa--united-states_width_3219_height_3283_step_20_panoramax_streetwalk_sp15_2026-12-29_coverage.json.gz",
+   "run_date": "2026-12-29",
+   "spacing_m": 15.0,
+   "match_dist_m": 25.0,
+   "coverage_pct_by_length": 15.1,
+   "coverage_pct_by_length_any": 15.1,
+   "uncovered_pct_by_length": 84.9,
+   "edges": 236,
+   "edges_fully_covered": 36,
+   "mean_edge_coverage": 0.2062,
+   "length_km": 46.671,
+   "length_km_covered": 7.047,
+   "length_km_covered_any": 7.047,
+   "median_covered_age_years": 2.2,
+   "coverage_by_highway": {
+    "primary": {
+     "edges": 16,
+     "length_km": 4.009,
+     "length_km_covered": 0.0,
+     "length_km_covered_any": 0.0,
+     "coverage_pct_by_length": 0.0,
+     "coverage_pct_by_length_any": 0.0,
+     "median_covered_age_years": null
+    },
+    "secondary": {
+     "edges": 27,
+     "length_km": 7.313,
+     "length_km_covered": 3.239,
+     "length_km_covered_any": 3.239,
+     "coverage_pct_by_length": 44.3,
+     "coverage_pct_by_length_any": 44.3,
+     "median_covered_age_years": 2.2
+    },
+    "residential": {
+     "edges": 193,
+     "length_km": 35.349,
+     "length_km_covered": 3.808,
+     "length_km_covered_any": 3.808,
+     "coverage_pct_by_length": 10.8,
+     "coverage_pct_by_length_any": 10.8,
+     "median_covered_age_years": 2.2
+    }
+   },
+   "change": {
+    "from": "2026-10-06",
+    "to": "2026-12-29",
+    "edges_gained_coverage": 0,
+    "edges_lost_coverage": 0,
+    "coverage_pct_by_length_delta": 0.0,
+    "coverage_pct_by_length_any_delta": 0.0,
+    "nearest_pano_date_changed": 0,
+    "diff_file": null
+   }
+  },
+  {
+   "city_id": "ahuimanu--hawaii--united-states",
+   "provider": "gsv",
+   "network_type": "drive",
+   "coverage_filename": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_streetwalk_sp15_2026-11-07_coverage.json.gz",
+   "run_date": "2026-11-07",
+   "spacing_m": 15.0,
+   "match_dist_m": 25.0,
+   "coverage_pct_by_length": 97.5,
+   "coverage_pct_by_length_any": 97.5,
+   "uncovered_pct_by_length": 2.5,
+   "edges": 207,
+   "edges_fully_covered": 193,
+   "mean_edge_coverage": 0.973,
+   "length_km": 40.604,
+   "length_km_covered": 39.597,
+   "length_km_covered_any": 39.597,
+   "median_covered_age_years": 1.85,
+   "coverage_by_highway": {
+    "primary": {
+     "edges": 16,
+     "length_km": 5.035,
+     "length_km_covered": 5.035,
+     "length_km_covered_any": 5.035,
+     "coverage_pct_by_length": 100.0,
+     "coverage_pct_by_length_any": 100.0,
+     "median_covered_age_years": 1.85
+    },
+    "secondary": {
+     "edges": 5,
+     "length_km": 1.542,
+     "length_km_covered": 1.527,
+     "length_km_covered_any": 1.527,
+     "coverage_pct_by_length": 99.0,
+     "coverage_pct_by_length_any": 99.0,
+     "median_covered_age_years": 7.35
+    },
+    "tertiary": {
+     "edges": 33,
+     "length_km": 5.511,
+     "length_km_covered": 5.511,
+     "length_km_covered_any": 5.511,
+     "coverage_pct_by_length": 100.0,
+     "coverage_pct_by_length_any": 100.0,
+     "median_covered_age_years": 1.85
+    },
+    "residential": {
+     "edges": 150,
+     "length_km": 27.574,
+     "length_km_covered": 26.581,
+     "length_km_covered_any": 26.581,
+     "coverage_pct_by_length": 96.4,
+     "coverage_pct_by_length_any": 96.4,
+     "median_covered_age_years": 1.85
+    },
+    "unclassified": {
+     "edges": 3,
+     "length_km": 0.942,
+     "length_km_covered": 0.942,
+     "length_km_covered_any": 0.942,
+     "coverage_pct_by_length": 100.0,
+     "coverage_pct_by_length_any": 100.0,
+     "median_covered_age_years": 1.85
+    }
+   }
+  },
+  {
+   "city_id": "ahuimanu--hawaii--united-states",
+   "provider": "kartaview",
+   "network_type": "drive",
+   "coverage_filename": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_kartaview_streetwalk_sp15_2026-11-10_coverage.json.gz",
+   "run_date": "2026-11-10",
+   "spacing_m": 15.0,
+   "match_dist_m": 25.0,
+   "coverage_pct_by_length": 0.0,
+   "coverage_pct_by_length_any": 11.7,
+   "uncovered_pct_by_length": 100.0,
+   "edges": 207,
+   "edges_fully_covered": 0,
+   "mean_edge_coverage": 0.0,
+   "length_km": 40.604,
+   "length_km_covered": 0.0,
+   "length_km_covered_any": 4.756,
+   "median_covered_age_years": null,
+   "coverage_by_highway": {
+    "primary": {
+     "edges": 16,
+     "length_km": 5.035,
+     "length_km_covered": 0.0,
+     "length_km_covered_any": 4.536,
+     "coverage_pct_by_length": 0.0,
+     "coverage_pct_by_length_any": 90.1,
+     "median_covered_age_years": null
+    },
+    "secondary": {
+     "edges": 5,
+     "length_km": 1.542,
+     "length_km_covered": 0.0,
+     "length_km_covered_any": 0.0,
+     "coverage_pct_by_length": 0.0,
+     "coverage_pct_by_length_any": 0.0,
+     "median_covered_age_years": null
+    },
+    "tertiary": {
+     "edges": 33,
+     "length_km": 5.511,
+     "length_km_covered": 0.0,
+     "length_km_covered_any": 0.128,
+     "coverage_pct_by_length": 0.0,
+     "coverage_pct_by_length_any": 2.3,
+     "median_covered_age_years": null
+    },
+    "residential": {
+     "edges": 150,
+     "length_km": 27.574,
+     "length_km_covered": 0.0,
+     "length_km_covered_any": 0.062,
+     "coverage_pct_by_length": 0.0,
+     "coverage_pct_by_length_any": 0.2,
+     "median_covered_age_years": null
+    },
+    "unclassified": {
+     "edges": 3,
+     "length_km": 0.942,
+     "length_km_covered": 0.0,
+     "length_km_covered_any": 0.03,
+     "coverage_pct_by_length": 0.0,
+     "coverage_pct_by_length_any": 3.2,
+     "median_covered_age_years": null
+    }
+   }
+  },
+  {
+   "city_id": "ahuimanu--hawaii--united-states",
+   "provider": "mapillary",
+   "network_type": "drive",
+   "coverage_filename": "ahuimanu--hawaii--united-states_width_2830_height_3439_step_20_mapillary_streetwalk_sp15_2026-11-07_coverage.json.gz",
+   "run_date": "2026-11-07",
+   "spacing_m": 15.0,
+   "match_dist_m": 25.0,
+   "coverage_pct_by_length": 84.0,
+   "coverage_pct_by_length_any": 92.8,
+   "uncovered_pct_by_length": 16.0,
+   "edges": 207,
+   "edges_fully_covered": 154,
+   "mean_edge_coverage": 0.8794,
+   "length_km": 40.604,
+   "length_km_covered": 34.097,
+   "length_km_covered_any": 37.666,
+   "median_covered_age_years": 1.15,
+   "coverage_by_highway": {
+    "primary": {
+     "edges": 16,
+     "length_km": 5.035,
+     "length_km_covered": 2.423,
+     "length_km_covered_any": 5.035,
+     "coverage_pct_by_length": 48.1,
+     "coverage_pct_by_length_any": 100.0,
+     "median_covered_age_years": 1.15
+    },
+    "secondary": {
+     "edges": 5,
+     "length_km": 1.542,
+     "length_km_covered": 1.542,
+     "length_km_covered_any": 1.542,
+     "coverage_pct_by_length": 100.0,
+     "coverage_pct_by_length_any": 100.0,
+     "median_covered_age_years": 1.15
+    },
+    "tertiary": {
+     "edges": 33,
+     "length_km": 5.511,
+     "length_km_covered": 5.199,
+     "length_km_covered_any": 5.199,
+     "coverage_pct_by_length": 94.3,
+     "coverage_pct_by_length_any": 94.3,
+     "median_covered_age_years": 1.15
+    },
+    "residential": {
+     "edges": 150,
+     "length_km": 27.574,
+     "length_km_covered": 24.933,
+     "length_km_covered_any": 24.948,
+     "coverage_pct_by_length": 90.4,
+     "coverage_pct_by_length_any": 90.5,
+     "median_covered_age_years": 1.15
+    },
+    "unclassified": {
+     "edges": 3,
+     "length_km": 0.942,
+     "length_km_covered": 0.0,
+     "length_km_covered_any": 0.942,
+     "coverage_pct_by_length": 0.0,
+     "coverage_pct_by_length_any": 100.0,
+     "median_covered_age_years": null
+    }
+   }
+  }
+ ],
+ "dots": {
+  "gsv": {
+   "spread": {
+    "ackley--iowa--united-states": [
+     1.5824777549623545,
+     1.5824777549623545
+    ],
+    "ahuimanu--hawaii--united-states": [
+     1.8480492813141685,
+     15.436002737850787
+    ]
+   },
+   "years": {
+    "ackley--iowa--united-states": [
+     1619.0,
+     2.0
+    ],
+    "ahuimanu--hawaii--united-states": [
+     3629.0,
+     5.0
+    ]
+   },
+   "size": {
+    "ackley--iowa--united-states": [
+     10.567977,
+     1.5824777549623545
+    ],
+    "ahuimanu--hawaii--united-states": [
+     9.73237,
+     1.8480492813141685
+    ]
+   },
+   "roads": {
+    "ackley--iowa--united-states": [
+     87.07825472531356,
+     76.7489886559733
+    ],
+    "ahuimanu--hawaii--united-states": [
+     99.87590999338185,
+     96.3987814607964
+    ]
+   },
+   "roadAge": {
+    "ackley--iowa--united-states": [
+     1.52,
+     1.52
+    ],
+    "ahuimanu--hawaii--united-states": [
+     2.545643170711505,
+     1.85
+    ]
+   },
+   "providers": {
+    "ackley--iowa--united-states": [
+     79.3,
+     15.1
+    ],
+    "ahuimanu--hawaii--united-states": [
+     97.5,
+     84.0
+    ]
+   }
+  },
+  "mapillary": {
+   "spread": {
+    "ackley--iowa--united-states": [
+     2.2012320328542097,
+     2.2012320328542097
+    ],
+    "ahuimanu--hawaii--united-states": [
+     1.1526351813826146,
+     1.1526351813826146
+    ]
+   },
+   "years": {
+    "ackley--iowa--united-states": [
+     2282.0,
+     1.0
+    ],
+    "ahuimanu--hawaii--united-states": [
+     4917.0,
+     1.0
+    ]
+   },
+   "size": {
+    "ackley--iowa--united-states": [
+     10.567977,
+     2.2012320328542097
+    ],
+    "ahuimanu--hawaii--united-states": [
+     9.73237,
+     1.1526351813826146
+    ]
+   },
+   "roads": {
+    "ackley--iowa--united-states": [
+     28.475534357887305,
+     10.863107867266402
+    ],
+    "ahuimanu--hawaii--united-states": [
+     75.8107213765718,
+     90.42213679553203
+    ]
+   },
+   "roadAge": {
+    "ackley--iowa--united-states": [
+     2.2,
+     2.2
+    ],
+    "ahuimanu--hawaii--united-states": [
+     1.15,
+     1.15
+    ]
+   },
+   "providers": {
+    "ackley--iowa--united-states": [
+     79.3,
+     15.1
+    ],
+    "ahuimanu--hawaii--united-states": [
+     97.5,
+     84.0
+    ]
+   }
+  }
+ }
+}

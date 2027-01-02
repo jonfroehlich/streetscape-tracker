@@ -508,8 +508,20 @@ body:not(:has(#map-panel))::after {
   gap: var(--space-2);
 }
 
+/* #scatter-toggle is the page of #526's, which a browser may have cached and show
+   with this file and no new script. It can go a month after the deploy of #529. */
+#plot-select,
 #scatter-toggle {
   flex: 1;
+}
+
+/* Beside the menu, whose row it must not make taller. */
+.chart-head .info-button {
+  margin: -6px 0 -6px calc(-1 * var(--space-2));
+}
+
+#plot-help {
+  margin: var(--space-2) 0 var(--space-1);
 }
 
 /* Only the docked plot can be closed. */
@@ -542,6 +554,26 @@ body:not(:has(#map-panel))::after {
 
 .chart-zoom-reset[hidden] {
   display: none;
+}
+
+/* In the plot's top left, on two lines: that corner has no dots. */
+#plot-pile {
+  position: absolute;
+  top: 16px;
+  left: 62px;
+  width: 84px;
+  margin: 0;
+  color: var(--line);
+  font: var(--text-caption);
+  pointer-events: none;
+}
+
+#plot-empty {
+  margin: 0;
+  padding-top: var(--space-4);
+  color: var(--ink-muted);
+  font: var(--text-small);
+  text-align: center;
 }
 
 /* In the panel it is the last section. */
@@ -970,7 +1002,7 @@ body > #city-search-reset {
     padding: 0;
   }
 
-  .chart-container.collapsed :is(#scatter-toggle, #chart-drawer-body, .chevron),
+  .chart-container.collapsed :is(#plot-select, #scatter-toggle, #plot-info, #plot-help, #chart-drawer-body, .chevron),
   .chart-container:not(.collapsed) .chart-icon {
     display: none;
   }

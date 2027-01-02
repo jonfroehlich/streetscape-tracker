@@ -14,8 +14,8 @@
   <!-- The server sends no cache lifetime, so a browser may reuse a script it
        fetched weeks ago. Change v with any edit that needs page and files to
        match. -->
-  <link rel="stylesheet" href="css/streetscape-shared.css?v=527" />
-  <link rel="stylesheet" href="css/index.css?v=527" />
+  <link rel="stylesheet" href="css/streetscape-shared.css?v=529" />
+  <link rel="stylesheet" href="css/index.css?v=529" />
 </head>
 <body>
   <!-- Google Analytics -->
@@ -153,10 +153,15 @@
        that index.js moves it to the end of the panel. -->
   <section class="chart-container panel" aria-label="Scatter plot of the cities">
     <div class="chart-head">
-      <fieldset id="scatter-toggle" class="seg" aria-label="Horizontal axis">
-        <label><input type="radio" name="scatter-x" value="area" checked><span>City size</span></label>
-        <label><input type="radio" name="scatter-x" value="panos"><span>Panoramas</span></label>
-      </fieldset>
+      <!-- Filled from the PLOTS registry by index.js. It is the plot's heading too. -->
+      <!-- Not restored by the browser: the page starts again at its first plot. -->
+      <select id="plot-select" class="select" aria-label="Plot" autocomplete="off"></select>
+      <button id="plot-info" class="info-button" type="button"
+              aria-label="What the plot shows" aria-expanded="false" aria-controls="plot-help">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.5" /><path d="M8 7.5v3.5M8 5v.01" />
+        </svg>
+      </button>
       <button type="button" id="chart-drawer-toggle" aria-label="Scatter plot"
               aria-expanded="true" aria-controls="chart-drawer-body">
         <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
@@ -166,9 +171,12 @@
         </svg>
       </button>
     </div>
+    <p id="plot-help" class="control-hint" hidden></p>
     <div id="chart-drawer-body">
       <!-- A focusable widget: index.js steps through the cities with the arrow keys. -->
-      <canvas id="cityScatter" role="application" tabindex="0"></canvas>
+      <canvas id="cityScatter" role="application" tabindex="0" aria-describedby="plot-help"></canvas>
+      <p id="plot-pile" hidden></p>
+      <p id="plot-empty" hidden>No cities to plot</p>
       <div id="plot-status" class="visually-hidden" aria-live="polite"></div>
       <button type="button" class="btn chart-zoom-reset" hidden>Reset zoom</button>
     </div>
@@ -194,8 +202,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"
           integrity="sha512-g2TeAWw5GPnX7z0Kn8nFbYfeHcvAu/tx6d6mrLe/90mkCxO+RcptyYpksUz35EO337F83bZwcmUyHiHamspkfg=="
           crossorigin="anonymous"></script>
-  <script src="js/streetscape-utils.js?v=527"></script>
-  <script src="js/silhouette.js?v=527"></script>
-  <script src="js/index.js?v=527"></script>
+  <script src="js/streetscape-utils.js?v=529"></script>
+  <script src="js/silhouette.js?v=529"></script>
+  <script src="js/index.js?v=529"></script>
 </body>
 </html>

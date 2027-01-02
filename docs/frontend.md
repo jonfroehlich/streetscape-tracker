@@ -47,8 +47,23 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   Dragging its head moves it, with a flick or to the nearest place (`sheetRest`), and a button switches half and full.
   Only the head drags, so the sheet's own scrolling, the plot and the slider keep their gestures.
   Where half and full would be under 64px apart, as on a small phone on its side, there are two places and no button.
-- **One scatter plot with a switch for its x axis** (`SCATTER_X`): city size first, or panoramas; the y axis follows the metric.
-  The choice outlasts a change of provider, metric or filter.
+- **One scatter plot, chosen from a menu** (`PLOTS` in `streetscape-utils.js`, [why these](experiments/landing-plot-pairs.md)).
+  Five show a pattern; `size`, city size against median age, is kept because it shows none.
+  The menu is the plot's heading.
+  Each plot belongs to the city grid or to the street walks (`dataset`), as each metric does, and grid and street figures never meet on one plot.
+- **The map and the plot always show the same data.**
+  Choosing a street plot colors the map by street coverage; choosing a grid plot brings back the last grid metric (`metricForPlot`).
+  Changing "Color by" across the two brings back that side's last plot.
+  The menu is `autocomplete="off"`: a browser would put its last choice back after Back, over a page that starts at its first plot.
+  A plot is not in the URL; `?metric=streets` opens on a street plot.
+- **A plot's dots are placed by its own axes and colored by the map's metric**, so a city needs a value for all three.
+  `plotAxisScale` puts ages on a square-root scale, by plotting the root and writing the years beside it, and makes its numbers from the range in view, so a zoomed axis has some too.
+  An axis of whole numbers stops zooming at a range of three.
+  Where both axes have one unit a dashed line marks equal values.
+  Where a quarter of the cities or more are at 0% on both, a note says how many share that dot (`plotPileText`).
+- What a plot shows is behind a second (i), with how many of the map's cities are on it.
+  Escape closes the text that the focus is beside, and never one that is out of sight.
+- The plot's choice outlasts a change of provider, metric or filter.
   Docked, it starts open from 1280x700, where it covers at most 3 of 1,335 cities at the first view (Australia's, at 1280x800).
   `streetscape-overview-charts-collapsed` is written only when someone clicks the toggle; a default written there would follow them to another window size.
 - **Popups open in the space the floating parts leave.**
@@ -105,7 +120,7 @@ The web server sends no cache lifetime, so a browser guesses one for each file f
 A returning visitor can then run today's `city.js` with last month's `pano-overview.js`, which stopped the city page from loading.
 
 - **Every page names its scripts and styles with the same `?v=`**, so a new page never gets an old file.
-  Raise the number in all pages and scripts together whenever a deploy changes files that depend on each other: `grep -rl 'v=527' www tests | xargs sed -i '' 's/v=527/v=528/g'`.
+  Raise the number in all pages and scripts together whenever a deploy changes files that depend on each other: `grep -rl 'v=529' www tests | xargs sed -i '' 's/v=529/v=530/g'`.
 - **Every script first checks that number against the URL it was asked for by**, because on a cached page any of them may be the only new one.
   If they differ it loads `refresh-page.js`, which asks for the page and its files past the cache and reloads, once; if that did not help, it says "This page was updated. Please reload it."
   No cached page names that file, so no old copy of it can be in the way.
@@ -113,6 +128,8 @@ A returning visitor can then run today's `city.js` with last month's `pano-overv
   The tab's name carries the mark that it was tried, and the browser says whether a load is a reload; neither needs storage, which a browser can refuse.
 - **A new stylesheet alone cannot do this**, since no new script runs.
   `index.css` shows the message on a page without the panel; on the other pages the new styles fit the old page.
+- `#scatter-toggle` stays in `index.css` for the page of #526, which a browser may show with the new stylesheet and no new script.
+  It can go a month after the deploy of #529.
 - `METRICS` keeps `legendTitle` and `titleNoun` for the old `index.js`, which writes "undefined" without them.
   They, and the message in `index.css`, can go a month after the deploy of #526.
 

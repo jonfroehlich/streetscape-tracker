@@ -27,9 +27,9 @@
  */
 
 // Asked for by a page of another build: replace it (docs/frontend.md).
-if (globalThis.document?.currentScript?.src.endsWith("?v=527") === false) {
+if (globalThis.document?.currentScript?.src.endsWith("?v=529") === false) {
   document.head.append(Object.assign(document.createElement("script"),
-    { src: "js/refresh-page.js?v=527" }));
+    { src: "js/refresh-page.js?v=529" }));
 }
 
 // `cityDisplayLabel` used to live here. It moved to streetscape-utils.js when

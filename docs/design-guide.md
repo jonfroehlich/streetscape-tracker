@@ -57,6 +57,7 @@ The font is Mulish, as on Project Sidewalk, served from `www/fonts/` so that no 
 | `.panel` | A card floating over a map |
 | `.btn`, `.btn--primary` | A button; one primary per surface |
 | `.field` | A text input |
+| `.select` | A native `<select>`, for more choices than fit as buttons |
 | `.seg` | A `<fieldset>` of radios, drawn as one segmented control that wraps |
 | `.control-hint` | A definition, in view or behind an `.info-button`; the control it explains points to it with `aria-describedby` |
 | `.dual-range` | Two native range inputs on one track |
@@ -120,5 +121,5 @@ The ramps are functions in `streetscape-utils.js`, shared by the map, the legend
 - A hover-only explanation.
 - A second panel on the landing page: put the control in the one that is there.
 - An outline to mean "selected", "no data" or "approximate". It reads as another kind of data.
-- A second chart that shows the same cities with another axis: give one chart a switch.
+- A second chart that shows the same cities with another axis: give one chart a switch or a menu.
 - Dark mode, unless it is asked for. It would double the colours to keep in step.

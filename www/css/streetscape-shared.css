@@ -1,7 +1,7 @@
 /**
  * streetscape-shared.css
  * What every page shares: the font, the design tokens, the site header and the
- * primitives (button, field, segmented control, panel, dual-thumb slider).
+ * primitives (button, field, menu, segmented control, panel, dual-thumb slider).
  * docs/design-guide.md says how they are meant to be used.
  */
 
@@ -314,6 +314,33 @@ body {
   opacity: 1;
 }
 
+/* A native menu, in the weight of the heading it often is. Its arrow is two
+   triangles, as the browser's own cannot be told a color or a place. */
+.select {
+  min-width: 0;
+  height: var(--control-h);
+  padding: 0 28px 0 10px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-sm);
+  background:
+    linear-gradient(45deg, transparent 50%, var(--ink-muted) 50%) right 15px center / 5px 5px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--ink-muted) 50%) right 10px center / 5px 5px no-repeat,
+    var(--surface);
+  color: var(--ink);
+  font: var(--text-small);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  appearance: none;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .select {
+    font: var(--text-control);
+    font-weight: 700;
+  }
+}
+
 /* Segmented radio group: a <fieldset> whose options wrap to fill their rows. */
 .seg {
   display: flex;
@@ -449,6 +476,7 @@ body {
 /* One focus ring for every primitive. */
 .btn:focus-visible,
 .field:focus-visible,
+.select:focus-visible,
 .seg label:has(input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 1px;

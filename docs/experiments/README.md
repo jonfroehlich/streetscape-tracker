@@ -171,6 +171,14 @@ The 2026-12-15 probe of Naver Street View and Kakao Road View, which are not cat
 Naver and Kakao each cover 97% of Cheongju's points and 100% of Seoul's within 50 m, against GSV's 11.3% (almost all third-party) and 97.7%, and their newest imagery is from 2024–2026 where GSV's Seoul imagery is 98.6% from 2018 or older; Naver keeps a median of 22 capture dates per Seoul point, Kakao 2.
 Two reading rules generalize: Kakao nodes are dated from `shot_date`, never from the `img_path` stamp `streetlevel` reads (UTC, and on old nodes not a date at all), and a GSV walk's third-party dates need the plausibility mask (Seoul's carries 1482 and 1970).
 
+### `landing-plot-pairs.md`
+
+Which pairs of per-city numbers make a scatter plot worth showing on the landing page ([#529](https://github.com/jonfroehlich/streetscape-tracker/issues/529)), over one night's published payloads of 1,335 cities.
+Median age has no relation to city size or to the number of panoramas (rank correlations of +0.04 and +0.01), which is what the page used to plot.
+City size stays on the page as a deliberate null result.
+Five pairs do show something: 154 of 1,298 cities have fresh-looking Google imagery with a tenth of it 10 years old or more, and in 322 of 1,302 Google covers main roads at least 20 points better than residential streets.
+One reading rule generalizes: a Google run records the panorama served today, so the capture years in it are the ones still visible and not the years Google drove.
+
 ### `mapillary-discovery-round3.md`
 
 Issue #503 — a re-scan of the US frame (97 z6 tiles) and seven new regions (125: Japan, Mexico, New Zealand, south-east Australia, southern South America, Taiwan, Turkey), all requests 200, from a laptop: 128 uncatalogued places pass every rule, 93 in the US and 35 in ten other countries, and a 25-place tranche (15 US with an advance prediction, falsified below 10 strict hits; 10 international, exploratory) is drawn from them.
