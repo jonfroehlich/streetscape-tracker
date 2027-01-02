@@ -66,6 +66,7 @@ const sharedGlobals = {
   walkIndex: "readonly",
   PLOTS: "readonly",
   PLOT_GROUPS: "readonly",
+  numbersWithRoom: "readonly",
   plotAxisScale: "readonly",
   plotPoints: "readonly",
   plotCountText: "readonly",
