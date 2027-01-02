@@ -17,9 +17,9 @@
  */
 
 // Asked for by a page of another build: replace it (docs/frontend.md).
-if (globalThis.document?.currentScript?.src.endsWith("?v=529") === false) {
+if (globalThis.document?.currentScript?.src.endsWith("?v=530") === false) {
   document.head.append(Object.assign(document.createElement("script"),
-    { src: "js/refresh-page.js?v=529" }));
+    { src: "js/refresh-page.js?v=530" }));
 }
 
 // ── Global state ──────────────────────────────────────────────
@@ -1584,9 +1584,9 @@ function pointToward(at, free, covers, size) {
 function coversAndFree() {
   const size = { width: map.getSize().x, height: map.getSize().y };
   const box = (selector) => document.querySelector(selector)?.getBoundingClientRect() ?? null;
-  const [header, search, panel, zoom, charts, attribution] = [".site-header",
+  const [header, search, panel, zoom, charts, attribution, credit] = [".site-header",
     "#city-search-input", "#map-panel", ".leaflet-control-zoom", "#map ~ .chart-container",
-    ".leaflet-control-attribution"].map(box);
+    ".leaflet-control-attribution", "body > #credit"].map(box);
   const sheet = layoutMode() === "sheet";
   const across = sheet || (layoutMode() === "side" && isPanelClosed());
   // The arrow is round its point, so it stays half its size from the edge.
@@ -1597,7 +1597,7 @@ function coversAndFree() {
     right: (sheet ? size.width : zoom.left) - gap, // a row on a phone, a column elsewhere
     bottom: Math.min(attribution.top, sheet && panel.height ? panel.top : size.height, charts?.top ?? size.height) - gap,
   };
-  return { size, free, covers: [header, search, panel, zoom, charts, attribution] };
+  return { size, free, covers: [header, search, panel, zoom, charts, attribution, credit] };
 }
 
 /**
@@ -2891,6 +2891,12 @@ function applyLayout() {
   const chartBox = document.querySelector(".chart-container");
   if (mode === "wide") document.getElementById("map-panel").after(chartBox);
   else document.querySelector("#map-panel .panel-scroll").append(chartBox);
+  // The map's bottom left corner is free in these two; otherwise the panel ends with it.
+  const credit = document.getElementById("credit"); // none on a cached page from before it
+  const home = mode === "wide" || mode === "side"
+    ? document.body : document.querySelector("#map-panel .panel-scroll");
+  // Only when it must move: moving it drops the keyboard focus.
+  if (credit && home.lastElementChild !== credit) home.append(credit);
   chartBox.classList.toggle("panel", mode === "wide");
   setPanelOpen(mode === "wide");
 }

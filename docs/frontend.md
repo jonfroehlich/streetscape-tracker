@@ -77,6 +77,7 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   It is placed for where the map is, so a city pressed during a flight ends the flight, and one picked by search waits for its own (`afterMove`).
   A popup reached from the search box takes the focus, and Escape gives it back.
 - **The attribution rides on the sheet** (`liftAttribution`), because CARTO's, OpenStreetMap's and the providers' terms all want it visible.
+- **The credit line has two places** (`applyLayout`): the map's bottom left corner, or the end of the panel on a phone or in a low window, where that corner is taken.
 - **The legend has one form for every metric**: a bar per bucket in the bucket's colour, standing on the whole ramp.
   The best value is at the right, as each metric's `best` says ("low" or "high"), so age and recency run from old to new like a timeline; `bestLast` turns the bars, ticks and closed panel's ramp, and `dir="rtl"` the slider.
   Only the drawing turns: filters, URLs and the thumbs' names and values stay low to high.
@@ -120,7 +121,7 @@ The web server sends no cache lifetime, so a browser guesses one for each file f
 A returning visitor can then run today's `city.js` with last month's `pano-overview.js`, which stopped the city page from loading.
 
 - **Every page names its scripts and styles with the same `?v=`**, so a new page never gets an old file.
-  Raise the number in all pages and scripts together whenever a deploy changes files that depend on each other: `grep -rl 'v=529' www tests | xargs sed -i '' 's/v=529/v=530/g'`.
+  Raise the number in all pages and scripts together whenever a deploy changes files that depend on each other: `grep -rl 'v=530' www tests | xargs sed -i '' 's/v=530/v=531/g'`.
 - **Every script first checks that number against the URL it was asked for by**, because on a cached page any of them may be the only new one.
   If they differ it loads `refresh-page.js`, which asks for the page and its files past the cache and reloads, once; if that did not help, it says "This page was updated. Please reload it."
   No cached page names that file, so no old copy of it can be in the way.

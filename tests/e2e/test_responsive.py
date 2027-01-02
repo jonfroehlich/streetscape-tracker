@@ -1342,6 +1342,33 @@ def test_the_attribution_rides_on_the_sheet(landing, viewport):
         page.locator("#map-panel-toggle").click()
 
 
+@pytest.mark.parametrize("viewport", [*VIEWPORTS, (1280, 520, False)], ids=_ids)
+def test_the_credit_is_in_a_free_corner_or_ends_the_panel(landing, viewport):
+    """In the map's corner, or in the panel where a small window has no free corner."""
+    page = landing(viewport)
+    if page.locator("#map-panel.collapsed").count():
+        page.locator("#map-panel-toggle").click()
+        _settle(page)
+    credit = page.locator("#credit")
+    for link in credit.locator("a").all():
+        link.click(trial=True)  # fails if anything covers it
+    assert not credit.evaluate("(e) => e.nextElementSibling"), "something comes after it"
+    width, height, _ = viewport
+    in_corner = credit.evaluate("(e) => e.matches('body > *')")
+    assert in_corner == (width > 700 and height > 500)
+    if in_corner:
+        # A highlighted city behind it counts as covered.
+        assert page.evaluate("""() => {
+          const { left, top } = document.querySelector("#credit").getBoundingClientRect();
+          return coversAndFree().covers.some((r) => r?.left === left && r.top === top);
+        }""")
+        mine = credit.bounding_box()
+        attribution = page.locator(".leaflet-control-attribution").bounding_box()
+        panel = page.locator("#map-panel").bounding_box()
+        assert mine["x"] + mine["width"] <= attribution["x"]
+        assert panel["y"] + panel["height"] <= mine["y"]
+
+
 @pytest.mark.parametrize("viewport", [PHONE, LAPTOP], ids=_ids)
 def test_what_a_provider_collects_is_one_button_away(landing, viewport):
     """Text, not a hover title: touch and keyboard users need it too."""
@@ -2263,7 +2290,8 @@ def test_targets_are_sized_for_a_finger(landing, viewport):
       // Exempt by name: a bar is as wide as the panel allows, and the
       // slider under it does the same thing. Links in a sentence are exempt in
       // WCAG 2.5.8 itself.
-      .filter((e) => !e.matches(".legend-column, .leaflet-control-attribution a, #stats a"))
+      .filter((e) => !e.matches(".legend-column, .leaflet-control-attribution a, " +
+        "#stats a, #credit a"))
       .map((e) => e.outerHTML.slice(0, 80))""")
     assert small == []
     thumb = page.evaluate(
