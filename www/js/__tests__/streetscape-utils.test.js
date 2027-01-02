@@ -1615,6 +1615,13 @@ test("isKnownMetric: real keys yes, prototype members no", () => {
   assert.equal(isKnownMetric(undefined), false);
 });
 
+test("METRICS: every entry carries the titles a cached index.js reads (#526)", () => {
+  for (const metric of Object.values(METRICS)) {
+    assert.ok(metric.legendTitle && metric.titleNoun, metric.label);
+  }
+  assert.equal(new Set(Object.values(METRICS).map((m) => m.legendTitle)).size, 5);
+});
+
 test("METRICS: every entry carries what the panel needs to show it", () => {
   for (const [key, metric] of Object.entries(METRICS)) {
     assert.ok(metric.description.length > 20, `${key}: description`);

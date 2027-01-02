@@ -518,10 +518,17 @@ function coverageColor(pct) {
  *   noDataLabel    → what having no value means, where it is not "No data"
  *   rampEnds(buckets) → [low, high] text at the ends of the collapsed panel's
  *                    color ramp, where the lowest and highest bucket ids are
+ *
+ * legendTitle and titleNoun are read only by the index.js from before the one
+ * panel (#526), which a browser may keep beside this file. Without them it
+ * writes "undefined". They can go a month after that deploy, when no cache
+ * holds it.
  */
 const METRICS = {
   age: {
     label: "Median age",
+    legendTitle: "Median Age (years)",
+    titleNoun: "Median Age",
     axisTitle: "Median age (years)",
     yMax: null,
     valueOf: (city) => city.pano_age_stats?.median_pano_age_years ?? null,
@@ -545,6 +552,8 @@ const METRICS = {
   },
   coverage: {
     label: "Coverage",
+    legendTitle: "Grid Coverage (%)",
+    titleNoun: "Coverage %",
     axisTitle: "Coverage (%)",
     yMax: 100,
     valueOf: (city) => city.coverage_rate_percent ?? null,
@@ -579,6 +588,8 @@ const METRICS = {
 METRICS.coverage_any = {
   ...METRICS.coverage,
   label: "Any imagery",
+  legendTitle: "Any-Imagery Coverage (%)",
+  titleNoun: "Any-Imagery Coverage %",
   axisTitle: "Any imagery (%)",
   valueOf: (city) =>
     city.any_imagery_coverage_rate_percent ?? city.coverage_rate_percent ?? null,
@@ -599,6 +610,8 @@ METRICS.coverage_any = {
 METRICS.streets = {
   ...METRICS.coverage,
   label: "Street coverage",
+  legendTitle: "Street Coverage (% of street-km)",
+  titleNoun: "Street Coverage %",
   axisTitle: "Street coverage (%)",
   valueOf: (city) => city.street_coverage_pct_by_length ?? null,
   sliderLabel: "street coverage (%)",
@@ -640,6 +653,8 @@ function recencyColor(bucket) {
 
 METRICS.freshness = {
   label: "Freshness",
+  legendTitle: "Data Freshness (last collected)",
+  titleNoun: "Data Age",
   axisTitle: "Months since collection",
   yMax: null,
   // Months since the latest run. panoDateOrNull parses the date-only run
