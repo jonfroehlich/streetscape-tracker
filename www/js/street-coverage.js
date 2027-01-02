@@ -51,9 +51,9 @@
  */
 
 // Asked for by a page of another build: replace it (docs/frontend.md).
-if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+if (globalThis.document?.currentScript?.src.endsWith("?v=527") === false) {
   document.head.append(Object.assign(document.createElement("script"),
-    { src: "js/refresh-page.js?v=526" }));
+    { src: "js/refresh-page.js?v=527" }));
 }
 
 /** Covered segments with no capture date (age unknown) — solid green. */

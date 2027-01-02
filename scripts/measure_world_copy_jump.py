@@ -313,7 +313,7 @@ def _run_variant(browser, base, city_js, data, dense_csv, dense_run, repeats):
     page.route("**/*basemaps.cartocdn.com/**", lambda r: r.abort())
     page.route("**/*googletagmanager.com/**", lambda r: r.abort())
     page.route("**/*google-analytics.com/**", lambda r: r.abort())
-    page.route("**/js/city.js", lambda r: r.fulfill(body=city_js, content_type="text/javascript"))
+    page.route("**/js/city.js*", lambda r: r.fulfill(body=city_js, content_type="text/javascript"))
     result = _measure(page, base, dense_csv, repeats)
     if dense_run:
         result["dense_real_run"] = _measure_dense_run(page, base, dense_run)
