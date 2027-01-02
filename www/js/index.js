@@ -2892,8 +2892,11 @@ function applyLayout() {
   if (mode === "wide") document.getElementById("map-panel").after(chartBox);
   else document.querySelector("#map-panel .panel-scroll").append(chartBox);
   // The map's bottom left corner is free in these two; otherwise the panel ends with it.
-  (mode === "wide" || mode === "side" ? document.body : document.querySelector("#map-panel .panel-scroll"))
-    .append(document.getElementById("credit"));
+  const credit = document.getElementById("credit"); // none on a cached page from before it
+  const home = mode === "wide" || mode === "side"
+    ? document.body : document.querySelector("#map-panel .panel-scroll");
+  // Only when it must move: moving it drops the keyboard focus.
+  if (credit && home.lastElementChild !== credit) home.append(credit);
   chartBox.classList.toggle("panel", mode === "wide");
   setPanelOpen(mode === "wide");
 }

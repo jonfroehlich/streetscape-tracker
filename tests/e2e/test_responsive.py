@@ -1353,7 +1353,10 @@ def test_the_credit_is_in_a_free_corner_or_ends_the_panel(landing, viewport):
     for link in credit.locator("a").all():
         link.click(trial=True)  # fails if anything covers it
     assert not credit.evaluate("(e) => e.nextElementSibling"), "something comes after it"
-    if credit.evaluate("(e) => e.matches('body > *')"):
+    width, height, _ = viewport
+    in_corner = credit.evaluate("(e) => e.matches('body > *')")
+    assert in_corner == (width > 700 and height > 500)
+    if in_corner:
         # A highlighted city behind it counts as covered.
         assert page.evaluate("""() => {
           const { left, top } = document.querySelector("#credit").getBoundingClientRect();
