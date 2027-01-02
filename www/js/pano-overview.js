@@ -1159,11 +1159,12 @@ function planMapView(s) {
 
 /**
  * The legend's line about what the pano layer is drawing, true in every
- * state. Shown only for a city over RENDER_CAP (city.js decides that).
+ * state. Shown only for a city over RENDER_CAP, while its dots or squares are on
+ * (city.js decides that).
  *
  * @example
  *   drawnNoticeText({ mode: "squares", population: 250000, visible: null, year: null });
- *   // "250,000 as squares by median year. Zoom in for each."
+ *   // "250,000 as squares. Zoom in for each."
  *
  * @param {Object} s
  * @param {string} s.mode - A plan's mode.
@@ -1174,26 +1175,19 @@ function planMapView(s) {
  * @param {boolean} [s.renderAll]
  * @param {boolean} [s.dateSelected] - A capture date is selected; said among
  *   squares only, where it dims the others.
- * @param {boolean} [s.overStreets] - The squares lie over the lines of the
- *   streets with imagery, hiding their colors.
  * @returns {string}
  */
 function drawnNoticeText(s) {
   const f = (v) => Number(v).toLocaleString();
   const ofYear = s.year == null ? "" : ` of ${s.year}`;
-  if (s.mode === "hidden") return "Panoramas hidden.";
   if (s.renderAll) return `Drawing all ${f(s.population)}${ofYear}; can be slow.`;
   if (s.mode === "all") return `All ${f(s.population)} panorama${s.population === 1 ? "" : "s"}${ofYear}.`;
   if (s.mode === "view") return `All ${f(s.visible)}${ofYear} in view.`;
   // No threshold is quoted: the tier is counted over the drawn area (the view
   // plus a margin) with hysteresis, so "N or fewer in view" would be false for
   // a view holding fewer than N that still shows squares.
-  const meaning = s.year == null ? " by median year" : ""; // one year is one color
-  return [
-    `${f(s.population)}${ofYear} as squares${meaning}. Zoom in for each.`,
-    s.dateSelected && "The brighter squares hold the selected date.",
-    s.overStreets && "Turn off Panoramas to see the streets' colors.",
-  ].filter(Boolean).join(" ");
+  return `${f(s.population)}${ofYear} as squares. Zoom in for each.${
+    s.dateSelected ? " Brighter ones hold the date." : ""}`;
 }
 
 if (typeof module !== "undefined" && module.exports) {

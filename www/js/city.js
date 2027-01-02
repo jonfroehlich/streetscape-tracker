@@ -46,10 +46,11 @@ if (globalThis.document?.currentScript?.src.endsWith("?v=535") === false) {
  *  would open a popup beside the pointer. */
 const DOT_TAP_PX = window.matchMedia("(pointer: coarse)").matches ? 8 : 0;
 
+const dotRenderer = L.canvas({ tolerance: DOT_TAP_PX });
 const map = L.map("map", {
   zoomControl: false,
   preferCanvas: true,
-  renderer: L.canvas({ tolerance: DOT_TAP_PX }),
+  renderer: dotRenderer,
 }).setView([0, 0], 13);
 L.control.zoom({ position: "topright" }).addTo(map);
 
@@ -121,7 +122,8 @@ const FLAT_ONLY_COLOR = "#9aa0a6"; // muted gray — visibly not a dated pano
 const drawn = new Map();        // pano id -> its marker: exactly the pano dots on the map
 let desiredShown = new Set();   // ids of the panos that SHOULD be drawn right now
 let renderAllOverride = false;  // user opted out of the cap ("Render all")
-let panoDotsHidden = false;     // streets overlay hid the pano layer
+let panoDotsHidden = false;     // the Panoramas layer is off, as it is at first where there are streets
+let panoLayer = null;           // that layer's stand-in (panoVisibilityLayer), once there are streets
 
 // The view-dependent map's state (issue #77). A dated pano's id is its push
 // order, for both GSV modes: its index in the columns and in `panoDetails`, and
@@ -175,7 +177,9 @@ let changeGlobal = null;    // change_from_previous_run block of this run
 
 // "Changes since previous run" overlay (diff-overlay.js renders it; the diff
 // detail CSV is fetched lazily on first toggle and the layer cached after).
-let diffOverlay = { shown: false, loading: false, layer: null, counts: null, drawn: null, error: false };
+let diffOverlay = {
+  shown: false, loading: false, layer: null, renderer: null, counts: null, drawn: null, error: false,
+};
 
 // Run-history mini-chart handle: updateLegend repaints via innerHTML (which
 // destroys the canvas), so the chart is destroyed/recreated alongside it.
@@ -354,21 +358,16 @@ function boxOf(b) {
 }
 
 /**
- * Build a dated pano's marker and put it on the map.
- *
- * Takes its values rather than reading the columns, which are not finished while
- * the run streams. The popup's text is built when it opens (panoPopupHtml).
+ * Build a dated pano's marker and put it on the map. The popup's text is built
+ * when it opens (panoPopupHtml).
  *
  * @param {number} id
- * @param {number} lat
- * @param {number} lon
- * @param {number} year - Capture year, for the colour.
  * @returns {L.CircleMarker}
  */
-function drawPano(id, lat, lon, year) {
-  const marker = L.circleMarker([lat, lon], {
+function drawPano(id) {
+  const marker = L.circleMarker([panoCols.lat[id], panoCols.lon[id]], {
     radius: 3,
-    fillColor: getColor(PAGE_YEAR - year, providerGlobal),
+    fillColor: getColor(PAGE_YEAR - panoCols.year[id], providerGlobal),
     color: "#000",
     weight: 0,
     opacity: 1,
@@ -389,8 +388,7 @@ function drawPano(id, lat, lon, year) {
 function reconcile() {
   const { toAdd, toRemove } = computeVisibilityDelta(new Set(drawn.keys()), desiredShown);
   for (const id of toRemove) { drawn.get(id).remove(); drawn.delete(id); }
-  const { lat, lon, year } = panoCols;
-  return toAdd.map((id) => drawPano(id, lat[id], lon[id], year[id]));
+  return toAdd.map(drawPano);
 }
 
 /**
@@ -506,8 +504,8 @@ function createSquaresLayer() {
 function applyDesired({ fromMove = false, freeze = false } = {}) {
   // Nothing is planned while the run streams: the population is still growing
   // and the map is not yet fitted, so a plan now would record a tier (and give
-  // the first real plan a "previous" one to announce a change against). The
-  // streamed dots are drawn directly; finalize makes the first plan.
+  // the first real plan a "previous" one to announce a change against).
+  // Finalize makes the first plan.
   if (!mapReady) return;
   const year = activeYearOrNull();
   const filter = { officialOnly: !showAllGsv, year };
@@ -548,13 +546,10 @@ function applyDesired({ fromMove = false, freeze = false } = {}) {
     const status = document.getElementById("map-tier-status");
     if (status) status.textContent = plan.announce;
   }
-  patchDrawnNotice();
-}
-
-/** Bring the legend's line about what the map shows up to date, in place. */
-function patchDrawnNotice() {
+  // The legend's line about what the map shows, in place.
   const notice = document.getElementById("map-drawn-notice");
   if (notice) notice.textContent = drawnNotice();
+  if (tipDot && !tipDot._map) tipOver(null);
 }
 
 /**
@@ -571,7 +566,6 @@ function drawnNotice() {
     year: activeYearOrNull(),
     renderAll: renderAllOverride,
     dateSelected: selectedDate != null,
-    overStreets: Boolean(streetController?.isUnderSquares()),
   });
 }
 
@@ -583,8 +577,19 @@ function drawnNotice() {
  * @param {boolean} visible
  */
 function setPanoLayerVisible(visible) {
+  if (panoDotsHidden === !visible) return;
   panoDotsHidden = !visible;
   applyDesired();
+  updateLegend(); // the head's scale and the drawn notice are about what is on
+}
+
+/**
+ * Plan the map for a filter just set, which only the dots answer: turn them on if
+ * they are off. Clearing a filter calls applyDesired, and leaves the layer as it is.
+ */
+function applyToDots() {
+  if (panoDotsHidden) panoLayer?.addTo(map); // checks its box and plans the map
+  else applyDesired();
 }
 
 /**
@@ -620,6 +625,7 @@ const POPUP_ENDS_PX = 46;
 let cityBounds = null;     // of the panos drawn first; null until the run is read
 let fittedView = null;     // where fitCity left the map, to know whether it was moved
 let fitting = false;       // while the map is on its way there
+let fitAgain = false;      // the room changed on the way
 let roomyPopup = null;     // the open popup
 let startDateChart = null; // what setupCollapsiblePanel returned for each chart
 let startStreetChart = null;
@@ -671,10 +677,14 @@ function freeArea(box) {
     const zoom = rect("#map .leaflet-control-zoom");
     const head = rect("#map-panel .panel-head").height; // the body may be on its way
     if (mode === "sheet") {
-      // Opening a popup closes the sheet, so what counts is the closed one.
+      // Where it comes to rest. A popup closes it first, and a full one leaves no
+      // map to arrange, so those count as closed.
+      const half = halfSheetHeight();
       const body = rect("#map-panel-body").height;
-      const top = panel.height ? height - panel.height + body : height;
-      areas.push({ ...whole, top: zoom.bottom, bottom: top - attribution.height });
+      const top = panel.height ? height - panel.height + body - (half ?? 0) : height;
+      const above = { ...whole, bottom: top - attribution.height };
+      areas.push({ ...above, top: zoom.bottom });
+      if (half !== null) areas.push({ ...above, right: zoom.left });
     } else {
       const between = { ...whole, left: panel.right, right: zoom.left };
       const dock = rect("#bottom-right-panels");
@@ -701,16 +711,26 @@ function paddingFor({ left, top, right, bottom }) {
   return [L.point(left, top), L.point(size.x - right, size.y - bottom)];
 }
 
-/** Show the whole city in the free part of the map. */
+/** Show the whole city in the free part of the map, if there is any. */
 function fitCity(animate = false) {
+  // Leaflet ignores a new view while it zooms.
+  if (fitting) {
+    fitAgain = true;
+    return;
+  }
   const corner = (latlng) => map.project(latlng, 20);
   const size = corner(cityBounds.getSouthEast()).subtract(corner(cityBounds.getNorthWest()));
-  const [topLeft, bottomRight] =
-    paddingFor(freeArea({ width: size.x + 1, height: size.y + 1 }));
+  const area = freeArea({ width: size.x + 1, height: size.y + 1 });
+  if (area.scale <= 0) return;
+  const [topLeft, bottomRight] = paddingFor(area);
   fitting = true;
   map.once("moveend", () => {
     fitting = false;
     fittedView = { center: map.getCenter(), zoom: map.getZoom() };
+    if (fitAgain) {
+      fitAgain = false;
+      fitCity(animate);
+    }
   });
   map.fitBounds(cityBounds, {
     animate, paddingTopLeft: topLeft, paddingBottomRight: bottomRight,
@@ -725,11 +745,16 @@ function isUntouched() {
     map.project(map.getCenter()).distanceTo(map.project(fittedView.center)) < 3;
 }
 
-/** Open or close the panel; on a tablet an untouched map makes room for it. */
-function togglePanel(open) {
+/**
+ * Open or close the panel. An untouched map makes room for it on a tablet, and on a
+ * phone for the half sheet; under a full one nobody would see it move.
+ */
+function togglePanel(open, half) {
   const untouched = isUntouched();
-  setPanelOpen(open);
-  if (untouched && layoutMode() === "side") fitCity(!prefersReducedMotion());
+  setPanelOpen(open, half);
+  const mode = layoutMode();
+  const makesRoom = mode === "side" || (mode === "sheet" && (!open || halfSheetHeight() !== null));
+  if (untouched && makesRoom) fitCity(!prefersReducedMotion());
 }
 
 /**
@@ -784,6 +809,43 @@ map.on("popupclose", () => {
   roomyPopup = null;
   setPopupAlone(false);
 });
+
+// ── Pointing at a dot ──────────────────────────────────────────
+//
+// One tooltip for every dot: a marker of its own each would cost memory for what one
+// pointer can ask. Leaflet has hit-tested the canvas under the pointer by the time the
+// event is here, and every dot has a popup while nothing else on those canvases has.
+
+const dotTip = L.tooltip({ direction: "top", offset: [0, -4] });
+let tipDot = null;        // the dot it names
+let byTouch = false;      // the last press or move was a finger's, which has no hover
+
+/** The dot under the pointer, whose click would open its popup, or null. */
+function dotUnder(event) {
+  const renderer = [dotRenderer, diffOverlay.renderer].find((r) => r?._container === event.target);
+  const dot = renderer?._hoveredLayer;
+  return dot?._map && dot.getPopup() ? dot : null;
+}
+
+/** Name a dot and say with the cursor that it can be pressed, or stop (null). */
+function tipOver(dot) {
+  if (dot?.isPopupOpen()) dot = null; // it says more
+  if (dot === tipDot) return;
+  tipDot = dot;
+  map.getContainer().classList.toggle("over-dot", dot !== null);
+  if (!dot) dotTip.remove();
+  else dotTip.setLatLng(dot.getLatLng()).setContent(dot.options.tip ?? panoTipText(dot)).addTo(map);
+}
+
+{
+  const container = map.getContainer();
+  for (const type of ["pointerdown", "pointermove"]) {
+    container.addEventListener(type, (e) => { byTouch = e.pointerType === "touch"; }, true);
+  }
+  container.addEventListener("mousemove", (e) => tipOver(byTouch ? null : dotUnder(e)));
+  container.addEventListener("mouseleave", () => tipOver(null));
+  map.on("popupopen", () => tipOver(null));
+}
 
 initMapPanel({
   map,
@@ -847,7 +909,7 @@ function keyFiguresHtml() {
 
 /** The capture-year strip, and what of the panoramas is drawn. */
 function panoramasHtml(strip) {
-  const overCap = totalInMode > RENDER_CAP;
+  const capped = totalInMode > RENDER_CAP && !panoDotsHidden;
   const byCopyright = providerHasCopyrightFilter() && copyrightAvailableGlobal;
   const info = infoParts("panos-help", "About these panoramas", [
     strip.length && "<strong>Bars:</strong> panoramas per capture year, on a square-root scale.",
@@ -855,8 +917,9 @@ function panoramasHtml(strip) {
       + "<strong>All GSV:</strong> also those that contributors uploaded.",
     flatOnlyMarkers.length && "<strong>Flat-only points:</strong> "
       + "flat photos but no 360° panorama. They have no date.",
-    overCap && "<strong>Squares:</strong> stand in for the dots where there are too many, "
-      + "each in the color of its median capture year.",
+    capped && "<strong>Squares:</strong> stand in for the dots where there are too many, "
+      + "each in the color of its median capture year. They cover the streets' colors.",
+    capped && "<strong>Render all:</strong> every dot at once, which can be slow.",
   ]);
   let html = `
     <div class="panel-label-row">
@@ -892,9 +955,9 @@ function panoramasHtml(strip) {
       </label>`;
   }
 
-  // What is drawn (issues #77/#58), only over the render cap. A pan or zoom
-  // patches the text in place (patchDrawnNotice) rather than redrawing all this.
-  if (overCap) {
+  // What is drawn (issues #77/#58), only over the render cap and with the layer on.
+  // A pan or zoom patches the text in place (applyDesired) rather than redrawing all this.
+  if (capped) {
     html += `
       <div class="legend-cap-notice">
         <p class="control-hint" id="map-drawn-notice">${escapeHtml(drawnNotice())}</p>
@@ -990,6 +1053,28 @@ function detailsHtml(strip) {
 }
 
 /**
+ * The scale of what is drawn, for the panel's head: the capture years of the dots,
+ * which lie over the streets, or the streets' own.
+ *
+ * @param {Object[]} strip - From yearStrip.
+ * @returns {?{background: string, from: string, to: string}} null with nothing to key.
+ */
+function drawnScale(strip) {
+  if (!panoDotsHidden) {
+    if (strip.length === 0) return null;
+    const [first, last] = [strip[0], strip[strip.length - 1]];
+    const colors = [...strip, last].map((s) => s.color); // a gradient needs two
+    return {
+      background: `linear-gradient(to right, ${colors.join(", ")})`,
+      from: first.year,
+      to: last === first ? "" : last.year,
+    };
+  }
+  const scale = streetUi?.shown ? streetScale(streetUi) : null;
+  return scale && { ...scale, from: `Streets: ${scale.from}` };
+}
+
+/**
  * Redraw the panel's sections from the current state. Everything they count is
  * right while the run streams, when the flat-only switch can redraw them.
  */
@@ -997,11 +1082,14 @@ function updateLegend() {
   const panel = document.getElementById("map-panel");
   const scroller = panel.querySelector(".panel-scroll");
   const strip = yearStrip();
-  const ends = strip.length ? [strip[0], strip[strip.length - 1]] : [];
-  document.getElementById("panel-ramp").hidden = strip.length === 0;
-  panel.querySelectorAll(".ramp-end").forEach((el, i) => { el.textContent = ends[i]?.year ?? ""; });
-  panel.querySelector(".ramp-strip").style.background =
-    `linear-gradient(to right, ${[...strip, ...ends.slice(1)].map((s) => s.color).join(", ")})`;
+  const scale = drawnScale(strip);
+  const ramp = document.getElementById("panel-ramp");
+  ramp.hidden = scale === null;
+  ramp.querySelectorAll(".ramp-end").forEach((el, i) => {
+    el.textContent = (i ? scale?.to : scale?.from) ?? "";
+  });
+  ramp.querySelector(".visually-hidden").hidden = !scale?.to;
+  ramp.querySelector(".ramp-strip").style.background = scale?.background ?? "";
 
   // What a redraw would lose: the focus, the place, and the texts and lists that
   // are open.
@@ -1140,7 +1228,8 @@ function toggleFlatOnly() {
  * streaming pipeline simple — each run is its own csv.gz/json.gz pair).
  *
  * Carries ?network= forward: it selects which road walk the street panel draws,
- * and that choice belongs to the city, not to the snapshot being viewed.
+ * and that choice belongs to the city, not to the snapshot being viewed. So does
+ * having the panoramas on over the streets (?panoramas=1).
  *
  * @param {string} dataFile - csv.gz filename of the selected run.
  */
@@ -1150,7 +1239,8 @@ function switchRun(dataFile) {
       streetNetworkType === DEFAULT_STREET_NETWORK_TYPE
         ? ""
         : `&network=${encodeURIComponent(streetNetworkType)}`;
-    window.location.href = `city.html?file=${encodeURIComponent(dataFile)}${network}`;
+    const panoramas = streetUi && !panoDotsHidden ? "&panoramas=1" : "";
+    window.location.href = `city.html?file=${encodeURIComponent(dataFile)}${network}${panoramas}`;
   }
 }
 
@@ -1233,9 +1323,9 @@ async function toggleDiffOverlay() {
   diffOverlay.loading = true;
   updateLegend();
   try {
-    const { layer, counts, drawn } = await renderDiffOverlay(
+    const { layer, renderer, counts, drawn } = await renderDiffOverlay(
       map, diffFile, providerGlobal, { tolerance: DOT_TAP_PX, bindPopup: bindRoomyPopup });
-    Object.assign(diffOverlay, { layer, counts, drawn, shown: true });
+    Object.assign(diffOverlay, { layer, renderer, counts, drawn, shown: true });
   } catch (e) {
     console.info("Change detail unavailable for this run:", e.message);
     diffOverlay.error = true;
@@ -1319,16 +1409,19 @@ function rebuildRunHistoryChart() {
 }
 
 /**
- * Toggle visibility of the dots of a single year. Re-clicking the
- * active year restores all years.
+ * Show the dots of a single year. Re-clicking the active year restores all
+ * years.
  *
  * @param {number} year
  */
 function toggleYear(year) {
   const wasActive = activeYears.has(year);
   activeYears.clear();
-  if (!wasActive) activeYears.add(year);
-  applyDesired();
+  if (wasActive) applyDesired();
+  else {
+    activeYears.add(year);
+    applyToDots();
+  }
   updateLegend();
   document.getElementById("year-status").textContent =
     wasActive ? "All years" : yearText(yearStrip().find((s) => s.year === year));
@@ -1380,7 +1473,7 @@ function setGsvMode(showAll) {
   renderAllOverride = false;
   totalInMode = yearTally.total(!showAllGsv);
   totalPanosGlobal = totalInMode;
-  applyDesired();
+  applyToDots();
   refreshTemporalPlot();
   updateLegend();
 }
@@ -1410,6 +1503,9 @@ if (rawNetworkParam && rawNetworkParam !== streetNetworkType) {
   console.warn("Ignoring unknown ?network= parameter:", rawNetworkParam);
 }
 const cityQuery = urlParams.get("city");
+
+// ?panoramas=1 opens with the Panoramas layer on over the streets; switchRun sends it.
+const panoramasAsked = urlParams.get("panoramas") === "1";
 const decodedCityQuery = cityQuery
   ? decodeURIComponent(cityQuery).replace(/^"(.*)"$/, "$1")
   : null;
@@ -1724,9 +1820,13 @@ function createTemporalPlot(canvas) {
     // applyDesired unions in every in-mode pano of the date (so the map can't
     // under-show it under the render cap) and restyles the drawn set — matching
     // dots emphasized, the rest dimmed, or all reset when the filter clears.
-    applyDesired();
-    if (date) updateChartColorsForDate(chart, date);
-    else resetChartColors(chart);
+    if (date) {
+      applyToDots();
+      updateChartColorsForDate(chart, date);
+    } else {
+      applyDesired();
+      resetChartColors(chart);
+    }
   }
 
   // Date-selection click handler
@@ -1879,10 +1979,22 @@ function updateChartColorsForDate(chart, date) {
 
 // ── Main data loading ──────────────────────────────────────────
 
+/** How old a panorama is, in words: "5 months", "7.8 years". */
+function ageText(captureDate) {
+  const years = (Date.now() - captureDate) / (1000 * 60 * 60 * 24 * 365.25);
+  const months = Math.round(years * 12);
+  return years < 1 ? `${months} month${months === 1 ? "" : "s"}` : `${years.toFixed(1)} years`;
+}
+
+/** What a pano's dot says on hover: when it was captured and how long ago. */
+function panoTipText(marker) {
+  const date = panoDateOrNull(panoDetails.rowFor(marker.options.panoIdx).capture_date);
+  return `${date.toLocaleDateString()} · ${ageText(date)} old`;
+}
+
 /**
  * A pano marker's popup, built when it opens (Leaflet calls this with the
- * marker). Reads only what was stored as the pano streamed in, so it works
- * before the run has finished loading.
+ * marker).
  *
  * @param {L.CircleMarker} marker
  * @returns {string} HTML string.
@@ -1891,12 +2003,8 @@ function panoPopupHtml(marker) {
   const details = panoDetails.rowFor(marker.options.panoIdx);
   const { lat, lng } = marker.getLatLng();
   const captureDate = panoDateOrNull(details.capture_date);
-  const ageInYears = (Date.now() - captureDate) / (1000 * 60 * 60 * 24 * 365.25);
-  const ageFormatted = ageInYears < 1
-    ? `${Math.round(ageInYears * 12)} months`
-    : `${ageInYears.toFixed(1)} years`;
   const row = { ...details, pano_lat: lat, pano_lon: lng };
-  return buildPopupHtml(captureDate, ageFormatted, details.pano_id, details.credit, row);
+  return buildPopupHtml(captureDate, ageText(captureDate), details.pano_id, details.credit, row);
 }
 
 /**
@@ -2176,6 +2284,33 @@ async function loadData() {
       }
     }
 
+    // The streets decide whether the dots are drawn at first, so they are asked for
+    // now and awaited before the first plan. Never rejects.
+    //
+    // Prefer the road-walk (streetwalk) coverage artifact when the manifest
+    // advertises one for this city+provider (fractional per-edge coverage,
+    // issue #99/#155); otherwise fall back to the grid-attribution
+    // "_streets.json.gz" (issue #24). The streetwalk file is NOT derivable from
+    // the run filename, so it comes from the sidecar manifest keyed by city_id.
+    // A city can have one walk per OSM network type, chosen by ?network= and
+    // defaulting to 'drive' (motorized roads), the scheduled series and what
+    // this page has always shown. A broad 'all_public' walk covers a much larger
+    // network — different street-km denominator, not a better number for the
+    // same thing — so it is selected deliberately, never fallen back to.
+    const streetsPromise = (async () => {
+      const streetwalk = cityIdGlobal
+        ? lookupStreetwalk(
+            await fetchStreetwalkManifest(), cityIdGlobal, providerGlobal, streetNetworkType)
+        : null;
+      return {
+        streetwalk,
+        artifact: await loadStreetArtifact(targetFile, streetwalk?.coverage_filename),
+      };
+    })().catch((e) => {
+      console.warn("Street coverage unavailable:", e);
+      return { streetwalk: null, artifact: null };
+    });
+
     // Load city-specific JSON metadata
     progressText.textContent = "Loading city metadata…";
     const metadataUrl = STREETSCAPE_DATA_BASE_URL + targetFile.replace(".csv.gz", ".json.gz");
@@ -2271,15 +2406,10 @@ async function loadData() {
     const processedPanos = new Set();
     const inModeBounds = L.latLngBounds([]);
     panoDetails = createPanoDetails(POPUP_ROW_FIELDS[providerGlobal]);
-    // Progressive render: draw in-mode panos as they stream in, but stop once
-    // the cap is reached (a dense city's first rows are one geographic band, so
-    // the finished run is planned once at finalize instead). Small
-    // cities never hit the cap and simply fill in live.
-    let streamCapReached = false;
 
     /**
-     * Process a batch of parsed CSV rows: store and count each pano, and draw
-     * those in mode up to the cap.
+     * Process a batch of parsed CSV rows: store and count each pano. The first
+     * plan draws them, when the map has been fitted to them.
      *
      * GSV runs mix official-Google and contributor (UGC) imagery. Both are
      * kept and tagged with `isGoogle` so the "GSV imagery" toggle can reveal
@@ -2305,6 +2435,7 @@ async function loadData() {
             color: "#000",
             weight: 0,
             fillOpacity: 0.55,
+            tip: "Flat photo, no date",
           });
           const html = buildFlatOnlyPopupHtml(row.pano_id, row.copyright_info, row);
           bindRoomyPopup(flatMarker, () => html);
@@ -2360,7 +2491,7 @@ async function loadData() {
         // The CSV's own date string, so the chart can re-bucket by local date
         // without a UTC shift.
         const dateStr = String(row.capture_date);
-        const id = panoColumnsBuilder.push(
+        panoColumnsBuilder.push(
           row.pano_lat, row.pano_lon, year, isGoogle, dayNumber(captureDate));
         panoDetails.push(row.pano_id, photographer, dateStr, row);
         yearTally.add(year, isGoogle);
@@ -2368,10 +2499,6 @@ async function loadData() {
 
         if (isGoogle || showAllGsv) {
           inModeBounds.extend([row.pano_lat, row.pano_lon]);
-          if (!streamCapReached) {
-            drawPano(id, row.pano_lat, row.pano_lon, year);
-            if (drawn.size >= RENDER_CAP) streamCapReached = true;
-          }
         }
       }
     }
@@ -2451,15 +2578,16 @@ async function loadData() {
     // ── Finalise ───────────────────────────────────────────────
     progressFill.style.width = "100%";
     progressFill.setAttribute("aria-valuenow", 100);
+    const { streetwalk, artifact } = await streetsPromise; // long since settled in practice
+    panoDotsHidden = artifact !== null && !panoramasAsked;
     progressContainer.style.display = "none";
 
     // The street overlay's callback below keeps this scope alive for as long as
     // the page is open, and every pano's id with it unless they go now.
     processedPanos.clear();
 
-    // Fit the map, then plan the drawn set (a no-op for cities under the cap,
-    // which already filled in progressively during streaming). Stats/count/plot
-    // use the FULL in-mode set, so the cap never changes a reported number.
+    // Fit the map, then plan the drawn set. Stats/count/plot use the FULL in-mode
+    // set, so the cap never changes a reported number.
     //
     // The fit comes BEFORE the first plan (issue #77): a city over the cap is
     // planned from the view, and the view before the fit is [0, 0], which
@@ -2486,18 +2614,9 @@ async function loadData() {
 
     createTemporalPlot(document.getElementById("temporal-plot"));
 
-    // Optional street-coverage overlay; a no-op when the city has no artifact.
-    // Prefer the road-walk (streetwalk) coverage artifact when the manifest
-    // advertises one for this city+provider (fractional per-edge coverage,
-    // issue #99/#155); otherwise fall back to the grid-attribution
-    // "_streets.json.gz" (issue #24). The streetwalk file is NOT derivable from
-    // the run filename, so it comes from the sidecar manifest keyed by city_id.
-    // A city can have one walk per OSM network type, chosen by ?network= and
-    // defaulting to 'drive' (motorized roads), the scheduled series and what
-    // this page has always shown. A broad 'all_public' walk covers a much larger
-    // network — different street-km denominator, not a better number for the
-    // same thing — so it is selected deliberately, never fallen back to.
-    //
+    // No streets: no layer control either, and the dots are drawn already.
+    if (!artifact) return;
+
     // The overlay has no panel of its own (issue #104): it renders into the
     // panel (a section re-derived from the state reported through onChange, and
     // the layer control, which moves there) and the street-type chart. "Panoramas" is a
@@ -2507,18 +2626,10 @@ async function loadData() {
     //
     // Deliberately NOT awaited: an overlay failure must not turn into "Failed
     // to load city data" for a page that has already rendered.
-    const streetwalk = cityIdGlobal
-      ? lookupStreetwalk(
-          await fetchStreetwalkManifest(),
-          cityIdGlobal,
-          providerGlobal,
-          streetNetworkType
-        )
-      : null;
-    const panoLayer = panoVisibilityLayer(setPanoLayerVisible)
-      .addTo(map); // on the map from the start, so its checkbox starts checked
+    panoLayer = panoVisibilityLayer(setPanoLayerVisible);
+    if (!panoDotsHidden) panoLayer.addTo(map); // then its box starts checked
     renderStreetCoverage(map, targetFile, providerGlobal, {
-      streetwalkFile: streetwalk?.coverage_filename,
+      artifact,
       networkType: streetwalk ? streetNetworkType : null,
       panoLayer,
       tolerance: DOT_TAP_PX,
@@ -2526,7 +2637,7 @@ async function loadData() {
         streetUi = state;
         updateLegend();
       },
-      onStack: patchDrawnNotice,
+      overDot: (event) => dotUnder(event) !== null,
     })
       .then((controller) => {
         streetController = controller;
@@ -2547,7 +2658,10 @@ async function loadData() {
           startCharts();
         }
       })
-      .catch((e) => console.warn("Street-coverage overlay failed:", e));
+      .catch((e) => {
+        console.warn("Street-coverage overlay failed:", e);
+        setPanoLayerVisible(true); // or the map would stay empty
+      });
 
   } catch (error) {
     console.error("Error loading or parsing city data:", error);

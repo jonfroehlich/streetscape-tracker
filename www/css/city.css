@@ -39,6 +39,11 @@
   cursor: grab;
 }
 
+/* A dot is small enough to be one: it opens its popup (city.js). */
+#map.over-dot .leaflet-interactive {
+  cursor: pointer;
+}
+
 .leaflet-dragging #map .leaflet-interactive {
   cursor: grabbing;
 }

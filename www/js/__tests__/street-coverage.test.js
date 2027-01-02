@@ -41,7 +41,9 @@ const {
   normalizeStreetArtifact,
   renderStreetCoverage,
   streetLegendChipsHtml,
+  loadStreetArtifact,
   streetLegendSectionHtml,
+  streetScale,
   nextStreetMode,
   panoVisibilityLayer,
   STREET_PARTIAL_LOW_COLOR,
@@ -756,6 +758,45 @@ test("panoVisibilityLayer: add → visible, remove → hidden", () => {
   teardownRenderEnv();
 });
 
+test("renderStreetCoverage: says whether its layer is on, for the closed panel's scale", async () => {
+  const env = stubRenderEnv(() => streetwalkArtifact());
+  const shown = [];
+  await renderStreetCoverage(env.map, GRID_RUN, "gsv", {
+    streetwalkFile: WALK_FILE, onChange: (state) => shown.push(state.shown),
+  });
+  env.setOnMap(false);
+  env.setOnMap(true);
+  assert.deepEqual(shown, [true, false, true]);
+  teardownRenderEnv();
+});
+
+test("streetScale: what the covered streets are colored by, and nothing by type", () => {
+  const say = (state) => {
+    const scale = streetScale({ provider: "gsv", ...state });
+    return scale && [scale.from, scale.to];
+  };
+  assert.deepEqual(say({ mode: "coverage", hasFractional: true }), ["partial", "full"]);
+  assert.deepEqual(say({ mode: "coverage", hasFractional: false }), ["covered", ""]);
+  assert.deepEqual(say({ mode: "age" }), ["newer", "older"]);
+  assert.equal(say({ mode: "type" }), null);
+});
+
+test("loadStreetArtifact: null for a missing, empty or malformed file; the walk before the grid", async () => {
+  const load = async (answer, walk) => {
+    const env = stubRenderEnv(answer);
+    const artifact = await loadStreetArtifact(GRID_RUN, walk);
+    teardownRenderEnv();
+    return { env, artifact };
+  };
+  const { artifact } = await load(() => streetwalkArtifact(), WALK_FILE);
+  assert.equal(artifact.kind, "streetwalk");
+  assert.ok(artifact.hasFractional && artifact.meta.totals.segments > 0);
+  const missing = () => { throw new Error("HTTP 404"); };
+  assert.equal((await load(missing)).artifact, null);
+  assert.equal((await load(() => ({ features: [] }))).artifact, null);
+  assert.equal((await load(() => ({ features: [{}], properties: {} }))).artifact, null);
+});
+
 test("renderStreetCoverage: builds an expanded top-left layer control with Panoramas then Streets", async () => {
   const env = stubRenderEnv(() => streetwalkArtifact());
   const panoLayer = { pano: true };
@@ -879,7 +920,6 @@ test("renderStreetCoverage: under the squares a covered street is thinner and ho
   const own = (mode, f) => styleForMode(f, mode, "gsv");
 
   assert.ok(pane.style.zIndex > SQUARES_Z);
-  assert.equal(ctl.isUnderSquares(), false);
   ctl.setSquaresDrawn(true);
   assert.ok(pane.style.zIndex < SQUARES_Z);
   // What the squares must not hide: a street with no imagery, and the outline.
@@ -892,7 +932,6 @@ test("renderStreetCoverage: under the squares a covered street is thinner and ho
   };
   assert.equal(paneOf(gap), "streetGaps");
   assert.equal(paneOf(covered), "streetCoverage");
-  assert.equal(ctl.isUnderSquares(), true);
   for (const mode of ["age", "type", "coverage"]) {
     ctl.setMode(mode);
     const style = env.styleFn(covered);
@@ -904,9 +943,9 @@ test("renderStreetCoverage: under the squares a covered street is thinner and ho
     assert.deepEqual(env.styleFn(gap), own(mode, gap), mode);
   }
   env.setOnMap(false); // the Streets layer off: nothing is hidden by the squares
-  assert.equal(ctl.isUnderSquares(), false);
+  assert.ok(pane.style.zIndex > SQUARES_Z);
   env.setOnMap(true);
-  assert.equal(ctl.isUnderSquares(), true);
+  assert.ok(pane.style.zIndex < SQUARES_Z);
   assert.equal(env.styleFn(covered).weight, 1);
 
   ctl.setSquaresDrawn(false); // dots take over: as if there had been no squares
@@ -918,11 +957,7 @@ test("renderStreetCoverage: under the squares a covered street is thinner and ho
 
 test("renderStreetCoverage: a question about the streets brings them over the squares (#77)", async () => {
   const env = stubRenderEnv(() => streetwalkArtifact());
-  const restacked = []; // what each onStack call found
-  let ctl = null;
-  ctl = await renderStreetCoverage(env.map, GRID_RUN, "gsv", {
-    streetwalkFile: WALK_FILE, onStack: () => restacked.push(ctl.isUnderSquares()),
-  });
+  const ctl = await renderStreetCoverage(env.map, GRID_RUN, "gsv", { streetwalkFile: WALK_FILE });
   const covered = { properties: { highway: "residential", covered: true, coverage_fraction: 1 } };
   const gap = { properties: { highway: "residential", covered: false } };
   const squares = (env.panes.panoSquares = { style: {} });
@@ -936,11 +971,11 @@ test("renderStreetCoverage: a question about the streets brings them over the sq
   ctl.setSquaresDrawn(true);
 
   ctl.setGaps(true);
-  assert.ok(onTop() && !ctl.isUnderSquares());
+  assert.ok(onTop());
   assert.equal(env.styleFn(gap).color, STREET_GAP_HIGHLIGHT_COLOR);
   assert.equal(env.styleFn(covered).opacity, 0.15);
   ctl.setGaps(false);
-  assert.ok(!onTop() && ctl.isUnderSquares());
+  assert.ok(!onTop());
 
   ctl.preview(residential); // pointing at a bar of the street-type chart
   assert.ok(onTop());
@@ -965,22 +1000,18 @@ test("renderStreetCoverage: a question about the streets brings them over the sq
   ctl.setSelection(null);
   assert.ok(!onTop());
 
-  restacked.length = 0;
   ctl.preview(residential);
   ctl.preview({ ...residential }); // along the same bar: no second restyle
   const styled = env.styleFn;
   ctl.preview({ ...residential });
   assert.equal(env.styleFn, styled);
   ctl.preview(null);
-  assert.deepEqual(restacked, [false, true]);
 
   ctl.setSelection(residential); // clicking it
-  assert.ok(onTop() && !ctl.isUnderSquares());
+  assert.ok(onTop());
   assert.equal(env.styleFn(covered).weight, 5);
-  assert.deepEqual(restacked, [false, true, false]);
   ctl.setSelection(null);
-  assert.ok(!onTop() && ctl.isUnderSquares());
-  assert.deepEqual(restacked, [false, true, false, true]);
+  assert.ok(!onTop());
   teardownRenderEnv();
 });
 

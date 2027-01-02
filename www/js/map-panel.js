@@ -120,6 +120,15 @@ function currentSheetHeights() {
   });
 }
 
+/** Height of the sheet's body where it rests half way, with map above it; else null. */
+function halfSheetHeight() {
+  const { classList } = document.getElementById("map-panel");
+  if (layoutMode() !== "sheet" || classList.contains("collapsed") || !classList.contains("half")) {
+    return null;
+  }
+  return currentSheetHeights().half;
+}
+
 /** Give the sheet's body the height of its place, which depends on its contents. */
 function fitSheet() {
   const panel = document.getElementById("map-panel");
@@ -209,7 +218,7 @@ function initSheetDrag() {
       const rest = sheetRest(drag.places, drag.height,
         flick ? (first.y - last.y) / (last.t - first.t) : 0);
       panel.classList.remove("dragging");
-      setPanelOpen(rest > 0, rest < drag.places.length - 1);
+      panelPage.onToggle(rest > 0, rest < drag.places.length - 1);
     }
     drag = null;
   };
@@ -270,8 +279,9 @@ function initInfo() {
  *   half sheet may end at, lowest first; it is given a function that measures
  *   where an element of the panel ends.
  * @param {number} page.topInset - Px of a phone's window the sheet keeps clear of.
- * @param {function(boolean): void} page.onToggle - The visitor asked for it open
- *   or closed: call setPanelOpen, and give an untouched map its new room.
+ * @param {function(boolean, boolean=): void} page.onToggle - The visitor asked for it
+ *   open or closed, and a phone's sheet half or full: pass both to setPanelOpen, and
+ *   give an untouched map its new room.
  * @param {function(string): void} page.onLayout - The mode changed: move the charts.
  * @param {function(): void} [page.onResize] - The panel's size changed.
  */
@@ -281,7 +291,7 @@ function initMapPanel(page) {
   const toggle = document.getElementById("map-panel-toggle");
   toggle.addEventListener("click", () => page.onToggle(isPanelClosed()));
   document.getElementById("map-panel-size").addEventListener("click", () =>
-    setPanelOpen(true, !panel.classList.contains("half")));
+    page.onToggle(true, !panel.classList.contains("half")));
   initSheetDrag();
   initInfo();
   panel.addEventListener("keydown", (e) => {
@@ -315,6 +325,7 @@ function liftAttribution() {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     CHROME_GAP_PX,
+    halfSheetHeight,
     initMapPanel,
     layoutMode,
     prefersReducedMotion,

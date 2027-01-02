@@ -82,7 +82,7 @@ function yearStripHtml(strip, active) {
     const px = Math.max(YEAR_BAR_MIN_PX, Math.round(YEAR_BAR_PX * Math.sqrt(s.count / most)));
     return `<button type="button" class="year-column year-item${s.year === active ? " active-item" : dimmed}"
       data-year="${s.year}" aria-pressed="${s.year === active}"
-      aria-label="Filter to year ${s.year}, ${s.count.toLocaleString()} panoramas"
+      aria-label="Filter to year ${s.year}, ${s.count.toLocaleString()} panorama${s.count === 1 ? "" : "s"}"
       onclick="toggleYear(${s.year})"><span class="year-bar"
       style="height:${px}px;background:${s.color}"></span>${ramp}<span
       class="year-count visually-hidden">(${s.count.toLocaleString()})</span></button>`;

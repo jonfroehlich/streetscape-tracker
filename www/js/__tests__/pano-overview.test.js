@@ -787,33 +787,26 @@ test("drawnNoticeText makes no claim the overview tier's own band falsifies", ()
   const plan = planMapView(state({ budget, populationSize: 59316, prevTier: "overview", countInView: () => 2577 }));
   assert.equal(plan.tier, "overview");
   const text = drawnNoticeText({ mode: plan.mode, population: 59316, visible: null, year: null });
-  assert.equal(text, "59,316 as squares by median year. Zoom in for each.");
+  assert.equal(text, "59,316 as squares. Zoom in for each.");
 });
 
 test("drawnNoticeText: one short line for each thing the map can show", () => {
   const say = (s) => drawnNoticeText({ population: 250000, visible: null, year: null, ...s });
   const view = { mode: "view", visible: 1234 };
-  const squares = "250,000 as squares by median year. Zoom in for each.";
+  const squares = "250,000 as squares. Zoom in for each.";
   for (const [state, line] of [
-    [{ mode: "hidden", renderAll: true }, "Panoramas hidden."],
     [{ mode: "all", renderAll: true }, "Drawing all 250,000; can be slow."],
     [{ mode: "all" }, "All 250,000 panoramas."],
     [view, "All 1,234 in view."],
     [{ mode: "squares" }, squares],
-    // A year filter counts that year only, so the words name it. Its squares are
-    // all one color, which is then no median to explain.
+    // A year filter counts that year only, so the words name it.
     [{ mode: "all", year: 2024 }, "All 250,000 panoramas of 2024."],
     [{ mode: "all", year: 2024, population: 1 }, "All 1 panorama of 2024."],
     [{ ...view, year: 2024 }, "All 1,234 of 2024 in view."],
     [{ mode: "squares", year: 2024 }, "250,000 of 2024 as squares. Zoom in for each."],
-    // A date dims every square but its own, and the squares hide the streets'
-    // colors, which their own legend goes on describing.
-    [{ mode: "squares", dateSelected: true },
-      `${squares} The brighter squares hold the selected date.`],
-    [{ mode: "squares", overStreets: true },
-      `${squares} Turn off Panoramas to see the streets' colors.`],
-    // Among dots neither is so.
-    [{ ...view, dateSelected: true, overStreets: true }, "All 1,234 in view."],
+    // A date dims every square but its own; among dots it needs no word.
+    [{ mode: "squares", dateSelected: true }, `${squares} Brighter ones hold the date.`],
+    [{ ...view, dateSelected: true }, "All 1,234 in view."],
   ]) assert.equal(say(state), line);
 });
 

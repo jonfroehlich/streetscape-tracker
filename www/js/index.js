@@ -372,10 +372,11 @@ function isAtOpeningView() {
  * map, most cities with it, so a map nobody has moved makes room.
  *
  * @param {boolean} open
+ * @param {boolean} [half] - As setPanelOpen's.
  */
-function togglePanel(open) {
+function togglePanel(open, half) {
   const untouched = (openingMove || isAtOpeningView()) && !popupIsOpen;
-  setPanelOpen(open);
+  setPanelOpen(open, half);
   if (untouched && layoutMode() === "side") showOpeningView(!prefersReducedMotion(), 0.5);
 }
 

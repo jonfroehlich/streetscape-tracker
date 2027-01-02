@@ -108,6 +108,21 @@ function diffCaptureDateText(raw, provider) {
 }
 
 /**
+ * What a change dot says on hover: the change and its dates.
+ *
+ * @param {Object} row - A diff CSV row.
+ * @param {?string} [provider="gsv"] - As for diffPopupHtml.
+ * @returns {string} Escaped text.
+ */
+function diffTipText(row, provider) {
+  const dates = [
+    row.change_type !== "pano_added" && diffCaptureDateText(row.old_capture_date, provider),
+    row.change_type !== "pano_removed" && diffCaptureDateText(row.new_capture_date, provider),
+  ].filter(Boolean).join(" → ");
+  return `${escapeHtml(DIFF_LABELS[row.change_type] ?? row.change_type)} · ${dates}`;
+}
+
+/**
  * Popup HTML for one diff row. Everything data-derived is escaped.
  *
  * @param {Object} row - A diff CSV row.
@@ -144,7 +159,7 @@ function diffPopupHtml(row, provider) {
  * @param {number} [options.tolerance] - Px round a dot that still hit it.
  * @param {function(L.CircleMarker, function(): string): L.CircleMarker} [options.bindPopup] -
  *   The page's own way to give a marker a popup.
- * @returns {Promise<{layer: L.LayerGroup,
+ * @returns {Promise<{layer: L.LayerGroup, renderer: L.Canvas,
  *   counts: {added: number, removed: number, redated: number},
  *   drawn: {added: number, removed: number, redated: number}}>}
  * @throws {Error} On HTTP/decompression failure (e.g. the pair predates diff
@@ -193,13 +208,14 @@ async function renderDiffOverlay(map, diffFile, provider, options = {}) {
           ...diffMarkerStyle(row.change_type),
           pane: "diffOverlay",
           renderer,
+          tip: diffTipText(row, provider),
         }), () => diffPopupHtml(row, provider))
       );
     }
   }
 
   layer.addTo(map);
-  return { layer, counts, drawn };
+  return { layer, renderer, counts, drawn };
 }
 
 // Node/CommonJS export shim for the unit tests. No-op in the browser, where
@@ -214,6 +230,7 @@ if (typeof module !== "undefined" && module.exports) {
     diffMarkerStyle,
     diffCaptureDateText,
     diffPopupHtml,
+    diffTipText,
     renderDiffOverlay,
   };
 }

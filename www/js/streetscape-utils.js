@@ -867,9 +867,10 @@ function viewerLinksHtml(provider, panoId, row) {
  * @param {Array<string|false|null|undefined|0>} definitions - HTML, one paragraph
  *   each; what is not truthy is left out.
  * @returns {{button: string, text: string}} HTML: the button goes beside the word
- *   it explains, the text below that row.
+ *   it explains, the text below that row. Both are empty with nothing to define.
  */
 function infoParts(id, label, definitions) {
+  if (!definitions.some(Boolean)) return { button: "", text: "" };
   return {
     button: `<button type="button" class="info-button" aria-label="${escapeHtml(label)}"
       aria-expanded="false" aria-controls="${id}"><svg viewBox="0 0 16 16" aria-hidden="true"><circle

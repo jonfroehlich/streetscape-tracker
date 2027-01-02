@@ -163,6 +163,7 @@ const mapPanelGlobals = {
   layoutMode: "readonly",
   prefersReducedMotion: "readonly",
   isPanelClosed: "readonly",
+  halfSheetHeight: "readonly",
   fitSheet: "readonly",
   setPanelOpen: "readonly",
   liftAttribution: "readonly",
@@ -371,8 +372,10 @@ module.exports = [
     files: ["js/city.js"],
     languageOptions: {
       globals: {
+        loadStreetArtifact: "readonly",
         renderStreetCoverage: "readonly",
         streetLegendSectionHtml: "readonly",
+        streetScale: "readonly",
         nextStreetMode: "readonly",
         panoVisibilityLayer: "readonly",
         renderDiffOverlay: "readonly",

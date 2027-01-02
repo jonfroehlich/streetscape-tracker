@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Streetscape Tracker — Panorama Ages</title>
 
   <!-- Stylesheets (CDN assets carry SRI hashes: a compromised or tampered
@@ -42,7 +42,7 @@
   <!-- city.js writes the city's name here, in the panel's head and in the title. -->
   <h1 id="city-title" class="visually-hidden">City map</h1>
 
-  <div id="map" role="application" aria-label="Map of the city's panoramas, colored by age"></div>
+  <div id="map" role="application" aria-label="Map of the city's streets and panoramas"></div>
   <!-- Says, once per change, whether the map draws every panorama in view or
        squares by capture year (issue #77); the panel carries the same in words. -->
   <div id="map-tier-status" class="visually-hidden" role="status" aria-live="polite"></div>
@@ -60,7 +60,7 @@
         <span class="panel-title"></span>
         <span class="panel-summary">
           <span id="panel-ramp">
-            <span class="ramp-end"></span><span class="visually-hidden">to</span><span class="ramp-strip" aria-hidden="true"></span><span class="ramp-end"></span>
+            <span class="ramp-end"></span><span class="visually-hidden">&nbsp;to&nbsp;</span><span class="ramp-strip" aria-hidden="true"></span><span class="ramp-end"></span>
           </span>
         </span>
         <span class="panel-source"></span>
