@@ -33,6 +33,11 @@ already gone wrong once:
 - No prose line over 700 chars in any tracked `.md` file, fenced code and table rows exempt (issue #254) — above the measured 595-char maximum with room, and far below the paragraph-as-one-line shape it exists to refuse. The convention is not self-enforcing otherwise: the next paragraph appended as one long line reads fine, renders fine, and quietly restores the hotspot
 - Every SHA in `.git-blame-ignore-revs` still being an ancestor of `HEAD`. A rebase or squash rewrites the commit a formatting entry names, and the stale entry then does nothing at all — `git blame` ignores an unknown rev in silence. This has already happened once, rebasing #254 onto main
 
+## The README (issue #536)
+
+`tests/test_readme.py`: local links, anchors and images in the README, `CONTRIBUTING.md` and `docs/usage.md` resolve; README images have alt text and stay under 400 KB; every `streetscape_tracker.py` command parses, and the first one needs no API key.
+A link or image in a form the test cannot read fails it, so nothing goes unchecked.
+
 ## Naming, catalog, diffs and JSON
 
 - Pure-logic tests for naming, db (incl. the v1→v2 migration against embedded v1 SQL), diff, JSON v2/aggregate v3

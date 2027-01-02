@@ -81,5 +81,5 @@ python cities/us_census_city_analyzer.py \
 ```
 
 Requires `pandas` (and `openpyxl` to read the `.xlsx`). To actually collect the
-selected cities, feed the list to the batch runner — see the main
-[`../README.md`](../README.md) ("Batch Processing Multiple Cities").
+selected cities, feed the list to the batch runner — see
+[`docs/usage.md`](../docs/usage.md#collecting-a-city).

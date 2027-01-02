@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 948 334" width="948" height="334" role="img" aria-labelledby="t">
+  <title id="t">The same grid of points sampled in January and in July, and the points that gained or lost imagery</title>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #24292f; }
+    .title { font-size: 17px; font-weight: 600; }
+    .key { font-size: 15px; }
+  </style>
+  <defs>
+    <g id="city">
+      <rect width="280" height="220" rx="6" fill="#f6f8fa" stroke="#d0d7de"/>
+      <path d="M0 50H280M0 140H280M80 0V220M200 0V220" stroke="#dde3e9" stroke-width="14"/>
+    </g>
+    <circle id="no" r="2.5" fill="#fff" stroke="#8c959f"/>
+    <circle id="yes" r="6.5" fill="#0969da"/>
+    <path id="gained" d="M-8 0H8M0-8V8" stroke="#1a7f37" stroke-width="4.5"/>
+    <path id="lost" d="M-6-6L6 6M6-6L-6 6" stroke="#cf222e" stroke-width="4.5"/>
+  </defs>
+  <rect width="948" height="334" fill="#fff"/>
+  <g transform="translate(24 24)">
+    <text class="title" x="140" y="16" text-anchor="middle">January</text>
+    <use href="#city" y="32"/>
+    <g transform="translate(20 52)">
+      <use href="#no" x="0" y="0"/><use href="#no" x="30" y="0"/><use href="#no" x="60" y="0"/><use href="#no" x="90" y="0"/><use href="#no" x="120" y="0"/><use href="#no" x="150" y="0"/><use href="#no" x="180" y="0"/><use href="#no" x="210" y="0"/><use href="#no" x="240" y="0"/>
+      <use href="#yes" x="0" y="30"/><use href="#yes" x="30" y="30"/><use href="#yes" x="60" y="30"/><use href="#yes" x="90" y="30"/><use href="#yes" x="120" y="30"/><use href="#yes" x="150" y="30"/><use href="#yes" x="180" y="30"/><use href="#yes" x="210" y="30"/><use href="#yes" x="240" y="30"/>
+      <use href="#no" x="0" y="60"/><use href="#no" x="30" y="60"/><use href="#yes" x="60" y="60"/><use href="#no" x="90" y="60"/><use href="#no" x="120" y="60"/><use href="#no" x="150" y="60"/><use href="#no" x="180" y="60"/><use href="#no" x="210" y="60"/><use href="#no" x="240" y="60"/>
+      <use href="#no" x="0" y="90"/><use href="#no" x="30" y="90"/><use href="#yes" x="60" y="90"/><use href="#no" x="90" y="90"/><use href="#no" x="120" y="90"/><use href="#no" x="150" y="90"/><use href="#no" x="180" y="90"/><use href="#no" x="210" y="90"/><use href="#no" x="240" y="90"/>
+      <use href="#no" x="0" y="120"/><use href="#no" x="30" y="120"/><use href="#yes" x="60" y="120"/><use href="#no" x="90" y="120"/><use href="#no" x="120" y="120"/><use href="#no" x="150" y="120"/><use href="#no" x="180" y="120"/><use href="#no" x="210" y="120"/><use href="#no" x="240" y="120"/>
+      <use href="#no" x="0" y="150"/><use href="#no" x="30" y="150"/><use href="#yes" x="60" y="150"/><use href="#no" x="90" y="150"/><use href="#no" x="120" y="150"/><use href="#no" x="150" y="150"/><use href="#no" x="180" y="150"/><use href="#no" x="210" y="150"/><use href="#no" x="240" y="150"/>
+      <use href="#no" x="0" y="180"/><use href="#no" x="30" y="180"/><use href="#yes" x="60" y="180"/><use href="#no" x="90" y="180"/><use href="#no" x="120" y="180"/><use href="#no" x="150" y="180"/><use href="#no" x="180" y="180"/><use href="#no" x="210" y="180"/><use href="#no" x="240" y="180"/>
+    </g>
+  </g>
+  <g transform="translate(334 24)">
+    <text class="title" x="140" y="16" text-anchor="middle">July</text>
+    <use href="#city" y="32"/>
+    <g transform="translate(20 52)">
+      <use href="#no" x="0" y="0"/><use href="#no" x="30" y="0"/><use href="#no" x="60" y="0"/><use href="#no" x="90" y="0"/><use href="#no" x="120" y="0"/><use href="#no" x="150" y="0"/><use href="#no" x="180" y="0"/><use href="#no" x="210" y="0"/><use href="#no" x="240" y="0"/>
+      <use href="#yes" x="0" y="30"/><use href="#yes" x="30" y="30"/><use href="#yes" x="60" y="30"/><use href="#yes" x="90" y="30"/><use href="#yes" x="120" y="30"/><use href="#yes" x="150" y="30"/><use href="#yes" x="180" y="30"/><use href="#yes" x="210" y="30"/><use href="#yes" x="240" y="30"/>
+      <use href="#no" x="0" y="60"/><use href="#no" x="30" y="60"/><use href="#yes" x="60" y="60"/><use href="#no" x="90" y="60"/><use href="#no" x="120" y="60"/><use href="#no" x="150" y="60"/><use href="#no" x="180" y="60"/><use href="#no" x="210" y="60"/><use href="#no" x="240" y="60"/>
+      <use href="#no" x="0" y="90"/><use href="#no" x="30" y="90"/><use href="#yes" x="60" y="90"/><use href="#no" x="90" y="90"/><use href="#no" x="120" y="90"/><use href="#no" x="150" y="90"/><use href="#no" x="180" y="90"/><use href="#no" x="210" y="90"/><use href="#no" x="240" y="90"/>
+      <use href="#no" x="0" y="120"/><use href="#no" x="30" y="120"/><use href="#yes" x="60" y="120"/><use href="#yes" x="90" y="120"/><use href="#yes" x="120" y="120"/><use href="#yes" x="150" y="120"/><use href="#yes" x="180" y="120"/><use href="#yes" x="210" y="120"/><use href="#yes" x="240" y="120"/>
+      <use href="#no" x="0" y="150"/><use href="#no" x="30" y="150"/><use href="#no" x="60" y="150"/><use href="#no" x="90" y="150"/><use href="#no" x="120" y="150"/><use href="#no" x="150" y="150"/><use href="#no" x="180" y="150"/><use href="#no" x="210" y="150"/><use href="#no" x="240" y="150"/>
+      <use href="#no" x="0" y="180"/><use href="#no" x="30" y="180"/><use href="#no" x="60" y="180"/><use href="#no" x="90" y="180"/><use href="#no" x="120" y="180"/><use href="#no" x="150" y="180"/><use href="#no" x="180" y="180"/><use href="#no" x="210" y="180"/><use href="#no" x="240" y="180"/>
+    </g>
+  </g>
+  <g transform="translate(644 24)">
+    <text class="title" x="140" y="16" text-anchor="middle">What changed</text>
+    <use href="#city" y="32"/>
+    <g transform="translate(20 52)">
+      <use href="#no" x="0" y="0"/><use href="#no" x="30" y="0"/><use href="#no" x="60" y="0"/><use href="#no" x="90" y="0"/><use href="#no" x="120" y="0"/><use href="#no" x="150" y="0"/><use href="#no" x="180" y="0"/><use href="#no" x="210" y="0"/><use href="#no" x="240" y="0"/>
+      <use href="#yes" x="0" y="30"/><use href="#yes" x="30" y="30"/><use href="#yes" x="60" y="30"/><use href="#yes" x="90" y="30"/><use href="#yes" x="120" y="30"/><use href="#yes" x="150" y="30"/><use href="#yes" x="180" y="30"/><use href="#yes" x="210" y="30"/><use href="#yes" x="240" y="30"/>
+      <use href="#no" x="0" y="60"/><use href="#no" x="30" y="60"/><use href="#yes" x="60" y="60"/><use href="#no" x="90" y="60"/><use href="#no" x="120" y="60"/><use href="#no" x="150" y="60"/><use href="#no" x="180" y="60"/><use href="#no" x="210" y="60"/><use href="#no" x="240" y="60"/>
+      <use href="#no" x="0" y="90"/><use href="#no" x="30" y="90"/><use href="#yes" x="60" y="90"/><use href="#no" x="90" y="90"/><use href="#no" x="120" y="90"/><use href="#no" x="150" y="90"/><use href="#no" x="180" y="90"/><use href="#no" x="210" y="90"/><use href="#no" x="240" y="90"/>
+      <use href="#no" x="0" y="120"/><use href="#no" x="30" y="120"/><use href="#yes" x="60" y="120"/><use href="#gained" x="90" y="120"/><use href="#gained" x="120" y="120"/><use href="#gained" x="150" y="120"/><use href="#gained" x="180" y="120"/><use href="#gained" x="210" y="120"/><use href="#gained" x="240" y="120"/>
+      <use href="#no" x="0" y="150"/><use href="#no" x="30" y="150"/><use href="#lost" x="60" y="150"/><use href="#no" x="90" y="150"/><use href="#no" x="120" y="150"/><use href="#no" x="150" y="150"/><use href="#no" x="180" y="150"/><use href="#no" x="210" y="150"/><use href="#no" x="240" y="150"/>
+      <use href="#no" x="0" y="180"/><use href="#no" x="30" y="180"/><use href="#lost" x="60" y="180"/><use href="#no" x="90" y="180"/><use href="#no" x="120" y="180"/><use href="#no" x="150" y="180"/><use href="#no" x="180" y="180"/><use href="#no" x="210" y="180"/><use href="#no" x="240" y="180"/>
+    </g>
+  </g>
+  <g class="key">
+    <use href="#yes" x="219" y="308"/><text x="235" y="313">imagery</text>
+    <use href="#no" x="331" y="308"/><text x="347" y="313">no imagery</text>
+    <use href="#gained" x="469" y="308"/><text x="485" y="313">gained imagery</text>
+    <use href="#lost" x="635" y="308"/><text x="651" y="313">lost imagery</text>
+  </g>
+</svg>
