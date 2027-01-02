@@ -2647,7 +2647,7 @@ def test_the_line_runs_through_equal_values_under_the_dots(landing):
             assert up[value] == pytest.approx(on_line, abs=0.6), (plot, value)
 
     # Zoomed in on one side of it, it ends where the plot does.
-    for across, up in ((0.8, 0.5), (0.5, 0.2)):
+    for across, up in ((0.8, 0.5), (0.2, 0.5)):
         _choose(page, "roads")
         _zoom(page, across, up, 3)
         (x0, y0), (x1, y1) = page.evaluate(_DASHED_LINE)[0]
@@ -2671,17 +2671,20 @@ def _zoom(page, across, up, steps):
         page.wait_for_timeout(80)
 
 
-@pytest.mark.parametrize("steps", [3, 12])
+@pytest.mark.parametrize("steps", [3, 5, 12, 30])
 def test_a_zoomed_axis_has_only_round_numbers(landing, steps):
     page = landing(DESKTOP)
     _choose(page, "years")
-    _zoom(page, 0.6, 0.4, steps)
+    _zoom(page, 0.5, 0.5, steps)
     years = [value for value, _ in _ticks(page)[1]]
-    assert years and all(value % 1 == 0 for value in years), years
+    assert len(years) >= 3 and all(value % 1 == 0 for value in years), years
     _choose(page, "roads")
-    _zoom(page, 0.6, 0.4, 3)
+    _zoom(page, 0.5, 0.5, steps)
     for axis in _ticks(page):
-        assert len(axis) >= 3 and all(value % 5 == 0 for value, _ in axis), axis
+        values = [value for value, _ in axis]
+        assert len(values) >= 3, values
+        in_steps = [value / (values[1] - values[0]) for value in values]
+        assert in_steps == pytest.approx([round(n) for n in in_steps], abs=1e-3), values
 
 
 def test_a_zoomed_axis_still_has_numbers_on_it(landing):

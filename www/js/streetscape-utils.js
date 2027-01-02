@@ -1403,11 +1403,11 @@ function plotAxisScale(kind) {
     };
   }
   const powers = Array.from({ length: 12 }, (_, i) => 10 ** i);
-  return {
-    to: sameValue,
-    from: sameValue,
-    ticks: kind === "log" ? (min, max) => axisTicks(powers, 2, min, max) : null,
+  const ticks = {
+    log: (min, max) => axisTicks(powers, 2, min, max),
+    percent: (min, max) => axisTicks([0, 20, 40, 60, 80, 100], 3, min, max),
   };
+  return { to: sameValue, from: sameValue, ticks: ticks[kind] ?? null };
 }
 
 const formatYears = (v) => `${v.toFixed(1)} years`;
@@ -1489,7 +1489,7 @@ const PLOTS = {
     dataset: "walk",
     name: "Main vs. side: age",
     line: true,
-    help: () => "Median age on covered streets. Main: each class's, averaged by length. " +
+    help: () => "Median age where covered. Main: each class's, averaged by covered length. " +
       "Residential: without living streets.",
     x: {
       title: "Main roads, age (years)", noun: "age on main roads", scale: "sqrt",
@@ -1538,6 +1538,12 @@ function plotPoints(cities, plot, metric, ctx) {
   return cities
     .map((city) => ({ x: plot.x.valueOf(city, ctx), y: plot.y.valueOf(city, ctx), city }))
     .filter(({ x, y, city }) => x != null && y != null && metric.valueOf(city) != null);
+}
+
+/** "479 of 1,335 cities have a value.": those on a plot, of those on the map. */
+function plotCountText(shown, all) {
+  return `${formatCount(shown)} of ${formatCount(all)} ${all === 1 ? "city" : "cities"} ` +
+    `${shown === 1 ? "has" : "have"} a value.`;
 }
 
 /** "842 of 854 cities at 0%" where at least a quarter of them are; else null. */
@@ -2393,6 +2399,7 @@ if (typeof module !== "undefined" && module.exports) {
     PLOT_GROUPS,
     PLOTS,
     plotPoints,
+    plotCountText,
     plotPileText,
     metricForPlot,
     providerScreenUrl,

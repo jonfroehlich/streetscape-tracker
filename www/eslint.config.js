@@ -68,6 +68,7 @@ const sharedGlobals = {
   PLOT_GROUPS: "readonly",
   plotAxisScale: "readonly",
   plotPoints: "readonly",
+  plotCountText: "readonly",
   plotPileText: "readonly",
   metricForPlot: "readonly",
   fetchProviderScreen: "readonly",

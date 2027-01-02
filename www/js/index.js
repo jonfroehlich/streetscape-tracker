@@ -2134,7 +2134,6 @@ function plotAxisOptions(axis, top) {
     Object.assign(options.ticks, { precision: 0, includeBounds: false });
   } else if (axis.scale === "percent") {
     Object.assign(options, { min: 0, max: 100 });
-    Object.assign(options.ticks, { maxTicksLimit: 6, includeBounds: false });
   } else if (axis.scale === "sqrt") {
     Object.assign(options, { min: 0, max: to(Math.max(1, Math.ceil(top))) });
   } else {
@@ -2183,7 +2182,7 @@ function createScatterPlot(cities) {
   document.getElementById("plot-pile").textContent = plotPileText(plot, points) ?? "";
   document.getElementById("plot-help").textContent =
     `${plot.help(PROVIDERS[currentProvider])} ` +
-    `${data.length.toLocaleString()} of ${citiesText(cities.length)} have a value.`;
+    plotCountText(data.length, cities.length);
   updateChartZoomReset();
   if (data.length === 0) return;
 
@@ -2234,7 +2233,11 @@ function createScatterPlot(cities) {
         },
         limits: {
           x: { min: "original", max: "original" },
-          y: { min: "original", max: "original" },
+          // Room for three whole numbers, or an axis of counts runs out of them.
+          y: {
+            min: "original", max: "original",
+            minRange: plot.y.scale === "count" ? 3 : undefined,
+          },
         },
       },
     },

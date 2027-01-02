@@ -11,7 +11,7 @@ const utils = require("../streetscape-utils.js");
 const {
   MAIN_ROAD_CLASSES, METRICS, MIN_ROAD_KM, MIN_YEAR_SHARE, PLOTS, PLOT_GROUPS, PROVIDERS,
   RESIDENTIAL_CLASSES, adaptCitiesPayload, captureYears, mergeStreetwalkStats, metricForPlot,
-  plotAxisScale, plotPileText, plotPoints, roadClassAge, roadClassCoverage, walkIndex,
+  plotAxisScale, plotCountText, plotPileText, plotPoints, roadClassAge, roadClassCoverage, walkIndex,
 } = utils;
 
 const PROVIDER_KEYS = Object.keys(PROVIDERS);
@@ -254,6 +254,19 @@ test("a log axis has the powers of ten, and finer numbers between two of them", 
   assert.deepEqual(ticks(8, 200000), [10, 100, 1000, 10000, 100000]);
   assert.deepEqual(ticks(50, 500), [100, 200, 300, 400, 500], "one power is not enough");
   assert.deepEqual(ticks(150, 850), [200, 400, 600, 800]);
+});
+
+test("a percent axis always has three numbers", () => {
+  const { ticks } = plotAxisScale("percent");
+  assert.deepEqual(ticks(0, 100), [0, 20, 40, 60, 80, 100]);
+  assert.deepEqual(ticks(20.4, 79.4), [30, 40, 50, 60, 70], "two of the usual ones are not enough");
+});
+
+test("the (i) says how many cities have a value", () => {
+  assert.equal(plotCountText(479, 1335), "479 of 1,335 cities have a value.");
+  assert.equal(plotCountText(1, 883), "1 of 883 cities has a value.");
+  assert.equal(plotCountText(1, 1), "1 of 1 city has a value.");
+  assert.match(PLOTS.roadAge.help(), /averaged by covered length/);
 });
 
 test("the map follows the plot, and comes back to what it showed", () => {

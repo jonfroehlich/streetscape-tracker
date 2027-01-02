@@ -57,6 +57,7 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   A plot is not in the URL; `?metric=streets` opens on a street plot.
 - **A plot's dots are placed by its own axes and colored by the map's metric**, so a city needs a value for all three.
   `plotAxisScale` puts ages on a square-root scale, by plotting the root and writing the years beside it, and makes its numbers from the range in view, so a zoomed axis has some too.
+  An axis of whole numbers stops zooming at a range of three.
   Where both axes have one unit a dashed line marks equal values.
   Where a quarter of the cities or more are at 0% on both, a note says how many share that dot (`plotPileText`).
 - What a plot shows is behind a second (i), with how many of the map's cities are on it.
