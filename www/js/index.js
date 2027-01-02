@@ -1695,9 +1695,10 @@ function selectCity(city) {
 
   // Settle any move in progress first: its moveend would open the popup early.
   if (pendingSelection) map.off("moveend", pendingSelection);
-  map.stop();
+  // Not stop(), which also rounds the zoom, in a step of its own with a moveend.
+  map._stop();
   if (map._animatingZoom) {
-    // stop() does not stop a zoom step, whose moveend is still to come.
+    // Nothing stops a zoom step, whose moveend is still to come.
     pendingSelection = () => selectCity(city);
     map.once("moveend", pendingSelection);
     return;

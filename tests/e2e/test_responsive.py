@@ -889,6 +889,26 @@ def test_a_map_the_visitor_moved_stays_for_the_panel(landing, moved_by):
         assert after == before
 
 
+@pytest.mark.parametrize(
+    "move", ["showOpeningView(true)", "togglePanel(true)", "selectCity(mapRectangles[40].city)"]
+)
+def test_a_city_picked_while_the_map_is_moving_still_opens_in_the_open(landing, move):
+    """The popup waits for the journey to the city, not for the end of the one it cut short."""
+    page = landing((768, 1024, True))
+    page.evaluate(f"() => {{ {move}; }}")
+    page.wait_for_timeout(300)
+    opened_at = page.evaluate(
+        """(name) => new Promise((done) => {
+      map.once("popupopen", () => done(map.getZoom()));
+      selectCity(mapRectangles.find((r) => r.city.city === name).city);
+    })""",
+        LONELY["name"].split(",")[0],
+    )
+    assert opened_at > 7
+    _settle(page)
+    _assert_popup_in_the_open(page, move)
+
+
 def test_a_panel_leaves_the_map_under_an_open_popup_alone(landing):
     page = landing(TABLET_SIDEWAYS)
     page.evaluate("""() => {
