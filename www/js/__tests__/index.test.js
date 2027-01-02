@@ -419,12 +419,14 @@ test("layoutMode: the narrowest rule wins, and short beats wide", () => {
 
 const box = (left, top, right, bottom) => ({ left, top, right, bottom });
 
+const header = box(0, 0, 1280, 44);
+
 test("popupPanPadding: on a phone, between the top controls and the sheet", () => {
   const padding = popupPanPadding({
     mode: "sheet",
     size: { width: 360, height: 740 },
     chrome: {
-      search: box(12, 52, 348, 96),
+      header, search: box(12, 52, 348, 96),
       zoom: box(200, 104, 348, 148),
       panel: box(0, 670, 360, 740),
       attribution: box(0, 650, 360, 670),
@@ -440,7 +442,7 @@ test("popupPanPadding: on a phone, between the top controls and the sheet", () =
 
 test("popupPanPadding: on a desktop, between the panel, the zoom bar and the charts", () => {
   const chrome = {
-    search: box(12, 56, 332, 92),
+    header, search: box(12, 56, 332, 92),
     zoom: box(1236, 56, 1268, 150),
     panel: box(12, 100, 332, 700),
     attribution: box(900, 780, 1280, 800),
@@ -466,7 +468,7 @@ test("popupPanPadding: on a desktop, between the panel, the zoom bar and the cha
 
 test("popupPanPadding: a tablet's closed panel leaves the whole width below it", () => {
   const chrome = {
-    search: box(12, 56, 332, 100), zoom: box(712, 56, 756, 188), charts: null,
+    header, search: box(12, 56, 332, 100), zoom: box(712, 56, 756, 188), charts: null,
     panel: { ...box(12, 108, 332, 152), closed: true }, attribution: box(300, 990, 768, 1024),
   };
   const size = { width: 768, height: 1024 };
@@ -478,12 +480,15 @@ test("popupPanPadding: a tablet's closed panel leaves the whole width below it",
 });
 
 test("sheetHeights: half shows the choices, and only where it is a place of its own", () => {
-  const sheet = { content: 800, choices: 300, head: 64, window: 844 };
+  const sheet = { content: 800, stops: [75, 119, 205, 249, 300], head: 64, window: 844 };
   assert.deepEqual(sheetHeights(sheet), { half: 300, full: 544 });
-  // At least half the window stays map.
-  assert.equal(sheetHeights({ ...sheet, choices: 400 }).half, 422 - 64);
+  // A phone whose browser takes some of the height still gets every choice...
+  assert.equal(sheetHeights({ ...sheet, window: 634 }).half, 300);
+  // ...and one too low for that gets whole rows, with a strip of map left.
+  assert.equal(sheetHeights({ ...sheet, window: 633 }).half, 249);
+  assert.equal(sheetHeights({ ...sheet, window: 568 }).half, 205);
   // A small phone on its side has two places, and one short sheet has too.
-  assert.deepEqual(sheetHeights({ ...sheet, window: 375 }), { half: null, full: 121 });
+  assert.deepEqual(sheetHeights({ ...sheet, window: 375 }), { half: null, full: 119 });
   assert.deepEqual(sheetHeights({ ...sheet, content: 340 }), { half: null, full: 340 });
 });
 

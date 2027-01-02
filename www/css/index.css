@@ -799,6 +799,11 @@ body > #city-search-reset {
   text-align: right;
 }
 
+/* No room beside the controls for a popup, so they go until it closes. */
+.popup-alone :is(.city-search, #map-panel, .leaflet-control-zoom) {
+  display: none !important;
+}
+
 /* ── Modes ──────────────────────────────────────────────────── */
 @media (width <= 700px) {
   .city-search {
@@ -836,6 +841,15 @@ body > #city-search-reset {
   #map-panel-toggle {
     min-height: 64px;
     padding-top: 14px;
+  }
+
+  /* Lower than elsewhere: half a low phone has to show every choice. */
+  .panel-label-row {
+    height: 26px;
+  }
+
+  .panel-section {
+    padding-bottom: var(--space-2);
   }
 
   #map-panel-size:not([hidden]) {

@@ -77,6 +77,7 @@ map.on("popupclose", () => {
   activePopupChart = null;
   popupIsOpen = false;
   popupCity = null;
+  setPopupAlone(false);
   resetHighlights();
 });
 
@@ -133,7 +134,7 @@ const LAYOUT_QUERIES = [
   ["side", "(width < 1100px)"],
 ];
 
-/** From here the scatter plot starts open: of 1,335 cities it covers 6 at most. */
+/** From here the scatter plot starts open: of 1,335 cities it covers 3 at most. */
 const CHARTS_OPEN_QUERY = "(width >= 1280px) and (height >= 700px)";
 
 /** Gap kept between a popup (or the first view) and anything floating. */
@@ -177,7 +178,7 @@ function prefersReducedMotion() {
  * @param {string} layout.mode - From layoutMode.
  * @param {{width: number, height: number}} layout.size - Of the map.
  * @param {Object} layout.chrome - Rectangles ({left, top, right, bottom}) of
- *   `search`, `panel`, `zoom`, `charts` and `attribution`. `charts` is null
+ *   `header`, `search`, `panel`, `zoom`, `charts` and `attribution`. `charts` is null
  *   while they live in the panel. `panel.closed` is true while only its head
  *   shows, and then a tablet's map is free all the way across, below it.
  *   In the sheet mode `panel` is the collapsed
@@ -201,7 +202,8 @@ function popupPanPadding({ mode, size, chrome, besideCharts = true }) {
     chrome.charts.left - gap - left >= POPUP_MAX_PX + POPUP_SIDES_PX;
   const bottomChrome = [chrome.attribution, sheet ? chrome.panel : !beside && chrome.charts];
   const top = across
-    ? Math.max(chrome.search.bottom, chrome.zoom.bottom, sheet ? 0 : chrome.panel.bottom)
+    ? Math.max(chrome.header.bottom, chrome.search.bottom, chrome.zoom.bottom,
+      sheet ? 0 : chrome.panel.bottom)
     : chrome.search.top - gap; // the column beside it is clear up to the header
   const padding = {
     topLeft: [left, top + gap],
@@ -230,6 +232,7 @@ function currentChromePadding(besideCharts = true) {
   const mode = layoutMode();
   const size = { width: map.getSize().x, height: map.getSize().y };
   const chrome = {
+    header: box(".site-header"),
     search: box("#city-search-input"),
     panel: box("#map-panel"),
     zoom: box(".leaflet-control-zoom"),
@@ -347,14 +350,16 @@ function updateMinZoom() {
 
 // The opening view as last shown, to tell whether the visitor has left it.
 let openingView = null;
+let openingMove = false; // while the map is on its way there
 
 /**
  * Show the opening view: the closest zoom that has every city in the open, or
  * if the world is not tall enough there, the smallest that fills the window.
  *
  * @param {boolean} animate
+ * @param {number} [duration] - Of the move, in seconds.
  */
-function showOpeningView(animate) {
+function showOpeningView(animate, duration = 1.2) {
   if (!allCityBounds) return;
   const padding = currentChromePadding(false);
   const zoom = map.getBoundsZoom(allCityBounds, false,
@@ -367,8 +372,12 @@ function showOpeningView(animate) {
   });
   const center = map.unproject([x, y], zoom);
   openingView = { center: [center.lat, nearestCopy(center.lng, map.getCenter().lng)], zoom };
-  map.flyTo(openingView.center, zoom, { duration: 1.2, animate });
+  map.flyTo(openingView.center, zoom, { duration, animate });
+  openingMove = animate; // after the call, whose own movestart clears it
 }
+
+// Any other move starts, or this one ends.
+map.on("movestart moveend", () => { openingMove = false; });
 
 /** Whether the map is still where showOpeningView put it. */
 function isAtOpeningView() {
@@ -377,15 +386,28 @@ function isAtOpeningView() {
 }
 
 /**
+ * Open or close the panel for the visitor. On a tablet it takes a third of the
+ * map, most cities with it, so a map nobody has moved makes room.
+ *
+ * @param {boolean} open
+ */
+function togglePanel(open) {
+  const untouched = (openingMove || isAtOpeningView()) && !popupIsOpen;
+  setPanelOpen(open);
+  if (untouched && layoutMode() === "side") showOpeningView(!prefersReducedMotion(), 0.5);
+}
+
+/**
  * Follow a new window size. A visitor who has not moved the map gets the
  * opening view for the new size; anyone else keeps their place.
  */
 function onMapResize() {
-  const untouched = isAtOpeningView();
+  const untouched = openingMove || isAtOpeningView();
   updateMinZoom();
   fitSheet();
   liftAttribution(); // it is one of the things the view keeps clear of
   if (untouched) showOpeningView(false);
+  if (popupIsOpen) openCityPopup(mapRectangles.find((r) => r.city === popupCity), popupAt);
 }
 
 // ── City marks ────────────────────────────────────────────────
@@ -595,6 +617,17 @@ function panPopupIntoView(popup, free) {
 }
 
 /**
+ * Give a popup the whole map: on a phone on its side the search, the zoom bar
+ * and the sheet leave no room for one, so they go until it closes.
+ *
+ * @param {boolean} alone
+ */
+function setPopupAlone(alone) {
+  document.body.classList.toggle("popup-alone", alone);
+  liftAttribution();
+}
+
+/**
  * Open a city's popup, placed clear of everything floating over the map.
  *
  * @param {L.Rectangle} rect - One of mapRectangles.
@@ -603,6 +636,12 @@ function panPopupIntoView(popup, free) {
  */
 function openCityPopup(rect, latlng) {
   if (layoutMode() === "sheet") setPanelOpen(false);
+  const needed = POPUP_MIN_PX + POPUP_ENDS_PX;
+  const fits = ({ topLeft, bottomRight }) =>
+    map.getSize().y - topLeft[1] - bottomRight[1] >= needed;
+  setPopupAlone(false);
+  const alone = layoutMode() === "sheet" && !fits(currentChromePadding());
+  setPopupAlone(alone);
   const near = latlng?.lng ?? copyInView(rect.city).lng;
   const at = latlng && !rect.isDot ? latlng : boundsNear(rect.city.bounds, near).getCenter();
   const padding = currentChromePadding();
@@ -614,9 +653,7 @@ function openCityPopup(rect, latlng) {
     wanted: padding.maxHeight + POPUP_ENDS_PX,
   });
   let side = placed();
-  const needed = POPUP_MIN_PX + POPUP_ENDS_PX;
-  const canFit = free.bottom - free.top >= needed;
-  for (let i = 0; canFit && i < 3 && side.room < needed; i++) {
+  for (let i = 0; fits(padding) && i < 3 && side.room < needed; i++) {
     // A low window, zoomed out: a step closer and the map has room to move.
     map.setView(at, map.getZoom() + 1, { animate: false });
     side = placed();
@@ -626,11 +663,13 @@ function openCityPopup(rect, latlng) {
   container.style.setProperty("--popup-max-h",
     `${Math.min(padding.maxHeight, Math.max(POPUP_MIN_PX, side.room - POPUP_ENDS_PX))}px`);
   rect.openPopup(at);
+  setPopupAlone(alone); // closing another city's popup has ended it
   const popup = rect.getPopup().getElement();
   popup.classList.toggle("popup-below", side.below);
   panPopupIntoView(popup, free);
   popupCity = rect.city;
   popupNear = near;
+  popupAt = latlng;
   highlightCity(rect.city, near);
 }
 
@@ -1481,6 +1520,7 @@ let highlightedCity = null;
 let highlightNear = null; // the longitude pointed at; null from the plot or search
 let popupCity = null; // the open popup's, which a passing hover gives way to
 let popupNear; // and its longitude
+let popupAt; // and where it was asked for
 
 /**
  * Where the highlight goes for a city at a point: there while it can be seen,
@@ -1523,9 +1563,9 @@ function coversAndFree() {
   const gap = CHROME_GAP_PX + HIGHLIGHT_PX / 2;
   const free = {
     left: (across ? 0 : Math.max(search.right, panel.right)) + gap,
-    top: (sheet ? zoom.bottom : across ? panel.bottom : header.bottom) + gap,
+    top: (sheet ? Math.max(header.bottom, zoom.bottom) : across ? panel.bottom : header.bottom) + gap,
     right: (sheet ? size.width : zoom.left) - gap, // a row on a phone, a column elsewhere
-    bottom: Math.min(attribution.top, sheet ? panel.top : size.height, charts?.top ?? size.height) - gap,
+    bottom: Math.min(attribution.top, sheet && panel.height ? panel.top : size.height, charts?.top ?? size.height) - gap,
   };
   return { size, free, covers: [header, search, panel, zoom, charts, attribution] };
 }
@@ -2409,25 +2449,34 @@ function updatePanelHead() {
 /** Less than this between half and full is no place of its own. */
 const SHEET_MIN_STEP_PX = 64;
 
+/** The header, the search and the zoom bar on a phone, which the sheet keeps clear of. */
+const SHEET_TOP_PX = 190;
+
+/** The least map the half sheet leaves between those and itself, the attribution's lines included. */
+const SHEET_MAP_PX = 80;
+
 /**
  * The heights of the open sheet's body. Pure.
  *
  * @param {Object} sheet
  * @param {number} sheet.content - Height of all it holds.
- * @param {number} sheet.choices - Height down to the end of the choices.
+ * @param {number[]} sheet.stops - Heights it may end at, lowest first: under each
+ *   row of choices, and last under the sentence that explains the chosen one.
  * @param {number} sheet.head - Height of its head.
  * @param {number} sheet.window - Height of the window.
  * @returns {{half: ?number, full: number}} `half` is null where there is no room
  *   for a third place, as on a small phone on its side.
  *
  * @example
- *   sheetHeights({ content: 800, choices: 250, head: 64, window: 844 });
- *   // { half: 250, full: 543 }
+ *   sheetHeights({ content: 800, stops: [80, 124, 300], head: 64, window: 844 });
+ *   // { half: 300, full: 544 }
  */
-function sheetHeights({ content, choices, head, window }) {
-  // At full height the header, the search and the zoom bar stay clear.
-  const full = Math.max(80, Math.min(content, 0.72 * window - head, window - 190 - head));
-  const half = Math.min(choices, window / 2 - head);
+function sheetHeights({ content, stops, head, window }) {
+  // A window too low for every choice ends between two rows, never through one.
+  const whole = (room) => stops.findLast((stop) => stop <= room) ?? room;
+  const room = Math.max(80, Math.min(content, 0.72 * window - head, window - SHEET_TOP_PX - head));
+  const full = room < stops.at(-1) ? whole(room) : room;
+  const half = whole(Math.max(window / 2, window - SHEET_TOP_PX - SHEET_MAP_PX) - head);
   return { half: full - half >= SHEET_MIN_STEP_PX ? Math.round(half) : null, full: Math.round(full) };
 }
 
@@ -2435,9 +2484,11 @@ function sheetHeights({ content, choices, head, window }) {
 function currentSheetHeights() {
   const scroller = document.querySelector("#map-panel .panel-scroll");
   const top = scroller.getBoundingClientRect().top - scroller.scrollTop;
+  const end = (el) => Math.ceil(el.getBoundingClientRect().bottom - top);
+  const rows = [...scroller.querySelectorAll("#provider-toggle label, #metric-toggle label")].map(end);
   return sheetHeights({
     content: [...scroller.children].reduce((sum, el) => sum + el.offsetHeight, 0),
-    choices: document.getElementById("metric-help").getBoundingClientRect().bottom - top + CHROME_GAP_PX,
+    stops: [...new Set(rows)].concat(end(document.getElementById("metric-help")) + CHROME_GAP_PX),
     head: document.querySelector(".panel-head").offsetHeight,
     window: window.innerHeight,
   });
@@ -2570,7 +2621,7 @@ function initInfo() {
 function initMapPanel() {
   const panel = document.getElementById("map-panel");
   const toggle = document.getElementById("map-panel-toggle");
-  toggle.addEventListener("click", () => setPanelOpen(panel.classList.contains("collapsed")));
+  toggle.addEventListener("click", () => togglePanel(panel.classList.contains("collapsed")));
   document.getElementById("map-panel-size").addEventListener("click", () =>
     setPanelOpen(true, !panel.classList.contains("half")));
   initSheetDrag();
@@ -2579,7 +2630,7 @@ function initMapPanel() {
     // and Escape after moving a slider is not a wish to lose it.
     if (e.key !== "Escape" || layoutMode() === "wide") return;
     if (panel.classList.contains("collapsed")) return;
-    setPanelOpen(false);
+    togglePanel(false);
     toggle.focus();
   });
   new ResizeObserver(() => {

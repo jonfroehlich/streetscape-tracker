@@ -512,6 +512,54 @@ _SHEET_JS = """() => {
 }"""
 
 
+# What a browser's own bars leave of a phone's screen.
+PHONES_WITH_BARS = [
+    (360, 640, True),
+    (375, 629, True),
+    (375, 667, True),
+    (390, 664, True),
+    (393, 659, True),
+]
+# Here no sheet has room for every choice.
+LOW_SHEETS = [NARROWEST, (667, 375, True), (568, 320, True), (700, 400, True)]
+# Share of each choice, and of the sentence, that the sheet shows.
+_CHOICES_JS = """() => {
+  const sheet = document.querySelector(".panel-scroll").getBoundingClientRect();
+  return [...document.querySelectorAll("#provider-toggle label, #metric-toggle label, #metric-help")]
+    .map((e) => {
+      const b = e.getBoundingClientRect();
+      const shown = Math.min(b.bottom, sheet.bottom, innerHeight) - Math.max(b.top, sheet.top);
+      return [e.textContent, Math.max(0, shown) / b.height];
+    });
+}"""
+
+
+@pytest.mark.parametrize("viewport", [PHONE, SMALL_PHONE, *PHONES_WITH_BARS], ids=_ids)
+def test_the_half_sheet_shows_every_choice_and_still_a_map(landing, viewport):
+    page = landing(viewport)
+    page.locator("#map-panel-toggle").tap()
+    _settle(page)
+    chrome = _assert_laid_out(page, "half open")
+    assert page.evaluate(_SHEET_JS)[0] == "half"
+    choices = page.evaluate(_CHOICES_JS)
+    assert len(choices) == 10 and all(share > 0.99 for _, share in choices), choices
+    assert chrome["panel"][1] - chrome["zoom"][3] >= 76, "a strip of map under the controls"
+
+
+@pytest.mark.parametrize("viewport", LOW_SHEETS, ids=_ids)
+def test_a_sheet_too_low_for_every_choice_cuts_none_in_half(landing, viewport):
+    page = landing(viewport)
+    page.locator("#map-panel-toggle").tap()
+    _settle(page)
+    choices = page.evaluate(_CHOICES_JS)
+    assert all(share > 0.99 or share == 0 for _, share in choices), choices
+    assert choices[0][1] and not choices[-1][1]
+    # The rest is a scroll away.
+    for place in ("#metric-toggle label:last-child", "#metric-help"):
+        page.locator(place).evaluate("(e) => e.scrollIntoView({ block: 'end' })")
+    assert page.evaluate(_CHOICES_JS)[-1][1] > 0.99
+
+
 @pytest.mark.parametrize("viewport", [PHONE, SMALL_PHONE], ids=_ids)
 def test_the_sheet_opens_half_way_with_the_map_answering_above(landing, viewport):
     page = landing(viewport)
@@ -670,15 +718,15 @@ def test_the_sheet_keeps_its_place_when_its_contents_grow(landing):
     page.locator("#info-toggle").tap()
     _settle(page)
     place, top = page.evaluate(_SHEET_JS)
-    assert place == "half" and top < before and top >= PHONE[1] / 2 - 1
+    assert place == "half" and top < before
     page.locator("#info-toggle").tap()
     _settle(page)
     assert page.evaluate(_SHEET_JS)[1] == before
-    # Nor does it cover more than half of a window that gets lower.
+    # Nor does it leave less of the map than a strip in a window that gets lower.
     page.set_viewport_size({"width": PHONE[0], "height": 560})
     _settle(page)
     place, top = page.evaluate(_SHEET_JS)
-    assert place == "half" and top >= 279
+    assert place == "half" and top >= 268
 
 
 def test_the_sheet_jumps_for_those_who_asked_for_less_motion(landing):
@@ -715,6 +763,90 @@ def test_a_tablet_starts_on_the_map(landing, viewport):
     expect(page.locator("#legend")).to_be_visible()
     page.keyboard.press("Escape")
     expect(toggle).to_have_attribute("aria-expanded", "false")
+
+
+_OPEN_CITIES_JS = """() => {
+  const covers = ["#map-panel", ".site-header", "#city-search-input", ".leaflet-control-zoom"]
+    .map((s) => document.querySelector(s).getBoundingClientRect());
+  const inTheOpen = ({ x, y }) => x > 0 && y > 0 && x < innerWidth && y < innerHeight &&
+    !covers.some((c) => x >= c.left && x <= c.right && y >= c.top && y <= c.bottom);
+  return mapRectangles.filter((r) => {
+    const { lat, lng } = boundsNear(r.city.bounds).getCenter();
+    return [-360, 0, 360].some((copy) => inTheOpen(map.latLngToContainerPoint([lat, lng + copy])));
+  }).length;
+}"""
+
+
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+@pytest.mark.parametrize("viewport", [TABLET, TABLET_SIDEWAYS], ids=_ids)
+def test_an_untouched_map_makes_room_for_a_tablet_s_panel(landing, viewport, motion):
+    page = landing(viewport, reduced_motion=motion)
+    toggle = page.locator("#map-panel-toggle")
+    _settle(page)
+    closed = page.evaluate("() => [map.getCenter(), map.getZoom()]")
+    toggle.evaluate("(e) => e.click()")
+    at_once = page.evaluate("() => isAtOpeningView()")
+    assert at_once == (motion == "reduce"), "a journey, unless asked for less motion"
+    page.wait_for_timeout(900)
+    assert page.evaluate("() => isAtOpeningView()")
+    assert page.evaluate(_OPEN_CITIES_JS) > 700, "the crowded country is beside the panel"
+    _assert_no_band(page, "with the panel open")
+    # Closed again, it is where it started; also if that is before it got there.
+    toggle.evaluate("(e) => e.click()")
+    page.wait_for_timeout(100)
+    toggle.evaluate("(e) => e.click()")
+    page.wait_for_timeout(100)
+    toggle.focus()
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(900)
+    assert page.evaluate("() => isPanelClosed()")
+    now = page.evaluate("() => [map.getCenter(), map.getZoom()]")
+    assert now[1] == closed[1]
+    assert now[0]["lng"] == pytest.approx(closed[0]["lng"], abs=0.5)
+
+
+@pytest.mark.parametrize("moved_by", ["drag", "zoom", "search"])
+def test_a_map_the_visitor_moved_stays_for_the_panel(landing, moved_by):
+    page = landing(TABLET_SIDEWAYS)
+    _settle(page)
+    if moved_by == "drag":
+        page.mouse.move(600, 500)
+        page.mouse.down()
+        page.mouse.move(700, 500, steps=5)
+        page.mouse.up()
+    elif moved_by == "zoom":
+        page.get_by_role("button", name="Zoom in").click()
+    else:
+        page.locator("#city-search-input").fill("lonely")
+        page.locator("#city-search-results li").first.click()
+        # While it is still on its way.
+        page.wait_for_timeout(150)
+        before = None
+    if moved_by != "search":
+        page.wait_for_timeout(1000)
+        before = page.evaluate("() => [map.getCenter(), map.getZoom()]")
+    page.locator("#map-panel-toggle").click()
+    page.wait_for_timeout(1500)
+    after = page.evaluate("() => [map.getCenter(), map.getZoom()]")
+    if before is None:
+        expect(page.locator(".leaflet-popup-content h3")).to_contain_text(LONELY["name"])
+        assert after[1] > 5 and not page.evaluate("() => isAtOpeningView()")
+    else:
+        assert after == before
+
+
+def test_a_panel_leaves_the_map_under_an_open_popup_alone(landing):
+    page = landing(TABLET_SIDEWAYS)
+    page.evaluate("""() => {
+      const rect = mapRectangles.find((r) => r.city.city === "Made 310");
+      map.panBy = () => map; // as for a popup that needed no room
+      openCityPopup(rect);
+    }""")
+    assert page.evaluate("() => isAtOpeningView()")
+    before = page.evaluate("() => map.getCenter()")
+    page.locator("#map-panel-toggle").click()
+    page.wait_for_timeout(900)
+    assert page.evaluate("() => map.getCenter()") == before
 
 
 def test_what_scrolls_under_the_head_is_not_mislabelled(landing):
@@ -1129,6 +1261,60 @@ def test_a_popup_does_not_zoom_where_no_zoom_makes_it_room(landing, viewport):
         }""")
         assert 0 <= x <= viewport[0] and 0 <= y <= viewport[1], (name, x, y)
         _assert_no_band(page, name)
+
+
+def _assert_popup_has_the_low_window(page, what):
+    """Title and button are on screen with nothing over them, and no band shows."""
+    expect(page.locator(".leaflet-popup")).to_have_count(1)  # the last one fades
+    page.wait_for_timeout(600)
+    covered = page.evaluate("""() => [".leaflet-popup h3", ".view-details-btn",
+      ".leaflet-popup-close-button"].filter((s) => {
+        const e = document.querySelector(s);
+        const b = e.getBoundingClientRect();
+        return [b.top + 2, b.bottom - 2].some((y) =>
+          !e.contains(document.elementFromPoint(Math.min(b.left + 20, (b.left + b.right) / 2), y)));
+      })""")
+    assert covered == [], what
+    expect(page.locator(".leaflet-control-attribution")).to_be_visible()
+    _assert_no_band(page, what)
+
+
+@pytest.mark.parametrize("viewport", [*LOW_SHEETS[1:], (640, 360, True)], ids=_ids)
+def test_a_low_window_gives_its_whole_height_to_a_popup(landing, viewport):
+    page = landing(viewport)
+    controls = page.locator(".city-search, #map-panel, .leaflet-control-zoom")
+    names = [LONELY["name"], *(f"Made {n}" for n in (1, 2, 12, 60, 201, 333, 501, 777))]
+    for name in names:
+        page.evaluate("(n) => openCityPopup(mapRectangles.find((r) => r.city.city === n))", name)
+        _assert_popup_has_the_low_window(page, name)
+    page.keyboard.press("Escape")
+    page.evaluate("() => map.closePopup()")
+    for control in controls.all():
+        expect(control).to_be_visible()
+    _assert_laid_out(page, "closed again")
+    for query in ("lonely", "made 20"):
+        search = page.locator("#city-search-input")
+        search.fill(query)
+        page.locator("#city-search-results li").first.click()
+        _assert_popup_has_the_low_window(page, f"searched for {query}")
+        page.keyboard.press("Escape")
+        expect(search).to_be_focused()
+    # By finger, and out again by a tap beside it.
+    page.touchscreen.tap(*_city_point(page, LONELY["name"]))
+    _assert_popup_has_the_low_window(page, "tapped")
+
+
+@pytest.mark.parametrize("viewport", [PHONE, TABLET], ids=_ids)
+def test_a_popup_follows_the_window_when_it_turns(landing, viewport):
+    page = landing(viewport)
+    page.locator("#city-search-input").fill("lonely")
+    page.locator("#city-search-results li").first.click()
+    _assert_popup_in_the_open(page, "before")
+    for width, height in (viewport[1::-1], viewport[:2]):
+        page.set_viewport_size({"width": width, "height": height})
+        _settle(page)
+        _assert_popup_in_the_open(page, f"turned to {width}x{height}")
+        expect(page.locator(".leaflet-popup-content h3")).to_contain_text(LONELY["name"])
 
 
 @pytest.mark.parametrize("viewport", [TABLET, DESKTOP, LARGE, VERY_LARGE], ids=_ids)
