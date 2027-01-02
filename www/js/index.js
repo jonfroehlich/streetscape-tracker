@@ -640,6 +640,13 @@ function setPopupAlone(alone) {
  *   other goes on the centre of the city's copy nearest to it.
  */
 function openCityPopup(rect, latlng) {
+  if (map._animatingZoom) { // nothing stops a zoom step
+    afterMove(() => openCityPopup(rect, latlng));
+    return;
+  }
+  afterMove(null); // this city instead of one on its way
+  // A popup is placed for where the map is, so a flight ends here.
+  if (mapIsMoving) map.setView(map.getCenter(), map.getZoom(), { animate: false });
   if (layoutMode() === "sheet") setPanelOpen(false);
   const roomIn = ({ topLeft, bottomRight }) =>
     map.getSize().y - topLeft[1] - bottomRight[1] - POPUP_ENDS_PX;
@@ -701,6 +708,7 @@ function onMapClick(e, rect) {
   const near = citiesWithin(centers, e.containerPoint, TAP_RADIUS_PX)
     .map((i) => mapRectangles[i]);
   if (near.length > TAP_MAX_CITIES) {
+    afterMove(null);
     const bounds = L.latLngBounds([]);
     near.forEach((r) => bounds.extend(boundsNear(r.city.bounds, e.latlng.lng)));
     const before = map.getZoom();
@@ -1679,8 +1687,25 @@ function getCityLabel(city) {
   return cityDisplayLabel(city);
 }
 
-// The moveend handler waiting to open a searched-for city's popup, if any.
-let pendingSelection = null;
+let mapIsMoving = false;
+map.on("movestart", () => { mapIsMoving = true; });
+map.on("moveend", () => { mapIsMoving = false; });
+
+let pendingMove = null; // what waits for the map to arrive, if anything
+
+/**
+ * Do something once the map arrives, instead of whatever waited for that.
+ *
+ * @param {?Function} then - null to only forget what waited.
+ */
+function afterMove(then) {
+  if (pendingMove) map.off("moveend", pendingMove);
+  pendingMove = then && (() => {
+    pendingMove = null;
+    then();
+  });
+  if (pendingMove) map.once("moveend", pendingMove);
+}
 
 /**
  * Select a city: highlight it on the map and the plot, zoom to it, and open
@@ -1694,23 +1719,20 @@ function selectCity(city) {
   highlightCity(city);
 
   // Settle any move in progress first: its moveend would open the popup early.
-  if (pendingSelection) map.off("moveend", pendingSelection);
+  afterMove(null);
   // Not stop(), which also rounds the zoom, in a step of its own with a moveend.
   map._stop();
   if (map._animatingZoom) {
     // Nothing stops a zoom step, whose moveend is still to come.
-    pendingSelection = () => selectCity(city);
-    map.once("moveend", pendingSelection);
+    afterMove(() => selectCity(city));
     return;
   }
-  pendingSelection = () => {
-    pendingSelection = null;
+  // Registered before the move: without an animation, moveend fires inside it.
+  afterMove(() => {
     openCityPopup(rect);
     rect.getPopup().getElement().focus({ preventScroll: true });
     popupReturnsFocus = true;
-  };
-  // Registered before the move: without an animation, moveend fires inside it.
-  map.once("moveend", pendingSelection);
+  });
 
   // Zoom to the city rectangle with some padding, the short way round
   const b = boundsNear(city.bounds);

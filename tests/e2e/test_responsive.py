@@ -909,6 +909,57 @@ def test_a_city_picked_while_the_map_is_moving_still_opens_in_the_open(landing, 
     _assert_popup_in_the_open(page, move)
 
 
+# Press a city that is alone and in the open at this very moment, mid-move.
+_PRESS_A_LONE_CITY_JS = """([wait, touch]) => new Promise((done) => setTimeout(() => {
+  const box = map.getContainer().getBoundingClientRect();
+  const size = map.getSize();
+  const at = mapRectangles.map((r) => map.latLngToContainerPoint(
+    boundsNear(r.city.bounds, map.getCenter().lng).getCenter()));
+  const i = at.findIndex((p) => {
+    if (p.x < 30 || p.y < 30 || p.x > size.x - 30 || p.y > size.y - 30) return false;
+    const hit = document.elementFromPoint(box.left + p.x, box.top + p.y);
+    // A flight blows the dots up, so the one on top may be a neighbour's.
+    return hit === mapRectangles[at.indexOf(p)].getElement() &&
+      at.filter((q) => q.distanceTo(p) < 24).length === 1;
+  });
+  if (i < 0) return done(null);
+  const where = { clientX: box.left + at[i].x, clientY: box.top + at[i].y, bubbles: true,
+    cancelable: true, view: window };
+  const hit = document.elementFromPoint(where.clientX, where.clientY);
+  hit.dispatchEvent(new PointerEvent("pointerdown",
+    { ...where, pointerType: touch ? "touch" : "mouse", isPrimary: true }));
+  for (const type of ["mousedown", "mouseup", "click"]) hit.dispatchEvent(new MouseEvent(type, where));
+  done(mapRectangles[i].city.city);
+}, wait))"""
+
+
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+@pytest.mark.parametrize("wait", [50, 150, 400])
+@pytest.mark.parametrize(
+    "viewport, move",
+    [
+        (TABLET, "togglePanel(true)"),
+        (PHONE, "map.setView([48, 10], 5, { animate: false }); showOpeningView(MOVES)"),
+        (LAPTOP, "map.setView([48, 10], 5, { animate: false }); showOpeningView(MOVES)"),
+        # What a tap on a crowd does.
+        (PHONE, "map.fitBounds([[36, -100], [44, -88]], { animate: MOVES })"),
+        (LAPTOP, "selectCity(mapRectangles[40].city)"),
+    ],
+    ids=["panel", "reset-phone", "reset-laptop", "crowd", "search"],
+)
+def test_a_city_pressed_while_the_map_is_moving_opens_in_the_open(
+    landing, viewport, move, wait, motion
+):
+    page = landing(viewport, reduced_motion=motion)
+    page.evaluate(f"() => {{ {move.replace('MOVES', str(motion != 'reduce').lower())}; }}")
+    pressed = page.evaluate(_PRESS_A_LONE_CITY_JS, [wait, viewport[2]])
+    assert pressed, "precondition: a city to press"
+    page.wait_for_timeout(1600)  # longer than any journey
+    _assert_popup_in_the_open(page, (move, wait))
+    assert page.evaluate("() => popupCity.city") == pressed, "the one pressed, not the one sought"
+    assert page.evaluate("() => map.getZoom() >= map.getMinZoom()")
+
+
 def test_a_panel_leaves_the_map_under_an_open_popup_alone(landing):
     page = landing(TABLET_SIDEWAYS)
     page.evaluate("""() => {
