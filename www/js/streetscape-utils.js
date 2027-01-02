@@ -1890,8 +1890,8 @@ function runOptionLabel(run) {
  */
 function formatChangeSummary(change) {
   if (!change) return null;
-  // Rounded first, and + 0 turns -0 into 0: no "-0.00".
-  const coverage = Math.round((change.coverage_delta_pct ?? 0) * 100) / 100 + 0;
+  // Rounded before its sign is asked for: -0.004 is "+0.00", not "-0.00".
+  const coverage = Math.round((change.coverage_delta_pct ?? 0) * 100) / 100;
   return {
     from: change.from ?? change.from_run_date ?? "",
     added: `+${(change.panos_added ?? 0).toLocaleString()} new`,

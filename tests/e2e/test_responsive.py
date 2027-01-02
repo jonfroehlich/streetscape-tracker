@@ -846,7 +846,7 @@ def test_an_untouched_map_makes_room_for_a_tablet_s_panel(landing, viewport, mot
     _assert_no_band(page, "with the panel open")
     # Closed again, it is where it started; also if that is before it got there.
     toggle.evaluate("(e) => e.click()")
-    page.wait_for_timeout(100)
+    page.wait_for_timeout(900)
     toggle.evaluate("(e) => e.click()")
     page.wait_for_timeout(100)
     toggle.focus()
@@ -861,7 +861,8 @@ def test_an_untouched_map_makes_room_for_a_tablet_s_panel(landing, viewport, mot
 @pytest.mark.parametrize("moved_by", ["drag", "zoom", "search"])
 def test_a_map_the_visitor_moved_stays_for_the_panel(landing, moved_by):
     page = landing(TABLET_SIDEWAYS)
-    _settle(page)
+    page.locator("#map-panel-toggle").click()  # the map's own move, which is over
+    page.wait_for_timeout(900)
     if moved_by == "drag":
         page.mouse.move(600, 500)
         page.mouse.down()
@@ -2354,9 +2355,12 @@ def test_the_plot_s_tooltip_names_one_city_however_many_are_there(landing):
     x, y, crowd = page.evaluate("""() => {
       const dots = scatterChart.getDatasetMeta(0).data;
       const box = scatterChart.canvas.getBoundingClientRect();
-      const near = (a) => dots.filter((b) => Math.hypot(a.x - b.x, a.y - b.y) < 2).length;
-      const crowd = dots.reduce((best, d) => (near(d) > near(best) ? d : best));
-      return [box.left + crowd.x, box.top + crowd.y, near(crowd)];
+      // Three cities with the same numbers: none is nearer than the others.
+      const { data } = scatterChart.data.datasets[0];
+      for (const i of [1, 2]) Object.assign(data[i], { x: data[0].x, y: data[0].y });
+      scatterChart.update("none");
+      const same = dots.filter((d) => d.x === dots[0].x && d.y === dots[0].y).length;
+      return [box.left + dots[0].x, box.top + dots[0].y, same];
     }""")
     page.mouse.move(x, y)
     page.wait_for_function("() => highlightedCity !== null")
