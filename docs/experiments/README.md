@@ -61,13 +61,14 @@ That is why the detection path is differential (keyed bytes vs keyless bytes) ra
 Issue #77 — what the city map's dot tier draws, and what it costs, before and after drawing every pano in view on a city over the 40,000 render cap.
 Synthetic dense cities (a street lattice, 60,000 to 1,000,000 panoramas) in headless Chromium, plus a Node benchmark of the index alone at up to 15,000,000 points; no network beyond the page's own libraries.
 At street level on a 1,000,000-pano city, 288 of 7,195 panoramas in view were drawn before and all of them after; a pan costs 19–26 ms more to paint at the median, about flat across city size, and a move that stays sampled costs what it did before.
-The finding that generalizes: **the change fixes what a street-level view shows and leaves load and memory as they were** (load +5% at 1,000,000, +9% in a first run, the index 0.1 s of it), because both are dominated by building one Leaflet marker per pano during streaming — so the next step on #77 is lazy markers, not a faster index.
+The finding that generalizes: **the change fixes what a street-level view shows and leaves load and memory as they were** (load +5% at 1,000,000, +9% in a first run, the index 0.1 s of it), because both are dominated by building one Leaflet marker per pano during streaming — so the next step on #77 was lazy markers, not a faster index.
+That step is its section 5: with a marker only while its dot is on the map, the 1,000,000-pano city loads in 4.0 s against 7.1 and keeps about 86 MB against 1,326, and only a jump that puts ten thousand dots on at once costs more (at the median 3 to 6 ms, 24 in the worst case).
 It is a one-off protocol, so it cannot catch a later regression; the e2e tests are what guard the behaviour.
 
 ### `city-map-wide-view.md`
 
 Issue #77 — what a dense city's zoomed-out map costs as squares coloured by capture year, against the 40,000-dot sample they replace, how small a square can be before a covered street breaks into dots, and how squares and street lines share the map.
-The fitted view of a 1,000,000-pano city takes 85 ms against 320, and a pan there under 1 ms against 72; load is 9–12% faster and memory unchanged, since every pano is still a marker.
+The fitted view of a 1,000,000-pano city takes 85 ms against 320, and a pan there under 1 ms against 72; load is 9–12% faster and memory unchanged, since every pano was still a marker.
 Squares need about 14 m for GSV and 3.5 m for the census providers, read from five runs on disk.
 Full-width street lines on top hid 90% of Seattle's lit pixels at its fitted view, so covered streets go under the squares, thinned, and streets with no imagery over them.
 Generalizes: **a cell size that protects a ground distance has to be set in metres**, because one slippy-map level is 14.5 m at 40°N and 9.2 m at 61°N, which took neighbours that do not touch from 2% to 24%.

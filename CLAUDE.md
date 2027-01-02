@@ -437,7 +437,7 @@ Keep any list a doc enumerates **alphabetical**, so two branches adding an entry
   - `walk-grid-unpairing.md`
   - `www-responsive-layout.md`
 
-- Architecture decisions are recorded in `docs/adr/` — notably **ADR 0001: stay fully static, no backend**; large/dense-city rendering (#77, #58) is fixed with static artifacts (grid-binned overview → PMTiles), never a server.
+- Architecture decisions are recorded in `docs/adr/` — notably **ADR 0001: stay fully static, no backend**; large/dense-city rendering (#77, #58) is fixed in the page (squares in the wide view, a pano's marker only while its dot is drawn), never with a server.
 - Published JSON artifacts and their schema versions are inventoried in [`docs/architecture.md`](docs/architecture.md): per-run summary v2, aggregate `cities.json.gz` v4 (v4 adds `excluded_channels`, absent when empty, so a record is byte-identical to its v3 form for an unexcluded catalog), streetwalk manifest v1, driving-plan summary v1, provider screen v1, capture-history summary v1 (#109, the sibling of each `_gsv_history_` CSV; the aggregate stays v4 and gains `providers.<p>.capture_history`, absent unless harvested and summarized).
 - `data/` contains thousands of files — avoid globbing or listing it wholesale.
 - Legacy pre-2026 data files are undated; they are registered as `is_baseline=1` runs by the migration script and never renamed (published URLs stay stable).

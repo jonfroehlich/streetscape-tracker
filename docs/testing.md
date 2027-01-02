@@ -2171,6 +2171,14 @@ The Python half of that last pin is `test_a_history_artifact_is_not_a_run_file_i
   "among squares the only dot is an open popup's pano" gives the planner item thunks that throw, so asking for the population, the view or the date's panos fails it.
   "indexBounds holds every pano" fails when the box comes from one cell.
 
+- **What is kept instead of a marker.**
+  "populationIds is the brute-force population" (the predicate ignored; file order only).
+  "idsOnDay holds one capture day's panos" (the year compared instead of the day; contributors under Google only).
+  "a mode tally counts official and all panos, right after each add" (official ignored).
+  "a date tally keeps each date string its own key" (keyed by month; zero counts kept).
+  "every row field a provider's links read is kept for its popups" sweeps `PROVIDERS` with a row that records each field read, so a link that reads a new field fails it by itself, as does a listed field none reads.
+  "pano details give back each row's own values" (a field stored only when truthy, which shifts every later id).
+
 The browser half is e2e tests in `tests/e2e/test_smoke.py` over a 60,000-pano dense synthetic GSV city and a 45,000-pano Mapillary one with 2,000 flat-only points (`build_fixture.write_dense_city`, written per session, never committed), and Alpha City where the city's size does not matter.
 `test_zooming_into_a_dense_city_draws_every_pano_in_view` fails when the dot tier samples, when the first plan counts Leaflet's default view and the fit re-tiers, when the notice is not patched, and when the live region is not written exactly once each way.
 It reads painted pixels, never a layer event: at the fitted view the middle of a district is in its one capture year's colour and the empty district is transparent, so a missing, misplaced or miscoloured layer fails it, and so do squares left under the dots, a canvas not `aria-hidden`, and a pan that rebuilds the tiles.
@@ -2181,8 +2189,10 @@ It reads the squares' opacity at each step, full with the Streets layer off what
 The node half, "under the squares a covered street is thinner and hovers as before" and "a question about the streets brings them over the squares", holds the style in every color mode, the gap's unchanged style, and the squares' fade (thinning the gaps too; no fade; a hover preview left out of the rule or of `onStack`; a restyle for every mouse move along one bar).
 `test_a_popup_survives_zooming_out_to_the_squares` requires exactly the popup's own dot in the wide view, gone as soon as its close button is pressed (no re-plan in `popupclose` fails it), and one plan, not two, when a year filter is what closes it (re-planning without checking `desiredShown` fails it).
 `test_an_open_popup_survives_its_auto_pan_and_a_pan_away` fails when `city.js` never pins, when it pins only across moves (a real-click Render-all round trip with the pin outside the drawn area), and when legend clicks reach the map; `test_flat_only_points_stay_independent_of_the_panoramas_layer` asserts the pin itself (`pinnedMarker` stays null while a flat marker's popup is open) and fails when a flat marker can be pinned or the layer gates them, while the planner's population check is the other layer of the same rule; `test_a_city_under_the_cap_never_counts_a_view` fails when every city counts its view.
-`test_the_dot_tier_wiring_follows_year_date_mode_and_render_all` serves `streetscape-utils.js` with `RENDER_CAP` lowered to 3,000 (`_route_render_cap`), so one year of the city is over it, and after every step compares the drawn set and each dot's date style against a brute-force set built from `city.js`'s own caches, never through the index or planner.
+`test_the_dot_tier_wiring_follows_year_date_mode_and_render_all` serves `streetscape-utils.js` with `RENDER_CAP` lowered to 3,000 (`_route_render_cap`), so one year of the city is over it, and after every step compares the drawn set and each dot's date style against a brute-force set built from `city.js`'s columns, never through the index or planner.
 It fails when the per-cell counts are keyed on the mode only or kept from the first filter asked for (the legend's figure at zoom 17, a whole cell in the middle of the view, before and after another year and the other imagery mode), when the year decides the tier (zoom 16, where the year fits and the run does not), when a move restyles nothing it added under a date, and when the whole-population path ignores the year.
+Under "Google only" it also selects 2018, the contributor district's year, and then a date contributors share with Google: a year count or a date's dots that ignore the imagery mode fail it.
+Each dot's colour is compared with the documented age ramp, worked out in Python from the year in the date its popup shows, so one colour for every dot, or another pano's, fails it.
 `test_a_toggle_while_the_run_streams_decides_no_tier` holds the CSV, toggles the flat-only points on and off, and requires no tier and no announcement after the load; planning before `mapReady` fails it.
 `test_a_popup_auto_pan_while_the_run_streams_freezes_no_later_move` holds the CSV, fires `autopanstart` and a pan, releases it, and requires the freeze flag cleared and a later zoom to street level to reach the complete tier; consuming the flag after the `mapReady` guard, as the first review's code did, fails it.
 `test_a_year_never_changes_how_the_map_draws` picks a year that fits the cap on the 45,000-pano city and requires squares still, that year's district lit and another's transparent, with no announcement; then that year's dots at street level, and "of this year" announced on the way out.
@@ -2192,6 +2202,18 @@ Deciding the tier on the year's count fails it, and so does `city.js` not passin
 `test_a_pan_at_one_zoom_still_holds_the_band` (#478) pans that fitted view 600 px away, which earns complete, and back, and requires all 45,000 still drawn: `city.js` passing a zoom that never repeats passes the round trip and fails this one.
 `test_a_zoom_out_while_the_dots_are_hidden_ends_the_band` (#478) hides the dots, zooms out two levels and shows them, and requires the squares: `city.js` passing the last plan's zoom on a re-plan that is not a move fails it.
 `test_the_flat_toggle_acts_on_points_streamed_before_it` (third review) holds the CSV, wraps `buildFlatOnlyPopupHtml` so the stream itself toggles flat-only on at the 700th flat point and off at the 1,400th, and requires 999 flat points on the map at the 1,000th and none after the load; the second review's `city.js` fails it (300 at the 1,000th, since the toggle did nothing to the points already streamed).
+It also reads the legend that toggle rebuilt mid-stream: its year rows count all 45,000 panoramas streamed so far (a year list read from the finished columns fails it).
+
+Lazy markers (#77) have their own tests, and every count of dots here is of the markers Leaflet holds, compared with `drawn`, the page's record of them (`_dense_state`, `_assert_drawn_as_expected`):
+
+- `test_a_marker_exists_only_while_its_dot_is_on_the_map` counts the pano markers the page asks Leaflet for, through a setter on `window.L`: 40,000 while the 60,000-pano city loads and none held at the fitted view, then at street level exactly those in the drawn area, and the same after a pan away and back (a marker per row; removed but not forgotten; forgotten but not removed).
+- `test_each_popup_says_what_its_own_row_says` compares popups with the CSV's rows, for an official pano later in the file than the contributor district, in both modes, and for a contributor's (details stored for in-mode rows only).
+- `test_a_popup_opens_with_its_content_while_the_run_streams` opens one from inside the stream (a popup reading the finished columns).
+- `test_the_newest_dots_are_drawn_on_top` reads the canvas's own draw order after the Panoramas layer goes off and on (file order).
+- `test_the_chart_and_the_legend_count_the_same_panos` in both imagery modes (a chart of every row whatever the mode).
+
+An open popup's marker is never rebuilt: `test_an_open_popup_survives_its_auto_pan_and_a_pan_away` holds the marker object itself, so rebuilding every marker on each plan fails it.
+
 The rest pin `returnToCityCopy` (#478), and each but the half-world one fails when its call is cut:
 
 - `test_a_drag_onto_another_world_copy_keeps_every_overlay` drags Alpha City one whole world (2,048 px at zoom 3) with the real mouse and compares the centre, the ink of the dot and change-overlay canvases and an open popup's position with their values before the drag, then zooms to 12 and requires ink on those and the street canvas (at zoom 3 the streets are sub-pixel, and Linux Chromium draws none).
@@ -2206,6 +2228,7 @@ The rest pin `returnToCityCopy` (#478), and each but the half-world one fails wh
 `test_city_js_returns_to_the_city_copy_where_the_script_cuts_it` (fast suite, `tests/test_measure_world_copy_jump.py`) requires the call in `city.js` twice (the `moveend` and `click` handlers), the only check of it outside the advisory browser job; its neighbour pins which cities `worldCopyJump` would wrap a view away from, and at what zoom.
 Each drag starts at a point checked to be bare map, because one that starts on the legend or a popup does nothing, silently.
 `test_the_dense_city_is_named_by_the_generator_and_holds_what_it_says` (fast suite, `tests/test_e2e_fixture.py`) fails on a hand-built filename and on a city with no contributor district.
+`test_the_dense_citys_ids_take_the_width_asked_for` beside it fails when the id width is ignored, or changes the ids nobody asked to widen.
 
 ## The coverage silhouettes (issue #139)
 

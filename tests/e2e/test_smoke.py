@@ -25,6 +25,7 @@ Assertions (seeded from the manual run):
   * console/page-error clean on both pages and providers
 """
 
+import csv
 import functools
 import gzip
 import http.server
@@ -34,6 +35,8 @@ import os
 import re
 import socketserver
 import threading
+import time
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -146,6 +149,24 @@ def dense_cities(tmp_path_factory):
     }
 
 
+# What the page's columns and Leaflet itself say about its panos, by brute force:
+# never through the page's index, planner, or its own record of what it drew
+# (`drawn`). Functions, so they read the page's state when called.
+_PANOS_JS = """window.__panos = {
+  // Ids in the imagery mode, optionally of one year.
+  ids: (year = null) => [...panoCols.year.keys()].filter((id) =>
+    (showAllGsv || panoCols.official[id] === 1) && (year == null || panoCols.year[id] === year)),
+  at: (id) => L.latLng(panoCols.lat[id], panoCols.lon[id]),
+  year: (m) => panoCols.year[m.options.panoIdx],
+  // The pano markers Leaflet holds on the map, in the order they were added.
+  dots: () => {
+    const out = [];
+    map.eachLayer((l) => { if (l.options.panoIdx != null) out.push(l); });
+    return out;
+  },
+};"""
+
+
 @pytest.fixture(autouse=True)
 def route_fixture_data(page: Page, dense_cities):
     """Fulfill every data fetch from the committed fixture (or the dense cities).
@@ -177,6 +198,7 @@ def route_fixture_data(page: Page, dense_cities):
         )
 
     page.route("**/streetscape-tracker/data/**", handler)
+    page.add_init_script(_PANOS_JS)
     yield
 
 
@@ -456,7 +478,7 @@ def test_capture_history_chart_is_destroyed_on_every_legend_repaint(page: Page, 
     expect(page.locator("#capture-history-chart")).to_be_visible()
 
     for _ in range(5):
-        page.evaluate("updateLegend(Object.keys(markersByYear).map(Number))")
+        page.evaluate("updateLegend()")
     # Exactly one capture-history Chart survives, and it draws on the LIVE canvas.
     assert page.evaluate(
         """() => {
@@ -1323,8 +1345,8 @@ def test_city_page_offers_the_kartaview_map_link_before_the_photo_link(page: Pag
 
     # Markers are painted pixels (preferCanvas), so click where Leaflet put one
     # and let its own hit-testing find it — the same approach as the Panoramax
-    # test, and the same reason. The marker is chosen by the pano id in its own
-    # popup rather than by taking whichever layer comes first, so the photo
+    # test, and the same reason. The marker is chosen by its pano id
+    # rather than by taking whichever layer comes first, so the photo
     # link below can be asserted as ONE address: "any of indices 0..2" passes
     # on a `viewerUrl` that hardcodes an index, which is half the property the
     # URL exists for (#360 review).
@@ -1333,8 +1355,8 @@ def test_city_page_offers_the_kartaview_map_link_before_the_photo_link(page: Pag
              let found = null;
              map.eachLayer((l) => {
                if (found || !l.getLatLng || !l.getPopup || !l.getPopup()) return;
-               const content = l.getPopup().getContent();
-               if (typeof content === "string" && content.includes(panoId)) found = l;
+               const id = l.options.panoIdx;
+               if (id != null && panoDetails.rowFor(id).pano_id === panoId) found = l;
              });
              if (!found) return null;
              const pt = map.latLngToContainerPoint(found.getLatLng());
@@ -3641,23 +3663,26 @@ def test_grid_default_view_shows_when_each_provider_last_collected(page: Page, b
 
 # What the pano layer is drawing against what it could, read from the page's
 # own state. Leaflet's bounds are inclusive, as pano-overview.js's are, so a
-# brute-force count over the in-mode markers is the exact answer the index
-# must give. `DRAWN_AREA_PAD` is city.js's own constant, so the padded count is
+# brute-force count over the in-mode panos is the exact answer the index
+# must give. `onMap` is Leaflet's own count of pano markers and `held` the page's. `DRAWN_AREA_PAD` is city.js's own constant, so the padded count is
 # over the very area the tier is counted on.
 _DENSE_STATE_FN = """() => {
   const visible = map.getBounds();
   const padded = visible.pad(DRAWN_AREA_PAD);
-  const count = (b, ms) => { let n = 0; for (const m of ms) if (b.contains(m.getLatLng())) n++; return n; };
+  const count = (b, ps) => ps.filter((p) => b.contains(p)).length;
+  const population = __panos.ids().map(__panos.at);
+  const dots = __panos.dots();
   return {
     tier: mapTier,
     mode: lastPlan.mode,
-    onMap: onMap.size,
+    onMap: dots.length,
+    held: drawn.size,
     squareTiles: document.querySelectorAll(".pano-squares canvas").length,
-    inViewTotal: count(visible, inModeAll),
-    paddedTotal: count(padded, inModeAll),
-    drawnInView: count(visible, onMap),
+    inViewTotal: count(visible, population),
+    paddedTotal: count(padded, population),
+    drawnInView: count(visible, dots.map((m) => m.getLatLng())),
     flatsOnMap: flatOnlyMarkers.filter((m) => map.hasLayer(m)).length,
-    flatInOnMap: [...onMap].some((m) => m.options.panoIdx == null),
+    flatsHeld: [...drawn.values()].filter((m) => flatOnlyMarkers.includes(m)).length,
     notice: document.getElementById("map-drawn-notice")?.textContent ?? null,
     status: document.getElementById("map-tier-status").textContent,
   };
@@ -3739,7 +3764,10 @@ def _said(page: Page) -> list:
 
 
 def _dense_state(page: Page) -> dict:
-    return page.evaluate(_DENSE_STATE_FN)
+    """The state above; a pano marker exists exactly while it is on the map."""
+    s = page.evaluate(_DENSE_STATE_FN)
+    assert s["held"] == s["onMap"], s
+    return s
 
 
 def _zoom_by(page: Page, dz: int, tier: str):
@@ -3845,7 +3873,7 @@ def test_an_open_popup_survives_its_auto_pan_and_a_pan_away(page: Page, base_url
     before = page.evaluate("""() => {
       const b = map.getBounds();
       let best = null;
-      for (const m of onMap) {
+      for (const m of __panos.dots()) {
         const ll = m.getLatLng();
         if (b.contains(ll) && (!best || ll.lat > best.getLatLng().lat)) best = m;
       }
@@ -3896,33 +3924,35 @@ def test_a_popup_survives_zooming_out_to_the_squares(page: Page, base_url, dense
     page.evaluate("""() => {
       const c = map.getCenter();
       const near = (m) => m.getLatLng().distanceTo(c);
-      window.__pin = [...onMap].reduce((a, b) => (near(b) < near(a) ? b : a));
+      window.__pin = __panos.dots().reduce((a, b) => (near(b) < near(a) ? b : a));
       window.__pin.openPopup();
     }""")
     page.wait_for_timeout(600)  # any auto-pan is over
     _zoom_by(page, -3, "overview")
     assert page.evaluate(
-        "onMap.size === 1 && onMap.has(window.__pin) && window.__pin.isPopupOpen()"
+        "__panos.dots().length === 1 && map.hasLayer(window.__pin) && window.__pin.isPopupOpen()"
     )
 
     # Closed with its own button, the dot goes at once, not at the next move.
     page.locator(".leaflet-popup-close-button").click()
-    assert page.evaluate("onMap.size === 0 && !map.hasLayer(window.__pin)")
+    assert page.evaluate("__panos.dots().length === 0 && !map.hasLayer(window.__pin)")
     assert _dense_state(page)["mode"] == "squares"
 
     # A year that excludes the pano closes the popup from inside a plan, which
-    # must not start another.
+    # must not start another. Zoomed back in, its pano has a new marker.
     _zoom_by(page, 3, "complete")
-    page.evaluate("void window.__pin.openPopup()")
+    page.evaluate("""() => {
+      const id = window.__pin.options.panoIdx;
+      window.__pin = __panos.dots().find((m) => m.options.panoIdx === id);
+      window.__pin.openPopup();
+    }""")
     page.wait_for_timeout(600)
     _zoom_by(page, -3, "overview")
     _log_plans(page)
-    other = page.evaluate(
-        "[...inModeByYear.keys()].find((y) => y !== window.__pin.options.captureDate.getFullYear())"
-    )
+    other = page.evaluate("[...panoCols.year].find((y) => y !== __panos.year(window.__pin))")
     page.locator(f'.year-item[data-year="{other}"]').click()
     expect(page.locator(".leaflet-popup")).to_have_count(0)
-    assert page.evaluate("[onMap.size, window.__planned.length]") == [0, 1]
+    assert page.evaluate("[__panos.dots().length, window.__planned.length]") == [0, 1]
     assert errors == []
 
 
@@ -4032,7 +4062,9 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
     panoramas.check()
     assert stack() == under
     expect(notice).to_have_text(over_streets)
-    page.evaluate("void map.setView(inModeAll[0].getLatLng(), map.getMaxZoom(), {animate: false})")
+    page.evaluate(
+        "void map.setView(__panos.at(__panos.ids()[0]), map.getMaxZoom(), {animate: false})"
+    )
     assert page.evaluate("lastPlan.mode") == "view"
     assert stack() == on_top
     expect(notice).not_to_have_text(over_streets)
@@ -4140,7 +4172,8 @@ def test_the_squares_follow_the_imagery_mode_the_layer_and_the_date(
     page.keyboard.press("Home")
     assert page.evaluate("selectedDate.getFullYear()") == google[1]
     dated = page.evaluate("""() => {
-      const { lat, lng } = inModeByDateStr.get(selectedDate.toDateString())[0].getLatLng();
+      const day = dayNumber(selectedDate);
+      const { lat, lng } = __panos.at(__panos.ids().find((id) => panoCols.day[id] === day));
       return [lat, lng];
     }""")
     _assert_square(page, (dated, google[1]), _FULL)
@@ -4161,7 +4194,7 @@ def test_flat_only_points_stay_independent_of_the_panoramas_layer(
     """Flat-only points keep their own path in a city over the cap (#77 review C4).
 
     They are not pano dots: they never enter the reconcile set (whose restyle
-    reads a capture date a flat marker does not carry, which would throw), and
+    reads a capture day a flat marker does not carry), and
     the Panoramas layer never hides them. A census city with 2,000 flat points.
     """
     errors = _capture_errors(page)
@@ -4196,7 +4229,7 @@ def test_flat_only_points_stay_independent_of_the_panoramas_layer(
     page.evaluate("void map.panBy([60, 40], {animate: false})")
     s = _dense_state(page)
     assert s["onMap"] > 0 and s["flatsOnMap"] == 2_000
-    assert s["flatInOnMap"] is False
+    assert s["flatsHeld"] == 0
 
     flat_toggle.click()
     s = _dense_state(page)
@@ -4216,49 +4249,82 @@ def test_a_city_under_the_cap_never_counts_a_view(page: Page, base_url):
         page.evaluate(f"void map.setZoom(map.getZoom() + ({dz}), {{animate: false}})")
     assert page.evaluate("panoIndex === null")
     assert page.evaluate("lastPlan.mode") == "all"
-    assert page.evaluate("onMap.size === inModeAll.length && onMap.size > 0")
+    assert page.evaluate("drawn.size === __panos.ids().length && drawn.size > 0")
     expect(page.locator("#map-drawn-notice")).to_have_count(0)
     assert errors == []
 
 
-# The drawn set city.js SHOULD hold, re-derived from its own caches by brute
+# The drawn set city.js SHOULD hold, re-derived from its columns by brute
 # force rather than through the index or the planner: the population (mode and
 # year), then the whole of it, the part inside the padded drawn area, or none
 # (squares), by the plan's mode; plus a selected date's panos, except among
-# squares, and an open popup's. Also how many drawn markers carry the wrong date
-# style, the padded-area count of EVERY year, which the tier rule must agree
-# with, and the population in the visible map, which the notice must quote.
+# squares, and an open popup's. Compared with the markers Leaflet holds (`missing`,
+# `extra`) and with the page's own record of them (`unheld`). Also how many drawn
+# markers carry the wrong date style, the padded-area count of EVERY year, which
+# the tier rule must agree with, and the population in the visible map, which the
+# notice must quote.
 _DENSE_EXPECTED_FN = """() => {
   const year = activeYears.size ? [...activeYears][0] : null;
-  const pop = year == null ? inModeAll : (inModeByYear.get(year) ?? []);
+  const inMode = __panos.ids(), pop = __panos.ids(year);
   const visible = map.getBounds();
   const padded = visible.pad(DRAWN_AREA_PAD);
-  const within = (ms, b) => ms.filter((m) => b.contains(m.getLatLng()));
+  const within = (ids, b) => ids.filter((id) => b.contains(__panos.at(id)));
   const mode = lastPlan.mode;
   const want = new Set(mode === "all" ? pop : mode === "view" ? within(pop, padded) : []);
-  const dk = selectedDate ? selectedDate.toDateString() : null;
-  if (dk && mode !== "squares") for (const m of inModeByDateStr.get(dk) ?? []) want.add(m);
-  if (pinnedMarker && pop.includes(pinnedMarker)) want.add(pinnedMarker);
+  const day = selectedDate ? dayNumber(selectedDate) : null;
+  if (day && mode !== "squares") for (const id of inMode) if (panoCols.day[id] === day) want.add(id);
+  if (pinnedMarker && pop.includes(pinnedMarker.options.panoIdx)) want.add(pinnedMarker.options.panoIdx);
+  const dots = __panos.dots(), have = new Set(dots.map((m) => m.options.panoIdx));
   let missing = 0, extra = 0, badStyle = 0;
-  for (const m of want) if (!onMap.has(m)) missing++;
-  for (const m of onMap) {
-    if (!want.has(m)) extra++;
-    const s = markerDateStyle(m.options.captureDate.toDateString(), dk);
+  for (const id of want) if (!have.has(id)) missing++;
+  for (const m of dots) {
+    const id = m.options.panoIdx;
+    if (!want.has(id)) extra++;
+    const s = markerDateStyle(panoCols.day[id], day);
     if (m.options.fillOpacity !== s.fillOpacity || m.options.radius !== s.radius) badStyle++;
   }
-  return { mode, tier: mapTier, cap: RENDER_CAP, popSize: pop.length, modeSize: inModeAll.length,
-           padded: within(inModeAll, padded).length, visible: within(pop, visible).length,
-           notice: document.getElementById("map-drawn-notice").textContent,
-           onMap: onMap.size, want: want.size, missing, extra, badStyle, renderAll: renderAllOverride };
+  // Every colour seen per year, the year read from the date the popup shows.
+  const colours = {};
+  for (const m of dots) {
+    const y = panoDetails.rowFor(m.options.panoIdx).capture_date.slice(0, 4);
+    (colours[y] ??= new Set()).add(m.options.fillColor);
+  }
+  for (const y in colours) colours[y] = [...colours[y]];
+  // Dots on the map the page has no record of, and recorded ones not on the map.
+  const held = dots.filter((m) => drawn.get(m.options.panoIdx) === m).length;
+  const unheld = (dots.length - held) + (drawn.size - held);
+  return { mode, tier: mapTier, cap: RENDER_CAP, popSize: pop.length, modeSize: inMode.length,
+           padded: within(inMode, padded).length, visible: within(pop, visible).length,
+           notice: document.getElementById("map-drawn-notice").textContent, unheld, colours,
+           onMap: dots.length, want: want.size, missing, extra, badStyle, renderAll: renderAllOverride };
 }"""
 
 
+def _gsv_age_colour(year: int) -> list[int]:
+    """The documented GSV age ramp, worked out here and not by the page's getColor:
+    light yellow for this year, orange halfway, dark red at Street View's launch."""
+    stops = [(255, 255, 178), (253, 141, 60), (189, 0, 38)]
+    launch = datetime(2007, 5, 25, tzinfo=UTC).timestamp()
+    oldest = (time.time() - launch) / (365.25 * 86_400)
+    at = min((date.today().year - year) / oldest, 1) * 2
+    lo, hi = (stops[0], stops[1]) if at < 1 else (stops[1], stops[2])
+    t = at if at < 1 else at - 1
+    return [round(a + t * (b - a)) for a, b in zip(lo, hi, strict=True)]
+
+
 def _assert_drawn_as_expected(page: Page, what: str) -> dict:
-    """The drawn set equals the brute-force one, every dot is styled for the
-    selected date, the tier agrees with the padded count, and the notice quotes
-    the population it is about."""
+    """The drawn set of a GSV city equals the brute-force one, every dot is styled
+    for the selected date and coloured for its own year, the tier agrees with the
+    padded count, and the notice quotes the population it is about."""
     s = page.evaluate(_DENSE_EXPECTED_FN)
-    assert (s["missing"], s["extra"], s["badStyle"]) == (0, 0, 0), f"{what}: {s}"
+    bad = [s[k] for k in ("missing", "extra", "unheld", "badStyle")]
+    assert bad == [0, 0, 0, 0], f"{what}: {s}"
+    colours = s.pop("colours")
+    for year, seen in colours.items():
+        assert len(seen) == 1, f"{what}: {year} is drawn in {seen}"
+        # Within 1 a channel: the page read the clock the ramp ends at a little earlier.
+        rgb = [int(c) for c in re.findall(r"\d+", seen[0])]
+        assert rgb == pytest.approx(_gsv_age_colour(int(year)), abs=1), f"{what}: {year} is {rgb}"
     if s["mode"] == "all":
         assert s["renderAll"] or s["modeSize"] <= s["cap"], f"{what}: {s}"
     elif s["padded"] <= s["cap"]:
@@ -4309,8 +4375,8 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     year = page.evaluate("""() => {
       const y = map.getCenter();
       let best = null;
-      for (const m of onMap) if (!best || m.getLatLng().distanceTo(y) < best.getLatLng().distanceTo(y)) best = m;
-      return best.options.captureDate.getFullYear();
+      for (const m of __panos.dots()) if (!best || m.getLatLng().distanceTo(y) < best.getLatLng().distanceTo(y)) best = m;
+      return __panos.year(best);
     }""")
     page.evaluate(f"toggleYear({year})")
     s = _assert_drawn_as_expected(page, "year at z18")
@@ -4331,8 +4397,8 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     s = _assert_drawn_as_expected(page, "year at z17")
     assert s["tier"] == "complete" and s["visible"] < s["padded"] / 2, s
     # Another year on the same view: its own counts, not the first year's.
-    other = page.evaluate(f"""inModeAll.find((m) => map.getBounds().contains(m.getLatLng())
-        && m.options.captureDate.getFullYear() !== {year}).options.captureDate.getFullYear()""")
+    other = page.evaluate(f"""panoCols.year[__panos.ids().find((id) =>
+        map.getBounds().contains(__panos.at(id)) && panoCols.year[id] !== {year})]""")
     page.evaluate(f"toggleYear({other})")
     after = _assert_drawn_as_expected(page, "another year at z17")
     assert after["mode"] == "view" and after["visible"] != s["visible"], (s, after)
@@ -4342,7 +4408,7 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     page.evaluate(f"void map.setView({centre}, 16, {{animate: false}})")
     s = _assert_drawn_as_expected(page, "year at z16")
     in_area = page.evaluate(
-        f"inModeByYear.get({year}).filter((m) => map.getBounds().pad(DRAWN_AREA_PAD).contains(m.getLatLng())).length"
+        f"__panos.ids({year}).filter((id) => map.getBounds().pad(DRAWN_AREA_PAD).contains(__panos.at(id))).length"
     )
     assert in_area <= 3_000 < s["padded"], (s, in_area)
     assert s["mode"] == "squares"
@@ -4353,7 +4419,7 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     # A selected date: its panos join the dots and the rest dim; never re-tiered.
     tier = page.evaluate("mapTier")
     page.evaluate("""() => {
-      selectedDate = [...onMap][0].options.captureDate;
+      selectedDate = panoDateOrNull(panoDetails.rowFor(__panos.dots()[0].options.panoIdx).capture_date);
       applyDesired();
     }""")
     assert _assert_drawn_as_expected(page, "date")["tier"] == tier
@@ -4363,6 +4429,27 @@ def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
     assert _assert_drawn_as_expected(page, "date, squares")["mode"] == "squares"
     page.evaluate(f"selectedDate = null; toggleYear({year})")
     _assert_drawn_as_expected(page, "filters cleared")
+
+    # Google only, on the contributors' own year and one of their dates, which
+    # official panos share: neither the year's count nor the date's dots take them in.
+    page.evaluate("toggleYear(2018)")
+    s = _assert_drawn_as_expected(page, "the contributors' year, Google only")
+    assert s["mode"] == "squares", "precondition: the notice quotes the year's count"
+    district = _district(*bf.DENSE_CONTRIBUTOR_DISTRICT)[0]
+    page.evaluate(f"void map.setView({district}, 18, {{animate: false}})")
+    shared = page.evaluate("""() => {
+      const day = panoCols.day[panoCols.official.indexOf(0)];
+      const of = (flag) => panoCols.day.filter((d, id) => d === day && panoCols.official[id] === flag).length;
+      selectedDate = panoDateOrNull(panoDetails.rowFor(panoCols.official.indexOf(0)).capture_date);
+      applyDesired();
+      return [of(0), of(1)];
+    }""")
+    assert min(shared) > 0, f"precondition: contributors and Google share the date: {shared}"
+    s = _assert_drawn_as_expected(page, "the contributors' date, Google only")
+    assert s["mode"] == "view" and s["onMap"] >= shared[1], (s, shared)
+    page.evaluate(
+        f"selectedDate = null; toggleYear(2018); void map.setView({centre}, 15, {{animate: false}})"
+    )
 
     # All GSV: the contributor district joins the population.
     page.evaluate("setGsvMode(true)")
@@ -4475,7 +4562,7 @@ def test_a_year_never_changes_how_the_map_draws(page: Page, base_url, dense_citi
     button.click()
     s = _dense_state(page)
     assert (s["mode"], s["onMap"]) == ("squares", 0), s
-    n = page.evaluate(f"inModeByYear.get({mine[1]}).length")
+    n = page.evaluate(f"__panos.ids({mine[1]}).length")
     assert n < 40_000, "precondition: the year fits the cap"
     assert s["notice"] == (
         f"Showing all {n:,} dated panoramas of this year as squares. Zoom in to see each one."
@@ -4492,9 +4579,7 @@ def test_a_year_never_changes_how_the_map_draws(page: Page, base_url, dense_citi
     button.click()
     s = _dense_state(page)
     assert s["mode"] == "view" and s["onMap"] > 0, s
-    assert page.evaluate(
-        f"[...onMap].every((m) => m.options.captureDate.getFullYear() === {mine[1]})"
-    )
+    assert page.evaluate(f"__panos.dots().every((m) => __panos.year(m) === {mine[1]})")
     assert _said(page) == []
     # Out again under the year: the words are about the year.
     page.evaluate("void map.setZoom(12, {animate: false})")
@@ -4610,7 +4695,11 @@ def test_the_flat_toggle_acts_on_points_streamed_before_it(page: Page, base_url,
       window.buildFlatOnlyPopupHtml = (...args) => {
         n++;
         if (n === 700 || n === 1400) toggleFlatOnly();
-        if (n === 1000) window.flatShownMidStream = flatOnlyMarkers.filter((m) => map.hasLayer(m)).length;
+        if (n === 1000) {
+          window.flatShownMidStream = flatOnlyMarkers.filter((m) => map.hasLayer(m)).length;
+          window.yearsMidStream = [...document.querySelectorAll(".year-item[data-year] .year-count")]
+            .reduce((sum, el) => sum + Number(el.textContent.replace(/\\D/g, "")), 0);
+        }
         return original(...args);
       };
     }""")
@@ -4619,8 +4708,200 @@ def test_the_flat_toggle_acts_on_points_streamed_before_it(page: Page, base_url,
     assert page.evaluate("showFlatOnly") is False
     # On at the 700th point: the 699 already streamed are shown at once.
     assert page.evaluate("window.flatShownMidStream") == 999
+    # The legend that toggle rebuilt counts the years streamed so far (every pano
+    # comes before the flat points in the file).
+    assert page.evaluate("window.yearsMidStream") == 45_000
     s = _dense_state(page)
     assert s["flatsOnMap"] == 0, s
+    assert errors == []
+
+
+# ── A marker only while its dot is on the map (issue #77) ───────────────────
+
+
+# Counts the pano markers the page builds, from before Leaflet has loaded.
+_COUNT_BUILT_JS = """(() => {
+  let leaflet;
+  window.__built = 0;
+  Object.defineProperty(window, "L", {
+    get: () => leaflet,
+    set(value) {
+      leaflet = value;
+      const make = value.circleMarker;
+      value.circleMarker = (at, options) => {
+        if (options.panoIdx != null) window.__built++;
+        return make(at, options);
+      };
+    },
+  });
+})()"""
+
+
+def test_a_marker_exists_only_while_its_dot_is_on_the_map(page: Page, base_url, dense_cities):
+    """Loading builds no marker past the cap, and a view only the ones it shows.
+
+    Every pano used to get a marker as it streamed in, 1.3 KB each. Counted where
+    the page calls Leaflet, so a marker built and never drawn is seen too;
+    `_dense_state` holds the page's own record to what is on the map.
+    """
+    errors = _capture_errors(page)
+    page.add_init_script(_COUNT_BUILT_JS)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{base_url}/city.html?file={dense_cities['gsv']['csv']}")
+    expect(page.locator("#map-drawn-notice")).to_be_visible()
+    assert page.evaluate("window.__built") == 40_000, "the dots shown while the run streams"
+    assert _dense_state(page)["onMap"] == 0
+
+    page.evaluate("window.__built = 0; void map.setView(map.getCenter(), 16, {animate: false})")
+    s = _dense_state(page)
+    assert page.evaluate("window.__built") == s["onMap"] == s["paddedTotal"] > 0, s
+    # A pan away takes dots off and back puts them on again.
+    for px in (900, -900):
+        page.evaluate(f"void map.panBy([{px}, 0], {{animate: false}})")
+        after = _dense_state(page)
+        assert after["onMap"] == after["paddedTotal"] > 0, after
+    assert after["onMap"] == s["onMap"]
+    assert errors == []
+
+
+def _csv_rows(dense_cities, which) -> list:
+    path = os.path.join(dense_cities["dir"], dense_cities[which]["csv"])
+    with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def _popup_lines(page: Page, row: dict, credit: str) -> list:
+    """What a pano's popup must say, from its CSV row."""
+    y, m, d = (int(v) for v in row["capture_date"].split("-"))
+    day = page.evaluate(f"new Date({y}, {m - 1}, {d}).toLocaleDateString()")
+    return [f"Capture Date: {day}", f"Photographer: {credit}", f"Pano ID: {row['pano_id']}"]
+
+
+def test_each_popup_says_what_its_own_row_says(page: Page, base_url, dense_cities):
+    """A dot's popup is its CSV row's, in both imagery modes, contributor dots included.
+
+    The official pano comes after the contributor district in the file, so a store
+    that kept only the panos in mode would answer with another row's.
+    """
+    errors = _capture_errors(page)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{base_url}/city.html?file={dense_cities['gsv']['csv']}")
+    expect(page.locator("#map-drawn-notice")).to_be_visible()
+    rows = _csv_rows(dense_cities, "gsv")
+    by_place = {(float(r["pano_lat"]), float(r["pano_lon"])): r for r in rows if r["pano_id"]}
+    credits = [r["copyright_info"] for r in rows]
+
+    def check(district, credit):
+        """Open the dot in the middle of a district and compare it with its row."""
+        page.evaluate(f"void map.setView({_district(*district)[0]}, 18, {{animate: false}})")
+        place = page.evaluate("""() => {
+          const c = map.getCenter();
+          const near = (m) => m.getLatLng().distanceTo(c);
+          const dot = __panos.dots().reduce((a, b) => (near(b) < near(a) ? b : a));
+          dot.openPopup();
+          return [dot.getLatLng().lat, dot.getLatLng().lng];
+        }""")
+        row = by_place[tuple(place)]
+        popup = page.locator(".leaflet-popup-content").last
+        for line in _popup_lines(page, row, credit):
+            expect(popup).to_contain_text(line)
+        expect(popup.locator("a")).to_have_attribute("href", re.compile(f"{row['pano_id']}$"))
+        page.evaluate("void map.closePopup()")
+        return row
+
+    official = check((0, 2), "Google")
+    last_contributor = len(credits) - 1 - credits[::-1].index("© A Contributor")
+    assert rows.index(official) > last_contributor, "precondition: after the contributor district"
+    page.evaluate("setGsvMode(true)")
+    assert check((0, 2), "Google") == official
+    theirs = check(bf.DENSE_CONTRIBUTOR_DISTRICT, "© A Contributor")
+    assert theirs["copyright_info"] == "© A Contributor"
+    assert errors == []
+
+
+def test_a_popup_opens_with_its_content_while_the_run_streams(page: Page, base_url, dense_cities):
+    """A dot on the map before the run has loaded can be clicked, and says what it is.
+
+    The page's columns are finished only at the end, so a popup built from them
+    would throw here. Driven from inside the stream, as the flat toggle above.
+    """
+    errors = _capture_errors(page)
+    release = _open_with_the_run_held(page, base_url, dense_cities["census"]["csv"])
+    page.evaluate("""() => {
+      const original = buildFlatOnlyPopupHtml;
+      let n = 0;
+      window.buildFlatOnlyPopupHtml = (...args) => {
+        if (++n === 1000) {
+          const dot = __panos.dots().find((m) => m.options.panoIdx === 1234);
+          dot.openPopup();
+          window.__midStream = [mapReady, dot.getPopup().getElement().textContent];
+        }
+        return original(...args);
+      };
+    }""")
+    release()
+    expect(page.locator("#map-drawn-notice")).to_be_visible()
+    ready, text = page.evaluate("window.__midStream")
+    assert ready is False, "precondition: the run had not finished"
+    row = _csv_rows(dense_cities, "census")[1234]
+    for line in _popup_lines(page, row, row["copyright_info"]):
+        assert line in " ".join(text.split()), (line, text)
+    assert errors == []
+
+
+def test_the_newest_dots_are_drawn_on_top(page: Page, base_url, dense_cities):
+    """Redrawn whole, a city's dots go on oldest year first (#77).
+
+    So where two overlap the newer one is seen and clicked. The file is in another
+    order: its districts of one year each alternate along every row. The cap is
+    raised so that the 60,000-pano city is drawn whole.
+    """
+    errors = _capture_errors(page)
+    _route_render_cap(page, 100_000)
+    page.goto(f"{base_url}/city.html?file={dense_cities['gsv']['csv']}")
+    page.wait_for_function("mapReady && temporalChartGlobal !== null")
+    draw_order = """() => {
+      let older = 0, n = 0, last = 0;
+      const { _drawFirst } = map.getRenderer(__panos.dots()[0]);
+      for (let o = _drawFirst; o; o = o.next) {
+        if (o.layer.options.panoIdx == null) continue;
+        const year = __panos.year(o.layer);
+        if (year < last) older++;
+        last = year;
+        n++;
+      }
+      return [older, n];
+    }"""
+    n = 60_000 - dense_cities["gsv"]["n_contributor"]
+    page.evaluate("setPanoLayerVisible(false); setPanoLayerVisible(true)")
+    assert page.evaluate(draw_order) == [0, n]
+    # The oldest year alone, then every year again.
+    page.evaluate("toggleYear(2008); toggleYear(2008)")
+    assert page.evaluate(draw_order) == [0, n]
+    assert errors == []
+
+
+def test_the_chart_and_the_legend_count_the_same_panos(page: Page, base_url, dense_cities):
+    """In each imagery mode the chart, the year rows and the toggle agree (#77)."""
+    errors = _capture_errors(page)
+    page.goto(f"{base_url}/city.html?file={dense_cities['gsv']['csv']}")
+    page.wait_for_function("temporalChartGlobal !== null")
+    counts = """() => {
+      const figure = (el) => Number(el.textContent.replace(/\\D/g, ""));
+      const sum = (ns) => ns.reduce((a, b) => a + b, 0);
+      return [
+        sum(temporalChartGlobal.data.datasets[0].data.map((point) => point.y)),
+        sum([...document.querySelectorAll(".year-item[data-year] .year-count")].map(figure)),
+        figure(document.querySelector(".gsv-mode-btn[aria-checked=true] .year-count")),
+      ];
+    }"""
+    google = 60_000 - dense_cities["gsv"]["n_contributor"]
+    assert 0 < google < 60_000
+    assert page.evaluate(counts) == [google] * 3
+    page.get_by_role("radio", name=re.compile("All GSV")).click()
+    assert page.evaluate(counts) == [60_000] * 3
+    page.get_by_role("radio", name=re.compile("Google only")).click()
+    assert page.evaluate(counts) == [google] * 3
     assert errors == []
 
 
@@ -4700,7 +4981,7 @@ def test_a_drag_onto_another_world_copy_keeps_every_overlay(page: Page, base_url
     _open_alpha_at_z3(page, base_url)
     page.locator("#diff-overlay-btn").click()
     _expect_pane_ink(page, "diffOverlay", drawn=True)
-    page.evaluate("void [...onMap][0].openPopup()")
+    page.evaluate("void __panos.dots()[0].openPopup()")
     popup = page.locator(".leaflet-popup")
     expect(popup).to_be_visible()
     page.wait_for_timeout(600)  # any auto-pan animates for 0.25 s
@@ -4776,7 +5057,7 @@ def test_a_wheel_zoom_on_the_city_lands_on_its_dots(page: Page, base_url, zoom, 
     page.evaluate(f"void map.setZoom({zoom}, {{animate: false}})")
     _drag_map_east(page, pan_px)
     x, y = page.evaluate("""() => {
-      const p = map.latLngToContainerPoint([...onMap][0].getLatLng());
+      const p = map.latLngToContainerPoint(__panos.dots()[0].getLatLng());
       return [p.x, p.y];
     }""")
     # The copy that is on screen, so a wrapped view fails below and not by timeout.
@@ -4788,7 +5069,7 @@ def test_a_wheel_zoom_on_the_city_lands_on_its_dots(page: Page, base_url, zoom, 
         page.mouse.wheel(0, -300)
         page.wait_for_function("(z) => map.getZoom() > z && !map._animatingZoom", arg=z)
     assert _center_lng(page) == pytest.approx(page.evaluate("cityLng"), abs=5)
-    assert page.evaluate("[...onMap].every((m) => map.getBounds().contains(m.getLatLng()))")
+    assert page.evaluate("__panos.dots().every((m) => map.getBounds().contains(m.getLatLng()))")
     _expect_pane_ink(page, "overlay", drawn=True)
     assert errors == []
 
@@ -4837,7 +5118,7 @@ def test_the_dense_city_is_planned_once_on_its_own_copy(page: Page, base_url, de
     errors = _capture_errors(page)
     _open_census_city(page, base_url, dense_cities)
     _zoom_by(page, 3, "complete")
-    page.evaluate("void [...onMap][0].openPopup()")
+    page.evaluate("void __panos.dots()[0].openPopup()")
     page.wait_for_timeout(600)
     page.evaluate("void map.setZoom(3, {animate: false})")
     _log_plans(page)
@@ -4849,7 +5130,7 @@ def test_the_dense_city_is_planned_once_on_its_own_copy(page: Page, base_url, de
     assert (s["tier"], s["onMap"], s["inViewTotal"]) == ("overview", 1, 45_000), s
     assert _said(page) == []
     expect(page.locator(".leaflet-popup-content")).to_be_visible()
-    assert page.evaluate("pinnedMarker.isPopupOpen() && onMap.has(pinnedMarker)")
+    assert page.evaluate("pinnedMarker.isPopupOpen() && map.hasLayer(pinnedMarker)")
 
     page.evaluate("map.fire('autopanstart')")
     page.evaluate(f"void map.panBy([{_WORLD_PX_Z3} + 900, 0], {{animate: false}})")

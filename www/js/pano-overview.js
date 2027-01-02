@@ -25,9 +25,9 @@
  */
 
 // Asked for by a page of another build: replace it (docs/frontend.md).
-if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+if (globalThis.document?.currentScript?.src.endsWith("?v=527") === false) {
   document.head.append(Object.assign(document.createElement("script"),
-    { src: "js/refresh-page.js?v=526" }));
+    { src: "js/refresh-page.js?v=527" }));
 }
 
 // ── Cell geometry ───────────────────────────────────────────────
@@ -209,8 +209,8 @@ function mortonAtLevel(code, fromLevel, toLevel) {
 // ── Columns ─────────────────────────────────────────────────────
 
 /**
- * Growable typed columns for the run's dated pano markers, appended in marker
- * order so a pano's id is its index here and in city.js's marker array.
+ * Growable typed columns for the run's dated panos, appended in file order, so
+ * a pano's id is its index here and in createPanoDetails.
  *
  * 23 bytes of data per pano: lat and lon as Float64, the capture YEAR as
  * Uint16 (the year filter's key), whether the pano is official imagery (the
@@ -303,7 +303,7 @@ function dayNumber(date) {
 /**
  * The predicate for "this pano is in the population the map draws from": in
  * the current imagery mode and, when a year is selected, of that year. The
- * same rule as city.js's `markerInMode` plus its year filter, over columns.
+ * same rule the run streams its dots by, plus the year filter.
  *
  * @param {PanoColumns} cols
  * @param {{officialOnly: boolean, year: ?number}} filter
@@ -316,6 +316,149 @@ function populationFilter(cols, { officialOnly, year }) {
   if (!officialOnly) return (id) => years[id] === year;
   if (anyYear) return (id) => official[id] === 1;
   return (id) => official[id] === 1 && years[id] === year;
+}
+
+/**
+ * Every id in a population, oldest capture year first and file order within a
+ * year. Dots are drawn in this order, so where two overlap the newer is on top.
+ *
+ * @example
+ *   populationIds(cols, { officialOnly: true, year: null }); // Uint32Array [2, 0, 1]
+ *
+ * @param {PanoColumns} cols
+ * @param {{officialOnly: boolean, year: ?number}} filter
+ * @returns {Uint32Array}
+ */
+function populationIds(cols, filter) {
+  const accept = populationFilter(cols, filter);
+  const { year, length } = cols;
+  const next = new Map(); // year -> where its next id goes; first its count
+  let n = 0;
+  for (let id = 0; id < length; id++) {
+    if (!accept(id)) continue;
+    next.set(year[id], (next.get(year[id]) ?? 0) + 1);
+    n++;
+  }
+  let start = 0;
+  for (const y of [...next.keys()].sort((a, b) => a - b)) {
+    const count = next.get(y);
+    next.set(y, start);
+    start += count;
+  }
+  const out = new Uint32Array(n);
+  for (let id = 0; id < length; id++) {
+    if (!accept(id)) continue;
+    const at = next.get(year[id]);
+    out[at] = id;
+    next.set(year[id], at + 1);
+  }
+  return out;
+}
+
+/**
+ * The ids captured on one day in the imagery mode, of ANY year filter.
+ *
+ * @param {PanoColumns} cols
+ * @param {{officialOnly: boolean}} filter
+ * @param {number} day - As dayNumber gives it.
+ * @returns {number[]}
+ */
+function idsOnDay(cols, { officialOnly }, day) {
+  const accept = populationFilter(cols, { officialOnly, year: null });
+  const out = [];
+  for (let id = 0; id < cols.length; id++) {
+    if (cols.day[id] === day && accept(id)) out.push(id);
+  }
+  return out;
+}
+
+// ── What is kept per pano instead of a marker ───────────────────
+
+/**
+ * Counts per key (a capture year, or a raw capture_date string) for both
+ * imagery modes at once. Right after every `add`, not only at the end, because
+ * the legend can be rebuilt while the run streams.
+ *
+ * @example
+ *   const t = createModeTally();
+ *   t.add(2019, true);
+ *   t.add(2019, false);     // a contributor's pano
+ *   t.count(2019, true);    // 1 (official only)
+ *   t.count(2019, false);   // 2 (all)
+ *
+ * @returns {{add: function(*, boolean): void, keys: function(): Iterable,
+ *   count: function(*, boolean): number, total: function(boolean): number,
+ *   entries: function(boolean): Array<[*, number]>}} `entries` leaves out a key
+ *   the mode has none of.
+ */
+function createModeTally() {
+  const counts = new Map(); // key -> [official, all]
+  const totals = [0, 0];
+  const slot = (officialOnly) => (officialOnly ? 0 : 1);
+  return {
+    add(key, isOfficial) {
+      let c = counts.get(key);
+      if (!c) counts.set(key, (c = [0, 0]));
+      c[1]++;
+      totals[1]++;
+      if (isOfficial) {
+        c[0]++;
+        totals[0]++;
+      }
+    },
+    keys: () => counts.keys(),
+    count: (key, officialOnly) => counts.get(key)?.[slot(officialOnly)] ?? 0,
+    total: (officialOnly) => totals[slot(officialOnly)],
+    entries: (officialOnly) =>
+      [...counts].map(([key, c]) => [key, c[slot(officialOnly)]]).filter(([, n]) => n > 0),
+  };
+}
+
+/**
+ * The CSV columns each provider's popup links read, beyond the pano's id and
+ * position. A provider absent here needs none. The node suite fails when a link
+ * builder (streetscape-utils.js, PROVIDERS) reads a field this does not name.
+ */
+const POPUP_ROW_FIELDS = { kartaview: ["sequence_id", "sequence_index"] };
+
+/**
+ * What a pano's popup says that the columns do not hold, by id.
+ *
+ * Credits and dates repeat across a run, so each distinct string is held once
+ * and the rest are references to it.
+ *
+ * @example
+ *   const details = createPanoDetails(POPUP_ROW_FIELDS.kartaview);
+ *   details.push("2627370567", "KartaView", "2019-07-01", row);
+ *   details.rowFor(0).sequence_id; // the row's own
+ *
+ * @param {string[]} [rowFields=[]] - CSV columns to keep as parsed.
+ * @returns {{push: function(string, string, string, Object): void,
+ *   rowFor: function(number): Object}}
+ */
+function createPanoDetails(rowFields = []) {
+  const shared = new Map();
+  const one = (text) => {
+    if (!shared.has(text)) shared.set(text, text);
+    return shared.get(text);
+  };
+  const ids = [];
+  const credits = [];
+  const dates = [];
+  const kept = rowFields.map(() => []);
+  return {
+    push(panoId, credit, captureDate, row) {
+      ids.push(panoId);
+      credits.push(one(credit));
+      dates.push(one(captureDate));
+      rowFields.forEach((field, k) => kept[k].push(row[field]));
+    },
+    rowFor(id) {
+      const out = { pano_id: ids[id], credit: credits[id], capture_date: dates[id] };
+      rowFields.forEach((field, k) => { out[field] = kept[k][id]; });
+      return out;
+    },
+  };
 }
 
 // ── Index ───────────────────────────────────────────────────────
@@ -1071,6 +1214,11 @@ if (typeof module !== "undefined" && module.exports) {
     createPanoColumns,
     dayNumber,
     populationFilter,
+    populationIds,
+    idsOnDay,
+    createModeTally,
+    POPUP_ROW_FIELDS,
+    createPanoDetails,
     SQUARE_FLOOR_M,
     SQUARE_ALPHA,
     SQUARE_DIM_ALPHA,

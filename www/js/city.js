@@ -32,9 +32,9 @@
  */
 
 // Asked for by a page of another build: replace it (docs/frontend.md).
-if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+if (globalThis.document?.currentScript?.src.endsWith("?v=527") === false) {
   document.head.append(Object.assign(document.createElement("script"),
-    { src: "js/refresh-page.js?v=526" }));
+    { src: "js/refresh-page.js?v=527" }));
 }
 
 // ── Map setup ──────────────────────────────────────────────────
@@ -47,7 +47,7 @@ L.control.zoom({ position: "bottomleft" }).addTo(map);
 addBasemapLayer(map);
 
 // ── Module-level state ─────────────────────────────────────────
-let markersByYear = {};
+const PAGE_YEAR = new Date().getFullYear(); // a dot's age is counted from this year
 let activeYears = new Set();
 let selectedDate = null;
 let cityNameGlobal = "";
@@ -63,8 +63,8 @@ let newestDateGlobal = null;
 let cityIdGlobal = null; // canonical city_id from the aggregate record (for the streetwalk lookup)
 
 // GSV imagery display mode. Every run streams BOTH official-Google and
-// contributor (UGC) panos into markers; `showAllGsv` is a pure display
-// switch: false (default) hides the contributor markers, true reveals them.
+// contributor (UGC) panos into the page's stores; `showAllGsv` is a pure display
+// switch: false (default) hides the contributor dots, true reveals them.
 // Never set for a provider that publishes no copyright field (its rows are all
 // provider imagery) or for archival GSV runs that recorded no copyright at all
 // (Google vs UGC unknown).
@@ -104,27 +104,26 @@ let showFlatOnly = false;
 const FLAT_ONLY_COLOR = "#9aa0a6"; // muted gray — visibly not a dated pano
 
 // ── Render-cap / visibility model (issues #77, #58) ─────────────
-// `markersByYear` holds every streamed pano marker (both GSV modes). What is
-// actually *drawn* is reconciled through a single desired→onMap delta so no
-// interaction re-touches all N markers. Which markers are desired is decided
-// by the pure planner `planMapView` (pano-overview.js): a city at or under
-// RENDER_CAP is drawn whole, as before #77; a larger one draws EVERY pano in
-// the drawn area when they fit the budget, and squares coloured by median year
-// (squaresLayer) when they do not. Reported stats/counts/plot always use the
-// full set.
-let onMap = new Set();          // markers currently added to the Leaflet map
-let desiredShown = new Set();   // markers that SHOULD be drawn right now
+// A pano's marker exists only while it is on the map: `reconcile` builds it from
+// the columns when a plan first wants it and forgets it when a plan drops it.
+// Which panos are wanted is decided by the pure planner `planMapView`
+// (pano-overview.js): a city at or under RENDER_CAP is drawn whole, as before
+// #77; a larger one draws EVERY pano in the drawn area when they fit the budget,
+// and squares coloured by median year (squaresLayer) when they do not. Reported
+// stats/counts/plot always use the full set.
+const drawn = new Map();        // pano id -> its marker: exactly the pano dots on the map
+let desiredShown = new Set();   // ids of the panos that SHOULD be drawn right now
 let renderAllOverride = false;  // user opted out of the cap ("Render all")
 let panoDotsHidden = false;     // streets overlay hid the pano layer
 
-// The view-dependent map's state (issue #77). Ids are push order: a dated pano
-// marker's `options.panoIdx` is its index in `panoMarkersById` and in the
-// columns, for both GSV modes. Flat-only markers are NOT here: they are not
-// pano dots, never enter `onMap` (restyleMarkers reads `captureDate`, which a
-// flat marker does not carry) and keep their own switch (setFlatShown).
+// The view-dependent map's state (issue #77). A dated pano's id is its push
+// order, for both GSV modes: its index in the columns and in `panoDetails`, and
+// its marker's `options.panoIdx`. Flat-only markers are NOT here: they are not
+// pano dots, never enter `drawn` (restyleMarkers reads a capture day, which a
+// flat point does not have) and keep their own switch (setFlatShown).
 const panoColumnsBuilder = createPanoColumns(4096);
-let panoMarkersById = [];       // id -> dated pano marker
 let panoCols = null;            // finished columns, set at finalize
+let panoDetails = null;         // what a popup says beyond the columns; filled while streaming
 let panoIndex = null;           // built on first need: only above RENDER_CAP
 const cellCountsCache = {};     // per-cell counts: one filter with a year, one without
 let mapTier = null;             // "complete" | "overview"; null before the first plan
@@ -145,16 +144,12 @@ const DRAWN_AREA_PAD = 0.1;
 let streetUi = null;            // StreetUiState (street-coverage.js), or null: no street artifact
 let streetController = null;    // what renderStreetCoverage resolved to, or null
 
-// Mode-scoped caches, rebuilt by rebuildModeCaches() on load and on setGsvMode.
-// "In mode" = markerInMode(): Google-only (default) vs all-GSV; for non-GSV and
-// archival runs every marker is in mode.
-let inModeAll = [];             // all in-mode markers
-let inModeByYear = new Map();   // year -> in-mode markers[]
-let inModeCountByYear = new Map(); // year -> count (legend, avoids O(N) per row)
-let inModeByDateStr = new Map();   // captureDate.toDateString() -> in-mode markers[]
-let totalInMode = 0;
-let allMarkerCount = 0;         // both modes; fixed per run (legend "All GSV" count)
-let googleMarkerCount = 0;      // official-Google markers; fixed per run
+// Counts for both imagery modes, kept as the run streams: by capture year (the
+// legend) and by raw capture_date string (the chart). "In mode" is Google-only
+// (default) or all GSV; for non-GSV and archival runs every pano is official.
+const yearTally = createModeTally();
+const dateTally = createModeTally();
+let totalInMode = 0;            // 0 until the run has streamed, then yearTally's
 
 // Temporal-plot handles, kept at module scope so setGsvMode() can rebuild the
 // plot in place (updating the existing chart/handlers rather than re-creating
@@ -250,9 +245,9 @@ map.on("moveend", () => {
 // causes must not re-tier, or a dot near the edge could close its own popup.
 map.on("autopanstart", () => { popupAutoPanning = true; });
 // An open popup's pano stays drawn on every re-plan (a move, a date, a toggle)
-// while it stays in the population; see planMapView. Only DATED pano
-// markers are pinned: a flat-only or diff-overlay marker must never reach
-// `onMap`, whose restyle reads a capture date they do not carry.
+// while it stays in the population; see planMapView. So its marker is never
+// rebuilt under the popup. Only DATED pano markers are pinned: a flat-only or
+// diff-overlay marker has no pano id to plan by.
 map.on("popupopen", (e) => {
   const source = e.popup?._source;
   pinnedMarker = source?.options?.panoIdx != null ? source : null;
@@ -264,57 +259,18 @@ map.on("popupclose", (e) => {
   // Among squares the pin was the only dot, so take it off now rather than at
   // the next move. Not when a plan is what removed it: `desiredShown` is then
   // already without it, and this would re-plan from inside that plan.
-  if (lastPlan?.mode === "squares" && desiredShown.has(source)) applyDesired();
+  if (lastPlan?.mode === "squares" && desiredShown.has(source.options.panoIdx)) applyDesired();
 });
-
-/**
- * Whether a marker belongs in the current GSV display mode. Contributor
- * (non-official-Google) GSV markers are shown only in "All GSV" mode; every
- * Google marker — and every non-GSV/archival marker, which is tagged
- * isGoogle:true since the distinction doesn't apply — is always eligible.
- * Year- and date-filters compose on top of this base visibility.
- *
- * @param {L.CircleMarker} m
- * @returns {boolean}
- */
-function markerInMode(m) {
-  return m.options.isGoogle || showAllGsv;
-}
 
 // ── Reconcile model (issues #77, #58) ──────────────────────────
 //
 // One path decides what is drawn: planMapView computes the desired set (mode ∧
 // year, then the whole population, every pano in the drawn area, or none because
-// squares stand in, plus the honesty union for a selected date), then only the delta
-// against what is already on the map is added/removed. Every interaction, and
-// every pan or zoom of a city over the cap, routes through applyDesired(), so
-// nothing ever re-touches all N markers.
-
-/**
- * Rebuild the in-mode caches after the marker set's mode changes (initial load
- * and setGsvMode). Everything downstream reads these instead of re-filtering
- * all markers on every interaction.
- */
-function rebuildModeCaches() {
-  inModeAll = [];
-  inModeByYear = new Map();
-  inModeCountByYear = new Map();
-  inModeByDateStr = new Map();
-  for (const [y, markers] of Object.entries(markersByYear)) {
-    const year = Number(y);
-    for (const m of markers) {
-      if (!markerInMode(m)) continue;
-      inModeAll.push(m);
-      if (!inModeByYear.has(year)) inModeByYear.set(year, []);
-      inModeByYear.get(year).push(m);
-      inModeCountByYear.set(year, (inModeCountByYear.get(year) || 0) + 1);
-      const dk = m.options.captureDate.toDateString();
-      if (!inModeByDateStr.has(dk)) inModeByDateStr.set(dk, []);
-      inModeByDateStr.get(dk).push(m);
-    }
-  }
-  totalInMode = inModeAll.length;
-}
+// squares stand in, plus the honesty union for a selected date), then only the
+// delta against what is already on the map is built and added, or removed and
+// forgotten. Every interaction, and every pan or zoom of a city over the cap,
+// routes through applyDesired(), so no marker exists for
+// a pano that is not drawn.
 
 /** The active year filter, or null (the legend allows at most one year). */
 function activeYearOrNull() {
@@ -331,7 +287,7 @@ function activeYearOrNull() {
  */
 function currentPopulationSize() {
   const year = activeYearOrNull();
-  return year == null ? totalInMode : (inModeCountByYear.get(year) ?? 0);
+  return year == null ? totalInMode : yearTally.count(year, !showAllGsv);
 }
 
 /**
@@ -391,29 +347,56 @@ function boxOf(b) {
 }
 
 /**
+ * Build a dated pano's marker and put it on the map.
+ *
+ * Takes its values rather than reading the columns, which are not finished while
+ * the run streams. The popup's text is built when it opens (panoPopupHtml).
+ *
+ * @param {number} id
+ * @param {number} lat
+ * @param {number} lon
+ * @param {number} year - Capture year, for the colour.
+ * @returns {L.CircleMarker}
+ */
+function drawPano(id, lat, lon, year) {
+  const marker = L.circleMarker([lat, lon], {
+    radius: 3,
+    fillColor: getColor(PAGE_YEAR - year, providerGlobal),
+    color: "#000",
+    weight: 0,
+    opacity: 1,
+    fillOpacity: 0.8,
+    panoIdx: id,
+  });
+  marker.bindPopup(panoPopupHtml).addTo(map);
+  drawn.set(id, marker);
+  return marker;
+}
+
+/**
  * Reconcile the map to `desiredShown` by adding/removing only the delta.
- * Bounded by the symmetric difference, never O(N).
+ * Builds and forgets only the symmetric difference, never O(N).
  *
  * @returns {L.CircleMarker[]} The markers it added.
  */
 function reconcile() {
-  const { toAdd, toRemove } = computeVisibilityDelta(onMap, desiredShown);
-  for (const m of toRemove) { m.remove(); onMap.delete(m); }
-  for (const m of toAdd) { m.addTo(map); onMap.add(m); }
-  return toAdd;
+  const { toAdd, toRemove } = computeVisibilityDelta(new Set(drawn.keys()), desiredShown);
+  for (const id of toRemove) { drawn.get(id).remove(); drawn.delete(id); }
+  const { lat, lon, year } = panoCols;
+  return toAdd.map((id) => drawPano(id, lat[id], lon[id], year[id]));
 }
 
 /**
  * Style pano markers for the current date filter (default when no date is
- * selected). A re-added marker that carried a stale dimmed style is corrected
- * here.
+ * selected). `markerDateStyle` only compares its two dates for equality, so it
+ * is given day numbers, both from `dayNumber`.
  *
  * @param {Iterable<L.CircleMarker>} markers - Dated pano markers only.
  */
 function restyleMarkers(markers) {
-  const selKey = selectedDate ? selectedDate.toDateString() : null;
+  const selected = selectedDate ? dayNumber(selectedDate) : null;
   for (const m of markers) {
-    const s = markerDateStyle(m.options.captureDate.toDateString(), selKey);
+    const s = markerDateStyle(panoCols.day[m.options.panoIdx], selected);
     m.setStyle({ fillOpacity: s.fillOpacity });
     m.setRadius(s.radius);
   }
@@ -421,7 +404,7 @@ function restyleMarkers(markers) {
 
 /**
  * Show or hide the flat-only layer (issue #116) as a whole, on its own path:
- * never through `onMap`, and independent of the Panoramas layer.
+ * never through `drawn`, and independent of the Panoramas layer.
  *
  * @param {boolean} show
  */
@@ -533,13 +516,12 @@ function applyDesired({ fromMove = false, freeze = false } = {}) {
     zoom: map.getZoom(),
     freezeTier: freeze,
     flatOn: showFlatOnly,
-    populationItems: () => (year == null ? inModeAll : (inModeByYear.get(year) ?? [])),
+    populationItems: () => populationIds(panoCols, filter),
     countInView: () => countPanosIn(anyYear, drawnArea()),
-    viewItems: () =>
-      idsInBounds(ensurePanoIndex(), panoCols, boxOf(drawnArea()), accept).map((id) => panoMarkersById[id]),
-    dateItems: selectedDate ? () => inModeByDateStr.get(selectedDate.toDateString()) ?? [] : null,
-    pinnedItem: pinnedMarker,
-    inPopulation: (m) => accept(m.options.panoIdx),
+    viewItems: () => idsInBounds(ensurePanoIndex(), panoCols, boxOf(drawnArea()), accept),
+    dateItems: selectedDate ? () => idsOnDay(panoCols, filter, dayNumber(selectedDate)) : null,
+    pinnedItem: pinnedMarker ? pinnedMarker.options.panoIdx : null,
+    inPopulation: accept,
     prevPlan: lastPlan,
     yearFiltered: activeYears.size > 0,
   });
@@ -550,7 +532,7 @@ function applyDesired({ fromMove = false, freeze = false } = {}) {
   mapTier = plan.tier;
   desiredShown = plan.desired;
   const added = reconcile();
-  restyleMarkers(fromMove ? added : onMap);
+  restyleMarkers(fromMove ? added : drawn.values());
   setSquares(plan.mode === "squares"
     ? { ...filter, day: selectedDate ? dayNumber(selectedDate) : null }
     : null);
@@ -608,7 +590,7 @@ function setRenderAll(on) {
   if (on === renderAllOverride) return;
   renderAllOverride = on;
   applyDesired();
-  updateLegend(Object.keys(markersByYear).map(Number));
+  updateLegend();
 }
 
 // ── Legend (Leaflet control) ───────────────────────────────────
@@ -727,13 +709,13 @@ function fitLegendAboveBottomPanels() {
 /**
  * Rebuild the legend HTML to reflect the current marker state.
  * Renders two sections: a data overview table and an interactive year filter.
- *
- * @param {Iterable<number>} years - Set or array of years present in data.
+ * Everything it counts is right while the run streams, when the flat-only toggle
+ * can rebuild it.
  */
-function updateLegend(years) {
+function updateLegend() {
   const div = document.querySelector(".legend");
   const currentYear = new Date().getFullYear();
-  const sortedYears = Array.from(years).sort((a, b) => b - a);
+  const sortedYears = [...yearTally.keys()].sort((a, b) => b - a);
 
   // ── Section 1: Data overview ───────────────────────────────
   // City/state names originate in OSM/Nominatim (publicly editable) via
@@ -903,10 +885,8 @@ function updateLegend(years) {
   // decides, and it waits for a second copyright-filtered provider to exist so
   // the replacement can be written against a real one rather than guessed.
   if (providerHasCopyrightFilter() && copyrightAvailableGlobal) {
-    // Counts are fixed per run (computed once at finalize), not re-derived from
-    // all N markers on every legend rebuild.
-    const allCount = allMarkerCount;
-    const googleCount = googleMarkerCount;
+    const allCount = yearTally.total(false);
+    const googleCount = yearTally.total(true);
     html += `
       <div class="legend-divider"></div>
       <div class="legend-year-header">Imagery</div>
@@ -965,11 +945,9 @@ function updateLegend(years) {
       const age = currentYear - year;
       const color = getColor(age, providerGlobal);
       const isActive = activeYears.has(year);
-      // Count only markers visible in the current mode, so the year rows
-      // never advertise contributor panos that are hidden in Google-only. Uses
-      // the per-year cache (O(years), not O(N) per legend rebuild).
-      const count = inModeCountByYear.get(year)
-        ?? (markersByYear[year] || []).filter(markerInMode).length;
+      // Count only panos in the current mode, so the year rows never advertise
+      // contributor panos that are hidden in Google-only.
+      const count = yearTally.count(year, !showAllGsv);
       if (count === 0) return; // a year that is all-contributor drops out in Google-only mode
 
       // Real <button>s (native Enter/Space + focus) with aria-pressed
@@ -1061,7 +1039,7 @@ function toggleStreetGaps(on) {
  * Show or hide the flat-only imagery layer (issue #116), for any provider
  * whose rows carry FLAT_ONLY. These points carry no capture date, so they sit
  * outside the year/pano machinery: the plan only passes the switch through to
- * setFlatShown, which adds or removes the whole set, never via `onMap`.
+ * setFlatShown, which adds or removes the whole set, never via `drawn`.
  */
 function toggleFlatOnly() {
   showFlatOnly = !showFlatOnly;
@@ -1070,7 +1048,7 @@ function toggleFlatOnly() {
   // (PR #470 review 3). The stream adds each new point by `flatOnMap`.
   setFlatShown(showFlatOnly);
   applyDesired();
-  updateLegend(Object.keys(markersByYear).map(Number));
+  updateLegend();
 }
 
 /**
@@ -1156,21 +1134,20 @@ function diffStatusHtml() {
  * into a status message, never a page error.
  */
 async function toggleDiffOverlay() {
-  const refreshLegend = () => updateLegend(Object.keys(markersByYear).map(Number));
   if (diffOverlay.loading) return;
 
   if (diffOverlay.layer) {
     diffOverlay.shown = !diffOverlay.shown;
     if (diffOverlay.shown) diffOverlay.layer.addTo(map);
     else map.removeLayer(diffOverlay.layer);
-    refreshLegend();
+    updateLegend();
     return;
   }
 
   const diffFile = currentDiffFilename();
   if (!diffFile) return;
   diffOverlay.loading = true;
-  refreshLegend();
+  updateLegend();
   try {
     const { layer, counts, drawn } = await renderDiffOverlay(map, diffFile, providerGlobal);
     Object.assign(diffOverlay, { layer, counts, drawn, shown: true });
@@ -1179,7 +1156,7 @@ async function toggleDiffOverlay() {
     diffOverlay.error = true;
   }
   diffOverlay.loading = false;
-  refreshLegend();
+  updateLegend();
 }
 
 // ── Run-history mini-chart ─────────────────────────────────────
@@ -1249,7 +1226,7 @@ function rebuildRunHistoryChart() {
 }
 
 /**
- * Toggle visibility of markers for a single year. Re-clicking the
+ * Toggle visibility of the dots of a single year. Re-clicking the
  * active year restores all years.
  *
  * @param {number} year
@@ -1259,18 +1236,18 @@ function toggleYear(year) {
   activeYears.clear();
   if (!wasActive) activeYears.add(year);
   applyDesired();
-  updateLegend(Object.keys(markersByYear).map(Number));
+  updateLegend();
 }
 
 /**
  * Switch the GSV imagery display mode between official-Google-only (default)
  * and all GSV (Google + contributor/UGC panos).
  *
- * A pure display switch: every contributor marker is already streamed into
+ * A pure display switch: every contributor pano is already streamed into
  * memory, so this only shows/hides them and recomputes the derived views
  * (overview stats, dated-pano count, year filter, temporal plot) from the
- * matching JSON block and the in-memory markers — no network request. Any
- * active year/date filter is cleared, since its marker set is mode-specific.
+ * matching JSON block and the streamed counts — no network request. Any
+ * active year/date filter is cleared, since its set of panos is mode-specific.
  * No-op for a provider that publishes no copyright field, and for archival GSV
  * runs that recorded none (no toggle is shown in either case).
  *
@@ -1290,18 +1267,17 @@ function setGsvMode(showAll) {
   newestDateGlobal = panoDateOrNull(panoStatsGlobal.age_stats.newest_pano_date);
 
   // Clear the year/date filters, reset the "Render all" override (a new mode is
-  // a fresh honesty budget), rebuild the in-mode caches for the new marker set,
-  // and reconcile the map. applyDesired restyles the drawn set (undoing any date
-  // dimming); refreshTemporalPlot rebuilds the plot with fresh colors.
+  // a fresh honesty budget), and reconcile the map. applyDesired restyles the
+  // drawn set (undoing any date dimming); refreshTemporalPlot rebuilds the plot
+  // with fresh colors.
   activeYears.clear();
   selectedDate = null;
   renderAllOverride = false;
-  rebuildModeCaches();
-
+  totalInMode = yearTally.total(!showAllGsv);
   totalPanosGlobal = totalInMode;
   applyDesired();
   refreshTemporalPlot();
-  updateLegend(Object.keys(markersByYear).map(Number));
+  updateLegend();
 }
 
 // ── URL parameters ─────────────────────────────────────────────
@@ -1505,23 +1481,16 @@ function findExactMatchInAnyProvider(rawCities, queryText, skip) {
 // ── Temporal plot ──────────────────────────────────────────────
 
 /**
- * Aggregate the in-mode markers into per-capture-date counts for the
- * temporal scatter plot. Reads the markers already on the map (respecting the
- * GSV Google-only/all mode) rather than a separate pass, so the plot and the
- * map always describe the same pano set. Keyed by each marker's original
- * YYYY-MM-DD capture-date string to avoid the UTC/local shift that would move
- * January/year-precision dates into the previous year.
+ * The in-mode panos per capture date, for the temporal scatter plot, from the
+ * counts kept while the run streamed, so the plot and the map always describe
+ * the same pano set. Keyed by the CSV's original date string to avoid the
+ * UTC/local shift that would move January/year-precision dates into the
+ * previous year.
  *
  * @returns {Array<{date: Date, count: number}>} Sorted oldest-first.
  */
 function buildTemporalData() {
-  const counts = new Map();
-  Object.values(markersByYear).flat().forEach((m) => {
-    if (!markerInMode(m)) return;
-    const key = m.options.captureDateStr;
-    counts.set(key, (counts.get(key) || 0) + 1);
-  });
-  return Array.from(counts.entries())
+  return dateTally.entries(!showAllGsv)
     .map(([d, c]) => ({ date: panoDateOrNull(d), count: c }))
     .sort((a, b) => a.date - b.date);
 }
@@ -1548,7 +1517,7 @@ function buildTemporalDataset(temporalData) {
 }
 
 /**
- * Rebuild the temporal plot from the current in-mode markers, updating the
+ * Rebuild the temporal plot from the current in-mode counts, updating the
  * existing chart in place. Used after a GSV mode switch — recreating the
  * chart would duplicate the canvas click/keyboard listeners and the live
  * region, so we only swap the dataset and reset the keyboard cursor.
@@ -1650,7 +1619,7 @@ function createTemporalPlot(canvas) {
       date = null; // re-selecting the active date clears the filter
     }
     selectedDate = date;
-    // applyDesired unions in every in-mode marker of the date (so the map can't
+    // applyDesired unions in every in-mode pano of the date (so the map can't
     // under-show it under the render cap) and restyles the drawn set — matching
     // dots emphasized, the rest dimmed, or all reset when the filter clears.
     applyDesired();
@@ -1825,6 +1794,26 @@ function updateChartColorsForDate(chart, date) {
 // ── Main data loading ──────────────────────────────────────────
 
 /**
+ * A pano marker's popup, built when it opens (Leaflet calls this with the
+ * marker). Reads only what was stored as the pano streamed in, so it works
+ * before the run has finished loading.
+ *
+ * @param {L.CircleMarker} marker
+ * @returns {string} HTML string.
+ */
+function panoPopupHtml(marker) {
+  const details = panoDetails.rowFor(marker.options.panoIdx);
+  const { lat, lng } = marker.getLatLng();
+  const captureDate = panoDateOrNull(details.capture_date);
+  const ageInYears = (Date.now() - captureDate) / (1000 * 60 * 60 * 24 * 365.25);
+  const ageFormatted = ageInYears < 1
+    ? `${Math.round(ageInYears * 12)} months`
+    : `${ageInYears.toFixed(1)} years`;
+  const row = { ...details, pano_lat: lat, pano_lon: lng };
+  return buildPopupHtml(captureDate, ageFormatted, details.pano_id, details.credit, row);
+}
+
+/**
  * Build a popup HTML string for a panorama marker, deep-linking to the
  * active provider's pano viewer.
  *
@@ -1832,6 +1821,7 @@ function updateChartColorsForDate(chart, date) {
  * @param {string} ageFormatted - Human-readable age string.
  * @param {string} panoId
  * @param {string} photographer - e.g. "Google" or a Mapillary contributor.
+ * @param {Object} row - The CSV fields the provider's links read.
  * @returns {string} HTML string.
  */
 function buildPopupHtml(captureDate, ageFormatted, panoId, photographer, row) {
@@ -1840,7 +1830,7 @@ function buildPopupHtml(captureDate, ageFormatted, panoId, photographer, row) {
   // archival GSV credits) and pano_id comes straight from the CSV — both
   // must be escaped before entering popup HTML.
   //
-  // The whole row goes to the link builder because KartaView addresses its
+  // The row's fields go to the link builder because KartaView addresses its
   // viewer by (sequence_id, sequence_index) rather than by image id, and its
   // map fallback by (pano_lat, pano_lon); a null back from either means that
   // link is not addressable and it is omitted rather than pointed at nothing.
@@ -2186,27 +2176,25 @@ async function loadData() {
       .getReader();
 
     // Per-parse state
-    const currentYear = new Date().getFullYear();
     const processedPanos = new Set();
-    const validPoints = [];
-    // Progressive render: draw in-mode markers as they stream in, but stop once
+    const inModeBounds = L.latLngBounds([]);
+    panoDetails = createPanoDetails(POPUP_ROW_FIELDS[providerGlobal]);
+    // Progressive render: draw in-mode panos as they stream in, but stop once
     // the cap is reached (a dense city's first rows are one geographic band, so
     // the finished run is planned once at finalize instead). Small
     // cities never hit the cap and simply fill in live.
-    let streamedInMode = 0;
     let streamCapReached = false;
 
     /**
-     * Process a batch of parsed CSV rows, creating a map marker per pano.
+     * Process a batch of parsed CSV rows: store and count each pano, and draw
+     * those in mode up to the cap.
      *
      * GSV runs mix official-Google and contributor (UGC) imagery. Both are
      * kept and tagged with `isGoogle` so the "GSV imagery" toggle can reveal
-     * or hide the contributor markers with no refetch; only Google markers
+     * or hide the contributor dots with no refetch; only Google panos
      * are drawn initially (Google-only is the default mode). Other providers'
      * rows are all provider imagery, and archival runs recorded no copyright,
-     * so those are tagged isGoogle:true (always in-mode). The temporal plot is
-     * built later from the in-mode markers (buildTemporalData), so there is no
-     * incremental temporal pass here.
+     * so those are tagged isGoogle:true (always in-mode).
      *
      * @param {Object[]} rows - PapaParse output rows.
      */
@@ -2260,11 +2248,6 @@ async function loadData() {
         if (!isPlausibleCaptureDate(captureDate, providerGlobal)) continue;
 
         const year = captureDate.getFullYear();
-        const age = currentYear - year;
-        const ageInYears = (Date.now() - captureDate) / (1000 * 60 * 60 * 24 * 365.25);
-        const ageFormatted = ageInYears < 1
-          ? `${Math.round(ageInYears * 12)} months`
-          : `${ageInYears.toFixed(1)} years`;
 
         // Official-Google iff the whole copyright string is "© Google" or "© YYYY Google" (see
         // isGoogleCopyright). Rows from a provider that publishes no copyright
@@ -2272,32 +2255,6 @@ async function loadData() {
         // distinction and are treated as always-visible.
         const isGoogle = !providerHasCopyrightFilter() || !copyrightAvailableGlobal
           || isGoogleCopyright(row.copyright_info);
-
-        // Map marker. captureDateStr keeps the CSV's own YYYY-MM-DD string so
-        // buildTemporalData can re-bucket by local date without a UTC shift.
-        const marker = L.circleMarker([row.pano_lat, row.pano_lon], {
-          radius: 3,
-          fillColor: getColor(age, providerGlobal),
-          color: "#000",
-          weight: 0,
-          opacity: 1,
-          fillOpacity: 0.8,
-          captureDate,
-          captureDateStr: String(row.capture_date),
-          isGoogle,
-          // This pano's id in the index's columns (issue #77).
-          panoIdx: panoMarkersById.length,
-        });
-        panoMarkersById.push(marker);
-        panoColumnsBuilder.push(row.pano_lat, row.pano_lon, year, isGoogle, dayNumber(captureDate));
-        if (markerInMode(marker)) {
-          validPoints.push([row.pano_lat, row.pano_lon]);
-          if (!streamCapReached) {
-            marker.addTo(map);
-            onMap.add(marker);
-            if (++streamedInMode >= RENDER_CAP) streamCapReached = true;
-          }
-        }
 
         // The same capability question as `isGoogle` above: a provider with
         // no copyright field credits the image to whatever it did publish, or
@@ -2307,11 +2264,23 @@ async function loadData() {
           : !copyrightAvailableGlobal
             ? (row.copyright_info || "Unknown")
             : isGoogle ? "Google" : (row.copyright_info || "Contributor");
-        marker.bindPopup(buildPopupHtml(captureDate, ageFormatted, row.pano_id,
-                                        photographer, row));
 
-        if (!markersByYear[year]) markersByYear[year] = [];
-        markersByYear[year].push(marker);
+        // The CSV's own date string, so the chart can re-bucket by local date
+        // without a UTC shift.
+        const dateStr = String(row.capture_date);
+        const id = panoColumnsBuilder.push(
+          row.pano_lat, row.pano_lon, year, isGoogle, dayNumber(captureDate));
+        panoDetails.push(row.pano_id, photographer, dateStr, row);
+        yearTally.add(year, isGoogle);
+        dateTally.add(dateStr, isGoogle);
+
+        if (isGoogle || showAllGsv) {
+          inModeBounds.extend([row.pano_lat, row.pano_lon]);
+          if (!streamCapReached) {
+            drawPano(id, row.pano_lat, row.pano_lon, year);
+            if (drawn.size >= RENDER_CAP) streamCapReached = true;
+          }
+        }
       }
     }
 
@@ -2392,27 +2361,24 @@ async function loadData() {
     progressFill.setAttribute("aria-valuenow", 100);
     progressContainer.style.display = "none";
 
-    // Fixed per-run marker counts (both GSV modes) for the legend's imagery
-    // toggle — computed once here, not re-derived on every legend rebuild.
-    const flatMarkers = Object.values(markersByYear).flat();
-    allMarkerCount = flatMarkers.length;
-    googleMarkerCount = flatMarkers.filter((m) => m.options.isGoogle).length;
+    // The street overlay's callback below keeps this scope alive for as long as
+    // the page is open, and every pano's id with it unless they go now.
+    processedPanos.clear();
 
-    // Build the in-mode caches, fit the map, then plan the drawn set (a no-op
-    // for cities under the cap, which already filled in progressively during
-    // streaming). Stats/count/plot use the FULL in-mode set, so the cap never
-    // changes a reported number.
+    // Fit the map, then plan the drawn set (a no-op for cities under the cap,
+    // which already filled in progressively during streaming). Stats/count/plot
+    // use the FULL in-mode set, so the cap never changes a reported number.
     //
     // The fit comes BEFORE the first plan (issue #77): a city over the cap is
     // planned from the view, and the view before the fit is [0, 0], which
     // holds nothing — planned there, it would open "complete" with no dots and
     // then announce a switch to squares the moment the fit landed.
     panoCols = panoColumnsBuilder.finish();
-    rebuildModeCaches();
+    totalInMode = yearTally.total(!showAllGsv);
     totalPanosGlobal = totalInMode;
     // Unanimated, so the view the first plan counts is the fitted one.
-    if (validPoints.length > 0) {
-      map.fitBounds(L.latLngBounds(validPoints), { animate: false });
+    if (inModeBounds.isValid()) {
+      map.fitBounds(inModeBounds, { animate: false });
       cityLng = map.getCenter().lng;
     }
     mapReady = true;
@@ -2420,7 +2386,7 @@ async function loadData() {
 
     // Long since settled in practice (it raced the whole CSV stream).
     captureHistoryGlobal = await captureHistoryPromise;
-    updateLegend(Object.keys(markersByYear).map(Number));
+    updateLegend();
 
     createTemporalPlot(document.getElementById("temporal-plot"));
 
@@ -2462,7 +2428,7 @@ async function loadData() {
       panoLayer,
       onChange: (state) => {
         streetUi = state;
-        updateLegend(Object.keys(markersByYear).map(Number));
+        updateLegend();
       },
       onStack: patchDrawnNotice,
     })
