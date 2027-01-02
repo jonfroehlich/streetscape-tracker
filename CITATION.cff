@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use Streetscape Tracker in research, please cite this paper, which used its v1.0.0 release."
+title: "Streetscape Tracker"
+type: software
+authors:
+  - family-names: Froehlich
+    given-names: "Jon E."
+repository-code: "https://github.com/jonfroehlich/streetscape-tracker"
+url: "https://makeabilitylab.cs.washington.edu/public/streetscape-tracker/"
+license: MIT
+preferred-citation:
+  type: conference-paper
+  title: "Street View for Whom? An Initial Examination of Google Street View's Urban Coverage and Socioeconomic Indicators in the US"
+  authors:
+    - family-names: Wang
+      given-names: Zeyu
+    - family-names: Jian
+      given-names: Yingchao
+    - family-names: Visokay
+      given-names: Adam
+    - family-names: MacKenzie
+      given-names: Don
+    - family-names: Froehlich
+      given-names: Jon
+  collection-title: "Proceedings of the 4th ACM SIGSPATIAL International Workshop on Spatial Big Data and AI for Industrial Applications"
+  collection-type: proceedings
+  conference:
+    name: "GeoIndustry '25"
+  publisher:
+    name: ACM
+  doi: "10.1145/3764919.3770883"
+  year: 2025
+  month: 11
+  start: 128
+  end: 131

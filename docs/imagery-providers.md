@@ -1,9 +1,9 @@
 # Street-level imagery providers: the candidate inventory
 
-This is the standing list of every street-level imagery provider that could, in principle, become a Streetscape Tracker collection channel — the three we collect, the ones we have ruled out, and the ones still open.
+This is the standing list of every street-level imagery provider that could, in principle, become a Streetscape Tracker collection channel — the four we collect, the ones we have ruled out, and the ones still open.
 
 It exists because "what else could we track?" gets asked every few months and was, until now, re-answered from memory each time.
-It inventories *sources*; the README's [Related tools](../README.md#related-tools) section names the *tools*.
+This page lists *sources*; [Related tools](#related-tools), below, lists *tools*.
 
 **Scanned 2026-09-04.** Method and limitations are stated below so this can be re-run rather than trusted.
 
@@ -260,3 +260,9 @@ The order matters, and it is the one [`provider-access.md`](provider-access.md) 
 4. **Measure coverage on a stratified sample of the catalog** before writing a collector, and write it up under [`experiments/`](experiments/README.md) even if the answer is no.
    A negative result here saves a channel's worth of operational cost.
 5. **Only then** decide between a default-membership channel and an opt-in one, and give the answer a `CHANNEL_DEFAULT_MEMBERSHIP` entry — a missing entry must stay a `KeyError`, never a permissive default.
+
+## Related tools
+
+[sv-map](https://sv-map.netlify.app/) archives Google's blue Street View coverage lines daily as images and diffs them pixel-wise; [Virtual Streets](https://virtualstreets.org/) blogs about new Street View coverage; [ZenSVI](https://github.com/koito19960406/ZenSVI) is the most complete open-source street view imagery pipeline, covering Mapillary and KartaView but not Google.
+They track *where* coverage exists, or analyze one collection of it; Streetscape Tracker tracks the underlying metadata — counts, capture dates, and change — across providers and over time.
+On the literature side, [Biljecki and Ito (2021)](https://doi.org/10.1016/j.landurbplan.2021.104217) review street view imagery in urban analytics, [Curtis et al. (2013)](https://doi.org/10.1186/1476-072X-12-53) showed that Street View capture dates change abruptly along a street, mostly close to intersections, and [Mahabir et al. (2020)](https://doi.org/10.3390/ijgi9060341) compared Mapillary with OpenStreetCam (now KartaView).
