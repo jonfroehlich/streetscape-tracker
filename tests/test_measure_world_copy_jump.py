@@ -9,14 +9,14 @@ _CITY_JS = Path(__file__).resolve().parents[1] / "www" / "js" / "city.js"
 
 
 def test_city_js_returns_to_the_city_copy_where_the_script_cuts_it():
-    """The script's "main" variant is city.js with this line cut from both of its
-    handlers, and its ``worldCopyJump`` one adds to these map options, once.
+    """The script's "main" variant is city.js with these two lines cut, one per
+    handler, and its ``worldCopyJump`` one adds to these map options, once.
 
     It is also the only check outside the advisory browser job that the city
     map's moveend and click handlers call ``returnToCityCopy`` at all.
     """
     city_js = _CITY_JS.read_text(encoding="utf-8")
-    assert city_js.count(wcj.RETURN_LINE) == wcj.RETURN_CALLS == 2
+    assert [city_js.count(line) for line in wcj.RETURN_LINES] == [1, 1]
     assert city_js.count(wcj.MAP_OPTIONS) == 1
 
 

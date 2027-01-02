@@ -45,7 +45,8 @@ def _query(e, idx, dated, anchor_in, t):
     }  # fmt: skip
 
 
-def _hist(e, idx, pano, year, third=False):
+def _hist(e, idx, pano, year, third=False, t=0):
+    # `t` is the minute of the ledger row this answer wrote: one stamp, both files.
     return {
         "city_id": "bend", "walk_csv_filename": "bend.csv.gz", "pass": 1, "edge_id": e,
         "sample_idx": idx, "query_lat": 44.0, "query_lon": -121.0, "anchor_pano_id": f"cur-{e}",
@@ -53,7 +54,7 @@ def _hist(e, idx, pano, year, third=False):
         "pano_lat": 44.0, "pano_lon": -121.0, "third_party": third, "is_current": False,
         "capture_day": None, "pano_type": 10 if third else 2, "elevation_m": None,
         "heading_deg": None, "pitch_deg": None, "roll_deg": None,
-        "harvested_at": "2026-10-17T17:00:00+00:00",
+        "harvested_at": f"2026-10-17T17:{t:02d}:00+00:00",
     }  # fmt: skip
 
 
@@ -75,15 +76,15 @@ def test_pass_summary_and_edge_gain(tmp_path):
     _write(
         results, 1,
         [_query("e0", 1, 2, True, 0), _query("e1", 1, 3, False, 1), _query("e2", 1, 0, None, 2)],
-        [_hist("e0", 1, "a", 2011), _hist("e0", 1, "b", 2019), _hist("e1", 1, "c", 2014),
-         _hist("e1", 1, "d", 2019), _hist("e1", 1, "CIHM0ogX", 2021, third=True)],
+        [_hist("e0", 1, "a", 2011), _hist("e0", 1, "b", 2019), _hist("e1", 1, "c", 2014, t=1),
+         _hist("e1", 1, "d", 2019, t=1), _hist("e1", 1, "CIHM0ogX", 2021, third=True, t=1)],
     )  # fmt: skip
     # Pass 2: e0's other samples add one new pano and repeat one; e1 adds nothing.
     _write(
         results, 2,
         [_query("e0", 0, 2, True, 10), _query("e0", 2, 1, True, 11), _query("e1", 0, 1, True, 12)],
-        [_hist("e0", 0, "a", 2011), _hist("e0", 0, "z", 2008), _hist("e0", 2, "z", 2008),
-         _hist("e1", 0, "c", 2014)],
+        [_hist("e0", 0, "a", 2011, t=10), _hist("e0", 0, "z", 2008, t=10),
+         _hist("e0", 2, "z", 2008, t=11), _hist("e1", 0, "c", 2014, t=12)],
     )  # fmt: skip
     sc = tmp_path / "spot.json"
     sc.write_text(json.dumps({"requests": 5, "statuses": {"OK": 5}, "month_match": 5, "month_mismatch": 0,
@@ -140,15 +141,15 @@ def test_duplicated_and_stranded_history_rows_and_unanswered_queries_are_not_cou
     answered_later = _query("e2", 1, 1, True, 3)
     _write(
         results, 1,
-        [_query("e0", 1, 2, True, 0), unanswered, _query("e1", 1, 1, True, 2), answered_later],
+        [_query("e0", 1, 2, True, 5), unanswered, _query("e1", 1, 1, True, 2), answered_later],
         [
             # e0's rows twice: the second copy is the resume's, a later harvested_at.
-            _hist("e0", 1, "a", 2011) | {"harvested_at": "2026-10-17T17:00:00+00:00"},
-            _hist("e0", 1, "b", 2019) | {"harvested_at": "2026-10-17T17:00:00+00:00"},
-            _hist("e0", 1, "a", 2011) | {"harvested_at": "2026-10-17T17:05:00+00:00"},
-            _hist("e0", 1, "b", 2019) | {"harvested_at": "2026-10-17T17:05:00+00:00"},
-            _hist("e1", 1, "c", 2014),
-            _hist("e2", 1, "d", 2015),
+            _hist("e0", 1, "a", 2011, t=0),
+            _hist("e0", 1, "b", 2019, t=0),
+            _hist("e0", 1, "a", 2011, t=5),
+            _hist("e0", 1, "b", 2019, t=5),
+            _hist("e1", 1, "c", 2014, t=2),
+            _hist("e2", 1, "d", 2015, t=3),
             # A key the ledger never recorded (crashed before any ledger row).
             _hist("e9", 1, "zz", 2000),
         ],
@@ -168,7 +169,7 @@ def test_a_ledger_copied_mid_write_reads_to_the_cut(tmp_path):
     results = tmp_path / "r"
     results.mkdir()
     _write(results, 1, [_query("e0", 1, 2, True, 0), _query("e1", 1, 1, True, 2)],
-           [_hist("e0", 1, "a", 2011), _hist("e1", 1, "c", 2014)])  # fmt: skip
+           [_hist("e0", 1, "a", 2011), _hist("e1", 1, "c", 2014, t=2)])  # fmt: skip
     ledger = output_paths(str(results), STEM, 1)["queries"]
     with open(ledger, "ab") as f:
         f.write(gzip.compress(b"e2,1,200,0,2,2,0,True,c,US,,,,2026-10-17T17:09:00+00:00,\n")[:-9])

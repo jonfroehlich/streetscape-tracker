@@ -166,3 +166,44 @@ test("captureHistoryLegendHtml: escapes the published strings", () => {
   assert.ok(!html.includes("<img"));
   assert.ok(html.includes("&lt;script&gt;"));
 });
+
+// --- a partial harvest (#442) -----------------------------------------------------
+
+const NOTE = 'Partial harvest: up to 1 search per street segment; 9 of 10 "segments" <searched>.';
+
+/** The fixture as an imported crawl writes it: the same counts, plus what was searched. */
+function partialSummary(coverage = {}) {
+  return fixtureSummary({ coverage: { complete: false, note: NOTE, ...coverage } });
+}
+
+test("captureHistoryLegendHtml: a partial harvest is labelled partial, note verbatim and escaped", () => {
+  const html = captureHistoryLegendHtml(partialSummary(), "gsv");
+  assert.ok(html.includes("(partial harvest)") && !html.includes("(harvested)"));
+  assert.ok(html.includes(global.escapeHtml(NOTE)), "the wording lives once, in Python");
+  assert.ok(!html.includes("<searched>"));
+  // The note qualifies the headline, so it is read before the chart.
+  assert.ok(html.indexOf("official panoramas") < html.indexOf("Partial harvest:"));
+  assert.ok(html.indexOf("Partial harvest:") < html.indexOf("<canvas"));
+  assert.ok(html.includes("5 official panoramas found across 4 years"));
+  assert.match(/aria-label="([^"]*)"/.exec(html)[1], /partial harvest/);
+});
+
+test("captureHistoryLegendHtml: a complete coverage block is not called partial", () => {
+  const html = captureHistoryLegendHtml(partialSummary({ complete: true, note: "All of it." }), "gsv");
+  assert.ok(html.includes("(harvested)") && !html.includes("partial"));
+  assert.ok(html.includes("All of it."));
+});
+
+test("captureHistoryLegendHtml: a coverage block without a note leaves no empty paragraph", () => {
+  const html = captureHistoryLegendHtml(partialSummary({ note: undefined }), "gsv");
+  assert.ok(html.includes("(partial harvest)") && !html.includes("capture-history-note"));
+});
+
+test("captureHistoryLegendHtml: a summary with no coverage renders exactly as before", () => {
+  const legacy = captureHistoryLegendHtml(fixtureSummary(), "gsv");
+  assert.ok(legacy.includes('<span class="legend-meta">(harvested)</span>'));
+  assert.ok(legacy.includes("5 official panoramas across 4 years (2009-06-01 – 2024-06-01), harvested 2026-04-10."));
+  assert.ok(legacy.includes('2009-06-01 to 2024-06-01, 4 years with imagery"'));
+  assert.ok(!/partial|found|undefined|null/.test(legacy), legacy);
+  assert.ok(!legacy.includes("capture-history-note"));
+});

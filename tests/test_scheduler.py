@@ -1109,12 +1109,12 @@ def test_makelab1_production_config_is_wired():
     ]
     for channel in ("kartaview", "kartaview_streets"):
         assert cfg.providers[channel].enabled, f"{channel} resumed 2026-11-09"
-        # The first-launch bar (37 requests a launch over one 83-night cadence,
-        # so 3,071; six launches and 222 before #508 retired the checkpoint
-        # wall): prod sets no max_city_minutes, so a drift in the code default,
+        # The first-launch bar (37 requests a launch over one 173-night cadence,
+        # so 6,401; 3,071 while prod's cycle was 90 days, and six launches and
+        # 222 before #508 retired the checkpoint wall): prod sets no max_city_minutes, so a drift in the code default,
         # the rate or the cycle would silently move the figures the record quotes.
         window = _sched._ceiling_window(cfg, channel, cfg.providers[channel])
-        assert (window.per_night, window.nights, window.total) == (37, 83, 3071)
+        assert (window.per_night, window.nights, window.total) == (37, 173, 6401)
     for channel in ("mapillary", "mapillary_streets"):
         pc = cfg.providers[channel]
         assert pc.enabled, f"{channel} resumed under #292"

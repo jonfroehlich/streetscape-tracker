@@ -5,7 +5,7 @@ The scheduler runs as a **user-level systemd timer** on
 [Host = makelab2](#host--makelab2-and-the-shared-home-cutover-model), and the
 production config keeps its historical name `config/scheduler.makelab1.toml`.
 A oneshot service fires nightly, collects the cities due that day (staggered
-quarterly cycle, bounded by a daily API-request budget), diffs each against its
+180-day cycle, bounded by a daily API-request budget), diffs each against its
 previous run, regenerates the aggregate JSON, and publishes `data/` to the public
 web docroot. All state lives in `data/streetscape_tracker.db`, so crashes and
 missed days self-heal.
@@ -891,8 +891,8 @@ Post-#91, every city needs a fresh run on the new frozen geometry, so the
 first cycle is a big one-time burst (not steady state). Once a few nights look
 healthy, raise `max_cities_per_day` (and optionally trigger extra daytime
 batches with `systemctl --user start streetscape-tracker.service`) to catch up, then
-drop back to the steady ~quarterly cadence (`max_cities_per_day = 20` keeps
-~1,144 cities on the 90-day cycle with headroom).
+drop back to the steady cadence (this was `max_cities_per_day = 20`, for
+~1,144 cities on the 90-day cycle of the time).
 
 ### Disabling a city
 

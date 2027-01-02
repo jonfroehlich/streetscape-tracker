@@ -831,7 +831,7 @@ class HostBreaker(set):
     and no road walk because a host cost them the walk -- the refused child's
     own city, every city the breaker then skipped, and a city whose child
     found the host busy with another local process -- while the grid sibling
-    succeeded. Those are the ones with no route back for ~83 days, and the
+    succeeded. Those are the ones with no route back for a whole cycle, and the
     ``Done:`` line and the alert name them (issue #341). The end-of-night
     retry pass (``_retry_stranded_walks``, issue #380) takes an entry back out
     with ``unstrand`` when its walk lands, and counts it in
@@ -840,8 +840,8 @@ class HostBreaker(set):
     A walk the BATCH DEADLINE cost is stranded here too (issue #373): its grid
     sibling landed and used the clock, then the walk's own derived need no
     longer fit the remainder and it was deferred. The city is in exactly the
-    state a host stranding leaves it in -- not due on the grid channel for
-    ~83 days -- so it is counted beside those and its WARNING line carries the
+    state a host stranding leaves it in -- not due on the grid channel for a
+    whole cycle -- so it is counted beside those and its WARNING line carries the
     same recovery command. It does not alert on its own (routine once nights end
     on the deadline); when the night alerts for another reason it is listed in
     the STRANDED paragraph, marked ``the batch deadline``.
@@ -1751,7 +1751,7 @@ class SchedulerConfig:
     # The reserve cannot refresh anything early, and that property is not this
     # code's to keep: every city it can promote came out of `get_due_cities`,
     # which returns nothing whose last success is under `cycle_days -
-    # grace_days` (83 days on prod). A "refresh" here is a city at the same
+    # grace_days` (173 days on prod). A "refresh" here is a city at the same
     # staleness wall as every other due city, competing for the same slot.
     refresh_slots: int | None = None
     # The FILL floor (issue #404): on a night whose due slate leaves capacity
@@ -3373,7 +3373,8 @@ class CeilingWindow(NamedTuple):
     ``nights`` the launches one cadence (``cycle_days - grace_days``) holds;
     ``total`` is their product (issue #508). Until #508 ``nights`` was the six
     launches before the 7-day checkpoint wall, and the total 222 at prod's
-    defaults; it is now 83 nights and 3,071 requests.
+    defaults; it is now 173 nights and 6,401 requests (83 and
+    3,071 at the default 90-day cycle).
     """
 
     ceiling_s: int
@@ -4232,7 +4233,7 @@ _SWEEP_SKIP_FLOOR = "under the launch floor"
 # reservation so it holds no slot either. `est` is a floor, so the bar errs the
 # right way: a city it skips certainly cannot finish in a cadence. Until #508
 # the bar was the six launches before the 7-day checkpoint wall (222 requests
-# at prod's defaults); it is now 83 launches (3,071).
+# at prod's defaults); it is now 173 launches (6,401).
 _SWEEP_SKIP_UNFINISHABLE = "unfinishable under the per-city ceiling"
 
 # The crawl holds (issue #508), which replaced the 7-day checkpoint age wall.
@@ -10077,7 +10078,7 @@ def _reserve_refresh_slots(
     What this CANNOT do is refresh a city early, and that is not this
     function's doing: ``ordered`` is built from ``db.get_due_cities``, which
     never returns a city whose last success is under ``cycle_days -
-    grace_days``. A promoted city is at the same 83-day staleness wall as every
+    grace_days``. A promoted city is at the same staleness wall as every
     city it displaced.
 
     Args:
@@ -10245,7 +10246,7 @@ def _collect_due(
     # it sits in gsv's stalest-first list and both channels run the same night.
     # It breaks for a city whose sweep did not finish, because its gsv run
     # SUCCEEDED — so gsv's clock advanced and gsv will not surface it again for
-    # ~83 days. The city falls to the tail of the union and is truncated by the
+    # a whole cycle. The city falls to the tail of the union and is truncated by the
     # city cap, which is what makes docs/scheduler.md's "leads tomorrow's
     # stalest-first queue" true of the channel's own list and false of the
     # union. That is also what converts scheduler.py's and docs/census.md's
@@ -12028,7 +12029,7 @@ def cmd_run_due(
         + _allowance_summary_note(blocked_hosts)
         + _presence_note(conn, blocked_hosts, batch_started_iso)
         # The COUNT here and the names in the [alerts] mail (issue #341): a
-        # stranded city has no route back for ~83 days, and "1 host(s)
+        # stranded city has no route back for a whole cycle, and "1 host(s)
         # UNAVAILABLE" said nothing about that on the two nights it cost 20.
         + (
             f"; {len(blocked_hosts.stranded)} city(ies) STRANDED un-walked"
@@ -13724,7 +13725,7 @@ def _run_city_channels(
                         rejected_argv.record(city.city_id, provider, reason)
                         # A rejected walk strands its city exactly as a busy skip
                         # does: the grid sibling lands, the walk does not, and the
-                        # city is not gsv-due for ~83 days.
+                        # city is not gsv-due for a whole cycle.
                         lost_to_host.append(provider)
                         lost_to_argv.add(provider)
                         logger.error(
@@ -15539,7 +15540,7 @@ def _fill_backlog(
 def _fill_attempt_horizon_days(cfg: "SchedulerConfig") -> int:
     """How far back the fill's resumers look for an attempt that left a checkpoint.
 
-    One collection cadence (``cycle_days - grace_days``, 83 days at prod's
+    One collection cadence (``cycle_days - grace_days``, 173 days at prod's
     config), and the fill prunes ``fill_attempts`` older than this. Until #508
     it was the 7-day checkpoint wall plus a day, because nothing older could
     still be live; since no checkpoint is discarded for age, a fill crawl paused

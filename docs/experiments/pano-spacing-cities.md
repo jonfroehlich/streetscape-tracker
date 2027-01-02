@@ -284,6 +284,9 @@ What re-runs exactly, and what does not:
 - **Step 5 cannot be repeated**, because imagery changes. Its reduction is committed as `pano-spacing-cities_gsv_panos.csv.gz` (position, capture month and sweep date of each official pano, and whether the 10 m sub-lattice found it, without pano ids, which Google asks not be persisted) and `pano-spacing-cities_gsv_sweeps.csv` (each tile's requests, timing, failed points and third-party answers).
   So the GSV half of step 6 re-runs from git alone with `--gsv-only`, which skips the Mapillary half and writes a working copy; `tests/test_pano_spacing_cities.py` checks that it reproduces every committed GSV figure.
   The full `--docs-dir` record also needs the Mapillary run files from step 2.
+- **The raw sweeps are archived** on the catalog host, in `archive/pano-spacing-cities/` of its checkout (29 files, about 17 MB, with a `SHA256SUMS`).
+  They are the only input here that is neither in git nor repeatable, and `--derive` needs them: copy that folder's contents back to `experiments/pano-spacing-cities/`.
+  The 317 Mapillary and 32 GSV run files are not duplicated there, because step 2 and step 4 fetch them from the same host's `data/`; on 2027-01-01 all 349 matched the copies this study used, by SHA-256.
 - **The collector reads `.env` from the working directory**, opens no catalog, and writes its spend to `collect_log.json` beside the raw sweeps. It refuses to send anything without `--confirm-checklist`, since it shares a key with the nightly batch and nothing enforces their combined rate.
 - **Figures** are byte-reproducible only under the same matplotlib and freetype build; verify a change by the JSON.
 

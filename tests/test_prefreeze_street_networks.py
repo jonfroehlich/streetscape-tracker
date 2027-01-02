@@ -633,6 +633,7 @@ def _run_alerting(monkeypatch, cfg, *args, **kwargs):
 def test_a_host_refusal_alerts_with_the_networks_it_left_cold(three_cities, data_dir, monkeypatch):
     alpha, beta, _ = three_cities
     cfg = _cfg(data_dir)
+    cfg.cycle_days, cfg.grace_days = 180, 7
     blocked = HostBlockedError("Overpass refused this host", host=HOST_OVERPASS)
     rc, _, alerts = _run_alerting(
         monkeypatch, cfg, "--execute", "--alert", fetcher=_Fetcher({alpha: blocked})
@@ -647,6 +648,8 @@ def test_a_host_refusal_alerts_with_the_networks_it_left_cold(three_cities, data
     assert f"  {alpha} drive" in body and f"  {beta} drive" in body
     # And carries the pass's own printed account.
     assert "Freezing 2 cold street network(s)" in body
+    # The wait it warns of is this config's cycle, not a number written down once.
+    assert "walk for ~173 days" in body
     # The alert goes out under THIS run's [alerts] config. Passing anything else
     # -- None, a default AlertConfig -- disables the mail in production while
     # every assertion above still passes.

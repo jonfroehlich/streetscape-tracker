@@ -1,15 +1,14 @@
 /**
  * pano-overview.js
- * The city map's viewport-true dot tier (issue #77): a spatial index over the
- * run's dated panoramas, and the pure planner that decides which of them are
- * drawn for the current view.
+ * What the city map draws of a city over RENDER_CAP (issue #77): a spatial
+ * index over the run's dated panoramas, the squares a wide view shows them as,
+ * and the pure planner that decides between the two for the current view.
  *
- * Why this exists. Above RENDER_CAP the map used to draw ONE global spatial
- * sample, whatever the view, so zooming in never brought a dropped pano back
- * and the legend's "filter or zoom for detail" was not true. Now, on a city
- * over the cap, every pano inside the drawn area is drawn whenever they number
- * at most the budget; only a view holding more than that falls back to the old
- * sample, and the legend says which of the two the reader is looking at.
+ * Every pano inside the drawn area is a dot whenever they number at most the
+ * budget. A view holding more shows small squares instead, coloured by median
+ * capture year, in which every dated pano is counted, so a street with imagery
+ * is never a dotted line because of sampling. The legend says which of the two
+ * the reader is looking at.
  *
  * Everything here is pure (typed arrays and plain values in, plain values
  * out; no Leaflet, no DOM), so the node suite covers it. city.js only wires it
@@ -207,21 +206,21 @@ function mortonAtLevel(code, fromLevel, toLevel) {
  * Growable typed columns for the run's dated pano markers, appended in marker
  * order so a pano's id is its index here and in city.js's marker array.
  *
- * 19 bytes of data per pano: lat and lon as Float64, the capture YEAR as
- * Uint16 (the year filter's key), and whether the pano is official imagery
- * (the Google-only mode's key) as Uint8. The buffers grow by doubling and
- * `finish()` returns views rather than copies, so up to twice that is
- * retained: 19 to 38 bytes per pano, depending on how far the count sits past
- * a power of two. The selected capture DATE is deliberately not a column: it
- * only restyles dots and never decides which are drawn.
+ * 23 bytes of data per pano: lat and lon as Float64, the capture YEAR as
+ * Uint16 (the year filter's key), whether the pano is official imagery (the
+ * Google-only mode's key) as Uint8, and the capture DAY (dayNumber) as Int32,
+ * which the wide view's squares are highlighted by. The buffers grow by
+ * doubling and `finish()` returns views rather than copies, so up to twice that
+ * is retained: 23 to 46 bytes per pano, depending on how far the count sits
+ * past a power of two.
  *
  * @example
  *   const cols = createPanoColumns();
- *   cols.push(47.6, -122.3, 2019, true);
- *   const { lat, lon, year, official, length } = cols.finish();
+ *   cols.push(47.6, -122.3, 2019, true, 20190704);
+ *   const { lat, lon, year, official, day, length } = cols.finish();
  *
  * @param {number} [initialCapacity=1024]
- * @returns {{push: function(number, number, number, boolean): number,
+ * @returns {{push: function(number, number, number, boolean, number=): number,
  *   length: number, finish: function(): PanoColumns}}
  */
 function createPanoColumns(initialCapacity = 1024) {
@@ -230,6 +229,7 @@ function createPanoColumns(initialCapacity = 1024) {
   let lon = new Float64Array(cap);
   let year = new Uint16Array(cap);
   let official = new Uint8Array(cap);
+  let day = new Int32Array(cap);
   let n = 0;
   const grow = () => {
     cap *= 2;
@@ -237,15 +237,17 @@ function createPanoColumns(initialCapacity = 1024) {
     const no = new Float64Array(cap); no.set(lon); lon = no;
     const ny = new Uint16Array(cap); ny.set(year); year = ny;
     const nf = new Uint8Array(cap); nf.set(official); official = nf;
+    const nd = new Int32Array(cap); nd.set(day); day = nd;
   };
   return {
     /** Append one pano; returns its id. */
-    push(la, lo, yr, isOfficial) {
+    push(la, lo, yr, isOfficial, dayNo = 0) {
       if (n === cap) grow();
       lat[n] = la;
       lon[n] = lo;
       year[n] = yr;
       official[n] = isOfficial ? 1 : 0;
+      day[n] = dayNo;
       return n++;
     },
     get length() {
@@ -261,6 +263,7 @@ function createPanoColumns(initialCapacity = 1024) {
         lon: lon.subarray(0, n),
         year: year.subarray(0, n),
         official: official.subarray(0, n),
+        day: day.subarray(0, n),
         length: n,
       };
     },
@@ -273,8 +276,23 @@ function createPanoColumns(initialCapacity = 1024) {
  * @property {Float64Array} lon
  * @property {Uint16Array} year - Capture year.
  * @property {Uint8Array} official - 1 = in mode under Google-only.
+ * @property {Int32Array} day - Capture day as dayNumber gives it; 0 = not given.
  * @property {number} length
  */
+
+/**
+ * A date as one integer, by its LOCAL calendar day: the same day the date
+ * filter's `toDateString()` keys name.
+ *
+ * @example
+ *   dayNumber(new Date(2019, 6, 4)); // 20190704
+ *
+ * @param {Date} date
+ * @returns {number}
+ */
+function dayNumber(date) {
+  return date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate();
+}
 
 /**
  * The predicate for "this pano is in the population the map draws from": in
@@ -577,12 +595,215 @@ function idsInBounds(index, cols, bounds, accept) {
   return out;
 }
 
+// ── The wide view's squares ─────────────────────────────────────
+
+/** Web Mercator's equator in metres (its sphere's radius is 6,378,137 m). */
+const EQUATOR_M = 40075016.686;
+
+/** A 256 px tile holds 2^7 squares a side when a square is 2 CSS px. */
+const SQUARE_LEVELS = 7;
+
+/**
+ * Smallest a square may be on the ground, per provider, so that neighbouring
+ * panoramas along a covered street land in touching squares and the street
+ * stays a line. GSV's official panoramas are about 10 m apart; a census's are
+ * a metre or two apart. Every registered provider needs a row.
+ * docs/experiments/city-map-wide-view.md has the spacing behind both numbers;
+ * KartaView's is the census value, unmeasured.
+ */
+const SQUARE_FLOOR_M = {
+  gsv: 14,
+  kartaview: 3.5,
+  mapillary: 3.5,
+  panoramax: 3.5,
+};
+
+/**
+ * The slippy-map level whose cells are the squares at a zoom: 2 CSS px, or the
+ * finest level still at least the provider's floor on the ground, whichever is
+ * coarser. Never coarser than the tile itself.
+ *
+ * @example
+ *   squareLevel(12, 40.44, "gsv"); // 19: 2 px
+ *   squareLevel(16, 40.44, "gsv"); // 21: 14.5 m, 8 px
+ *   squareLevel(16, 61.2, "gsv");  // 20: 18.4 m; level 21 would be 9.2 m
+ *
+ * @param {number} zoom - The tile zoom.
+ * @param {number} lat - The city's latitude, one for the whole run.
+ * @param {string} provider - Provider registry key.
+ * @returns {number}
+ */
+function squareLevel(zoom, lat, provider) {
+  const floor = SQUARE_FLOOR_M[provider];
+  if (!(floor > 0)) throw new RangeError(`no square size for provider ${provider}`);
+  const finest = Math.floor(Math.log2((EQUATOR_M * Math.cos((lat * Math.PI) / 180)) / floor));
+  return Math.max(zoom, Math.min(zoom + SQUARE_LEVELS, finest));
+}
+
+/**
+ * The predicate for "this pano is counted in the squares": the population,
+ * plus the selected day's panos in the current imagery mode, so that a date
+ * outside the year filter is still shown (as it is at street level, where a
+ * selected date only ever adds).
+ *
+ * @param {PanoColumns} cols
+ * @param {{officialOnly: boolean, year: ?number, day: ?number}} filter
+ * @returns {function(number): boolean} id -> admitted
+ */
+function squaresFilter(cols, { officialOnly, year, day }) {
+  const inPopulation = populationFilter(cols, { officialOnly, year });
+  if (year == null || day == null) return inPopulation;
+  const inMode = populationFilter(cols, { officialOnly, year: null });
+  return (id) => inPopulation(id) || (cols.day[id] === day && inMode(id));
+}
+
+/**
+ * Names what the squares show. The run's columns never change once loaded, so
+ * equal keys mean equal squares and a map move needs no rebuild.
+ *
+ * @param {{officialOnly: boolean, year: ?number, day: ?number}} filter
+ * @returns {string}
+ */
+function squaresKey({ officialOnly, year, day }) {
+  return `${officialOnly}|${year}|${day}`;
+}
+
+/**
+ * First index-cell whose Morton code is at least `code` (cellMorton ascends).
+ *
+ * @param {PanoIndex} index
+ * @param {number} code
+ * @returns {number}
+ */
+function firstCellFrom(index, code) {
+  let lo = 0;
+  let hi = index.cellCount;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (index.cellMorton[mid] < code) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Bin one map tile's admitted panos into squares: how many each holds, their
+ * median capture year (the LOWER median, so it is always a year that occurs),
+ * and whether any was captured on the selected day.
+ *
+ * A pano belongs to the square `mercatorCell` names, so tiles share no pano and
+ * miss none, wherever the pano sits on an edge. Only the index cells under the
+ * tile are walked: they are one contiguous run of Morton codes.
+ *
+ * @example
+ *   const bins = binSquares(index, cols, { x: 284, y: 385, z: 10 }, 17, accept);
+ *   bins.count[row * bins.side + col]; // panos in that square
+ *
+ * @param {PanoIndex} index
+ * @param {PanoColumns} cols
+ * @param {{x: number, y: number, z: number}} tile
+ * @param {number} level - From squareLevel; >= tile.z.
+ * @param {function(number): boolean} accept - From squaresFilter.
+ * @param {?number} [day] - The selected day (dayNumber), or null.
+ * @returns {{side: number, count: Uint32Array, year: Uint16Array, marked: Uint8Array}}
+ *   Row by row from the north-west; `year` is 0 where `count` is.
+ */
+function binSquares(index, cols, { x, y, z }, level, accept, day = null) {
+  const side = 2 ** (level - z);
+  const cellsPerAxis = 2 ** level;
+  const count = new Uint32Array(side * side);
+  const year = new Uint16Array(side * side);
+  const marked = new Uint8Array(side * side);
+
+  const keyLevel = Math.min(z, index.level);
+  const code = mortonEncode(x >> (z - keyLevel), y >> (z - keyLevel));
+  const span = 4 ** (index.level - keyLevel);
+  const first = firstCellFrom(index, code * span);
+  const last = firstCellFrom(index, (code + 1) * span);
+  const from = first < last ? index.cellStart[first] : 0;
+  const to = first < last ? index.cellEnd[last - 1] : 0;
+
+  const squareOf = new Uint32Array(to - from);
+  const yearOf = new Uint16Array(to - from);
+  let n = 0;
+  for (let i = from; i < to; i++) {
+    const id = index.order[i];
+    if (!accept(id)) continue;
+    const { u, v } = mercatorUnit(cols.lat[id], cols.lon[id]);
+    const col = unitToCell(u, cellsPerAxis) - x * side;
+    const row = unitToCell(v, cellsPerAxis) - y * side;
+    if (col < 0 || row < 0 || col >= side || row >= side) continue;
+    const square = row * side + col;
+    squareOf[n] = square;
+    yearOf[n++] = cols.year[id];
+    count[square]++;
+    if (day != null && cols.day[id] === day) marked[square] = 1;
+  }
+
+  // Group the years by square, then take each group's lower median.
+  const next = new Uint32Array(side * side);
+  for (let s = 1; s < next.length; s++) next[s] = next[s - 1] + count[s - 1];
+  const grouped = new Uint16Array(n);
+  for (let k = 0; k < n; k++) grouped[next[squareOf[k]]++] = yearOf[k];
+  for (let s = 0; s < count.length; s++) {
+    if (count[s] === 0) continue;
+    const years = grouped.subarray(next[s] - count[s], next[s]);
+    if (count[s] > 1) years.sort();
+    year[s] = years[(count[s] - 1) >> 1];
+  }
+  return { side, count, year, marked };
+}
+
+/**
+ * A box holding every indexed pano: the index cells' own edges.
+ *
+ * @param {PanoIndex} index - At least one pano.
+ * @returns {{south: number, west: number, north: number, east: number}}
+ */
+function indexBounds(index) {
+  const least = (edges) => edges.reduce((a, b) => Math.min(a, b));
+  const most = (edges) => edges.reduce((a, b) => Math.max(a, b));
+  return {
+    south: least(index.cellSouth),
+    west: least(index.cellWest),
+    north: most(index.cellNorth),
+    east: most(index.cellEast),
+  };
+}
+
+/** Opacity of a square, and of one dimmed because it lacks the selected date. */
+const SQUARE_ALPHA = 0.9;
+const SQUARE_DIM_ALPHA = 0.2;
+
+/**
+ * One tile's squares as RGBA pixels, one pixel a square; an empty square is
+ * transparent.
+ *
+ * @param {{side: number, count: Uint32Array, year: Uint16Array, marked: Uint8Array}} bins
+ * @param {function(number): string} colorOf - Year -> "rgb(r, g, b)".
+ * @param {boolean} dateSelected - Dim every square without a pano of the date.
+ * @returns {Uint8ClampedArray} For `new ImageData(pixels, side, side)`.
+ */
+function squarePixels(bins, colorOf, dateSelected) {
+  const pixels = new Uint8ClampedArray(4 * bins.count.length);
+  const rgbOf = new Map();
+  for (let s = 0; s < bins.count.length; s++) {
+    if (bins.count[s] === 0) continue;
+    const y = bins.year[s];
+    if (!rgbOf.has(y)) rgbOf.set(y, colorOf(y).match(/\d+/g).map(Number));
+    pixels.set(rgbOf.get(y), 4 * s);
+    const alpha = dateSelected && !bins.marked[s] ? SQUARE_DIM_ALPHA : SQUARE_ALPHA;
+    pixels[4 * s + 3] = Math.round(255 * alpha);
+  }
+  return pixels;
+}
+
 // ── The view planner ────────────────────────────────────────────
 
 /**
  * The every-pano tier, once entered, is left only when the drawn area holds
  * more than this multiple of the budget. Without the band a few pixels of pan
- * across the threshold would swap every dot for the sample and back, and
+ * across the threshold would swap every dot for squares and back, and
  * announce each swap. It holds only while the zoom is unchanged (planMapView).
  */
 const TIER_LEAVE_FACTOR = 1.25;
@@ -592,8 +813,8 @@ const TIER_LEAVE_FACTOR = 1.25;
  */
 const TIER_ANNOUNCEMENTS = {
   complete: "Every panorama in view is now drawn.",
-  sampled: "Too many panoramas in view to draw them all: the map now shows a spatial sample. "
-    + "Zoom in to see every panorama.",
+  overview: "Too many panoramas in view to draw each one: the map now shows squares colored by "
+    + "median capture year. Zoom in to see each panorama.",
 };
 
 /**
@@ -604,15 +825,18 @@ const TIER_ANNOUNCEMENTS = {
  */
 const TIER_ANNOUNCEMENTS_YEAR = {
   complete: "Every panorama of this year in view is now drawn.",
-  sampled: "Too many panoramas of this year in view to draw them all: the map now shows a "
-    + "spatial sample. Zoom in to see every panorama.",
+  overview: "Too many panoramas in view to draw each one: the map now shows squares where there "
+    + "are panoramas of this year. Zoom in to see each panorama.",
 };
 
 /**
- * Whether the drawn set depends on the view at all. False exactly when the
- * population fits the budget (every city at or under RENDER_CAP, and a larger
- * city under a year filter that fits) or "Render all" is on: those take the
- * pre-#77 path, which draws the whole population and never counts a view.
+ * Whether what is drawn depends on the view at all. False exactly when the
+ * city fits the budget or "Render all" is on: those take the pre-#77 path,
+ * which draws the whole population and never counts a view.
+ *
+ * `populationSize` ignores the year filter. A year that fits the budget would
+ * otherwise be thick dots while a bigger one is fine squares, and less imagery
+ * would look like more.
  *
  * @param {{populationSize: number, budget: number, renderAll: boolean}} s
  * @returns {boolean}
@@ -648,16 +872,17 @@ function completeFromView(prevPlan) {
  * a plan only pays for what its branch needs, and a test can assert that the
  * under-cap path never counts a view.
  *
- * Tiers. "complete" means every population pano in the drawn area is drawn;
- * "sampled" means the area holds too many, so the old global spatial sample
- * is drawn. Modes say how: "all" (the population fits, or Render all: draw it
- * whole, the pre-#77 path), "view" (complete, from the view), "sample", and
+ * Tiers. "complete" means every population pano in the drawn area is a dot;
+ * "overview" means the area holds too many, so the map shows squares instead.
+ * Modes say how: "all" (the city fits, or Render all: draw the population
+ * whole, the pre-#77 path), "view" (complete, from the view), "squares", and
  * "hidden" (the Panoramas layer is off: nothing is drawn and the tier is left
  * as it was, so turning it back on announces nothing).
  *
- * The tier rule, counted over the same padded bounds that are drawn: enter
- * "complete" at a count <= budget, and once in it stay, while the zoom is
- * unchanged, until the count passes TIER_LEAVE_FACTOR × budget. A plan with
+ * The tier rule, counted over the same padded bounds that are drawn, and over
+ * every year whatever the year filter: enter "complete" at a count <= budget,
+ * and once in it stay, while the zoom is unchanged, until the count passes
+ * TIER_LEAVE_FACTOR × budget. A plan with
  * `freezeTier` (the move was a popup's own auto-pan) keeps the previous tier
  * whatever the count; it is not zoom-gated, since an auto-pan never zooms. Both hold
  * only a "complete" tier a VIEW earned (completeFromView): mode "all" is
@@ -677,20 +902,17 @@ function completeFromView(prevPlan) {
  * A tier change is announced unless the freeze held the tier (then nothing
  * changed); a freeze the band rule refused is a real change and is announced.
  *
- * The selected capture date never decides the tier or narrows the set: its
- * panos are unioned in, as before #77, so the map cannot under-show the
- * date the chart reports, and city.js only dims the rest.
+ * The selected capture date never decides the tier or narrows the set. Among
+ * dots its panos are unioned in, as before #77, so the map cannot under-show
+ * the date the chart reports, and city.js only dims the rest. Among squares it
+ * adds no dot: city.js draws the squares holding it at full strength.
  *
  * An open popup's pano (`pinnedItem`) is kept drawn on EVERY re-plan, whatever
  * caused it (a move, a date, the flat toggle, Render all), because removing a
  * Leaflet marker closes its popup. It is dropped only when it has left the
  * population (`inPopulation` is false: a year or imagery mode that excludes
- * it), which is a filter the reader chose, and when the layer is off.
- *
- * A re-plan that lands in the sampled tier again, on the same sample
- * (`sampleKey`), date (`dateKey`) and pin, reuses the previous plan's set
- * (`reused: true`) rather than rebuilding and re-diffing the same 40,000
- * markers on every pan; `sampleItems` and `dateItems` are then not called.
+ * it), which is a filter the reader chose, and when the layer is off. It is the
+ * only dot drawn among squares.
  *
  * Flat-only points are not pano dots and never enter `desired`; `flatShown`
  * is the flat layer's own switch and ignores the Panoramas layer.
@@ -698,9 +920,8 @@ function completeFromView(prevPlan) {
  * @example
  *   const plan = planMapView({
  *     budget: 40000, populationSize: 250000, renderAll: false,
- *     panosHidden: false, prevTier: "sampled", freezeTier: false, flatOn: false,
- *     populationItems: () => all, sampleItems: () => sample,
- *     countInView: () => 31000, viewItems: () => inView,
+ *     panosHidden: false, prevTier: "overview", freezeTier: false, flatOn: false,
+ *     populationItems: () => all, countInView: () => 31000, viewItems: () => inView,
  *     dateItems: null, pinnedItem: null,
  *   });
  *   // plan.tier === "complete", plan.mode === "view",
@@ -708,7 +929,7 @@ function completeFromView(prevPlan) {
  *
  * @param {Object} s
  * @param {number} s.budget - Most dots drawn at once (RENDER_CAP).
- * @param {number} s.populationSize - Panos in the current mode and year.
+ * @param {number} s.populationSize - Panos in the current mode, of ANY year.
  * @param {boolean} s.renderAll - The legend's "Render all" override.
  * @param {boolean} s.panosHidden - The Panoramas layer is off.
  * @param {?string} s.prevTier - The previous plan's tier, or null at first.
@@ -716,24 +937,21 @@ function completeFromView(prevPlan) {
  *   while it equals the previous plan's.
  * @param {boolean} s.freezeTier - Keep prevTier (a popup auto-pan moved the map).
  * @param {boolean} s.flatOn - The flat-only toggle.
- * @param {function(): Iterable} s.populationItems - The whole population.
- * @param {function(): Iterable} s.sampleItems - The spatial-stride sample.
- * @param {function(): number} s.countInView - Population count in the drawn area.
- * @param {function(): Iterable} s.viewItems - Population in the drawn area.
+ * @param {function(): Iterable} s.populationItems - The mode's and year's panos.
+ * @param {function(): number} s.countInView - The mode's panos in the drawn
+ *   area, of ANY year.
+ * @param {function(): Iterable} s.viewItems - The mode's and year's panos in
+ *   the drawn area.
  * @param {?function(): Iterable} s.dateItems - The selected date's in-mode
  *   panos, or null when no date is selected.
  * @param {*} [s.pinnedItem] - An open popup's pano, kept drawn; or null.
  * @param {function(*): boolean} [s.inPopulation] - Whether the pinned pano is
  *   still in the population (mode and year); absent = always.
  * @param {?Object} [s.prevPlan] - The plan the map shows now, or null.
- * @param {string} [s.sampleKey] - Names the sample `sampleItems` returns (the
- *   filter, and which build of the caches); equal keys mean the same sample.
- * @param {?string} [s.dateKey] - Names the selected date, or null.
  * @param {boolean} [s.yearFiltered] - A year filter is active; picks the
  *   announcement's wording (TIER_ANNOUNCEMENTS_YEAR), never the tier.
  * @returns {{mode: string, tier: ?string, desired: Set, inViewCount: ?number,
- *   announce: ?string, flatShown: boolean, reused: boolean, sampleKey: ?string,
- *   dateKey: ?string, pinnedItem: *, zoom: (number|undefined),
+ *   announce: ?string, flatShown: boolean, zoom: (number|undefined),
  *   completeFromView?: boolean}} A "hidden" plan carries `completeFromView` and
  *   `zoom` from the plan it hid, not from the view it was made on (a date
  *   click re-plans while the layer is off, a move does not), so turning the
@@ -741,26 +959,20 @@ function completeFromView(prevPlan) {
  */
 function planMapView(s) {
   const flatShown = Boolean(s.flatOn);
-  const dateKey = s.dateKey ?? null;
   const fromView = completeFromView(s.prevPlan);
   if (s.panosHidden) {
     return {
       mode: "hidden", tier: s.prevTier, desired: new Set(), inViewCount: null, announce: null,
-      flatShown, reused: false, sampleKey: null, dateKey, pinnedItem: null,
-      completeFromView: fromView, zoom: s.prevPlan ? s.prevPlan.zoom : s.zoom,
+      flatShown, completeFromView: fromView, zoom: s.prevPlan ? s.prevPlan.zoom : s.zoom,
     };
   }
-  const pinnedItem = s.pinnedItem != null && (!s.inPopulation || s.inPopulation(s.pinnedItem))
-    ? s.pinnedItem : null;
 
   let mode;
   let tier;
   let inViewCount = null;
-  let desired;
   if (!isViewDependent(s)) {
     mode = "all";
     tier = "complete";
-    desired = new Set(s.populationItems());
   } else {
     inViewCount = s.countInView();
     const sameZoom = s.prevPlan == null || s.prevPlan.zoom === s.zoom;
@@ -769,24 +981,17 @@ function planMapView(s) {
       tier = s.prevTier;
     } else {
       const limit = viewComplete ? Math.floor(s.budget * TIER_LEAVE_FACTOR) : s.budget;
-      tier = inViewCount <= limit ? "complete" : "sampled";
+      tier = inViewCount <= limit ? "complete" : "overview";
     }
-    mode = tier === "complete" ? "view" : "sample";
+    mode = tier === "complete" ? "view" : "squares";
   }
 
-  const sampleKey = mode === "sample" ? (s.sampleKey ?? null) : null;
-  const p = s.prevPlan;
-  const reused = Boolean(
-    mode === "sample" && p && p.mode === "sample" && sampleKey != null
-      && p.sampleKey === sampleKey && p.dateKey === dateKey && p.pinnedItem === pinnedItem
+  const desired = new Set(
+    mode === "all" ? s.populationItems() : mode === "view" ? s.viewItems() : []
   );
-  if (reused) {
-    desired = p.desired;
-  } else {
-    if (mode === "view") desired = new Set(s.viewItems());
-    else if (mode === "sample") desired = new Set(s.sampleItems());
-    if (s.dateItems) for (const item of s.dateItems()) desired.add(item);
-    if (pinnedItem != null) desired.add(pinnedItem);
+  if (mode !== "squares" && s.dateItems) for (const item of s.dateItems()) desired.add(item);
+  if (s.pinnedItem != null && (!s.inPopulation || s.inPopulation(s.pinnedItem))) {
+    desired.add(s.pinnedItem);
   }
 
   // A freeze that held the tier leaves tier === prevTier, so it is never
@@ -799,10 +1004,6 @@ function planMapView(s) {
     inViewCount,
     announce: changed ? (s.yearFiltered ? TIER_ANNOUNCEMENTS_YEAR : TIER_ANNOUNCEMENTS)[tier] : null,
     flatShown,
-    reused,
-    sampleKey,
-    dateKey,
-    pinnedItem,
     zoom: s.zoom,
   };
 }
@@ -812,38 +1013,41 @@ function planMapView(s) {
  * state. Shown only for a city over RENDER_CAP (city.js decides that).
  *
  * @example
- *   drawnNoticeText({ mode: "sample", drawn: 40000, population: 250000,
- *                     visible: null, yearFiltered: false });
- *   // "Showing a spatial sample: 40,000 of 250,000 panoramas. Zoom in to see
- *   //  every panorama."
+ *   drawnNoticeText({ mode: "squares", population: 250000, visible: null, yearFiltered: false });
+ *   // "Showing all 250,000 dated panoramas as squares colored by their median
+ *   //  capture year. Zoom in to see each one."
  *
  * @param {Object} s
  * @param {string} s.mode - A plan's mode.
- * @param {number} s.drawn - Dots drawn (the desired set's size).
  * @param {number} s.population - Panos in the current mode and year.
  * @param {?number} s.visible - Population panos inside the visible map (not
  *   the padded drawn area), for the "view" mode.
  * @param {boolean} s.yearFiltered - A year filter is active.
  * @param {boolean} [s.renderAll]
+ * @param {boolean} [s.dateSelected] - A capture date is selected; said among
+ *   squares only, where it dims the others.
+ * @param {boolean} [s.overStreets] - The squares lie over the lines of the
+ *   streets with imagery, hiding their colors.
  * @returns {string}
  */
 function drawnNoticeText(s) {
   const f = (v) => Number(v).toLocaleString();
-  if (s.mode === "hidden") return "Panorama dots are hidden (the Panoramas layer is off).";
+  const ofYear = s.yearFiltered ? " of this year" : "";
+  if (s.mode === "hidden") return "Panoramas are hidden (the Panoramas layer is off).";
   if (s.renderAll) return `Drawing all ${f(s.population)} panoramas; this can be slow.`;
-  if (s.mode === "all") {
-    return `Showing all ${f(s.population)} panoramas${s.yearFiltered ? " of this year" : ""}.`;
-  }
+  if (s.mode === "all") return `Showing all ${f(s.population)} panoramas${ofYear}.`;
   if (s.mode === "view") {
-    const n = s.visible ?? s.drawn;
-    return `Showing all ${f(n)} panorama${n === 1 ? "" : "s"}${s.yearFiltered ? " of this year" : ""} in view.`;
+    return `Showing all ${f(s.visible)} panorama${s.visible === 1 ? "" : "s"}${ofYear} in view.`;
   }
   // No threshold is quoted: the tier is counted over the drawn area (the view
   // plus a margin) with hysteresis, so "N or fewer in view" would be false for
-  // a view holding fewer than N that is still sampled.
-  return `Showing a spatial sample: ${f(s.drawn)} of ${f(s.population)} panoramas`
-    + `${s.yearFiltered ? " of this year" : ""}. `
-    + "Zoom in to see every panorama.";
+  // a view holding fewer than N that still shows squares.
+  const meaning = s.yearFiltered ? "" : " colored by their median capture year";
+  const date = s.dateSelected ? "The brighter squares hold the selected date. " : "";
+  const streets = s.overStreets
+    ? "The squares cover the streets with imagery: turn off Panoramas to see those streets' colors. " : "";
+  return `Showing all ${f(s.population)} dated panoramas${ofYear} as squares${meaning}. `
+    + `${date}${streets}Zoom in to see each one.`;
 }
 
 if (typeof module !== "undefined" && module.exports) {
@@ -859,7 +1063,17 @@ if (typeof module !== "undefined" && module.exports) {
     mortonEncode,
     mortonDecode,
     createPanoColumns,
+    dayNumber,
     populationFilter,
+    SQUARE_FLOOR_M,
+    SQUARE_ALPHA,
+    SQUARE_DIM_ALPHA,
+    squareLevel,
+    squaresFilter,
+    squaresKey,
+    binSquares,
+    squarePixels,
+    indexBounds,
     indexLayout,
     buildPanoIndex,
     indexCellOf,

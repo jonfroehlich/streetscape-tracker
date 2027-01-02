@@ -6,7 +6,13 @@
 # Parsed with stdlib tomllib (Python 3.11+).
 
 [schedule]
-cycle_days = 90            # re-collect each city ~quarterly
+# Re-collect each city about twice a year: a pair is due again cycle_days -
+# grace_days = 173 days after its last success. 90 -> 180, decided 2026-12-31, so that
+# new cities come before re-tracking the ones we have, with fill_min_days below
+# raised beside it (docs/experiments/refresh-cycle-180.md; docs/scheduler.md,
+# "Revisiting about twice a year"). Until those pairs start falling due again
+# (from February 2027) the FILL is what refreshes an existing city.
+cycle_days = 180
 grace_days = 7
 # Nightly cap; `run-due --limit N` (N >= 1) overrides it for one invocation
 # (issue #214). Set far above what a night reaches, so the deadline governs.
@@ -127,7 +133,7 @@ max_batch_hours = 12
 # followed the cap while the cap was a night's size; it would now grow with
 # each step of the cap's staged raise, so it is SET below. Set 0 to go back
 # to pure breadth-first. The reserve cannot refresh a city early — every city
-# it can promote already cleared the cycle_days - grace_days (83 day) wall.
+# it can promote already cleared the cycle_days - grace_days (173 day) wall.
 #
 # Set explicitly on 2026-09-25 for the same reason as opt_in_cities_per_day:
 # the derived value would move with each cap step. The reserve now leads the
@@ -140,7 +146,12 @@ refresh_slots = 10
 # Mapillary pair fits the ceiling below, the time fits the deadline) or not at
 # all. cycle_days stays the guarantee. Counted against max_cities_per_day.
 # Delete these two lines to switch it off; nothing else depends on them.
-fill_min_days = 30
+#
+# Raised from 30 with the 180-day cycle above, to 90 so that no city is revisited
+# sooner than the old 83-day wall did. The cost is fewer requests in the first
+# weeks: the floors from 30 to 150 are side by side in
+# docs/experiments/refresh-cycle-180.md.
+fill_min_days = 90
 # The fill's own rolling-24h ceiling on the tile CDN, BELOW the host budget the
 # due slate keeps. It started at 2,260 (the highest combined grid + walk night
 # the #292 window measured clean, which #404 said to start the fill at), and
@@ -586,7 +597,7 @@ jitter = 0.6
 # this key onto [download]'s because the numbers currently match.
 #
 # Sizing: the whole frame is ~133M on-street samples at 15 m spread over the
-# 90-day cycle, so the AVERAGE night is ~1.5M. That average is set by the CYCLE,
+# 90-day cycle, so the AVERAGE night is ~1.5M (half that at 180 days). That average is set by the CYCLE,
 # not by max_cities_per_day -- which read 20 when this paragraph was written and
 # has been 40 since #304 -- so re-deriving it from the cap gets a wrong number.
 # The ceiling is 2x the average because nightly demand is lumpy, not average — a
@@ -656,7 +667,7 @@ jitter = 0.6
 # it. Set it too low for an enrolled metro and the sweep only takes longer:
 # since #508 no checkpoint is discarded or refused for its age (until then the
 # 7-day wall did both, #274); a FRESH crawl the per-city ceiling cannot finish
-# in one collection cadence (83 launches, 3,071 at the default) is skipped at
+# in one collection cadence (173 launches, 6,401 at the default) is skipped at
 # its first launch instead, not failed (#456 review).
 #
 # max_requests_per_minute is load-bearing beyond pacing: _kartaview_timeout_seconds
@@ -682,7 +693,7 @@ jitter = 0.6
 # docs/experiments/kartaview-endpoint-move.md), after step 3's dry run on prod:
 # the due queue is the 313 enrolled cities never collected, 12,180 grid
 # requests in all, none over the then 222-request unfinishable wall (3,071
-# since #508). The pace stays
+# since #508, 6,401 since the 180-day cycle). The pace stays
 # the anonymous tier until the token is verifiable, so that backlog is ~135 h
 # of KartaView: night 1's slate alone needs ~20 h against the 12 h deadline,
 # the drain takes >= ~11 nights, and no city beyond the enrolled set is
@@ -887,7 +898,7 @@ network_type = "drive"
 # city due on gsv + Mapillary still collects gsv on a rest night, so its held
 # Mapillary channels re-enter through the stranded (Mapillary-only-due) tier,
 # i.e. the bounded opt_in_cities_per_day reservation, or rejoin the head when
-# the city is next gsv-due (~83 days). Watch that population on a Monday
+# the city is next gsv-due (~173 days). Watch that population on a Monday
 # (a Thursday before step 3) `run-due --dry-run` (docs/provider-access.md, #444 Stage 1) -- through a
 # noisy proxy: its "N of M cities not due on gsv" counts EVERY city not due on
 # gsv, #301 exclusions and KartaView/Panoramax opt-in-only cities included.
@@ -930,14 +941,18 @@ network_type = "drive"
 # Taken only once `scripts/mapillary_night_report.py --since 2026-12-01`
 # (step 3's first night) read `criterion met: yes` on prod, short nights
 # included and none set aside by hand (decided 2026-12-17; it read yes on
-# 2026-12-30, at 20 of 25 active nights, exactly the 80% needed). Pace (40/min at
+# 2026-12-30, at 20 of 25 active nights, exactly the 80% needed, and again on
+# 2027-01-01, at 22 of 27). Pace (40/min at
 # CV 0.6), the Sunday rest and the 36 h cooldown are unchanged, so each
 # night is longer on the host, by ~7.5 min of fetching at the full pool. At
 # one rest night the ~930/night #385 steady state is 62% of this pool,
 # leaving ~570 a night for the backlog; but against the ~9,300/week of
 # Mapillary work the 11-19 inflow projection puts due through early
 # January, six nights at 1,500 serve 9,000, so the backlog still GROWS at
-# this step, more slowly (the doc's conclusion). The revert rule, stated
+# this step, more slowly (the doc's conclusion). Those figures are at the
+# 90-day cycle: with cycle_days = 180 above, existing cities need ~447 a day,
+# that backlog leaves the queue, and what this step adds is room for new cities
+# and the fill (the doc's "What the 180-day cycle changes here"). The revert rule, stated
 # here once; the doc's "Volume step 1", "Revert triggers" is authoritative
 # and defines run position, design point and pairs (decided 2026-12-17).
 # While this step is deployed, a tile-CDN `refused` row reverts by the
@@ -975,6 +990,9 @@ refusal_cooldown_h = 36
 # replay supports (docs/experiments/pool-carryover.md: 60 recovers less and 240
 # no more). Enabling it is its own step under #444's staged schedule, never
 # inside another step's gate window; a tile-CDN `refused` row reverts it first.
+# UNDECIDED, settle before enabling: volume step 1's run-position rule above
+# claims the same refusal until its two-pair sunset (the doc's "The late pool
+# pass adds presence, not volume").
 # Read Mapillary's API docs and forum again first (docs/provider-access.md).
 # late_pass_max_wait_minutes = 120
 
@@ -994,7 +1012,8 @@ refusal_cooldown_h = 36
 # the stranded-walk retry and the fill's KartaView launches still run late.
 #
 # Choose the value only after two prod reads (docs/scheduler.md, #464):
-#   S, steady-state need = enrolled / 83 x mean requests per completed sweep.
+#   S, steady-state need = enrolled / 173 x mean requests per completed sweep
+#     (/ 83 until the 180-day cycle, which is what the figures below divide by).
 #     Enrolled from `scheduler enroll-city --channel kartaview --list`; the
 #     mean is 12,180 grid requests / 313 cities = 38.9 (the RESUMED 2026-11-09
 #     note above). At ~853 enrolled: ~400 requests/day = ~267 min at 1.5/min.

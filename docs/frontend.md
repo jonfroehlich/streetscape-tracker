@@ -293,8 +293,17 @@ Its container is deliberately NOT `.gsv-mode-toggle`: that class means "this run
 
 **Panoramas is a proxy layer.**
 The pano dots are reconciled individually (`reconcile()`), not held in a LayerGroup, and the reconcile model hides them in work proportional to what is drawn, never to the city's whole pano count.
+The wide view's squares follow the same switch.
 So `panoVisibilityLayer(setVisible)` is an empty `L.layerGroup()` whose `add`/`remove` events drive `panoDotsHidden` through `applyDesired()`; re-showing respects the mode, year, date and the view (see the next section).
 Hiding the dots never hides the flat-only points: those have their own legend toggle.
+
+**Hovering a street names it, though the dots' canvas is on top.**
+Every canvas pane covers the whole map, so the topmost one takes each pointer event and Leaflet hit-tests only what that canvas draws: the tooltip bound to each street (its type, coverage and date) never opened until this was fixed in #77's wide-view PR.
+`relayHoverToStreets` (`street-coverage.js`) hands each `mousemove` over a map canvas to the street canvases' own hover code, and treats the legend, a control or a popup as leaving the map.
+There are two such canvases, the streets with no imagery over the covered ones; where they cross, only the upper street's tooltip opens.
+At street level a dot sits on its street, so the tooltip shows on dots too; it takes no clicks, so a dot under it still opens its popup.
+The price is a hit test over the streets in view on every such `mousemove`.
+It listens on the DOM, not on the Leaflet map, because that hover code fires the map's own `mousemove` and would call itself; it uses two methods private to Leaflet 1.9.4, which has no public hit test.
 
 ## The best area on streets.html and city.html (issue #493)
 
@@ -333,28 +342,59 @@ A slider at full range keeps the rows with no square and a narrowed one drops th
 The chassis hook is `offeredFor(values, visibleKeys)` on a range filter, applied by `withdrawFilters` in one place.
 
 **`city.html`.**
-The square is a white, long-dashed, unfilled rectangle in the street pane, on by default, with its own entry in the one layer control.
+The square is a white, long-dashed, unfilled rectangle in its own pane just above the streets (so the wide view's squares never cover it), on by default, with its own entry in the one layer control.
 The dash tells it apart without colour: the bounds polygon is solid and an uncovered street's dash is much shorter.
-It has no tooltip, because the pano dots' canvas lies over the street pane and takes every pointer event; the legend line carries the figures instead.
+It has no tooltip, because the pointer over it is asking about a street; the legend line carries the figures instead.
 The two refusals get the legend line without a swatch, since there is no outline to key.
 
-## Every pano in view is drawn on a city over the render cap (issue #77)
+## Dots or squares on a city over the render cap (issue #77)
 
 Before #77 a city over `RENDER_CAP` (40,000) drew ONE global spatial-stride sample at every zoom, so zooming in never showed more: at street level on a 60,000-pano synthetic city, 4,849 of the 7,195 panoramas in view were drawn (`docs/experiments/city-map-viewport-dots.md`).
-The dot tier is now **view-dependent** for such a city.
+What such a city draws is now **view-dependent**: a dot per panorama close in, and small squares coloured by median capture year in a wider view.
 `planMapView` (`www/js/pano-overview.js`, pure and node-tested) decides on every `moveend`:
 
 - **complete** — the map's area padded 10% each side (`DRAWN_AREA_PAD`) holds at most `RENDER_CAP` in-mode panoramas, so every one of them is drawn, and the legend says "Showing all N panoramas in view." with N counted over the visible map, not the padded area.
   Under a year filter it says "Showing all N panoramas of this year in view.", because N then counts only that year's panoramas and the bare form would read as every panorama there (review 2 of the PR).
-- **sampled** — more than that, so the old global stride sample is drawn, and the legend says how many of how many and "Zoom in to see every panorama."
-  It quotes **no threshold**: the tier is counted over the padded area (1.44 × the visible one) with hysteresis, so "every pano once 40,000 or fewer are in view" was false for any view holding about 28,000 to 40,000 that is still sampled (review 1 of the PR).
+- **overview** — more than that, so the squares are drawn and no dot, and the legend says "Showing all N dated panoramas as squares colored by their median capture year. Zoom in to see each one."
+  Under a year filter N is that year's count, it says "of this year", and it drops the colour clause, since every square is then that year's colour (but for those of a selected date in another year).
+  With a date selected it adds "The brighter squares hold the selected date."
+  While they lie over street lines it adds "The squares cover the streets with imagery: turn off Panoramas to see those streets' colors."
+  It quotes **no threshold**: the tier is counted over the padded area (1.44 × the visible one) with hysteresis, so "every pano once 40,000 or fewer are in view" was false for any view holding about 28,000 to 40,000 that still shows squares (review 1 of #470).
 - A city at or under the cap is never view-dependent (`isViewDependent`): it draws everything, never counts a view and never builds the index, exactly as before.
+
+**The squares** (`PanoSquaresLayer` in `city.js`, a Leaflet `GridLayer`; the binning is `binSquares` in `pano-overview.js`):
+
+- **A lit square holds at least one dated panorama of the selected kind** (imagery mode and year), in the colour of their median capture year (the lower of the two middle ones), and every one of them is counted.
+  An unlit square is **not** "no imagery": undated, flat-only and, by default, contributor imagery are not on this map either.
+- **A square is 2 CSS px, but never smaller on the ground than `SQUARE_FLOOR_M`** at the city's latitude: 14 m for GSV, 3.5 m for the census providers.
+  Below about that, neighbouring panoramas on a covered street fall in squares that do not touch, and the street reads as dotted, which is what the squares replace.
+  Small breaks still show: at about 14 m, 2% of nearest neighbours do not touch in Pittsburgh, and 11% would in Flint, whose spacing is wider ([`docs/experiments/city-map-wide-view.md`](experiments/city-map-wide-view.md)).
+  The floor is in metres because a zoom level is not one: at 61°N the same level drew squares a third smaller than at 40°N.
+  Squares halve per level, so just above 43°N a GSV city takes the next size up, about 28 m.
+- **What shows depends on the zoom.**
+  Streets read from about zoom 12 or 13; at 11 and below a square is about a city block, so the view shows age and large gaps, not streets.
+- **Nothing published is behind it.** It is binned in the browser from the columns the page holds, so it follows every filter.
+- **A tile is painted before `createTile` returns it**, so none can arrive late for a filter that has changed.
+  `setSquares` redraws only when the filter changes (`squaresKey`: mode, year, date); a pan adds the tiles it uncovers and keeps the rest.
+- **They lie over the covered streets**, so the view a city with a road walk opens on shows capture age; under the lines, the street layer hid 90% of Seattle's lit pixels there.
+  While squares are drawn a covered street keeps a third of its width and two thirds of its opacity (`STREET_UNDER_SQUARES`).
+  At full width its edges stuck out on both sides of every row of squares and the two mixed into noise, worst at zoom 13 (ink worth 29% of Seattle's lit pixels, 4% thinned); thinned, a street shows mostly where no square is ([`docs/experiments/city-map-wide-view.md`](experiments/city-map-wide-view.md)).
+  The street canvas's hit tolerance makes up the lost width, so hovering is no harder.
+  Dots, or the Panoramas layer off, bring back the full lines.
+- **The streets with no imagery stay over the squares**, unchanged, in a pane of their own (`streetGaps`), at every zoom and in every city with a street layer.
+  In the covered streets' pane, 49% to 78% of their drawn length in Seattle was under a square at zooms 11 to 14: one panorama of a nearby street is enough to light the square a gap runs through.
+- **A question about the streets brings them all on top** at full width and fades the squares to 30%: "Highlight gaps", and pointing at or pinning a bar of the street-type chart.
+  With the Streets layer off there is nothing to bring forward, so the squares stay at full strength.
+  Color-by is not such a question, since one mode is always on: its colors show with Panoramas off, which the legend's notice says.
+- **The pane order**, bottom to top: basemap (200), covered streets (230), squares (240), covered streets when asked about or among dots (250), streets with no imagery (255), best-area outline (260), dots (400), change dots (420).
+- **The canvases are `aria-hidden`.** The stats table, the capture-date chart and the legend's sentence are the text alternative.
+- **Nothing on a square can be clicked.** A popup opened close in stays open, with its dot, when the reader zooms out, and closing it takes that dot off at once (`popupclose` re-plans).
 
 Rules that must survive without a read:
 
 - **Hysteresis.** Leaving complete needs `TIER_LEAVE_FACTOR` (1.25) × the budget while the zoom is unchanged; entering needs the budget. Without the band a view near 40,000 flips tier on every small pan.
-  **The band holds only a "complete" a view earned** (`completeFromView`): mode "all" is also "complete", but it drew the whole population because the population fit (a year filter, "Render all"), so after it the next view-dependent plan enters at the budget like a first one.
-  Banding it drew all 45,000 panos of the dense Mapillary city at every zoom once a year filter had been toggled on and off, and more than the cap with no "Render all" (review 3 of the PR).
+  **The band holds only a "complete" a view earned** (`completeFromView`): mode "all" is also "complete", but it drew the whole population because the population fit (a smaller imagery mode) or "Render all" was on, so after it the next view-dependent plan enters at the budget like a first one.
+  Banding it drew all 45,000 panos of the dense Mapillary city at every zoom afterwards, more than the cap with no "Render all" (review 3 of #470).
   **A zoom ends the band** (issue #478): each plan records its zoom, and a plan at another zoom than the previous plan's re-enters at the budget.
   Held across zooms, a city of 40,001–50,000 panos drew every one of them at every zoom for the rest of the session once a zoom-in had earned "complete".
   A hidden plan carries the zoom of the plan it hid, not the current one: moves are not planned while the Panoramas layer is off but a date click is, so recording the current zoom would let hide, zoom out, click a date, show keep the band.
@@ -365,15 +405,19 @@ Rules that must survive without a read:
 - **An open popup's auto-pan never re-tiers** (`autopanstart` freezes the tier for that move), and the open popup's pano is kept in the drawn set on **every** re-plan while it is open — a move, a date, the flat toggle, Render all — because removing a Leaflet marker closes its popup.
   The planner drops it only when it leaves the population (a year or imagery mode that excludes it) or the Panoramas layer goes off.
   Only pano markers are pinned (`options.panoIdx`), never a flat-only point.
-  **The freeze flag is consumed before the `mapReady` guard** in the `moveend` handler: an auto-pan while the run still streams returns early, and a flag consumed after that return would survive to freeze the first real move once the run had loaded, leaving a street-level view sampled (review 2 of the PR).
+  **The freeze flag is consumed before the `mapReady` guard** in the `moveend` handler: an auto-pan while the run still streams returns early, and a flag consumed after that return would survive to freeze the first real move once the run had loaded, leaving a street-level view on the overview (review 2 of the PR).
   This is event-order wiring in `city.js`, not planner logic, so it is guarded by an e2e test, not a node one.
 - **Legend clicks stop at the legend** (`L.DomEvent.on(div, "click", stopPropagation)`), not only through `disableClickPropagation`: most legend buttons rebuild the legend in their own handler, so the click reached the map with a detached target, Leaflet's walk up to the legend's mark failed, and it read as a background click that closes popups.
-- **A pan that stays sampled reuses the drawn set** (`plan.reused`): same sample (`sampleKey`, which names the filter and the mode caches' build), same date, same pin, so nothing is rebuilt or re-diffed.
-- **Nothing is planned until the run has streamed** (`mapReady`): a background click mid-stream once recorded a tier for an empty population, and the dense city then announced a change on load.
+- **A year filter never decides the tier.** The view is counted over every year, and only then are that year's panoramas drawn, as dots or squares.
+  Decided on the year's own count, a year with 38,930 panoramas was thick dots and one with 71,651 fine squares, so less imagery looked like more.
+  The price is that a tiny year is a few specks in a wide view; the chart and the legend carry its count.
+- **Nothing is planned until the run has streamed** (`mapReady`): a re-plan mid-stream once recorded a tier for an empty population, and the dense city then announced a change on load.
   **So the flat-only toggle acts directly** (`toggleFlatOnly` calls `setFlatShown`, not only `applyDesired`), and the stream adds each flat point by `flatOnMap`, the layer's own state: otherwise a toggle mid-stream did nothing to the points already streamed, and on-then-off left the points streamed in between on the map with the toggle off (review 3 of the PR).
-- **A selected date only adds.** Its in-mode panoramas are unioned into the drawn set in every tier, as before #77; it never decides the tier and never narrows the set.
+- **A selected date only adds**, and never decides the tier.
+  Among dots its in-mode panoramas are unioned into the drawn set, as before #77.
+  Among squares it adds no dot (one date can hold 56,915): the squares holding it are drawn at full strength and the rest dimmed, and a date outside the year filter is binned in too.
 - **A tier change is announced once** through the polite live region `#map-tier-status` (`TIER_ANNOUNCEMENTS`), never on the first plan, and never on a move whose tier the freeze held; a freeze `completeFromView` refused changed what is drawn, so it is announced (review 4 of the PR).
-  Under a year filter the announcement says "of this year" (`TIER_ANNOUNCEMENTS_YEAR`), as the legend's notice does in every tier, the sampled one included, so the live region never claims more than the visible text (review 4 of the PR).
+  Under a year filter the announcement says "of this year" (`TIER_ANNOUNCEMENTS_YEAR`), as the legend's notice does in every tier, so the live region never claims more than the visible text (review 4 of the PR).
   The legend's notice `#map-drawn-notice` is patched in place on every move, without rebuilding the legend.
 - **The first plan runs after `fitBounds`** (non-animated) on the fitted view, so a dense city is never counted at Leaflet's default view and re-tiered a frame later.
 - **"Render all" stays** as the opt-in override (its label back is "Limit to view"), and the diff overlay is untouched: it still stride-samples at `RENDER_CAP / 4` at every zoom.
@@ -391,22 +435,22 @@ Four rules in it:
   `setView` fires `moveend` within the call, and with the city's longitude on the pixel grid a view 180° away was as far one way as the other, so at zooms 0 and 1 it bounced until the stack overflowed; the extra degree is what stops that.
 - **Never while a drag has hold of the map** (`L.Draggable._dragging`, private to Leaflet, and read as "no drag" if it ever goes away).
   Grabbing a coasting map ends the coast after Leaflet has recorded where the drag started, so moving the view there makes it jump; the drag's own `moveend` brings it back.
-  A press that never moves ends in no `moveend` of its own, so the map's `click` handler asks for the return too, before it re-plans: a coast that ended on another copy during the press would otherwise leave a dense city "complete" there from a count of 0.
+  A press that never moves ends in no `moveend` of its own, so the map's `click` handler asks for the return too, and does nothing else: a coast that ended on another copy during the press would otherwise leave a dense city "complete" there from a count of 0.
 
 While a drag is still held the other copy shows no overlays; they appear when it ends.
-Each return reprojects every drawn dot, as a zoom does: about 0.2 s at the 40,000-dot cap on a real 501,479-pano run, once per crossing.
+Each return reprojects every drawn dot, as a zoom does: about 0.2 s at the 40,000-dot cap on a real 501,479-pano run, once per crossing (measured before the squares, which leave a wide view no dots to reproject).
 
 **The index is the slippy-map pyramid, not an extent grid.**
 Each pano's cell is its Web Mercator tile at the index level (`mercatorCell`, a floor of Leaflet's own projection), Morton-coded so a cell is one contiguous id range after a sort.
 The level is 16 up to 2^20 panos, 15 up to 2^22, 14 above (`indexLayout`), so the cell count stays small while the sort key packs Morton code and id into one Float64 (`SORT_KEY_BITS` 52); past 2^24 panos it falls back to a comparator sort at level 14.
-Because the cells are global tiles, anything later built on them (an overview layer, a pipeline-emitted artifact) lands under the dots instead of beside them; `www/js/__tests__/pano-cell-golden.json` pins the JS cell to the repo's Python tile math (`download_common.lonlat_to_tile_frac`) from both languages.
-`countInBounds` is EXACT: interior cells are summed from per-cell counts (one filter cached at a time), and edge cells, plus every cell on the Mercator limit (latitude beyond ±85.05°, longitude 180°), are walked point by point.
+Because the cells are global tiles, anything built on them (the squares, a pipeline-emitted artifact) lands under the dots instead of beside them; `www/js/__tests__/pano-cell-golden.json` pins the JS cell to the repo's Python tile math (`download_common.lonlat_to_tile_frac`) from both languages.
+`countInBounds` is EXACT: interior cells are summed from per-cell counts (one filter with a year and one without cached at a time), and edge cells, plus every cell on the Mercator limit (latitude beyond ±85.05°, longitude 180°), are walked point by point.
 The index is built lazily on the first view-dependent plan and measured as the `pano-index` performance entry.
 
 **What this does not do.**
 Every pano is still an eager Leaflet marker built during streaming, so a large city loads no faster and takes no less memory than before; only what is drawn per view changed.
-The index adds to it: 19 bytes of columns per pano, retained as 19 to 38 (the buffers grow by doubling and `finish()` keeps views), one marker reference per pano in `panoMarkersById`, and the index's own arrays (8 MB at 1,000,000 panos).
-The overview layer for wide views, lazy markers and a pipeline-emitted index are named follow-ups on #77.
+The index adds to it: 23 bytes of columns per pano, retained as 23 to 46 (the buffers grow by doubling and `finish()` keeps views), one marker reference per pano in `panoMarkersById`, and the index's own arrays (8 MB at 1,000,000 panos).
+Lazy markers and a pipeline-emitted index are named follow-ups on #77.
 
 **The control is `collapsed: false`.**
 Leaflet's collapsed control expands on hover, which is the part keyboard and touch users lose; expanded, each overlay is a natively labelled checkbox.
@@ -643,11 +687,13 @@ The helpers live in `www/js/capture-history.js` (pure, with a Node export shim, 
 - **Gated on presence in the adapted record, never on the provider name (#334).** The aggregate puts `capture_history` inside the provider block it belongs to, and `adaptCityRecord` reads it from the block it selected, so a Mapillary view of a harvested city reads null and shows nothing.
 - **The fetch happens only when the aggregate names a file.** An unharvested city, and every other provider's view of a harvested one, makes no request at all — no 404, no console noise; the e2e suite records requests to prove it.
 - **The summary JSON, never the CSV.** The section renders the pre-aggregated summary; a per-pano map layer would need `city.js`'s streaming pipeline to learn the history schema, and is a later slice of #109.
-- **One dataset, never overlaid.** The harvest is a census of Google's archive and the run beside it a grid sample (`PROVIDERS.gsv.panoCountingModel`), so their counts are not comparable; the caveat says so next to the chart.
-- **The caveat is shown verbatim** from the summary's `source.caveat`, whose wording lives once, in `json_summarizer.CAPTURE_HISTORY_CAVEAT` — the growth-screen rule above.
+- **One dataset, never overlaid.** The harvest counts Google's archive at the points it searched and the run beside it is a grid sample (`PROVIDERS.gsv.panoCountingModel`), so their counts are not comparable; the caveat says so next to the chart.
+- **The caveat is shown verbatim** from the summary's `source.caveat`, whose wording lives once, in `json_summarizer` (`CAPTURE_HISTORY_CAVEAT`, or `capture_history_coverage_caveat` for a partial harvest) — the growth-screen rule above.
+- **A partial harvest is labelled partial (#442).** A summary with a `coverage` block renders "(partial harvest)" for "(harvested)", a headline that says "found", `coverage.note` verbatim under it, and "partial harvest" in the canvas's `aria-label`.
+  All of it is gated on the block, so a grid-point harvest's HTML is unchanged.
 - **Dates are rendered as the JSON's ISO strings.** Nothing is parsed with `new Date()`, which reads a bare date as UTC midnight and shows it a day early west of Greenwich.
-- **Gap years are zero bars** (`buildFilledHistogram`), coloured by age on the provider's ramp like the map's markers: a year Google did not drive the city is information.
-  **The fill ends at the HARVEST's year, never the viewer's** (`captureHistoryEndYear`): a harvest is a census as of its date, so a later year was never observed, and a zero bar there would assert an absence nobody saw.
+- **Gap years are zero bars** (`buildFilledHistogram`), coloured by age on the provider's ramp like the map's markers: a year the harvest found nothing from is information (in a partial harvest it may still have imagery between the searched points, which the caveat says).
+  **The fill ends at the HARVEST's year, never the viewer's** (`captureHistoryEndYear`): a harvest looked once, on its date, so a later year was never observed, and a zero bar there would assert an absence nobody saw.
   Age colouring still reads the viewer's clock.
 - **The `<details>` table is the assistive-technology path** to the chart's numbers, and the canvas carries `role="img"` with a label naming the date span.
   The table has its own class, not `.legend-stats`: that class names the overview table, and a second match would make every locator for THE stats table ambiguous.

@@ -347,6 +347,33 @@ function styleWithGapHighlight(base, covered) {
   return { color: STREET_GAP_HIGHLIGHT_COLOR, weight: 3, opacity: 1, dashArray: "4 4" };
 }
 
+/** What a covered street keeps of its width and opacity under the wide view's squares (#77). */
+const STREET_UNDER_SQUARES = { weight: 1 / 3, opacity: 2 / 3 };
+
+/** The street pane's z-index: under the squares (240, city.js), and over them. */
+const STREET_PANE_Z = { under: 230, over: 250 };
+
+/** The squares' opacity while the reader asks about the streets. */
+const SQUARES_FADED_OPACITY = 0.3;
+
+/**
+ * Style for a street lying under the wide view's capture-year squares. A covered
+ * street has squares along it, and at full width its edges stick out on both
+ * sides of them; thinned, it shows only where no square is. An uncovered street
+ * is the finding and is drawn over the squares, so it keeps its own style.
+ * @param {Object} base - The mode's base style for this feature.
+ * @param {boolean} covered - The feature's coverage flag.
+ * @returns {Object} Leaflet path style.
+ */
+function styleUnderSquares(base, covered) {
+  if (!covered) return base;
+  return {
+    ...base,
+    weight: base.weight * STREET_UNDER_SQUARES.weight,
+    opacity: base.opacity * STREET_UNDER_SQUARES.opacity,
+  };
+}
+
 /**
  * Restyle the whole street layer for the current mode, applying a spotlight
  * when a selection is active: segments matching {highway, covered} keep full
@@ -358,11 +385,15 @@ function styleWithGapHighlight(base, covered) {
  * @param {string} provider - Provider key.
  * @param {?{type: string, covered: boolean}} selection - Active spotlight, or null.
  * @param {boolean} [gapsOnly=false] - "Highlight gaps" toggle state.
+ * @param {boolean} [underSquares=false] - The squares lie over the streets. Never
+ *   with a spotlight or the gap highlight, which bring the streets on top.
  */
-function applyStreetStyles(layer, mode, provider, selection, gapsOnly = false) {
+function applyStreetStyles(
+  layer, mode, provider, selection, gapsOnly = false, underSquares = false) {
   layer.setStyle((feature) => {
     const base = styleForMode(feature, mode, provider);
     if (gapsOnly) return styleWithGapHighlight(base, Boolean(feature.properties?.covered));
+    if (underSquares) return styleUnderSquares(base, Boolean(feature.properties?.covered));
     if (!selection) return base;
     const p = feature.properties;
     const match = p.highway === selection.type && Boolean(p.covered) === selection.covered;
@@ -532,9 +563,8 @@ function bestAreaLegendHtml(state) {
 
 /**
  * The best-area square as an unfilled Leaflet rectangle, or null when the walk
- * has none to draw. No tooltip: the pano dots' canvas lies over this pane and
- * takes every pointer event, so one would never open. The legend line carries
- * the figures.
+ * has none to draw. No tooltip: the pointer over it is asking about a street,
+ * and the legend line carries the figures.
  *
  * @param {?Object} block - The artifact's `best_area`; `bounds` is
  *   [west, south, east, north].
@@ -547,7 +577,7 @@ function bestAreaLayer(block) {
   const [west, south, east, north] = bounds;
   return L.rectangle([[south, west], [north, east]], {
     ...BEST_AREA_STYLE,
-    pane: "streetCoverage",
+    pane: "bestArea",
     fill: false,
     interactive: false,
   });
@@ -645,6 +675,42 @@ function panoVisibilityLayer(setVisible) {
 }
 
 /**
+ * Let the streets answer the pointer from under the canvases above them.
+ *
+ * Every canvas pane covers the whole map, so the topmost one (the pano dots', or
+ * the change dots') takes each mouse event and Leaflet hit-tests only what that
+ * canvas draws: a street's tooltip never opened. This hands the same event to
+ * the street canvas, whose own hover code then opens and closes the tooltips.
+ * Dots keep theirs too: a dot sits on its street, so both are under the pointer.
+ *
+ * Listens on the DOM, not on the map: that hover code fires the map's own
+ * `mousemove`, which would come straight back here. `_onMouseMove` and
+ * `_handleMouseOut` are private to Leaflet (1.9.4); there is no public hit test.
+ *
+ * @param {L.Map} map
+ * @param {L.Canvas[]} renderers - The street canvases, top first. Where a street on
+ *   one crosses a street on the next, only the upper one's tooltip opens.
+ */
+function relayHoverToStreets(map, renderers) {
+  const container = map.getContainer();
+  const mapPane = map.getPane("mapPane");
+  container.addEventListener("mousemove", (e) => {
+    const onMap = e.target === container
+      || (e.target.tagName === "CANVAS" && mapPane.contains(e.target));
+    let found = !onMap; // over the legend, a control or a popup, no street is
+    for (const renderer of renderers) {
+      if (found) renderer._handleMouseOut(e);
+      // The canvas on top has had the event from Leaflet already.
+      else if (e.target !== renderer._container) renderer._onMouseMove(e);
+      found ||= Boolean(renderer._hoveredLayer);
+    }
+  });
+  container.addEventListener("mouseleave", (e) => {
+    for (const renderer of renderers) renderer._handleMouseOut(e);
+  });
+}
+
+/**
  * What `renderStreetCoverage` resolves to once the overlay exists: the handle
  * city.js drives from the legend's controls.
  *
@@ -657,6 +723,11 @@ function panoVisibilityLayer(setVisible) {
  * @property {function(string): void} setMode - Switch colour mode (unknown modes are ignored).
  * @property {function(boolean): void} setGaps - Toggle "Highlight gaps".
  * @property {function(?{type: string, covered: boolean}): void} setSelection - Pin/clear a spotlight.
+ * @property {function(?{type: string, covered: boolean}): void} preview - Show a
+ *   spotlight without pinning it; null goes back to what is pinned.
+ * @property {function(boolean): void} setSquaresDrawn - Say whether the wide view's
+ *   squares are on the map.
+ * @property {function(): boolean} isUnderSquares - Whether they now hide the covered streets' colors.
  */
 
 /**
@@ -682,6 +753,9 @@ function panoVisibilityLayer(setVisible) {
  *   already on the map; listed in the layer control as "Panoramas".
  * @param {function(StreetUiState): void} [options.onChange] - Called with a copy of
  *   the state once the overlay exists and after every change.
+ * @param {function(): void} [options.onStack] - Called when the covered streets have
+ *   gone under the squares or come out (`isUnderSquares`), which the reported state
+ *   does not carry.
  * @returns {Promise<?StreetCoverageController>}
  */
 async function renderStreetCoverage(map, dataFile, provider, options = {}) {
@@ -715,17 +789,20 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
   const initialMode = hasFractional ? "coverage" : "age";
 
   // Dedicated pane below the pano markers (overlayPane, z-index 400) so the
-  // dots always draw on top of the street lines.
-  if (!map.getPane("streetCoverage")) {
-    map.createPane("streetCoverage");
-    map.getPane("streetCoverage").style.zIndex = 250;
-  }
+  // dots always draw on top of the street lines. The wide view's squares go over
+  // that pane, so what must stay on top of them has its own: the streets with no
+  // imagery, or a square of a nearby street hides them, and the best-area outline.
+  const streetPane = map.getPane("streetCoverage") ?? map.createPane("streetCoverage");
+  streetPane.style.zIndex = STREET_PANE_Z.over;
+  (map.getPane("streetGaps") ?? map.createPane("streetGaps")).style.zIndex = 255;
+  (map.getPane("bestArea") ?? map.createPane("bestArea")).style.zIndex = 260;
 
   const layer = L.geoJSON(fc, {
     pane: "streetCoverage",
     style: (feature) => styleForMode(feature, initialMode, provider),
     onEachFeature: (feature, lyr) => {
       const p = feature.properties || {};
+      if (!p.covered && lyr.options) lyr.options.pane = "streetGaps";
       const frac =
         p.coverage_fraction != null ? ` ${Math.round(p.coverage_fraction * 100)}%` : "";
       const status = p.covered
@@ -734,6 +811,9 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
       lyr.bindTooltip(`${p.highway} · ${status}`, { sticky: true });
     },
   }).addTo(map);
+  const rendererOf = (pane) => map.getRenderer({ options: { pane } });
+  const streetRenderer = rendererOf("streetCoverage");
+  relayHoverToStreets(map, [rendererOf("streetGaps"), streetRenderer]);
 
   // ── Layer control (top-left) ─────────────────────────────────
   // Expanded, never collapsed: Leaflet's collapsed control expands on hover,
@@ -773,10 +853,37 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
     bestAreaDrawn: bestAreaRect != null,
   };
 
-  /** Repaint the street layer for the current mode/selection/gaps state. */
-  function repaint() {
-    applyStreetStyles(layer, state.mode, provider, controller.selection, state.gapsOnly);
+  /** Whether the wide view's squares are on the map (city.js says so). */
+  let squaresDrawn = false;
+  /** The spotlight last painted, pinned or only pointed at. */
+  let spotlight = null;
+  /** Whether the covered streets were last painted under the squares. */
+  let under = false;
+
+  /**
+   * Repaint the street layer for the current mode and gaps state and a spotlight.
+   *
+   * While the squares are drawn the covered streets lie under them, thinned, so
+   * the map shows capture age. "Highlight gaps" and a spotlight ask about the
+   * streets, so either one brings them on top at full width and fades the squares.
+   * With the Streets layer off there is nothing to cover or to bring forward.
+   */
+  function repaint(selection = controller.selection) {
+    const wasUnder = under;
+    const onMap = map.hasLayer(layer);
+    const asked = onMap && (state.gapsOnly || Boolean(selection));
+    spotlight = selection;
+    under = squaresDrawn && onMap && !asked;
+    const squaresPane = map.getPane("panoSquares");
+    if (squaresPane) squaresPane.style.opacity = asked ? SQUARES_FADED_OPACITY : 1;
+    streetPane.style.zIndex = under ? STREET_PANE_Z.under : STREET_PANE_Z.over;
+    // Give the pointer back what thinning takes from each side of a 3 px line.
+    // Before the restyle, which is when each line's hit box is worked out.
+    streetRenderer.options.tolerance = under ? (3 * (1 - STREET_UNDER_SQUARES.weight)) / 2 : 0;
+    applyStreetStyles(layer, state.mode, provider, selection, state.gapsOnly, under);
+    if (under !== wasUnder) options.onStack?.();
   }
+  layer.on("add remove", () => repaint());
 
   /** Report a copy of the state so city.js can rebuild the legend section. */
   function emit() {
@@ -821,9 +928,21 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
       syncClearButton();
       repaint();
     },
+    preview(hovered) {
+      const next = hovered ?? controller.selection;
+      // Chart.js reports every move of the mouse, most of them along one bar.
+      if (next?.type === spotlight?.type && next?.covered === spotlight?.covered) return;
+      repaint(next);
+    },
+    setSquaresDrawn(on) {
+      if (on === squaresDrawn) return;
+      squaresDrawn = on;
+      repaint();
+    },
+    isUnderSquares: () => under,
   };
 
-  controller.chart = buildStreetCoverageChart(controller, meta, provider);
+  controller.chart = buildStreetCoverageChart(controller, meta);
   emit();
   return controller;
 }
@@ -839,13 +958,11 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
  *
  * @param {StreetCoverageController} controller - Owns the layer, state and selection.
  * @param {Object} meta - The artifact's `properties.metadata` block.
- * @param {string} provider - Provider key (for the age styler).
  * @returns {?Chart}
  */
-function buildStreetCoverageChart(controller, meta, provider) {
+function buildStreetCoverageChart(controller, meta) {
   const container = document.getElementById("street-chart-container");
   if (!container) return null;
-  const { layer } = controller;
   const byType = meta.coverage_by_highway;
 
   // Chart rows follow the canonical class hierarchy, the same order the
@@ -897,10 +1014,8 @@ function buildStreetCoverageChart(controller, meta, provider) {
       onHover: (evt, elements) => {
         evt.native.target.style.cursor = elements.length ? "pointer" : "default";
         // Preview only when nothing is pinned and the gaps view isn't on.
-        const { mode, gapsOnly } = controller.getState();
-        if (controller.selection || gapsOnly) return;
-        const hovered = elements.length ? selectionFor(elements[0]) : null;
-        applyStreetStyles(layer, mode, provider, hovered);
+        if (controller.selection || controller.getState().gapsOnly) return;
+        controller.preview(elements.length ? selectionFor(elements[0]) : null);
       },
       onClick: (evt, elements) => {
         if (controller.getState().gapsOnly || !elements.length) return;
@@ -948,13 +1063,14 @@ function buildStreetCoverageChart(controller, meta, provider) {
   // Reset the map spotlight when the pointer leaves the chart (unless pinned
   // or the gaps view owns the styling).
   wrap.addEventListener("mouseleave", () => {
-    const { mode, gapsOnly } = controller.getState();
-    if (!controller.selection && !gapsOnly) applyStreetStyles(layer, mode, provider, null);
+    if (!controller.selection && !controller.getState().gapsOnly) controller.preview(null);
   });
 
   document.getElementById("street-clear-selection").addEventListener("click", () => {
-    controller.setSelection(null);
+    // The chart first: its update replays the last mouse event it saw, and with
+    // nothing pinned that previews the bar the pointer left, for good.
     paintChartSelection(chart, null);
+    controller.setSelection(null);
   });
 
   /**
@@ -1139,6 +1255,7 @@ if (typeof module !== "undefined" && module.exports) {
     styleStreetByType,
     styleForMode,
     styleWithGapHighlight,
+    styleUnderSquares,
     applyStreetStyles,
     streetTypeColor,
     streetTypeOrder,
