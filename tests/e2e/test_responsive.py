@@ -2678,6 +2678,13 @@ def test_a_dot_says_its_values_and_what_colors_it(landing, plot, lines):
     page.wait_for_function("(n) => highlightedCity?.city === n", arg=LONELY["name"])
     body = page.evaluate("() => scatterChart.tooltip.body[0].lines")
     assert body[0].startswith(LONELY["name"]) and body[1:] == lines
+    if plot == "spread":
+        # No axis shows it once the map is colored by something else.
+        page.locator('input[name="metric"][value="coverage"]').check()
+        page.mouse.move(700, 850)
+        page.mouse.move(*_plot_dot(page, LONELY["name"]))
+        page.wait_for_function("() => scatterChart.tooltip.body?.[0].lines.length === 4")
+        assert page.evaluate("() => scatterChart.tooltip.body[0].lines[3]").startswith("Coverage: ")
     page.mouse.move(700, 850)
     page.wait_for_function("() => highlightedCity === null")
     page.locator("#cityScatter").focus()
@@ -2839,6 +2846,7 @@ def test_the_page_of_526_closes_its_plot_with_this_stylesheet_too(landing):
       document.getElementById("plot-info").remove();
       document.getElementById("plot-help").remove();
     }""")
+    assert page.locator("#scatter-toggle").bounding_box()["width"] > 200, "the rest of the row"
     page.locator("#chart-drawer-toggle").click()
     box = page.locator(".chart-container").bounding_box()
     assert box["width"] <= 44 and box["height"] <= 44
