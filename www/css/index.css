@@ -17,6 +17,7 @@
   --panel-top: calc(var(--header-h) + var(--edge) + var(--search-h) + var(--space-2));
   --left: max(var(--edge), env(safe-area-inset-left));
   --right: max(var(--edge), env(safe-area-inset-right));
+  --panel-gap: 28px; /* under the panel: clear of the credit */
   /* Set by index.js on the map: the phone sheet's height, and a popup's size. */
   --map-bottom-inset: 0px;
   --popup-w: 340px;
@@ -147,7 +148,7 @@ body:not(:has(#map-panel))::after {
   top: var(--panel-top);
   left: var(--left);
   width: var(--panel-w);
-  max-height: calc(100dvh - var(--panel-top) - var(--edge));
+  max-height: calc(100dvh - var(--panel-top) - var(--panel-gap));
   z-index: var(--z-chrome);
   display: flex;
   flex-direction: column;
@@ -747,6 +748,58 @@ body > #city-search-reset {
 
 #map .leaflet-control-attribution a:focus-visible {
   outline: 2px solid var(--focus-on-map);
+}
+
+/* ── Credit ─────────────────────────────────────────────────── */
+/* In the map's bottom left corner, as the attribution is in the right one. A
+   phone's sheet or a low window's panel needs that corner, so there it is the
+   panel's last line instead. */
+.map-credit {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  z-index: var(--z-chrome);
+  padding: 1px 6px;
+  background: var(--map-surface-clear);
+  color: var(--line);
+  font: var(--text-caption);
+}
+
+.map-credit a {
+  color: var(--focus-on-map);
+  text-decoration: none;
+}
+
+.map-credit a:focus-visible {
+  outline: 2px solid var(--focus-on-map);
+}
+
+.panel-credit {
+  display: none;
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-3);
+  color: var(--ink-muted);
+  font: var(--text-caption);
+}
+
+@media (hover: hover) {
+  .map-credit a:hover {
+    text-decoration: underline;
+  }
+}
+
+@media (width <= 700px) or (height <= 500px) {
+  :root {
+    --panel-gap: var(--edge);
+  }
+
+  .map-credit {
+    display: none;
+  }
+
+  .panel-credit {
+    display: block;
+  }
 }
 
 /* ── City popup ─────────────────────────────────────────────── */

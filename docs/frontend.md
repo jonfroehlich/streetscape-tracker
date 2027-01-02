@@ -77,6 +77,7 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   It is placed for where the map is, so a city pressed during a flight ends the flight, and one picked by search waits for its own (`afterMove`).
   A popup reached from the search box takes the focus, and Escape gives it back.
 - **The attribution rides on the sheet** (`liftAttribution`), because CARTO's, OpenStreetMap's and the providers' terms all want it visible.
+- **The credit line is in the markup twice**, and CSS shows one: `.map-credit` in the map's bottom left corner, or `.panel-credit` at the end of the panel on a phone or in a low window, where that corner is taken.
 - **The legend has one form for every metric**: a bar per bucket in the bucket's colour, standing on the whole ramp.
   The best value is at the right, as each metric's `best` says ("low" or "high"), so age and recency run from old to new like a timeline; `bestLast` turns the bars, ticks and closed panel's ramp, and `dir="rtl"` the slider.
   Only the drawing turns: filters, URLs and the thumbs' names and values stay low to high.
