@@ -44,12 +44,20 @@ TILES_LOADED = """() => {
 }"""
 
 
-def latest_run(provider):
-    """Filename of CITY_ID's newest published run of one provider."""
+@functools.cache
+def city_providers():
+    """CITY_ID's block for each provider in the published data."""
     with urllib.request.urlopen(CITIES_URL, timeout=60) as response:
         cities = json.loads(gzip.decompress(response.read()))["cities"]
-    city = next(c for c in cities if c["city_id"] == CITY_ID)
-    return city["providers"][provider]["latest"]["data_file"]["filename"]
+    for city in cities:
+        if city["city_id"] == CITY_ID:
+            return city["providers"]
+    raise RuntimeError(f"{CITY_ID} is not in the published data")
+
+
+def latest_run(provider):
+    """Filename of CITY_ID's newest published run of one provider."""
+    return city_providers()[provider]["latest"]["data_file"]["filename"]
 
 
 def ready_landing(page):
@@ -114,14 +122,17 @@ def shoot(browser, base_url, name):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(f"{base_url}/{make_path()}")
+    problem = None
     try:
         ready(page)
         page.wait_for_load_state("networkidle")
         page.wait_for_timeout(1_000)  # the last canvas frame
-    finally:
-        failure = LOAD_FAILURE.search(page.inner_text("body"))
-        if errors or failure:
-            raise RuntimeError(f"{name}: {errors or failure.group()}")
+    except Exception as error:
+        problem = error
+    if not page.is_closed() and (failure := LOAD_FAILURE.search(page.inner_text("body"))):
+        problem = failure.group()
+    if errors or problem:
+        raise RuntimeError(f"{name}: {errors or problem}")
     png = page.screenshot()
     context.close()
     out = io.BytesIO()
@@ -141,10 +152,10 @@ def main():
         http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server,
         sync_playwright() as p,
     ):
-        threading.Thread(target=server.serve_forever, daemon=True).start()
         # The data host sends no CORS header, so a local page may not read it
         # unless the browser is told to allow it.
         browser = p.chromium.launch(args=["--disable-web-security"])
+        threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             images = {
                 name: shoot(browser, f"http://127.0.0.1:{server.server_port}", name)

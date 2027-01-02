@@ -25,13 +25,13 @@ More than 1,300 cities are tracked (January 2027): all on Google Street View and
 
 ## Quick start
 
-Needs Python 3.11 or newer.
+Needs Python 3.11+.
 Panoramax needs no API key, so this works on a fresh clone:
 
 ```bash
 git clone https://github.com/jonfroehlich/streetscape-tracker.git
 cd streetscape-tracker
-python3 -m venv .venv
+python3 -m venv .venv            # Windows: python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python streetscape_tracker.py "Boom, Flanders, Belgium" --provider panoramax
@@ -58,7 +58,7 @@ Without `--provider`, the tool collects Google Street View and Mapillary, so it 
 
 ![Table of cities sorted by Panoramax coverage, showing grid coverage and median imagery age for four providers.](docs/images/readme/grid.webp)
 
-*Every city in one table, here sorted by Panoramax coverage. The Streets and GSV Driving pages do the same for street length and Google's published driving plan.*
+*Every city, sorted by Panoramax coverage. The Streets and GSV Driving pages do the same for street length and Google's published driving plan.*
 
 ## Documentation
 

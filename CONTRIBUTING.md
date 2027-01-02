@@ -3,7 +3,7 @@
 ## Setup
 
 ```bash
-python3 -m venv .venv
+python3 -m venv .venv            # Windows: python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 ```
@@ -16,7 +16,7 @@ ruff check .
 ruff format --check .
 ```
 
-If you changed `www/`, also run its checks (Node 22):
+If you changed `www/` (see [`docs/frontend.md`](docs/frontend.md)), also run its checks (Node 22):
 
 ```bash
 cd www

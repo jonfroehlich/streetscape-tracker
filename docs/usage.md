@@ -60,7 +60,7 @@ Files go to `data/` (change it with `--download-dir`), and maps to `vis/`.
 | `{base}.json.gz` | Coverage and age statistics, and the change since the previous run |
 | `{city_id}_diff_[provider_]{FROM}_to_{TO}.csv.gz` | Each panorama added, removed or re-dated between two runs |
 | `{base}_streets.json.gz` | Optional street-coverage overlay, from `streetscape_street_analyzer.analyze` |
-| `{base}_failed_points.csv` | Grid points that still failed after every retry (Google Street View only; [what the failures mean](operations.md#5-afterwards)) |
+| `{base}_failed_points.csv` | Google Street View only: the grid points that still failed after every retry, as `lat,lon,i,j,status`. If more than 1% fail, no snapshot is kept |
 | `cities.json.gz` | Every city's latest statistics and run history, which the website reads |
 | `streetscape_tracker.db` | The SQLite catalog of cities and runs; local only, never published |
 | `vis/{base}.html` | An interactive map of the run |

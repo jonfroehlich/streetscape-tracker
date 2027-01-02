@@ -36,7 +36,8 @@ already gone wrong once:
 ## The README (issue #536)
 
 `tests/test_readme.py`: local links, anchors and images in the README, `CONTRIBUTING.md` and `docs/usage.md` resolve; README images have alt text and stay under 400 KB; every `streetscape_tracker.py` command parses, and the first one needs no API key.
-A link or image in a form the test cannot read fails it, so nothing goes unchecked.
+Links from other docs to a heading on those three pages must resolve too.
+Reference-style links and images and `srcset` are refused; keep links plain, because the test reads only the common forms.
 
 ## Naming, catalog, diffs and JSON
 

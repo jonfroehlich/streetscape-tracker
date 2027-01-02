@@ -1,8 +1,8 @@
 """The README's links, images and commands work (issue #536).
 
 Reads the front-door pages only, offline. Images and links may be Markdown or
-HTML (``<img src>``, ``<a href>``); any other form is refused, so that nothing
-on the page can go unchecked.
+HTML (``<img src>``, ``<a href>``). Reference-style links and images and
+``srcset`` are refused; this is not a full Markdown parser, so keep links plain.
 """
 
 import pathlib
@@ -28,7 +28,7 @@ _TARGET = r"\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)"
 _IMAGE = re.compile(r"!\[([^\]]*)\]" + _TARGET)
 _LINK = re.compile(r"(?<!!)\[[^\]]*\]" + _TARGET)
 # Forms this module cannot follow: reference-style links and images, and srcset.
-_UNSEEN = re.compile(r"^\s*\[[^\]]+\]:\s|\]\[|srcset", re.M)
+_UNSEEN = re.compile(r"^\s*\[[^\]]+\]:\s|\]\[|srcset", re.M | re.I)
 
 
 class _Html(HTMLParser):
@@ -97,6 +97,8 @@ def _anchors(page):
 def _problem(page, target):
     """Why a local link target is broken, or None. Case matters, as on GitHub."""
     path, _, anchor = target.partition("#")
+    if not path and not anchor:
+        return f"{page}: {target!r} points nowhere"
     resolved = posixpath.normpath(posixpath.join(posixpath.dirname(page), path)) if path else page
     files = _tracked()
     is_dir = any(f.startswith(f"{resolved}/") for f in files)
@@ -142,15 +144,15 @@ def test_every_link_and_image_is_in_a_form_this_module_reads(page):
     assert markers == len(_images(page))
 
 
-def test_links_into_the_readme_from_other_docs_name_a_real_heading():
-    """A heading that moves out of the README breaks links nobody is looking at."""
+def test_links_into_these_pages_from_any_doc_name_a_real_heading():
+    """A heading that is renamed or moved breaks links nobody is looking at."""
     problems = []
     for page in _tracked("*.md"):
         for target in _links(page):
             path, _, anchor = target.partition("#")
-            if not (_is_local(target) and anchor and path.endswith("README.md")):
+            if not (_is_local(target) and anchor and path):
                 continue
-            if posixpath.normpath(posixpath.join(posixpath.dirname(page), path)) == "README.md":
+            if posixpath.normpath(posixpath.join(posixpath.dirname(page), path)) in _PAGES:
                 problems.append(_problem(page, target))
     assert [p for p in problems if p] == []
 
