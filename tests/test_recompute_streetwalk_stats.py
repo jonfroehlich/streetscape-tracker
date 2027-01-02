@@ -1256,3 +1256,31 @@ def test_unknown_provider_is_an_argument_error(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         _run(data_dir, "--provider", "bing")
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("recorded", [True, False], ids=["recorded", "unrecorded"])
+def test_a_rebuilt_artifact_keeps_what_the_walk_recorded(tmp_path, monkeypatch, capsys, recorded):
+    """The network window is the walk's own claim (issue #185): a rebuild carries
+    it, and adds none to a walk that made none, even when the network has one."""
+    data_dir = _setup(tmp_path, monkeypatch)
+    conn = _conn(data_dir)
+    city = db.resolve_city(conn, CITY_ID)
+    conn.close()
+    window = dsn.grid_bbox(
+        city.center_lat, city.center_lon, city.grid_width_m, city.grid_height_m, city.step_m
+    )
+    stamped = _graph()
+    stamped.graph[dsn.WINDOW_GRAPH_ATTR] = ",".join(map(repr, window))
+    if recorded:
+        _freeze(data_dir, graph=stamped)
+    _collect(data_dir, D1, monkeypatch, old_definition=False)
+    _collect(data_dir, D2, monkeypatch, old_definition=True)
+    _freeze(data_dir, graph=stamped)
+
+    assert main(["--data-dir", data_dir, "--execute"]) == 0
+    for run_date in (D1, D2):  # D1 was right already; D2 is rebuilt
+        metadata = _artifact(data_dir, run_date)["properties"]["metadata"]
+        assert metadata.get("network_window") == (list(window) if recorded else None)
+    capsys.readouterr()
+    assert main(["--data-dir", data_dir]) == 0
+    assert "1 unchanged, 0 walks and 0 diffs" in capsys.readouterr().out

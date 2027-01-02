@@ -1,5 +1,6 @@
 """Catalog tests: registration, aliases, runs, diffs, budget, scheduling."""
 
+import contextlib
 import json
 import multiprocessing
 import os
@@ -2817,3 +2818,103 @@ def test_newest_host_verdict_is_per_verdict_and_before_is_exclusive(conn):
     )
     assert db.newest_host_verdict(conn, "kartaview", db.HOST_REFUSED) is None
     assert db.host_verdict_hosts(conn) == ["mapillary_tiles"]
+
+
+# ── A geometry change and the frozen street network (issue #185) ─────────────
+
+
+def _geometry_args(conn, city, **changed):
+    row = db.resolve_city(conn, city)
+    same = {
+        "center_lat": row.center_lat,
+        "center_lon": row.center_lon,
+        "grid_width_m": row.grid_width_m,
+        "grid_height_m": row.grid_height_m,
+    }
+    return {"city_id": city, **same, **changed}
+
+
+def _window_state(conn, city):
+    """What another connection would read: the geometry and the network rows."""
+    path = conn.execute("PRAGMA database_list").fetchone()["file"]
+    with contextlib.closing(sqlite3.connect(path)) as other:
+        return (
+            other.execute(
+                "SELECT center_lat, center_lon, grid_width_m, grid_height_m, notes FROM cities "
+                "WHERE city_id = ?",
+                (city,),
+            ).fetchone(),
+            other.execute("SELECT network_type FROM street_networks ORDER BY 1").fetchall(),
+        )
+
+
+@pytest.fixture
+def frozen_city(conn, city):
+    for network_type in ("drive", "all_public"):
+        db.register_street_network(
+            conn,
+            city_id=city,
+            graphml_filename=f"{network_type}.graphml",
+            network_type=network_type,
+        )
+    return city
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [{"center_lat": 44.2}, {"center_lon": -121.5}, {"grid_width_m": 9000}, {"grid_height_m": 9000}],
+    ids=lambda c: next(iter(c)),
+)
+def test_a_geometry_change_is_refused_while_a_network_is_held(conn, frozen_city, changed):
+    before = _window_state(conn, frozen_city)
+    with pytest.raises(db.StreetNetworkHeldError, match="all_public, drive"):
+        db.update_city_geometry(conn, **_geometry_args(conn, frozen_city, **changed))
+    assert _window_state(conn, frozen_city) == before
+
+    db.update_city_geometry(
+        conn, **_geometry_args(conn, frozen_city, **changed), drop_networks=True
+    )
+    (*geometry, _), networks = _window_state(conn, frozen_city)
+    assert next(iter(changed.values())) in geometry
+    assert networks == []
+
+
+@pytest.mark.parametrize("drop_networks", [False, True])
+def test_a_call_that_moves_nothing_keeps_the_networks(conn, frozen_city, drop_networks):
+    db.update_city_geometry(
+        conn, **_geometry_args(conn, frozen_city), notes="a note", drop_networks=drop_networks
+    )
+    (*_, notes), networks = _window_state(conn, frozen_city)
+    assert notes == "a note" and len(networks) == 2
+
+
+def test_dropping_networks_and_moving_the_city_is_one_transaction(conn, frozen_city):
+    conn.execute(
+        "CREATE TRIGGER no_move BEFORE UPDATE ON cities BEGIN SELECT RAISE(ABORT, 'disk'); END"
+    )
+    conn.commit()
+    before = _window_state(conn, frozen_city)
+    with pytest.raises(sqlite3.IntegrityError):
+        db.update_city_geometry(
+            conn, **_geometry_args(conn, frozen_city, center_lat=44.2), drop_networks=True
+        )
+    assert _window_state(conn, frozen_city) == before
+
+
+def test_another_citys_network_does_not_hold_this_one(conn, city, frozen_city):
+    other = db.register_city(
+        conn,
+        city_name="Magna",
+        state_name="Utah",
+        state_code="UT",
+        country_name="United States",
+        country_code="US",
+        center_lat=40.7,
+        center_lon=-112.1,
+        grid_width_m=5000,
+        grid_height_m=5000,
+        step_m=20,
+    )
+    db.update_city_geometry(conn, **_geometry_args(conn, other, center_lat=40.8))
+    assert db.cities_holding_networks(conn, [other]) == {}
+    assert len(_window_state(conn, frozen_city)[1]) == 2

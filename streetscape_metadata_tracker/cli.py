@@ -63,7 +63,7 @@ from .city_registration import (
     resolve_or_register_city,
     warn_overrides_ignored,
 )
-from .diff import compute_run_diff, generate_diff_filename, sync_diff_detail
+from .diff import compute_run_diff, generate_diff_filename, sync_diff_detail, window_moved
 from .download_common import (
     SWEEP_INCOMPLETE_EXIT_CODE,
     HostBusyError,
@@ -664,6 +664,10 @@ def _compute_and_record_diff(
     deterministic name there was orphaned by something else; it is left for
     ``scripts/sweep_orphan_diff_details.py`` rather than deleted on behalf of
     a comparison this call never made.
+
+    The "window moved" return (issue #185) is the same: the two CSVs queried
+    different rectangles at the same dimensions, which the callers' filename
+    gate cannot see, so nothing is written and None is returned.
     """
     prev_csv_path = os.path.join(download_dir, prev_run.csv_filename)
     if not os.path.exists(prev_csv_path):
@@ -671,6 +675,13 @@ def _compute_and_record_diff(
         return None
 
     df_old = load_city_csv_file(prev_csv_path)
+    moved = window_moved(df_old, df_new)
+    if moved:
+        logger.warning(
+            f"Skipping diff for {city_row.city_id} [{provider}]: {moved} since the previous "
+            f"run {prev_run.csv_filename}; diffs resume once two runs share a window"
+        )
+        return None
     diff = compute_run_diff(df_old, df_new)
 
     detail_name = generate_diff_filename(

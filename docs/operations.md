@@ -649,6 +649,28 @@ It names the series that are stale under the current coverage definition, and th
 **After deploying, run `scheduler status` once with production's `--config`**: connecting is what migrates the catalog, and until something does, the dry runs of the backfill and the recompute exit 64 on the old schema version (neither ever migrates).
 After that the same recompute dry run lists every older walk, because each lacks the best-area block; the report puts those under "Walks that lack only the best-area figure", but the run on the old code is the clean read.
 
+## Moving a city that has a frozen street network (issue #185)
+
+A frozen network covers the window it was fetched for, so every geometry script refuses a city that holds one, whether the catalog has a row for it or only the file is in `osm_cache/`.
+`cap_oversized_grids.py`, `reregister_boundaries.py` and `apply_decisions.py` check all their targets before the first write and refuse the whole batch under `--execute` (exit 2), naming the cities; their dry runs name them and go on.
+Move such a city on its own:
+
+```bash
+# Dry run: the new window, and each network that would be set aside.
+python scripts/resize_city.py CITY --width W --height H --center-lat LAT --center-lon LON --retire-networks --data-dir "$DATA"
+# Apply, with no run-due, prefreeze pass or hand-run walk in flight. Only run-due is detected.
+python scripts/resize_city.py CITY --width W --height H --center-lat LAT --center-lon LON --retire-networks --data-dir "$DATA" --execute
+```
+
+- **Each GraphML is renamed** to `<name>.graphml.retired-<UTC date>`, with `-2`, `-3` and so on rather than over an earlier copy, and its catalog row is dropped in the same transaction as the geometry write.
+  The rename comes first, so an interrupted run leaves the city with no network, never with the old one; run the same command again to finish.
+- **The city then reads as cold**, so the next prefreeze pass or walk fetches the new window: one Overpass query per network, which is what the flag asks for.
+- **A network the catalog names but this `--data-dir` lacks is refused**, unless a retired copy sits beside it.
+- **No tool reads a retired file.** The city's earlier walks can be recomputed only after someone puts it back under its old name.
+- **The next grid run and the next walk record no diff**, and later ones do.
+  The city page still shows "Since <date>" and "Show changes on map" for that one grid pair, and the button answers "Change detail not published for this run."
+- **A network frozen before #185 records no window**, so one that was already on the wrong window after an earlier resize is not detected by anything here.
+
 ## Backfilling the best area (issue #493)
 
 `scripts/backfill_streetwalk_best_area.py` computes the figure for every walk whose `best_area_status` is NULL, from the coverage artifact and the snapshot CSV on disk.

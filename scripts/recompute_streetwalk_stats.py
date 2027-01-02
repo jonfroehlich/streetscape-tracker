@@ -586,6 +586,12 @@ def recompute_walk(row, edges, data_dir: str, report: Report) -> Recomputed:
             f"in the network, {len(stored_ids - regenerated_ids)} only in the artifact): the "
             "network was refreshed since this walk",
         )
+    # Carried from the stored artifact, never read off the network (issue #185):
+    # it says what the WALK recorded, and a rebuild must not add a claim to one
+    # that recorded nothing.
+    window = stored["properties"]["metadata"].get("network_window")
+    if window is not None:
+        geojson["properties"]["metadata"]["network_window"] = window
     return Recomputed(
         row,
         geojson,

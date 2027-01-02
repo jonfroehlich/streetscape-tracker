@@ -14,6 +14,7 @@ by typing numbers no collector could have written.
 import gzip
 import json
 import os
+import re
 import sqlite3
 from datetime import date
 
@@ -100,11 +101,21 @@ def _city(conn, name="Bend"):
     )
 
 
-def _run(conn, data_dir, city_id, run_date, panos, provider="gsv", width=1000, baseline=False):
+def _run(
+    conn,
+    data_dir,
+    city_id,
+    run_date,
+    panos,
+    provider="gsv",
+    width=1000,
+    baseline=False,
+    **factory_kw,
+):
     """Write one run's CSV under its generated name and catalog it."""
     name = generate_run_filename(city_id, width, 1000, 20, run_date, provider=provider) + ".csv.gz"
     factory = make_mapillary_city_df if provider == "mapillary" else make_city_df
-    write_city_csv_gz(factory(panos, run_date=run_date), os.path.join(data_dir, name))
+    write_city_csv_gz(factory(panos, run_date=run_date, **factory_kw), os.path.join(data_dir, name))
     run_id = db.register_run(
         conn,
         city_id=city_id,
@@ -403,7 +414,7 @@ def test_recomputing_an_older_comparison_keeps_the_newer_one_current(conn, data_
     diff_id and flip every published change block to compare against A."""
     city_id = _city(conn)
     a = _run(conn, data_dir, city_id, BASE, BASELINE_PANOS, baseline=True)
-    b = _run(conn, data_dir, city_id, D1, LATER_PANOS[:3])
+    b = _run(conn, data_dir, city_id, D1, LATER_PANOS[:3], n_empty=2)  # the same five points
     c = _run(conn, data_dir, city_id, D2, LATER_PANOS)
     stale_id = _record_as_old_collector(conn, data_dir, city_id, a, c)
     current_id = _record_as_collector(conn, data_dir, city_id, b, c, D2)
@@ -709,7 +720,10 @@ def test_right_counters_over_old_reader_content_rewrite_the_file(conn, data_dir,
     base = _run(
         conn, data_dir, city_id, BASE, [("x1", "2022-09"), ("x2", "2021-03")], baseline=True
     )
-    later = _run(conn, data_dir, city_id, D2, [("y1", standardize_capture_date("2024-05"))])
+    # n_empty: the same three query points as the baseline (issue #185).
+    later = _run(
+        conn, data_dir, city_id, D2, [("y1", standardize_capture_date("2024-05"))], n_empty=2
+    )
     diff_id = _record_as_old_collector(conn, data_dir, city_id, base, later)
     detail = os.path.join(data_dir, _row(conn, diff_id)["detail_filename"])
     assert ("pano_removed", "x1", "", "") in _detail_rows(detail)  # the stale content
@@ -879,3 +893,25 @@ def test_a_healed_json_alone_republishes_the_aggregate(conn, data_dir):
     assert not os.path.exists(os.path.join(data_dir, "cities.json.gz"))
     assert _main(data_dir, "--execute", "--regenerate-json") == 0
     assert os.path.exists(os.path.join(data_dir, "cities.json.gz"))
+
+
+def test_a_moved_window_pair_is_skipped_untouched(conn, data_dir, capsys):
+    """A stored diff across a re-center at unchanged size (issue #185) is named
+    with its shift and left exactly as it is, JSON included."""
+    city_id = _city(conn)
+    a = _run(conn, data_dir, city_id, BASE, BASELINE_PANOS, baseline=True)
+    b = _run(conn, data_dir, city_id, D2, LATER_PANOS, grid_origin=(44.0, -121.1))
+    diff_id = _record_as_old_collector(conn, data_dir, city_id, a, b)
+    json_path = os.path.join(data_dir, regenerate_run_json(conn, b[0], data_dir))
+    detail = os.path.join(data_dir, _row(conn, diff_id)["detail_filename"])
+
+    def state():
+        return _snapshot(conn, diff_id), _read_bytes(detail), _read_bytes(json_path)
+
+    before = state()
+    for extra in ((), ("--execute", "--regenerate-json", "--no-publish-json")):
+        assert _main(data_dir, *extra) == 0
+        out = capsys.readouterr().out
+        assert re.search(r"skipped: .*the sampled window moved by 8,0\d\d m, not re-diffed", out)
+        assert "1 skipped, 0 failed" in out
+        assert state() == before
