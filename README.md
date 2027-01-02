@@ -25,7 +25,7 @@ More than 1,300 cities are tracked (January 2027): all on Google Street View and
 
 ## Quick start
 
-You need Python 3.11 or newer.
+Needs Python 3.11 or newer.
 Panoramax needs no API key, so this works on a fresh clone:
 
 ```bash
@@ -37,8 +37,8 @@ pip install -r requirements.txt
 python streetscape_tracker.py "Boom, Flanders, Belgium" --provider panoramax
 ```
 
-The run prints a coverage summary, writes a dated snapshot to `data/`, and saves an interactive map to `vis/`, at the path it prints.
-"Registered DISABLED" only means that the nightly scheduler will not repeat this city.
+In about two minutes, the run prints a coverage summary (12,871 panoramas over 11.6% of the grid in January 2027), writes a dated snapshot to `data/`, and saves an interactive map to `vis/`, at the path it prints.
+"Registered DISABLED" only means the nightly scheduler will not repeat it.
 
 Run it again later to see what changed; within 80 days it is skipped unless you add `--force`.
 
@@ -52,11 +52,11 @@ Without `--provider`, the tool collects Google Street View and Mapillary, so it 
 
 *One city: Google Street View in Cambridge, Massachusetts, from red (oldest) to pale yellow (newest).*
 
-![Map of Cambridge, Massachusetts with the other layers off: green dots trace routes where Mapillary gained panoramas from July to October 2026, and a small red cluster marks removals.](docs/images/readme/changes.webp)
+![Map of Cambridge: green dots trace routes where Mapillary gained panoramas from July to October 2026, and a small red cluster marks removals.](docs/images/readme/changes.webp)
 
 *What changed in twelve weeks: Mapillary panoramas added (green) and removed (red).*
 
-![Table of cities sorted by Panoramax coverage, showing grid coverage and median imagery age side by side for four providers.](docs/images/readme/grid.webp)
+![Table of cities sorted by Panoramax coverage, showing grid coverage and median imagery age for four providers.](docs/images/readme/grid.webp)
 
 *Every city in one table, here sorted by Panoramax coverage. The Streets and GSV Driving pages do the same for street length and Google's published driving plan.*
 
