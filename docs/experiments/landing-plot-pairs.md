@@ -121,7 +121,7 @@ It is 5.4<!-- road_classes/share_of_km_pct/unclassified -->% of the walked lengt
 Counted as residential it would move the residential median to 86.6<!-- road_classes/unclassified_as_residential/residential_median -->% and the 322<!-- plots/roads/gsv/main_over_20_points_ahead --> to 361<!-- road_classes/unclassified_as_residential/main_over_20_points_ahead -->.
 
 For the other providers most cities are at 0% on both axes: 652<!-- plots/roads/mapillary/at_origin --> of 1,302<!-- plots/roads/mapillary/n --> for Mapillary, 842<!-- plots/roads/kartaview/at_origin --> of 854<!-- plots/roads/kartaview/n --> for KartaView and 321<!-- plots/roads/panoramax/at_origin --> of 472<!-- plots/roads/panoramax/n --> for Panoramax.
-They share one dot, so the page writes the count beside it.
+They share one dot, so the page says how many there are.
 Counting any imagery and not only 360°, 230<!-- plots/roads/mapillary/any_imagery/at_origin --> Mapillary cities are at the origin, and the median is 55.7<!-- plots/roads/mapillary/any_imagery/main/p50 -->% for main roads and 4.7<!-- plots/roads/mapillary/any_imagery/residential/p50 -->% for residential streets.
 
 ### `roadAge`

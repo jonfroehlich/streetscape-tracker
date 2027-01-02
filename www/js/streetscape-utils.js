@@ -1399,7 +1399,7 @@ function plotAxisScale(kind) {
     return {
       to: Math.sqrt,
       from: (place) => Math.max(0, place) ** 2,
-      ticks: (min, max) => axisTicks([0, 1, 2, 5, 10, 20], 3, min, max),
+      ticks: (min, max) => axisTicks([0, 1, 2, 5, 10, 15, 20], 3, min, max),
     };
   }
   const powers = Array.from({ length: 12 }, (_, i) => 10 ** i);
@@ -1490,7 +1490,8 @@ const PLOTS = {
     name: "Main vs. side: age",
     line: true,
     help: () => "Median age of the imagery on covered streets. " +
-      "Main roads: each class's median, averaged by covered length.",
+      "Main roads: each class's median, averaged by covered length. " +
+      "Residential streets are without living streets.",
     x: {
       title: "Main roads, age (years)", noun: "age on main roads", scale: "sqrt",
       format: formatYears,

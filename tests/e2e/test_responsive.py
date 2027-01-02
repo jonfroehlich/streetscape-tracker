@@ -2483,6 +2483,12 @@ def test_the_map_and_the_plot_always_show_the_same_data(landing):
     assert page.evaluate("""() => scatterChart.data.datasets[0].data.every((d) => d.color ===
       METRICS.streets.color(METRICS.streets.valueOf(d.city), currentProvider))""")
 
+    # Said again after "Color by", so the old words must be gone first.
+    page.locator('input[name="metric"][value="freshness"]').check()
+    expect(page.locator("#plot-status")).to_have_text("")
+    _choose(page, "providers")
+    expect(page.locator("#plot-status")).to_have_text("Map now shows street coverage")
+
     # Back to the grid metric the visitor had, not to the default.
     _choose(page, "spread")
     assert _shown(page) == ["spread", "freshness", "freshness", "Freshness"]
@@ -2604,28 +2610,31 @@ def test_every_dot_is_where_its_city_s_numbers_say(landing, made, plot):
             assert at[axis] == pytest.approx(want, abs=0.6), (city, axis, expected[city])
 
 
+_DASHED_LINE = """() => {
+  const { ctx } = scatterChart, line = [];
+  let dash = false, after = false;
+  const spy = (name, note) => {
+    ctx[name] = function (...args) {
+      note(args);
+      return CanvasRenderingContext2D.prototype[name].apply(this, args);
+    };
+  };
+  spy("setLineDash", ([d]) => { dash = d.length > 0; });
+  spy("moveTo", (at) => { if (dash) line.push(at); });
+  spy("lineTo", (at) => { if (dash) line.push(at); });
+  spy("restore", () => { dash = false; });
+  spy("arc", () => { after ||= line.length > 0; });
+  scatterChart.draw();
+  for (const name of ["setLineDash", "moveTo", "lineTo", "restore", "arc"]) delete ctx[name];
+  return [line, after];
+}"""
+
+
 def test_the_line_runs_through_equal_values_under_the_dots(landing):
     page = landing(DESKTOP)
     for plot in _PLOTS:
         _choose(page, plot)
-        dashed, dots_after = page.evaluate("""() => {
-          const { ctx } = scatterChart, line = [];
-          let dash = false, after = false;
-          const spy = (name, note) => {
-            ctx[name] = function (...args) {
-              note(args);
-              return CanvasRenderingContext2D.prototype[name].apply(this, args);
-            };
-          };
-          spy("setLineDash", ([d]) => { dash = d.length > 0; });
-          spy("moveTo", (at) => { if (dash) line.push(at); });
-          spy("lineTo", (at) => { if (dash) line.push(at); });
-          spy("restore", () => { dash = false; });
-          spy("arc", () => { after ||= line.length > 0; });
-          scatterChart.draw();
-          for (const name of ["setLineDash", "moveTo", "lineTo", "restore", "arc"]) delete ctx[name];
-          return [line, after];
-        }""")
+        dashed, dots_after = page.evaluate(_DASHED_LINE)
         if plot == "years":
             assert dashed == []
             continue
@@ -2636,6 +2645,43 @@ def test_the_line_runs_through_equal_values_under_the_dots(landing):
         for value in across.keys() & up.keys():
             on_line = y0 + (across[value] - x0) * (y1 - y0) / (x1 - x0)
             assert up[value] == pytest.approx(on_line, abs=0.6), (plot, value)
+
+    # Zoomed in on one side of it, it ends where the plot does.
+    for across, up in ((0.8, 0.5), (0.5, 0.2)):
+        _choose(page, "roads")
+        _zoom(page, across, up, 3)
+        (x0, y0), (x1, y1) = page.evaluate(_DASHED_LINE)[0]
+        area = page.evaluate("() => scatterChart.chartArea")
+        assert x1 - x0 > 20
+        for x, y in ((x0, y0), (x1, y1)):
+            assert area["left"] - 1 <= x <= area["right"] + 1
+            assert area["top"] - 1 <= y <= area["bottom"] + 1
+
+
+def _zoom(page, across, up, steps):
+    """Turn the wheel over a place in the plot, given as shares of its area."""
+    box = page.locator("#cityScatter").bounding_box()
+    area = page.evaluate("() => scatterChart.chartArea")
+    page.mouse.move(
+        box["x"] + area["left"] + across * area["width"],
+        box["y"] + area["bottom"] - up * area["height"],
+    )
+    for _ in range(steps):
+        page.mouse.wheel(0, -120)
+        page.wait_for_timeout(80)
+
+
+@pytest.mark.parametrize("steps", [3, 12])
+def test_a_zoomed_axis_has_only_round_numbers(landing, steps):
+    page = landing(DESKTOP)
+    _choose(page, "years")
+    _zoom(page, 0.6, 0.4, steps)
+    years = [value for value, _ in _ticks(page)[1]]
+    assert years and all(value % 1 == 0 for value in years), years
+    _choose(page, "roads")
+    _zoom(page, 0.6, 0.4, 3)
+    for axis in _ticks(page):
+        assert len(axis) >= 3 and all(value % 5 == 0 for value, _ in axis), axis
 
 
 def test_a_zoomed_axis_still_has_numbers_on_it(landing):
@@ -2695,6 +2741,79 @@ def test_a_dot_says_its_values_and_what_colors_it(landing, plot, lines):
     heard, body = page.evaluate("""() => [document.getElementById("plot-status").textContent,
       scatterChart.tooltip.body[0].lines.join(", ")]""")
     assert heard == body and len(heard) > 30
+
+
+@pytest.mark.parametrize("provider", ["KartaView", "Mapillary"])
+def test_a_third_provider_s_coverage_has_its_name_on_it(landing, provider):
+    page = landing(DESKTOP, f"?metric=streets&provider={provider.lower()}")
+    _choose(page, "providers")
+    page.locator("#cityScatter").focus()
+    page.keyboard.press("Home")
+    lines = page.evaluate("() => scatterChart.tooltip.body[0].lines.map((l) => l.split(':')[0])")
+    extra = ["KartaView street coverage"] if provider == "KartaView" else []
+    assert lines[1:] == ["Google 360°", "Mapillary 360°", *extra]
+
+
+def test_the_plot_says_what_it_is_and_how_many_cities_it_has(landing, made):
+    page = landing(DESKTOP)
+    page.locator("#plot-info").click()
+    total = len(made["cities.json.gz"]["cities"])
+    for plot, nouns in (
+        ("spread", "oldest tenth against median age"),
+        ("roadAge", "age on residential streets against age on main roads"),
+    ):
+        _choose(page, plot)
+        n = len(_plotted(made, plot))
+        name = page.locator("#cityScatter").get_attribute("aria-label")
+        assert name.startswith(f"Scatter plot: {nouns}, {n:,} cities. ")
+        expect(page.locator("#plot-help")).to_contain_text(
+            f"{n:,} of {total:,} cities have a value."
+        )
+
+
+def test_the_page_s_controls_say_what_it_shows_after_back(landing):
+    """A browser puts back what its controls said, and the page starts again."""
+    page = landing(DESKTOP)
+    page.locator('input[name="provider"][value="mapillary"]').check()
+    page.locator('input[name="metric"][value="coverage"]').check()
+    _choose(page, "years")
+    page.locator('.legend-column[data-bucket="3"]').click()
+    page.locator("#city-search-input").fill("made")
+    shown = """() => ({
+      plot: [document.getElementById("plot-select").value, currentPlot()],
+      metric: [document.querySelector("input[name=metric]:checked").value, currentMetric],
+      provider: [document.querySelector("input[name=provider]:checked").value, currentProvider],
+      axis: [scatterChart.options.scales.x.title.text, PLOTS[currentPlot()].x.title],
+      search: document.getElementById("city-search-input").value,
+      sliders: ["lo", "hi"].map((end) => document.getElementById(`legend-slider-${end}`).value),
+      filter: filterRange,
+    })"""
+    before = page.evaluate(shown)
+    page.evaluate("() => { window.stillHere = true; }")
+    page.get_by_role("link", name="Grid").click()
+    page.wait_for_url("**/grid.html")
+    page.go_back()
+    page.wait_for_function("() => typeof scatterChart !== 'undefined' && scatterChart !== null")
+    page.wait_for_timeout(300)
+    assert not page.evaluate("() => window.stillHere"), "kept whole, and nothing was put back"
+    after = page.evaluate(shown)
+    for control in ("plot", "metric", "provider", "axis"):
+        said, is_so = after[control]
+        assert said == is_so, control
+    assert after["metric"] == ["coverage"] * 2 and after["provider"] == ["mapillary"] * 2
+    assert after["search"] == ""
+    assert after["filter"] == before["filter"] and after["sliders"] == before["sliders"]
+
+
+def test_an_open_city_keeps_its_ring_on_the_next_plot(landing):
+    page = landing(DESKTOP)
+    page.evaluate(
+        "(n) => openCityPopup(mapRectangles.find((r) => r.city.city === n))", LONELY["name"]
+    )
+    ringed = "() => scatterChart.getActiveElements()[0]?.element.$context.raw.city.city"
+    page.wait_for_function(f"(n) => ({ringed})() === n", arg=LONELY["name"])
+    _choose(page, "years")
+    assert page.evaluate(ringed) == LONELY["name"]
 
 
 @every_viewport

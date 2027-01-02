@@ -107,6 +107,17 @@ test("roadClassCoverage adds kilometres up and never averages percentages", () =
   }
 });
 
+test("residential streets include living streets by coverage, and not by age", () => {
+  const byHighway = {
+    primary: roads(10, 50, 1), residential: roads(10, 20, 2), living_street: roads(10, 80, 9),
+  };
+  const data = pageData([publishedCity("a", 1)], publishedWalks("a", 20, byHighway));
+  assert.deepEqual(pointsOf("roads", data), [["a", 50, 50]]);
+  assert.deepEqual(pointsOf("roadAge", data), [["a", 1, 2]]);
+  assert.match(PLOTS.roads.help(), /living streets/);
+  assert.match(PLOTS.roadAge.help(), /without living streets/);
+});
+
 test("roadClassAge weighs each class by what is covered of it", () => {
   const walk = {
     coverage_by_highway: {
@@ -224,9 +235,10 @@ test("a square-root axis gives back what it was given, and always has numbers on
   const { to, from, ticks } = plotAxisScale("sqrt");
   for (const years of [0, 0.25, 3, 19.6]) assert.ok(Math.abs(from(to(years)) - years) < 1e-9);
   assert.ok(to(4) === 2 * to(1), "a square root");
-  assert.deepEqual(ticks(0, 20), [0, 1, 2, 5, 10, 20]);
+  assert.deepEqual(ticks(0, 20), [0, 1, 2, 5, 10, 15, 20]);
   assert.deepEqual(ticks(0, 12), [0, 1, 2, 5, 10]);
-  for (const [min, max] of [[1.05, 1.95], [0, 0.8], [6, 9], [2.31, 2.34], [11, 19.9]]) {
+  // Two of the usual numbers, as in the first, are not enough.
+  for (const [min, max] of [[1.5, 6], [1.05, 1.95], [0, 0.8], [6, 9], [2.31, 2.34], [11, 19.9]]) {
     const shown = ticks(min, max);
     assert.ok(shown.length >= 3 && shown.length <= 8, `${min}-${max}: ${shown}`);
     assert.ok(shown.every((v) => v >= min && v <= max), `${min}-${max}: ${shown}`);
@@ -240,6 +252,7 @@ test("a log axis has the powers of ten, and finer numbers between two of them", 
   const { to, ticks } = plotAxisScale("log");
   assert.equal(to(1000), 1000, "Chart.js does the logarithm");
   assert.deepEqual(ticks(8, 200000), [10, 100, 1000, 10000, 100000]);
+  assert.deepEqual(ticks(50, 500), [100, 200, 300, 400, 500], "one power is not enough");
   assert.deepEqual(ticks(150, 850), [200, 400, 600, 800]);
 });
 

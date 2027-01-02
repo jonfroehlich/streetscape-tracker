@@ -154,7 +154,8 @@
   <section class="chart-container panel" aria-label="Scatter plot of the cities">
     <div class="chart-head">
       <!-- Filled from the PLOTS registry by index.js. It is the plot's heading too. -->
-      <select id="plot-select" class="select" aria-label="Plot"></select>
+      <!-- Not restored by the browser: the page starts again at its first plot. -->
+      <select id="plot-select" class="select" aria-label="Plot" autocomplete="off"></select>
       <button id="plot-info" class="info-button" type="button"
               aria-label="What the plot shows" aria-expanded="false" aria-controls="plot-help">
         <svg viewBox="0 0 16 16" aria-hidden="true">

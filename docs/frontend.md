@@ -53,12 +53,13 @@ Five separate floating boxes became one panel, because on a phone they lay on to
 - **The map and the plot always show the same data.**
   Choosing a street plot colors the map by street coverage; choosing a grid plot brings back the last grid metric (`metricForPlot`).
   Changing "Color by" across the two brings back that side's last plot.
+  The menu is `autocomplete="off"`: a browser would put its last choice back after Back, over a page that starts at its first plot.
   A plot is not in the URL; `?metric=streets` opens on a street plot.
 - **A plot's dots are placed by its own axes and colored by the map's metric**, so a city needs a value for all three.
   `plotAxisScale` puts ages on a square-root scale, by plotting the root and writing the years beside it, and makes its numbers from the range in view, so a zoomed axis has some too.
   Where both axes have one unit a dashed line marks equal values.
   Where a quarter of the cities or more are at 0% on both, a note says how many share that dot (`plotPileText`).
-- What a plot shows is behind a second (i).
+- What a plot shows is behind a second (i), with how many of the map's cities are on it.
   Escape closes the text that the focus is beside, and never one that is out of sight.
 - The plot's choice outlasts a change of provider, metric or filter.
   Docked, it starts open from 1280x700, where it covers at most 3 of 1,335 cities at the first view (Australia's, at 1280x800).

@@ -546,7 +546,7 @@ def draw(rows: pd.DataFrame, directory: Path) -> None:
                 for set_scale in (ax.set_xscale, ax.set_yscale):
                     set_scale("function", functions=(np.sqrt, np.square))
                 top = max(1, math.ceil(max(dots.x.max(), dots.y.max())))
-                marks = [v for v in (0, 1, 2, 5, 10, 20) if v <= top]
+                marks = [v for v in (0, 1, 2, 5, 10, 15, 20) if v <= top]
                 ax.set(xlim=(0, top), ylim=(0, top), xticks=marks, yticks=marks)
             elif plot == "years":
                 ax.set_xscale("log")

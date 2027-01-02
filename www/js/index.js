@@ -2070,7 +2070,10 @@ function plotDotLines({ city, values }) {
     `${axis.title.replace(/ \([^)]*\)$/, "")}: ${axis.format(values[i])}`);
   if (!axes.some((axis) => axis.metricOf?.(currentProvider) === currentMetric)) {
     const metric = METRICS[currentMetric];
-    lines.push(`${metric.label}: ${metric.formatValue(metric.valueOf(city))}`);
+    // Beside two providers' numbers, a third one's needs its name.
+    const label = currentPlot() === "providers"
+      ? `${PROVIDERS[currentProvider].shortLabel} ${metric.label.toLowerCase()}` : metric.label;
+    lines.push(`${label}: ${metric.formatValue(metric.valueOf(city))}`);
   }
   return lines;
 }
@@ -2128,10 +2131,10 @@ function plotAxisOptions(axis, top) {
   };
   if (axis.scale === "count") {
     Object.assign(options, { beginAtZero: true });
-    Object.assign(options.ticks, { precision: 0, maxTicksLimit: 8 });
+    Object.assign(options.ticks, { precision: 0, includeBounds: false });
   } else if (axis.scale === "percent") {
     Object.assign(options, { min: 0, max: 100 });
-    options.ticks.maxTicksLimit = 6;
+    Object.assign(options.ticks, { maxTicksLimit: 6, includeBounds: false });
   } else if (axis.scale === "sqrt") {
     Object.assign(options, { min: 0, max: to(Math.max(1, Math.ceil(top))) });
   } else {
@@ -2178,7 +2181,9 @@ function createScatterPlot(cities) {
   canvas.hidden = data.length === 0;
   document.getElementById("plot-empty").hidden = data.length > 0;
   document.getElementById("plot-pile").textContent = plotPileText(plot, points) ?? "";
-  document.getElementById("plot-help").textContent = plot.help(PROVIDERS[currentProvider]);
+  document.getElementById("plot-help").textContent =
+    `${plot.help(PROVIDERS[currentProvider])} ` +
+    `${data.length.toLocaleString()} of ${citiesText(cities.length)} have a value.`;
   updateChartZoomReset();
   if (data.length === 0) return;
 
@@ -2543,6 +2548,7 @@ function setMetric(metric) {
   if (!isKnownMetric(metric) || metric === currentMetric) return;
   currentMetric = metric;
   if (METRICS[metric].dataset === "grid") lastGridMetric = metric;
+  document.getElementById("plot-status").textContent = ""; // or the same words again go unread
   // The radio, when a plot chose the metric, or the plot, when the radio did.
   document.querySelector(`input[name="metric"][value="${metric}"]`).checked = true;
   document.getElementById("plot-select").value = currentPlot();
