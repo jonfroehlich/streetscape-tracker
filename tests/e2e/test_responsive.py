@@ -2650,9 +2650,11 @@ def test_a_zoomed_axis_still_has_numbers_on_it(landing):
         page.mouse.wheel(0, -120)
         page.wait_for_timeout(60)
     assert page.evaluate(shown) < 0.8
-    for axis in _ticks(page):
-        values = [value for value, _ in axis]
-        assert len(values) >= 3 and len(set(values)) == len(values), values
+    area = page.evaluate("() => scatterChart.chartArea")
+    sides = [(area["left"], area["right"]), (area["top"], area["bottom"])]
+    for axis, (start, end) in zip(_ticks(page), sides, strict=True):
+        values = [value for value, px in axis if start - 1 <= px <= end + 1]
+        assert len(values) >= 3 and len(set(values)) == len(values), axis
 
 
 @pytest.mark.parametrize(
