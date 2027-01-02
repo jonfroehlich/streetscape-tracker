@@ -1489,9 +1489,8 @@ const PLOTS = {
     dataset: "walk",
     name: "Main vs. side: age",
     line: true,
-    help: () => "Median age of the imagery on covered streets. " +
-      "Main roads: each class's median, averaged by covered length. " +
-      "Residential streets are without living streets.",
+    help: () => "Median age on covered streets. Main: each class's, averaged by length. " +
+      "Residential: without living streets.",
     x: {
       title: "Main roads, age (years)", noun: "age on main roads", scale: "sqrt",
       format: formatYears,
