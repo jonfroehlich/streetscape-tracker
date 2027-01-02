@@ -799,6 +799,7 @@ map.on("resize", () => {
   const untouched = isUntouched();
   fitSheet();
   liftAttribution();
+  startCharts();
   if (untouched) fitCity();
   roomyPopup?.update();
 });
@@ -2468,9 +2469,9 @@ async function loadData() {
     totalInMode = yearTally.total(!showAllGsv);
     totalPanosGlobal = totalInMode;
     // Unanimated, so the view the first plan counts is the fitted one.
-    // The docked chart first: the view keeps clear of it.
-    document.getElementById("temporal-plot-container").hidden = false;
     if (inModeBounds.isValid()) {
+      // The docked chart first: the view keeps clear of it.
+      document.getElementById("temporal-plot-container").hidden = false;
       cityBounds = inModeBounds;
       fitCity();
       cityLng = map.getCenter().lng;
