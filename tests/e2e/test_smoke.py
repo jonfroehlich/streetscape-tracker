@@ -629,7 +629,7 @@ def test_city_page_folds_street_coverage_into_the_legend_and_layer_control(page:
     expect(ctl).to_have_attribute("aria-label", "Map layers")
     boxes = ctl.locator("input.leaflet-control-layers-selector")
     expect(boxes).to_have_count(2)
-    expect(boxes.nth(0)).to_be_checked()
+    expect(boxes.nth(0)).not_to_be_checked()  # the page opens on its streets
     expect(boxes.nth(1)).to_be_checked()
     labels = [t.strip() for t in ctl.locator("label").all_inner_texts()]
     assert labels == ["Panoramas", "Streets"], labels
@@ -647,9 +647,15 @@ def test_city_page_folds_street_coverage_into_the_legend_and_layer_control(page:
 
     # Panoramas goes through the reconcile model. The dots share the overlay
     # pane's canvas with the bounds polygon, so assert a DROP, then recovery.
-    before = _overlay_pane_ink(page)
-    assert before > 0
     pano_cb = ctl.locator("label", has_text="Panoramas").locator("input")
+    bare = _overlay_pane_ink(page)
+    assert bare > 0
+    pano_cb.check()
+    page.wait_for_function(
+        "(b) => (() => {" + _pane_ink_js("overlay") + "})() > b",
+        arg=bare,
+    )
+    before = _overlay_pane_ink(page)
     pano_cb.uncheck()
     page.wait_for_function(
         "(b) => (() => {" + _pane_ink_js("overlay") + "})() < b",
@@ -1093,6 +1099,7 @@ def test_city_page_renders_a_panoramax_run_as_panoramax(page: Page, base_url):
     page.goto(f"{base_url}/city.html?file={ALPHA_PANORAMAX_LATEST}")
 
     expect(page.locator("table.legend-stats")).to_be_visible()  # page finished
+    page.get_by_label("Panoramas", exact=True).check()
 
     # The provider's own attribution, and NOT Google's.
     attribution = page.locator(".leaflet-control-attribution")
@@ -1177,6 +1184,7 @@ def test_city_page_offers_the_kartaview_map_link_before_the_photo_link(page: Pag
     page.goto(f"{base_url}/city.html?file={ALPHA_KARTAVIEW_LATEST}")
 
     expect(page.locator("table.legend-stats")).to_be_visible()  # page finished
+    page.get_by_label("Panoramas", exact=True).check()
 
     # The provider's own attribution, and NOT Google's.
     attribution = page.locator(".leaflet-control-attribution")
@@ -3642,7 +3650,7 @@ def test_zooming_into_a_dense_city_draws_every_pano_in_view(page: Page, base_url
     s = _dense_state(page)
     in_mode = 60_000 - dense_cities["gsv"]["n_contributor"]  # Google-only by default
     assert (s["tier"], s["mode"], s["onMap"]) == ("overview", "squares", 0)
-    assert s["notice"] == f"{in_mode:,} as squares by median year. Zoom in for each."
+    assert s["notice"] == f"{in_mode:,} as squares. Zoom in for each."
     assert s["status"] == "", "the first plan must not announce anything"
     # Each district in its own year's colour; the one with no imagery is empty.
     for district in ((0, 0), (0, 1), (1, 0), (3, 3)):
@@ -3826,12 +3834,10 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
     about the streets or dots take over (#77)."""
     errors = _capture_errors(page)
     _route_render_cap(page, 1)
-    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
+    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}&panoramas=1")
     page.wait_for_function("streetController !== null")
     expect(page.locator(".pano-squares canvas").first).to_be_visible()
-    notice = page.locator("#map-drawn-notice")
     gaps = page.locator("#street-gaps-toggle")
-    over_streets = re.compile("Turn off Panoramas to see the streets' colors")
     below, thin = ["streetCoverage", "panoSquares"], [1]
 
     def stack(faded=False):
@@ -3844,7 +3850,6 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
 
     under, on_top = (below, thin), (below[::-1], [3])
     assert stack() == under
-    expect(notice).to_have_text(over_streets)
 
     # A street still says its type over its whole usual width, which is past the edge of
     # the thinned line.
@@ -3858,18 +3863,14 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
 
     gaps.check()
     assert stack(faded=True)[0] == on_top[0]
-    expect(notice).not_to_have_text(over_streets)
     gaps.uncheck()
     assert stack() == under
 
-    # Pointing at a street type, and leaving the chart; the notice goes with it, though no
-    # legend rebuild follows.
+    # Pointing at a street type, and leaving the chart.
     bar = _street_bar_center(page, 0, 0)
     page.mouse.move(bar["x"], bar["y"])
-    expect(notice).not_to_have_text(over_streets)
     assert stack(faded=True)[0] == on_top[0]
     page.mouse.move(5, 5)
-    expect(notice).to_have_text(over_streets)
     assert stack() == under
 
     # Pinning one.
@@ -3877,15 +3878,12 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
     expect(page.locator("#street-clear-selection")).to_be_visible()
     page.mouse.move(5, 5)
     assert stack(faded=True)[0] == on_top[0]
-    expect(notice).not_to_have_text(over_streets)
     page.locator("#street-clear-selection").click()
     page.mouse.move(5, 5)
     assert stack() == under
-    expect(notice).to_have_text(over_streets)
 
     streets = page.get_by_label("Streets", exact=True)
     streets.uncheck()
-    expect(notice).not_to_have_text(over_streets)
     # With no street on the map, a question about streets fades nothing.
     gaps.check()
     assert stack()
@@ -3895,23 +3893,19 @@ def test_the_squares_keep_their_place_among_the_panes(page: Page, base_url):
     assert stack()
     gaps.uncheck()
     streets.check()
-    expect(notice).to_have_text(over_streets)
     assert stack() == under
 
     # No squares, by the layer control or by zooming in to dots: today's lines.
     panoramas = page.get_by_label("Panoramas", exact=True)
     panoramas.uncheck()
     assert stack() == on_top
-    expect(notice).not_to_have_text(over_streets)
     panoramas.check()
     assert stack() == under
-    expect(notice).to_have_text(over_streets)
     page.evaluate(
         "void map.setView(__panos.at(__panos.ids()[0]), map.getMaxZoom(), {animate: false})"
     )
     assert page.evaluate("lastPlan.mode") == "view"
     assert stack() == on_top
-    expect(notice).not_to_have_text(over_streets)
     assert errors == []
 
 
@@ -3944,7 +3938,7 @@ def test_a_street_with_no_imagery_is_drawn_over_the_squares(page: Page, base_url
     errors = _capture_errors(page)
     _route_render_cap(page, 1)
     _serve_with_a_gap(page)
-    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
+    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}&panoramas=1")
     page.wait_for_function("streetController !== null")
     expect(page.locator(".pano-squares canvas").first).to_be_visible()
     _expect_pane_ink(page, "streetGaps", drawn=True)
@@ -4007,7 +4001,7 @@ def test_the_squares_follow_the_imagery_mode_the_layer_and_the_date(
     page.evaluate("setPanoLayerVisible(false)")
     s = _dense_state(page)
     assert (s["squareTiles"], s["onMap"]) == (0, 0), s
-    assert s["notice"] == "Panoramas hidden."
+    assert s["notice"] is None  # with what it was about
     page.evaluate("setPanoLayerVisible(true)")
     _assert_square(page, google, _FULL)
 
@@ -4024,10 +4018,10 @@ def test_the_squares_follow_the_imagery_mode_the_layer_and_the_date(
     _assert_square(page, _district(0, 1), _DIM)
     s = _dense_state(page)
     assert s["onMap"] == 0
-    assert "The brighter squares hold the selected date." in s["notice"]
+    assert "Brighter ones hold the date." in s["notice"]
     page.keyboard.press("Escape")
     _assert_square(page, _district(0, 1), _FULL)
-    assert "brighter" not in _dense_state(page)["notice"]
+    assert "Brighter" not in _dense_state(page)["notice"]
     assert _said(page) == [], "no filter changes the tier"
     assert errors == []
 
@@ -4052,7 +4046,7 @@ def test_flat_only_points_stay_independent_of_the_panoramas_layer(
     page.evaluate("setPanoLayerVisible(false)")
     s = _dense_state(page)
     assert (s["flatsOnMap"], s["onMap"]) == (2_000, 0)
-    assert s["notice"] == "Panoramas hidden."
+    assert s["notice"] is None  # with what it was about
 
     # Moves with the pano layer off, and a flat popup open while they happen.
     page.evaluate("void flatOnlyMarkers[0].openPopup()")
@@ -4087,7 +4081,7 @@ def test_a_city_under_the_cap_never_counts_a_view(page: Page, base_url):
     No index, no drawn-dots notice, every pano drawn whatever the zoom.
     """
     errors = _capture_errors(page)
-    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
+    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}&panoramas=1")
     expect(page.locator("#temporal-plot")).to_be_visible()
     for dz in (2, -3):
         page.evaluate(f"void map.setZoom(map.getZoom() + ({dz}), {{animate: false}})")
@@ -4580,7 +4574,7 @@ _COUNT_BUILT_JS = """(() => {
 
 
 def test_a_marker_exists_only_while_its_dot_is_on_the_map(page: Page, base_url, dense_cities):
-    """Loading builds no marker past the cap, and a view only the ones it shows.
+    """Loading builds no marker for a city of squares, and a view only the ones it shows.
 
     Every pano used to get a marker as it streamed in, 1.3 KB each. Counted where
     the page calls Leaflet, so a marker built and never drawn is seen too;
@@ -4591,7 +4585,7 @@ def test_a_marker_exists_only_while_its_dot_is_on_the_map(page: Page, base_url, 
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(f"{base_url}/city.html?file={dense_cities['gsv']['csv']}")
     expect(page.locator("#map-drawn-notice")).to_be_visible()
-    assert page.evaluate("window.__built") == 40_000, "the dots shown while the run streams"
+    assert page.evaluate("window.__built") == 0
     assert _dense_state(page)["onMap"] == 0
 
     page.evaluate("window.__built = 0; void map.setView(map.getCenter(), 16, {animate: false})")
@@ -4658,36 +4652,6 @@ def test_each_popup_says_what_its_own_row_says(page: Page, base_url, dense_citie
     assert check((0, 2), "Google") == official
     theirs = check(bf.DENSE_CONTRIBUTOR_DISTRICT, "© A Contributor")
     assert theirs["copyright_info"] == "© A Contributor"
-    assert errors == []
-
-
-def test_a_popup_opens_with_its_content_while_the_run_streams(page: Page, base_url, dense_cities):
-    """A dot on the map before the run has loaded can be clicked, and says what it is.
-
-    The page's columns are finished only at the end, so a popup built from them
-    would throw here. Driven from inside the stream, as the flat toggle above.
-    """
-    errors = _capture_errors(page)
-    release = _open_with_the_run_held(page, base_url, dense_cities["census"]["csv"])
-    page.evaluate("""() => {
-      const original = buildFlatOnlyPopupHtml;
-      let n = 0;
-      window.buildFlatOnlyPopupHtml = (...args) => {
-        if (++n === 1000) {
-          const dot = __panos.dots().find((m) => m.options.panoIdx === 1234);
-          dot.openPopup();
-          window.__midStream = [mapReady, dot.getPopup().getElement().textContent];
-        }
-        return original(...args);
-      };
-    }""")
-    release()
-    expect(page.locator("#map-drawn-notice")).to_be_visible()
-    ready, text = page.evaluate("window.__midStream")
-    assert ready is False, "precondition: the run had not finished"
-    row = _csv_rows(dense_cities, "census")[1234]
-    for line in _popup_lines(page, row, row["copyright_info"]):
-        assert line in " ".join(text.split()), (line, text)
     assert errors == []
 
 
@@ -4805,7 +4769,7 @@ def _log_plans(page: Page):
 
 def _open_alpha_at_z3(page: Page, base_url):
     page.set_viewport_size({"width": 1440, "height": 900})
-    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}")
+    page.goto(f"{base_url}/city.html?file={ALPHA_LATEST}&panoramas=1")
     expect(page.locator("table.legend-stats")).to_be_visible()
     page.wait_for_function("mapReady")
     _expect_pane_ink(page, "streetCoverage", drawn=True)  # fetched after the dots

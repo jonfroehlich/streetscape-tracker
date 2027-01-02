@@ -61,8 +61,8 @@ def test_every_token_used_is_defined_and_every_token_defined_is_used():
 def test_a_page_can_always_be_zoomed(page):
     html = (_WWW / page).read_text(encoding="utf-8")
     viewport = re.search(r'<meta name="viewport" content="([^"]*)"', html).group(1)
-    assert "width=device-width" in viewport
-    assert "user-scalable" not in viewport and "maximum-scale" not in viewport
+    # The insets of a notched phone are zero unless the last value is spelled right.
+    assert viewport == "width=device-width, initial-scale=1, viewport-fit=cover"
 
 
 def test_the_fonts_are_served_from_here_with_their_licence():

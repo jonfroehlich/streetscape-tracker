@@ -140,12 +140,15 @@ def _assert_longest(page):
 
 @pytest.fixture
 def city(browser, base_url, longest_files):  # noqa: F811
-    """Return ``open(viewport, *, longest=False, file=ALPHA_LATEST, edit=None)``: the
-    loaded city page. ``edit`` changes the served ``{name: object}`` of the files it
-    names. Teardown fails the test on any console or page error."""
+    """Return ``open(viewport, *, longest=False, file=ALPHA_LATEST, edit=None, dots=False)``:
+    the loaded city page. ``edit`` changes the served ``{name: object}`` of the files it
+    names; ``dots`` opens it with Panoramas on, which is off at first. Teardown fails the test on any console or page error."""
     contexts, errors = [], []
 
-    def open_page(viewport, *, longest=False, file=ALPHA_LATEST, edit=None, walk=True, query=""):
+    def open_page(
+        viewport, *, longest=False, file=ALPHA_LATEST, edit=None, walk=True, dots=False, query=""
+    ):
+        query += "&panoramas=1" if dots else ""
         width, height, touch = viewport
         context = browser.new_context(
             viewport={"width": width, "height": height}, has_touch=touch, is_mobile=touch
@@ -290,7 +293,9 @@ def test_a_small_window_opens_on_the_map(city, viewport, longest):
     # The head says which city, and what the colors on the map mean.
     expect(page.locator("#city-title")).to_be_visible()
     expect(page.locator("#panel-ramp")).to_be_visible()
-    expect(page.locator("#panel-ramp")).to_contain_text(re.compile(r"20\d\d\s*to\s*20\d\d"))
+    expect(page.locator("#map-panel-toggle")).to_have_accessible_name(
+        re.compile(r"Streets: partial\s+to\s+full")
+    )
 
 
 # The panel's controls, top to bottom, and the sections after them.
@@ -456,6 +461,292 @@ def test_the_map_makes_room_on_a_tablet_until_it_is_moved(city):
     assert page.evaluate(view) == moved, "a moved map was taken back"
 
 
+@both_cities
+@pytest.mark.parametrize("viewport", [NARROWEST, SMALL_PHONE, PHONE], ids=_ids)
+def test_the_map_shows_the_city_over_the_half_sheet_until_it_is_moved(city, viewport, longest):
+    page = city(viewport, longest=longest)
+    toggle, size = page.locator("#map-panel-toggle"), page.locator("#map-panel-size")
+    view = "() => [map.getCenter().lat, map.getCenter().lng, map.getZoom()]"
+    first = page.evaluate(view)
+    toggle.tap()
+    _settle(page)
+    half = page.evaluate(view)
+    if page.evaluate("() => halfSheetHeight()") is None:
+        # No room for a third place: a strip of map too low to show a city in.
+        assert viewport == NARROWEST and not longest and half == first
+        return
+    _assert_city_is_clear(page, "half")
+    assert half != first
+    size.tap()
+    _settle(page)
+    assert page.evaluate(view) == half, "nobody sees the map under a full sheet"
+    size.tap()
+    _settle(page)
+    _assert_city_is_clear(page, "half again")
+    toggle.tap()
+    _settle(page)
+    assert page.evaluate(view) == pytest.approx(first, abs=1e-6)
+    _assert_city_is_clear(page, "closed")
+    # Two taps before the map has arrived end where the second asks.
+    page.evaluate("() => { togglePanel(true); setTimeout(() => togglePanel(false), 60); }")
+    page.wait_for_timeout(900)
+    assert page.evaluate(view) == pytest.approx(first, abs=1e-6)
+
+    page.evaluate("() => void map.panBy([60, 40], { animate: false })")
+    moved = page.evaluate(view)
+    for _ in range(2):
+        toggle.tap()
+        _settle(page)
+        assert page.evaluate(view) == moved, "a moved map was taken"
+
+
+# ── Streets first ─────────────────────────────────────────────────────────────
+
+# The layer's box, the dots and squares on the map, and what the closed head's ramp says.
+_LAYERS_JS = """() => ({ on: !!document.querySelector("#city-layers input")?.checked,
+  dots: drawn.size, squares: document.querySelectorAll(".pano-squares canvas").length > 0,
+  notice: document.getElementById("map-drawn-notice")?.textContent ?? null,
+  ramp: [...document.querySelectorAll("#panel-ramp .ramp-end")].map((e) => e.textContent) })"""
+_STREETS_ONLY = {
+    "on": False,
+    "dots": 0,
+    "squares": False,
+    "notice": None,
+    "ramp": ["Streets: partial", "full"],
+}
+
+
+@both_cities
+def test_the_page_opens_on_the_streets_and_builds_no_dot(city, longest):
+    page = city(LAPTOP, longest=longest)
+    assert page.evaluate(_LAYERS_JS) == _STREETS_ONLY
+    assert page.evaluate("() => panoIndex") is None
+    box = page.get_by_label("Panoramas", exact=True)
+    box.check()
+    shown = page.evaluate(_LAYERS_JS)
+    assert shown["on"] and (shown["squares"] if longest else shown["dots"] == 3), shown
+    assert all(re.fullmatch(r"20\d\d", year) for year in shown["ramp"]), shown
+    box.uncheck()
+    assert page.evaluate(_LAYERS_JS) == _STREETS_ONLY
+    assert page.evaluate("() => Object.keys(localStorage)") == []
+
+
+@pytest.mark.parametrize("ask", ["year", "stepper", "date", "imagery"])
+def test_a_control_that_acts_on_the_dots_turns_them_on(city, ask):
+    page = city(LAPTOP, longest=True)
+    if ask == "date":
+        page.locator("#temporal-plot").focus()
+        page.keyboard.press("End")
+    else:
+        control = {"year": '[data-year="2024"]', "stepper": "#year-later", "imagery": "#gsv-all"}
+        page.locator(control[ask]).click()
+    shown = page.evaluate(_LAYERS_JS)
+    assert shown["on"] and shown["squares"], shown
+    # Turned off by hand it stays off, also when the filter is cleared.
+    page.get_by_label("Panoramas", exact=True).uncheck()
+    if ask == "date":
+        page.locator("#temporal-plot").focus()
+        page.keyboard.press("Escape")
+    elif ask != "imagery":
+        page.locator("#year-clear").click()
+    assert page.evaluate(_LAYERS_JS) == _STREETS_ONLY
+
+
+def test_the_head_keys_what_is_drawn(city):
+    page = city(LAPTOP)
+
+    def ramp():
+        return page.evaluate("""() => [document.getElementById("panel-ramp").hidden,
+          ...[...document.querySelectorAll("#panel-ramp .ramp-end")].map((e) => e.textContent)]""")
+
+    assert ramp() == [False, "Streets: partial", "full"]
+    page.locator('.street-mode-btn[data-mode="age"]').click()
+    assert ramp() == [False, "Streets: newer", "older"]
+    page.locator('.street-mode-btn[data-mode="type"]').click()
+    assert ramp()[0], "the street-type chart is that legend"
+    page.locator('.street-mode-btn[data-mode="coverage"]').click()
+    page.get_by_label("Streets", exact=True).uncheck()
+    assert ramp()[0], "nothing is drawn"
+    page.get_by_label("Panoramas", exact=True).check()
+    assert ramp()[0] is False and ramp()[1].startswith("20"), ramp()
+
+
+def test_another_snapshot_keeps_the_panoramas_as_they_are(city):
+    page = city(LAPTOP)
+    went = """() => { const s = document.getElementById("run-select");
+      s.value = [...s.options].find((o) => !o.selected).value;
+      s.dispatchEvent(new Event("change")); }"""
+    page.evaluate(went)
+    page.wait_for_url(lambda url: ALPHA_LATEST not in url)
+    page.wait_for_function("() => typeof streetController !== 'undefined' && streetController")
+    assert "panoramas" not in page.url
+    assert page.evaluate(_LAYERS_JS) == _STREETS_ONLY
+    page.get_by_label("Panoramas", exact=True).check()
+    page.evaluate(went)
+    page.wait_for_url(f"**/city.html?file={ALPHA_LATEST}&panoramas=1")
+    page.wait_for_function("() => typeof streetController !== 'undefined' && streetController")
+    shown = page.evaluate(_LAYERS_JS)
+    assert shown["on"] and shown["dots"] == 3, shown
+
+
+def test_the_dots_show_when_the_streets_cannot(city):
+    """No walk, or a layer that could not be drawn: the map is never left empty."""
+
+    def drop_walks(body):
+        body["walks"] = []
+
+    page = city(LAPTOP, edit={"streetwalks.json.gz": drop_walks}, walk=False)
+    page.wait_for_function("() => temporalChartGlobal !== null")
+    assert page.evaluate("() => drawn.size") == 3
+    assert page.evaluate(_LAYERS_JS)["ramp"][0].startswith("20")
+
+
+# ── Pointing at a dot ─────────────────────────────────────────────────────────
+
+# A dot of each kind that lies over a street, or any of it, in the window: with what
+# the cursor is there.
+_DOT_AT_JS = """(kind) => {
+  const is = { pano: (l) => l.options.panoIdx != null, flat: (l) => flatOnlyMarkers.includes(l),
+    change: (l) => l.options.pane === "diffOverlay" && !!l.getLatLng }[kind];
+  const streets = []; streetController.layer.eachLayer((l) => streets.push(l));
+  const found = [];
+  map.eachLayer((l) => { if (!is(l)) return;
+    const p = map.latLngToContainerPoint(l.getLatLng());
+    if (document.elementFromPoint(p.x, p.y)?.tagName !== "CANVAS") return;
+    const at = map.containerPointToLayerPoint(p);
+    found.push({ x: p.x, y: p.y, street: streets.some((s) => s._containsPoint(at)) }); });
+  return found.find((f) => f.street) ?? found[0] ?? null; }"""
+
+
+def _walk_name():
+    """Alpha City's drive walk for GSV, the one its GSV page draws."""
+    walks = json.loads(_read("streetwalks.json.gz"))["walks"]
+    key = ("gsv", "drive")
+    return next(
+        w["coverage_filename"]
+        for w in walks
+        if w["city_id"].startswith("alpha") and (w["provider"], w["network_type"]) == key
+    )
+
+
+def _streets_under_the_dots(body):
+    """One street through each panorama: a walk's own streets pass beside them."""
+    dots = [
+        (float(r["pano_lon"]), float(r["pano_lat"]))
+        for r in csv.DictReader(io.StringIO(_read(ALPHA_LATEST)))
+        if r["pano_lon"]
+    ]
+    for feature, (lon, lat) in zip(itertools.cycle(body["features"]), dots, strict=False):
+        feature["geometry"]["coordinates"] = [[lon - 0.0004, lat], [lon + 0.0004, lat]]
+
+
+_CURSOR_JS = "([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor"
+
+
+@pytest.mark.parametrize(
+    ("kind", "says"),
+    [
+        ("pano", r"\d+/\d+/20\d\d · [\d.]+ (years?|months?) old"),
+        ("flat", "Flat photo, no date"),
+        ("change", r"(Added|Removed|Re-dated) · .*20\d\d-.*"),
+    ],
+)
+def test_a_dot_says_what_it_is_to_a_mouse(city, kind, says):
+    if kind == "flat":
+        page = city(LAPTOP, file=ALPHA_PANORAMAX_LATEST, dots=True)
+    else:
+        page = city(LAPTOP, dots=True, edit={_walk_name(): _streets_under_the_dots})
+    if kind == "flat":
+        page.locator("#flat-only-toggle").click()
+        page.evaluate("() => void map.panTo(flatOnlyMarkers[0].getLatLng(), { animate: false })")
+    if kind == "change":
+        page.locator("#diff-overlay-btn").click()
+        page.wait_for_function("() => diffOverlay.shown")
+    _settle(page)
+    # One that closes stays in the page for a fifth of a second, and is not seen.
+    tooltip = page.locator('.leaflet-tooltip:not([style*="opacity: 0;"])')
+    dot = page.evaluate(_DOT_AT_JS, kind)
+    if kind == "pano":
+        assert dot["street"], "precondition: the dot lies on a street, which has its own tooltip"
+    page.mouse.move(dot["x"] - 60, dot["y"] - 45)
+    page.wait_for_timeout(60)
+    page.mouse.move(dot["x"], dot["y"])
+    expect(tooltip).to_have_text(re.compile(rf"^{says}$"))
+    assert page.evaluate(_CURSOR_JS, [dot["x"], dot["y"]]) == "pointer"
+
+    expect(tooltip).to_have_count(1)
+
+    # Off it the map can be dragged again, and a street answers for itself.
+    page.mouse.move(dot["x"] + 14, dot["y"])
+    page.wait_for_timeout(60)
+    page.mouse.move(dot["x"] + 15, dot["y"])
+    assert page.evaluate(_CURSOR_JS, [dot["x"] + 15, dot["y"]]) == "grab"
+    if kind == "pano":
+        expect(tooltip).to_have_text(re.compile(r" · (covered|no coverage)"))
+    else:
+        assert not re.search(says, " ".join(tooltip.all_text_contents()))
+
+    page.mouse.move(dot["x"], dot["y"])
+    page.wait_for_timeout(60)
+    page.mouse.click(dot["x"], dot["y"])
+    expect(page.locator(".leaflet-popup-content")).to_be_visible()
+    expect(tooltip).to_have_count(0)
+
+
+def test_a_dot_s_tooltip_goes_with_the_dot(city):
+    page = city(LAPTOP, dots=True)
+    dot = page.evaluate(_DOT_AT_JS, "pano")
+    page.mouse.move(dot["x"] - 60, dot["y"])
+    page.wait_for_timeout(60)
+    page.mouse.move(dot["x"], dot["y"])
+    expect(page.locator(".leaflet-tooltip")).to_have_count(1)
+    page.evaluate("() => panoLayer.remove()")
+    expect(page.locator(".leaflet-tooltip")).to_have_count(0)
+    page.evaluate("() => void panoLayer.addTo(map)")
+    page.mouse.move(dot["x"] - 60, dot["y"])
+    page.wait_for_timeout(60)
+    page.mouse.move(dot["x"], dot["y"])
+    expect(page.locator(".leaflet-tooltip")).to_have_count(1)
+    page.mouse.move(5, 5)  # the header
+    expect(page.locator(".leaflet-tooltip")).to_have_count(0)
+
+
+def test_a_city_without_streets_names_its_dots_too(city):
+    def drop_walks(body):
+        body["walks"] = []
+
+    page = city(LAPTOP, edit={"streetwalks.json.gz": drop_walks}, walk=False)
+    page.wait_for_function("() => temporalChartGlobal !== null")
+    _settle(page)
+    dot = page.evaluate(_DOTS_JS)[0]
+    page.mouse.move(dot["x"] - 60, dot["y"])
+    page.wait_for_timeout(60)
+    page.mouse.move(dot["x"], dot["y"])
+    expect(page.locator(".leaflet-tooltip")).to_have_text(re.compile(" old$"))
+
+
+def test_a_finger_gets_the_popup_and_no_tooltip(city):
+    page = city(PHONE, dots=True, edit={_walk_name(): _streets_under_the_dots})
+    page.evaluate("""() => { window.tips = 0;
+      map.on("tooltipopen", () => { window.tips += 1; }); }""")
+    dot = page.evaluate(_DOT_AT_JS, "pano")
+    assert dot["street"], "precondition: a street lies under it"
+    page.touchscreen.tap(dot["x"], dot["y"])
+    expect(page.locator(".leaflet-popup-content")).to_be_visible()
+    assert page.evaluate("() => window.tips") == 0
+
+
+def test_a_mouse_gets_no_reach_beyond_the_dot(city):
+    """8px of it is for a finger; a mouse would open a popup beside its pointer."""
+    page = city(LAPTOP, dots=True)
+    dot = page.evaluate(_DOTS_JS)[0]
+    page.mouse.click(dot["x"], dot["y"] + 6)
+    page.wait_for_timeout(200)
+    expect(page.locator(".leaflet-popup")).to_have_count(0)
+    page.mouse.click(dot["x"], dot["y"] + 2)
+    expect(page.locator(".leaflet-popup")).to_have_count(1)
+
+
 # ── Fingers ───────────────────────────────────────────────────────────────────
 
 # Drawn panorama dots as {id, x, y} in the window.
@@ -465,7 +756,7 @@ _DOTS_JS = """() => { const out = []; map.eachLayer((l) => { if (l.options.panoI
 
 
 def test_a_finger_opens_the_panorama_it_means(city):
-    page = city(PHONE)
+    page = city(PHONE, dots=True)
     dots = page.evaluate(_DOTS_JS)
     assert len(dots) == 3
     gap = min(abs(a["y"] - b["y"]) for a, b in itertools.combinations(dots, 2))
@@ -477,7 +768,7 @@ def test_a_finger_opens_the_panorama_it_means(city):
 
 
 def test_a_finger_in_a_crowd_opens_a_dot_it_covers(city):
-    page = city(PHONE, longest=True)
+    page = city(PHONE, longest=True, dots=True)
     page.evaluate("() => void map.setZoom(map.getZoom() + 2, { animate: false })")
     page.wait_for_function("() => mapTier === 'complete'")
     dots = page.evaluate(_DOTS_JS)
@@ -496,7 +787,7 @@ def test_a_finger_in_a_crowd_opens_a_dot_it_covers(city):
 def test_a_tap_on_a_bare_street_names_it_and_a_dot_takes_over(city):
     """In Core City, whose grid's outline is as large as the city: a tap inside it is a
     click on the outline, at which Leaflet closes every tooltip on a touch screen."""
-    page = city(PHONE, file=CORE_LATEST)
+    page = city(PHONE, file=CORE_LATEST, dots=True)
     dots = page.evaluate(_DOTS_JS)
     street = page.evaluate(
         """(dots) => { const found = [];
@@ -547,13 +838,47 @@ def test_targets_are_sized_for_a_finger(city, viewport, file):
         assert target["w"] >= 44, target
 
 
+def test_a_finger_reaches_a_change_dot_and_closes_the_sheet(city):
+    page = city(PHONE)
+    page.evaluate("() => void toggleDiffOverlay()")
+    page.wait_for_function("() => diffOverlay.shown")
+    page.locator("#map-panel-toggle").tap()
+    _settle(page)
+    dot = page.evaluate(_DOT_AT_JS, "change")
+    page.touchscreen.tap(dot["x"] + 9, dot["y"])  # the dot's radius is 4
+    expect(page.locator(".leaflet-popup-content")).to_be_visible()
+    expect(page.locator("#map-panel-toggle")).to_have_attribute("aria-expanded", "false")
+
+
+def test_a_finger_reaches_a_street_without_imagery(city):
+    def one_gap(body):
+        for feature in body["features"]:
+            feature["properties"].update(covered=False, coverage_fraction=0)
+
+    page = city(PHONE, edit={_walk_name(): one_gap})
+    at = page.evaluate("""() => { const streets = [];
+      streetController.layer.eachLayer((l) => streets.push(l));
+      const hit = (p, room) => streets.some((l) => { const r = l._renderer.options;
+        const was = r.tolerance; r.tolerance = room;
+        const over = l._containsPoint(map.containerPointToLayerPoint(p)); r.tolerance = was;
+        return over; });
+      for (let x = 20; x < 370; x += 2) for (let y = 130; y < 700; y += 2) {
+        if (!hit([x, y], 3) && hit([x, y], 7)) return [x, y];
+      }
+      return null; }""")
+    assert at, "precondition: a point beside a street"
+    page.touchscreen.tap(*at)
+    expect(page.locator(".leaflet-tooltip")).to_have_text(re.compile("no coverage"))
+
+
 # ── Popups ────────────────────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize("viewport", [SMALL_PHONE, PHONE_SIDEWAYS, LAPTOP, TINY_SIDEWAYS], ids=_ids)
 @pytest.mark.parametrize("kind", ["pano", "flat", "change"])
 def test_a_popup_opens_in_the_clear(city, viewport, kind):
-    page = city(viewport, file=ALPHA_PANORAMAX_LATEST if kind == "flat" else ALPHA_LATEST)
+    file = ALPHA_PANORAMAX_LATEST if kind == "flat" else ALPHA_LATEST
+    page = city(viewport, file=file, dots=kind == "pano")
     if kind == "flat":
         page.evaluate("() => document.getElementById('flat-only-toggle').click()")
     if kind == "change":
@@ -612,7 +937,7 @@ def test_the_strip_has_a_bar_for_each_year_in_that_year_s_color(city):
 
 
 def test_a_bar_reads_its_count_without_filtering_and_a_click_filters(city):
-    page = city(LAPTOP, longest=True)
+    page = city(LAPTOP, longest=True, dots=True)
     readout = page.locator("#year-readout")
     drawn = """() => [document.querySelector(".year-item[aria-pressed=true]")?.dataset.year,
       document.getElementById("map-drawn-notice").textContent]"""
@@ -710,7 +1035,7 @@ _FOCUSED = [
 
 @pytest.mark.parametrize("selector", _FOCUSED)
 def test_focus_stays_on_a_control_that_rebuilds_the_panel(city, selector):
-    page = city(LAPTOP, longest=True)
+    page = city(LAPTOP, longest=True, dots=True)
     page.evaluate("(s) => { window.was = document.querySelector(s); was.focus(); }", selector)
     page.keyboard.press("Space")
     page.wait_for_function("() => !was.isConnected")
@@ -725,6 +1050,47 @@ def test_focus_stays_on_the_flat_only_switch(city):
     page.keyboard.press("Space")
     expect(switch).to_be_checked()
     expect(switch).to_be_focused()
+
+
+def test_a_redraw_keeps_the_place_the_lists_and_the_focus_on_a_definition(city):
+    page = city(SHORT_LAPTOP, longest=True)
+    scroller = page.locator("#map-panel .panel-scroll")
+    page.locator("#city-details > summary").click()
+    lists = ["#year-counts", "details.capture-history-table[id]:not(#year-counts)"]
+    for each in lists:
+        page.locator(f"{each} > summary").click()
+    scroller.evaluate("(e) => { e.scrollTop = 150; }")
+    page.evaluate("""() => document.querySelector('[aria-controls="streets-help"]')
+      .focus({ preventScroll: true })""")
+    page.evaluate("() => toggleYear(2024)")
+    _settle(page)
+    for each in lists:
+        expect(page.locator(each)).to_have_attribute("open", "")
+    assert scroller.evaluate("(e) => e.scrollTop") == 150
+    expect(page.locator('[aria-controls="streets-help"]')).to_be_focused()
+
+
+def test_a_change_of_year_is_said(city):
+    page = city(LAPTOP, longest=True)
+    said = page.locator("#year-status")
+    page.locator('[data-year="2024"]').click()
+    expect(said).to_have_text("2024 · 72 panoramas")
+    page.locator("#year-clear").click()
+    expect(said).to_have_text("All years")
+
+
+@pytest.mark.parametrize("viewport", [SHORT_LAPTOP, DESKTOP, PHONE], ids=_ids)
+def test_the_drawn_notice_is_two_lines_at_most(city, viewport):
+    page = city(viewport, longest=True, dots=True)
+    if viewport == PHONE:
+        page.locator("#map-panel-toggle").tap()
+        _settle(page)
+    # As wide as the largest city's count.
+    page.evaluate("""() => { const e = document.getElementById("map-drawn-notice");
+      e.textContent = drawnNoticeText({ mode: "squares", population: 266219, year: null }); }""")
+    lines = page.evaluate("""() => { const e = document.getElementById("map-drawn-notice");
+      return e.offsetHeight / parseFloat(getComputedStyle(e).lineHeight); }""")
+    assert lines <= 2.05, lines
 
 
 def test_focus_goes_to_the_strip_when_clear_removes_itself(city):
