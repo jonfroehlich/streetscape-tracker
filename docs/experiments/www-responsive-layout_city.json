@@ -1,0 +1,353 @@
+{
+ "generated_by": "python scripts/measure_www_layout.py --data-dir <outside-repo> --city --before <outside-repo> --before-ref 551c88fc --out docs/experiments/www-responsive-layout_city.json",
+ "payload": {
+  "generated_at": "2027-01-01T21:59:28.997698+00:00",
+  "cities": 1335
+ },
+ "before_commit": "551c88fcfd15ed150da8262866a829c5be0b207e",
+ "after_commit": "e8ddb195b70dc868c61e5c9f90fb81763b419b26",
+ "after_www_dirty": false,
+ "chromium": "149.0.7827.55",
+ "city_runs": {
+  "newport": "newport--kentucky--united-states_width_3892_height_4182_step_20_2026-11-26.csv.gz",
+  "zurich": "zurich--zurich--switzerland_width_13399_height_12724_step_20_2026-12-17.csv.gz"
+ },
+ "before": {
+  "newport": {
+   "320x568": {
+    "zoom": 13,
+    "map_uncovered_pct": 12.9,
+    "overlaps": [
+     "legend+layers",
+     "zoom+dates",
+     "zoom+attribution",
+     "dates+attribution"
+    ],
+    "outside_the_window": [],
+    "controls_visible_px": 210,
+    "controls_full_px": 1044
+   },
+   "360x740": {
+    "zoom": 13,
+    "map_uncovered_pct": 14.3,
+    "overlaps": [
+     "legend+layers",
+     "zoom+dates",
+     "zoom+attribution",
+     "dates+attribution"
+    ],
+    "outside_the_window": [],
+    "controls_visible_px": 160,
+    "controls_full_px": 1044
+   },
+   "390x844": {
+    "zoom": 13,
+    "map_uncovered_pct": 15.5,
+    "overlaps": [
+     "legend+layers",
+     "zoom+dates",
+     "zoom+attribution",
+     "dates+attribution"
+    ],
+    "outside_the_window": [],
+    "controls_visible_px": 260,
+    "controls_full_px": 1044
+   },
+   "844x390": {
+    "zoom": 13,
+    "map_uncovered_pct": 58.7,
+    "overlaps": [
+     "dates+attribution"
+    ],
+    "outside_the_window": [
+     "dates"
+    ],
+    "controls_visible_px": 160,
+    "controls_full_px": 1044
+   },
+   "768x1024": {
+    "zoom": 14,
+    "map_uncovered_pct": 54.1,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 440,
+    "controls_full_px": 1044
+   },
+   "1024x768": {
+    "zoom": 14,
+    "map_uncovered_pct": 63.8,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 184,
+    "controls_full_px": 1044
+   },
+   "1280x800": {
+    "zoom": 14,
+    "map_uncovered_pct": 71.3,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 216,
+    "controls_full_px": 1044
+   },
+   "1440x900": {
+    "zoom": 14,
+    "map_uncovered_pct": 75,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 316,
+    "controls_full_px": 1044
+   },
+   "1920x1080": {
+    "zoom": 14,
+    "map_uncovered_pct": 81.8,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 496,
+    "controls_full_px": 1044
+   }
+  },
+  "zurich": {
+   "320x568": {
+    "zoom": 11,
+    "map_uncovered_pct": 12.9,
+    "overlaps": [
+     "legend+layers",
+     "zoom+dates",
+     "zoom+attribution",
+     "dates+attribution"
+    ],
+    "outside_the_window": [],
+    "controls_visible_px": 210,
+    "controls_full_px": 1055
+   },
+   "360x740": {
+    "zoom": 11,
+    "map_uncovered_pct": 14.3,
+    "overlaps": [
+     "legend+layers",
+     "zoom+dates",
+     "zoom+attribution",
+     "dates+attribution"
+    ],
+    "outside_the_window": [],
+    "controls_visible_px": 160,
+    "controls_full_px": 1055
+   },
+   "390x844": {
+    "zoom": 11,
+    "map_uncovered_pct": 13.7,
+    "overlaps": [
+     "legend+layers",
+     "zoom+dates",
+     "zoom+attribution",
+     "dates+attribution"
+    ],
+    "outside_the_window": [],
+    "controls_visible_px": 170,
+    "controls_full_px": 1055
+   },
+   "844x390": {
+    "zoom": 11,
+    "map_uncovered_pct": 58.7,
+    "overlaps": [
+     "dates+attribution"
+    ],
+    "outside_the_window": [
+     "dates"
+    ],
+    "controls_visible_px": 160,
+    "controls_full_px": 1055
+   },
+   "768x1024": {
+    "zoom": 12,
+    "map_uncovered_pct": 52.7,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 350,
+    "controls_full_px": 1055
+   },
+   "1024x768": {
+    "zoom": 12,
+    "map_uncovered_pct": 63.5,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 160,
+    "controls_full_px": 1055
+   },
+   "1280x800": {
+    "zoom": 12,
+    "map_uncovered_pct": 70.7,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 160,
+    "controls_full_px": 1055
+   },
+   "1440x900": {
+    "zoom": 12,
+    "map_uncovered_pct": 74.2,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 226,
+    "controls_full_px": 1055
+   },
+   "1920x1080": {
+    "zoom": 13,
+    "map_uncovered_pct": 81.3,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 406,
+    "controls_full_px": 1055
+   }
+  }
+ },
+ "after": {
+  "newport": {
+   "320x568": {
+    "zoom": 13,
+    "map_uncovered_pct": 78.6,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 0,
+    "controls_full_px": 0
+   },
+   "360x740": {
+    "zoom": 13,
+    "map_uncovered_pct": 84.1,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 0,
+    "controls_full_px": 0
+   },
+   "390x844": {
+    "zoom": 13,
+    "map_uncovered_pct": 86.3,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 0,
+    "controls_full_px": 0
+   },
+   "844x390": {
+    "zoom": 13,
+    "map_uncovered_pct": 90.8,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 0,
+    "controls_full_px": 0
+   },
+   "768x1024": {
+    "zoom": 14,
+    "map_uncovered_pct": 95.4,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 0,
+    "controls_full_px": 0
+   },
+   "1024x768": {
+    "zoom": 14,
+    "map_uncovered_pct": 96.4,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 0,
+    "controls_full_px": 0
+   },
+   "1280x800": {
+    "zoom": 14,
+    "map_uncovered_pct": 59.3,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 682,
+    "controls_full_px": 685
+   },
+   "1440x900": {
+    "zoom": 14,
+    "map_uncovered_pct": 67.9,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 685,
+    "controls_full_px": 685
+   },
+   "1920x1080": {
+    "zoom": 14,
+    "map_uncovered_pct": 80.1,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 685,
+    "controls_full_px": 685
+   }
+  },
+  "zurich": {
+   "320x568": {
+    "zoom": 11,
+    "map_uncovered_pct": 78.6,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 0,
+    "controls_full_px": 0
+   },
+   "360x740": {
+    "zoom": 11,
+    "map_uncovered_pct": 84.1,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 0,
+    "controls_full_px": 0
+   },
+   "390x844": {
+    "zoom": 11,
+    "map_uncovered_pct": 86.3,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 0,
+    "controls_full_px": 0
+   },
+   "844x390": {
+    "zoom": 11,
+    "map_uncovered_pct": 90.8,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 0,
+    "controls_full_px": 0
+   },
+   "768x1024": {
+    "zoom": 12,
+    "map_uncovered_pct": 95.4,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 0,
+    "controls_full_px": 0
+   },
+   "1024x768": {
+    "zoom": 12,
+    "map_uncovered_pct": 96.4,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 0,
+    "controls_full_px": 0
+   },
+   "1280x800": {
+    "zoom": 12,
+    "map_uncovered_pct": 56.3,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 682,
+    "controls_full_px": 757
+   },
+   "1440x900": {
+    "zoom": 12,
+    "map_uncovered_pct": 63.8,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 757,
+    "controls_full_px": 757
+   },
+   "1920x1080": {
+    "zoom": 13,
+    "map_uncovered_pct": 77.5,
+    "overlaps": [],
+    "outside_the_window": [],
+    "controls_visible_px": 757,
+    "controls_full_px": 757
+   }
+  }
+ }
+}
