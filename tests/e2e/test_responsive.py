@@ -948,13 +948,32 @@ def test_a_city_pressed_while_the_map_is_moving_opens_in_the_open(
     landing, viewport, move, wait, motion
 ):
     page = landing(viewport, reduced_motion=motion)
+    page.evaluate("() => { window.opened = 0; map.on('popupopen', () => { opened += 1; }); }")
     page.evaluate(f"() => {{ {move.replace('MOVES', str(motion != 'reduce').lower())}; }}")
     pressed = page.evaluate(_PRESS_A_LONE_CITY_JS, [wait, viewport[2]])
     assert pressed, "precondition: a city to press"
     page.wait_for_timeout(1600)  # longer than any journey
     _assert_popup_in_the_open(page, (move, wait))
     assert page.evaluate("() => popupCity.city") == pressed, "the one pressed, not the one sought"
+    if motion != "reduce":  # there the one sought was open already
+        assert page.evaluate("() => opened") == 1, "and no other on the way"
     assert page.evaluate("() => map.getZoom() >= map.getMinZoom()")
+
+
+def test_a_crowd_pressed_while_a_city_is_sought_is_zoomed_into(landing):
+    """And the city that was sought does not open over it."""
+    page = landing(PHONE)
+    before = page.evaluate("""() => {
+      selectCity(mapRectangles.find((r) => r.city.city === "Made 2").city);
+      press = { touch: true, popupWasOpen: false };
+      const near = mapRectangles.find((r) => r.city.city === "Made 310");
+      const at = boundsNear(near.city.bounds, map.getCenter().lng).getCenter();
+      onMapClick({ latlng: at, containerPoint: map.latLngToContainerPoint(at) }, null);
+      return map.getMinZoom();
+    }""")
+    page.wait_for_timeout(1800)
+    assert page.evaluate("() => map.getZoom()") > before
+    expect(page.locator(".leaflet-popup")).to_have_count(0)
 
 
 def test_a_panel_leaves_the_map_under_an_open_popup_alone(landing):
