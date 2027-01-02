@@ -4,7 +4,7 @@
   "generated_at": "2026-12-31T22:05:27.888824+00:00",
   "cities": 1335
  },
- "after_commit": "b91797cb4390a254b8a88badcea646ce669e5171",
+ "after_commit": "cbe618f374c704f6423d32a7d9004316fdbebd72",
  "after_www_dirty": false,
  "chromium": "149.0.7827.55",
  "plots": {
@@ -40,9 +40,9 @@
      "outside_the_window": []
     },
     "open": {
-     "plot_height_px": 340,
+     "plot_height_px": 356,
      "cities_on_screen": 1335,
-     "cities_in_the_open": 1332,
+     "cities_in_the_open": 1331,
      "overlaps": [],
      "outside_the_window": []
     }
@@ -122,9 +122,9 @@
      "outside_the_window": []
     },
     "open": {
-     "plot_height_px": 340,
+     "plot_height_px": 356,
      "cities_on_screen": 1335,
-     "cities_in_the_open": 1335,
+     "cities_in_the_open": 1334,
      "overlaps": [],
      "outside_the_window": []
     }
@@ -204,7 +204,7 @@
      "outside_the_window": []
     },
     "open": {
-     "plot_height_px": 340,
+     "plot_height_px": 356,
      "cities_on_screen": 1335,
      "cities_in_the_open": 1335,
      "overlaps": [],

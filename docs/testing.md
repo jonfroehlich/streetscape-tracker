@@ -2451,6 +2451,7 @@ The e2e CI job is advisory, so what must block is elsewhere:
 - `tests/test_landing_plot_pairs.py` runs that script on a small payload, recomputes the committed record from the committed CSV, and checks every number in the writeup against the record by the `<!-- path -->` comment beside it.
 - `tests/e2e/test_responsive.py` asks what only a drawn chart can answer: that every dot is where its city's numbers put it **on the axis's own numbers**, that the dashed line runs through equal values, and that the menu, "Color by", the legend and the URL never disagree.
   The expected values are worked out again from the served payload, never read from the chart.
+  One test leaves the page and comes back, since the browser then puts its own values into the page's controls.
 
 ## The e2e fixture cannot fall behind the provider set (issue #354)
 
