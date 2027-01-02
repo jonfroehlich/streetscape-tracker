@@ -87,7 +87,7 @@ The status call keeps `Error` and `Traceback` lines, because a filter for the bu
   The scheduler log's `Collecting <city> [<channel>]` and `Collecting streets for <city> [<channel>]` lines name the channel of each launch, and each child writes its full output to `logs/collect_<city_id>_<channel>_<UTC date>.log`.
 - **Can that GSV channel still spend tonight?** `scheduler status` prints `<channel> budget today: <used> / <budget> requests used.` per enabled channel, keyed by UTC date; a GSV channel at its budget launches nothing more tonight.
   On prod both GSV budgets are 35,000,000, sized so that `max_batch_hours`, not the budget, ends the night, so in practice treat any in-flight unfiltered `run-due` as able to collect both GSV keys until it exits.
-- **Per-IP pools:** the same output prints `mapillary_tiles rolling 24 h: <used> / 3,000 requests used.` (`[hosts.mapillary_tiles]`, #385), the pool both Mapillary channels draw from on every scheduler path; read [`provider-access.md`](provider-access.md) before sizing a Mapillary step.
+- **Per-IP pools:** the same output prints `mapillary_tiles rolling 24 h: <used> / <pool> requests used.` (`[hosts.mapillary_tiles]`, #385; 1,500 on prod since #444's volume step 1), the pool both Mapillary channels draw from on every scheduler path; read [`provider-access.md`](provider-access.md) before sizing a Mapillary step.
 
 ### 3. The GSV keys
 
@@ -120,7 +120,7 @@ The snippet prints both paces from the deployed config, so use its numbers, not 
   It lifts every hold, so pass it only as `run-due --provider kartaview,kartaview_streets --ignore-host-holds`, never on a full run, which would also launch on the tile CDN on its rest night or inside its refusal cooldown.
   **With `[hosts.mapillary_tiles].late_pass_max_wait_minutes` set (#497, unset on prod as shipped), any `run-due` whose Mapillary launches the pool defers can idle for up to that many minutes, once, and then crawl**, filtered and `--limit` runs included.
   Start one only if the bound plus the crawl still ends before the 02:00 fire; its log says `Late pool pass: waiting N min` while it idles, and `kill -TERM` ends the wait at once.
-  **Before any Mapillary `--limit` catch-up, read the Mapillary-only-due population** (the last block of `scripts/mapillary_night_report.py`, below): it is the backlog a catch-up would drain, its priced total is what the catch-up asks of the 1,200 rolling pool the night also draws on, and since #444 the standing advice is to let the night's bounded hoist drain it rather than add a second daily presence window.
+  **Before any Mapillary `--limit` catch-up, read the Mapillary-only-due population** (the last block of `scripts/mapillary_night_report.py`, below): it is the backlog a catch-up would drain, its priced total is what the catch-up asks of the rolling pool the night also draws on (1,500 since #444's volume step 1), and since #444 the standing advice is to let the night's bounded hoist drain it rather than add a second daily presence window.
 - **Never start a catch-up while a deploy or a repair script is running.** A deploy changes the code the next child runs and a repair script rewrites the catalog a run writes into, so the snippet's "deploys, repair scripts" list must be empty; if another session might be deploying, ask the operator first.
 
 ### 5. Afterwards
@@ -1288,7 +1288,7 @@ Never enable for a night whose UTC snapshot date is a Mapillary rest day (`[host
 
 **6. Pricing, and the nights.**
 With the fits, one collection of all 25 is 1,951,348 GSV grid points and 368 Mapillary z14 tiles; the Mapillary walks are free on a paired night (#290).
-Mapillary is priced against the **1,200-tile rolling-24 h pool** (`[hosts.mapillary_tiles]`, #444 Stage 1), which also has to hold that night's due Mapillary demand (a mean of about 570 over the five active nights after Stage 1 deployed, `provider-access.md`).
+Mapillary is priced against the **1,200-tile rolling-24 h pool** (`[hosts.mapillary_tiles]`, #444 Stage 1; 1,500 since its volume step 1), which also has to hold that night's due Mapillary demand (a mean of about 570 over the five active nights after Stage 1 deployed, `provider-access.md`).
 The whole tranche would fit one night; it is split in two, alternating in GSV order, so a block lands on half of it:
 
 | Night | Cities | GSV points (h at 48k/min) | Mapillary tiles | KartaView requests (h at 16/min) | Panoramax tiles (min at 60/min) |
@@ -1465,6 +1465,8 @@ The prediction is scored on each small-arm place's FIRST Mapillary drive walk, s
 Production's `cycle_days` 90 → 180 and `fill_min_days` 30 → 90 ([`scheduler.md`](scheduler.md), "Revisiting about twice a year"; the figures are in [`experiments/refresh-cycle-180.md`](experiments/refresh-cycle-180.md)).
 **Steps 1b, 2, 4 and 5 each need the maintainer's explicit approval on the day**: the hand run, the deploy, the catalog write that adopts paused crawls, and enabling cities.
 Nothing here has been run on production; steps 3 and 4 are the same block, and `test_the_runbooks_adoption_block_brings_paused_crawls_back` runs that block against a fixture catalog.
+**The same deploy carries #444's volume step 1**: the tile pool 1,200 → 1,500 and the fill ceiling 600 → 750 ([`provider-access.md`](provider-access.md), "Volume step 1", whose revert rule then applies).
+The fill's figures below are at 750; the writeup's are at 600.
 Every step waits for the day's `run-due` to finish (its `Done:` line in the scheduler log, and `pgrep -af '[s]cheduler .*run-due'` printing nothing).
 
 **1. Read production, before the deploy.**
@@ -1481,8 +1483,9 @@ If the range crosses schema v24, "Schema v24 and the best-area columns" above co
 **Never preview with `run-due --dry-run` on a temporary copy of the config**: a dry run rewrites `day_of_cycle` in the real catalog.
 
 **1b. Let Melbourne and Dar es Salaam finish their Mapillary grids first.**
-Adoption cannot help these two.
-The fill prices a resumed grid whole and its walk again on top, 882 and 648 requests against its ceiling of 600, so it declines the city every night and its paused KartaView crawl with it.
+Adoption cannot help Melbourne, and helps Dar es Salaam only on a night with almost nothing else in the last 24 h.
+The fill prices a resumed grid whole and its walk again on top, 882 and 648 requests against its ceiling of 750.
+It declines Melbourne every night, and its paused KartaView crawl with it; Dar es Salaam fits only while at least 648 of the 750 are free, after the last 24 h and what is reserved for tomorrow's due work (at the old ceiling of 600 it never did).
 Under the 90-day cycle both are due with a paused crawl, which the opt-in reservation takes first, and on the extract they were 167 and 201 tiles from done.
 So the first choice is to wait: hold the deploy until the nights have finished them.
 
@@ -1508,26 +1511,30 @@ $PY -m streetscape_metadata_tracker.scheduler --config $CFG run-due --provider m
 ```
 
 - **It shortens the tile CDN's weekly rest** from about 36 h to about 26 h, and #444's working explanation of the blocks is how continuously this address is present.
-- Its ~368 tiles stay in the window through Monday's night, which leaves due work 832 of the 1,200 and the fill 232 of its 600.
-  An adopted crawl priced above 232 (California City's walk, 360) is declined that night and resumes on a later one.
+- Its ~368 tiles stay in the window through Monday's night.
+  If the deploy is done before that night, they leave due work 1,132 of the 1,500 and the fill 382 of its 750, so an adopted crawl that does not fit what is left of the 382 is declined that night and resumes on a later one.
+  If it is not, that night still runs at the old values, 832 of 1,200, and adopts nothing.
 - **Its `Done:` line does not mean they finished**: with the pool spent it logs `0/0 runs succeeded` and exits 0.
   Run the four-row query above again, and deploy only if all four stamps moved; after the deploy the two pairs are not due, and `--city` never forces.
 - **If the log says the tile CDN refused or throttled the run (exit 75 or 87), stop: do not run it again that evening.**
   A refusal's 36 h cooldown also holds Mapillary on Monday's night.
 
-If neither happens, deploy anyway and record that these two cities' Mapillary and KartaView crawls stay unfinished until they fall due on 2027-03-30.
+If neither happens, deploy anyway and record that Melbourne's Mapillary and KartaView crawls stay unfinished until they fall due on 2027-03-30; step 4 adopts Dar es Salaam, which waits for a night with room.
 
 **2. Deploy (needs approval).**
 Not on a day whose next 02:00 night is a Sunday, the tile CDN's rest day.
+**First, for volume step 1: re-read Mapillary's API documentation (rate limits, changelog) and its forum** if the deploy is on a later day than the last re-read recorded in [`provider-access.md`](provider-access.md), "Volume step 1" (2027-01-01), and record the new one there.
 
 ```bash
 git merge --ff-only origin/main
 $PY -m streetscape_metadata_tracker.scheduler --config $CFG status > logs/status_refresh180.txt   # connects, so migrates
-$PY -m streetscape_metadata_tracker.scheduler --config $CFG run-due --dry-run                      # expect an almost empty due slate; the fill, see below
+$PY -m streetscape_metadata_tracker.scheduler --config $CFG run-due --dry-run                      # expect an almost empty due slate and a pool of 1,500; the fill, see below
 ```
 
 **`Would FILL (... fill_min_days=90; 0 eligible ...)` is right in the first days of January**: on the extract no city has every channel 90 days old on 01-04, 76 have on 01-11 and 110 on 01-18.
 Until then the nights hold little but the crawls step 4 adopts, and new cities.
+
+**After the first night, record its date** in `provider-access.md`, "Volume step 1", "Reading the step": it is volume step 1's first night, and the `--since` of step 2's gate.
 
 **3. List the paused crawls this change leaves waiting (writes nothing).**
 A pair whose crawl paused and whose last success is 83 to 172 days old was due yesterday and is not due today.
@@ -1616,10 +1623,15 @@ On the extract, once step 1b is done, only Piedmont is in that state.
 Keep the line, and run it only before the next night.
 
 **5. Register and enable round 3's 25 places (enabling needs approval).**
-**Not until the adopted Mapillary crawls have finished**: these places are 635 Mapillary tiles of due work, which leaves the fill (at most 600 in 24 h, due work included) no room that night, nor the next while those tiles are still inside the 24 h.
-Admission prices the adopted Mapillary crawls at 964 requests together (without the two cities of step 1b), so they take at least two nights, usually with an empty one between.
+**Not until the adopted Mapillary crawls have finished**: these places are 635 Mapillary tiles of due work, which leaves the fill (at most 750 in 24 h, due work included) at most 115 that night, and no more the next while those tiles are still inside the 24 h.
+How many nights they take depends on what the last 24 h already spent.
+Admission prices each crawl whole, 964 requests together without the two cities of step 1b, but it counts earlier crawls at what they really spent, and on the extract they had 246 tiles left between them.
+So one night with an empty window can finish them all, and `run-due --dry-run`, which counts earlier crawls at their full price, shows fewer fitting than will run.
+**An adopted Dar es Salaam (648, with 201 tiles left) holds this step back until it finishes**, and it is declined on any night that has less than 648 left when its turn comes.
+If the others go first, their 246 leave it at most 504 that night and the next, so expect it on the third night at the earliest.
+If volume step 1 is reverted while it waits, it no longer fits the 600 and the saved listing never flagged it: leave its pair out of the count below by hand, or the reading cannot reach 0 before 2027-03-30.
 What opens this step is this reading `0 of N still waiting`, where N is the Mapillary pairs step 3 listed, less those of cities it flagged `DOES NOT FIT`.
-**A flagged city does not hold round 3 back**: the fill declines it every night, so it clears only when it falls due (2027-03-30 for the two cities of step 1b, if they were not finished first), and the query prints how many such pairs it skipped.
+**A flagged city does not hold round 3 back**: the fill declines it every night, so it clears only when it falls due (2027-03-30 for Melbourne, if step 1b did not finish it), and the query prints how many such pairs it skipped.
 `0 of 0` with 0 skipped means the saved listing is empty or was overwritten, and opens nothing:
 
 ```bash
@@ -1687,7 +1699,7 @@ for c in $IDS; do $PY -m streetscape_metadata_tracker.scheduler --config $CFG en
 $PY scripts/prefreeze_street_networks.py --config $CFG --nights 1 --limit 40 --execute
 ```
 
-One collection of all 25 is 635 Mapillary tiles, 3,789,683 GSV grid points (1.3 h at 48,000/min) and at most 2,068 Panoramax tiles, so it fits one night of the 1,200 pool as long as nothing else is due on Mapillary.
+One collection of all 25 is 635 Mapillary tiles, 3,789,683 GSV grid points (1.3 h at 48,000/min) and at most 2,068 Panoramax tiles, so it fits one night of the 1,500 pool as long as little else is due on Mapillary.
 `enable-city` sends each place's Panoramax screen (a few requests), and the freeze queries Overpass; neither belongs on a day that already carried a drain.
 
 **6. Read the first three nights.**
@@ -1698,15 +1710,20 @@ grep -h 'Done: ' $(ls -tr logs/streetscape_scheduler.log*) | tail -3   # oldest 
 $PY scripts/mapillary_night_report.py --config $CFG --since 2027-01-01        # served, refusals, 429/5xx
 ```
 
-Expect the fill to serve at most 600 Mapillary requests less whatever the last 24 h already spent, due work and the previous night's fill included: on the night the new places are collected, and on the one after, that is nothing or close to it.
+**Ignore the report's `criterion` line here**: that window spans the deploy, so it judges nights under the 1,200 pool against 1,125.
+It is not step 2's gate, which is read with `--since` volume step 1's first night.
+
+Expect the fill to serve at most 750 Mapillary requests less whatever the last 24 h already spent, due work and the previous night's fill included: on the night the new places are collected, and on the one after, that is about 115 or less.
 A fill clause of few or `0 cities`, on a night that was not a Sunday, reads one of two ways:
 
 - `ended by candidates exhausted`: no city past the 90-day floor was left, or none was past it. **This is the ordinary reading in the first days**; compare it with the candidate counts in the writeup.
   With `declined N for mapillary_tiles` beside it, adopted crawls are still waiting for the last 24 h to clear: with no candidate behind them, the line does not name the budget as what ended the fill.
-- `ended by budget (mapillary_tiles)`: there were candidates, and the last 24 h already spent the fill's 600. This is the ordinary reading on the night after one that spent it.
+- `ended by budget (mapillary_tiles)`: there were candidates, and the last 24 h already spent the fill's 750. This is the ordinary reading on the night after one that spent it.
 
 **Rollback.**
 Set `cycle_days` back to 90 and `fill_min_days` to 30 in a PR and deploy it.
+Volume step 1's three values are not part of this rollback; they have their own revert rule.
+**With them still in place, the pairs that fall due again run at the 1,500 pool**: probably that step's first nights at full volume, up to six in a row, with its run-position rule live unless the sunset is met.
 Three things do not come back: every pair 83 to 172 days old falls due at once (the pool bounds what a night collects, so nights return to the deadline), `early_refreshes` rows written under the 173-day wall stay, and the fill prunes `fill_attempts` rows older than 83 days, by when their pairs are due anyway.
 
 ## Keeping Overpass out of the night: `scripts/prefreeze_street_networks.py` (issue #341)

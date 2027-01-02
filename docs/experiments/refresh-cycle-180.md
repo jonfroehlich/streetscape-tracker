@@ -3,6 +3,8 @@
 Read on 2026-12-31 out of one read-only production extract, before the change was deployed.
 **Record:** [`refresh-cycle-180_metrics.json`](refresh-cycle-180_metrics.json), `generated_by` `scripts/refresh_cycle_analyze.py`.
 Every number below is in it unless the sentence names another source.
+**The tile pool is 1,200 and the fill ceiling 600 throughout, production's values on that date.**
+#444's volume step 1 ([`provider-access.md`](../provider-access.md)) raises them to 1,500 and 750 in the same config file, and nothing here was run again at those values; the runbook's figures are at 750.
 
 ## The question
 
