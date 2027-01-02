@@ -155,7 +155,12 @@ def test_a_page_that_stays_old_says_so_and_stops(visit_twice, page):
     expect(message).to_be_visible(timeout=LOADS_MS)
     tab.wait_for_timeout(700)
     assert len(site.served) <= 2
-    # A reload by hand tries once more, and finds the site as it should be.
+    # A reload by hand tries once more: itself, past the cache, and again.
+    site.served.clear()
+    tab.reload()
+    expect(message).to_be_visible(timeout=LOADS_MS)
+    assert len(site.served) == 3
+    # And once the site is as it should be, it works.
     site.html_stays_old = False
     tab.reload()
     expect(tab.locator(PAGES[page]).first).to_be_visible(timeout=LOADS_MS)
