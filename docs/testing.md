@@ -690,7 +690,7 @@ Every "killed by" below was run against the committed code, one mutation at a ti
 - `test_budget_drawn_down_by_earlier_fill_cities_declines_a_later_one` — `ended by budget (mapillary)`; killed by dropping the per-channel check.
 - `test_fill_candidates_need_every_member_channel_past_the_floor_and_not_due` — floor, not-due wall, never-collected, quarantine, ONE failure, exclusion, disabled, and the oldest-channel order; killed by ignoring the floor, ordering freshest-first, ignoring failures, and ignoring membership.
 - `test_fill_host_room_is_the_smaller_of_budget_and_ceiling` and `test_the_fill_ceiling_binds_below_the_host_budget`; killed by ignoring the ceiling.
-- `test_makelab1_fills_at_30_days_under_its_mapillary_ceiling`.
+- `test_makelab1_fills_under_its_mapillary_ceiling` — also the 180-day cycle with 7 days' grace; killed by the floor back at 30 or the cycle back at 90.
 - `test_sigterm_mid_city_in_the_fill_stops_the_night` — a SIGTERM during a fill city's gsv stops its mapillary, the fill and the night; killed by not making a fill SIGTERM the night's stop.
 - `test_the_deadline_check_sums_the_channels_needs` and `test_the_fill_ends_at_the_deadline_and_says_so`; killed by dropping the deadline check.
 - `test_the_dry_run_draws_its_ledgers_down_across_fill_cities` and `test_the_dry_run_draws_the_fill_ceiling_down_across_fill_cities`; killed by not subtracting an admitted city's price, and by leaving the preview's own spend out of the host room.
@@ -780,6 +780,13 @@ Added in the #456 third round (the same loss through the fill's backlog hold):
 - `test_a_fill_ended_by_a_ceiling_decline_says_so` — `ended by over the per-city ceiling`, never `budget (...)`; killed by dropping the token from the `ended` branches.
 - `test_the_dry_run_spends_no_cap_slot_on_a_city_skipped_as_unfinishable` — at a cap of 1 the preview still reaches the next due city, as the live night does, and prints the pass-over footer; killed by spending the slot.
 - `test_a_kartaview_host_refused_or_held_tonight_leaves_the_channel_not_the_city` (fourth round) — a latched or held KartaView host leaves `kartaview` (`host_left`) and the city fills on gsv and mapillary; alone it is declined as the host refusal; a latched MAPILLARY host still declines the city whole (#443); killed by never filling `host_left`.
+
+**The deploy of the 180-day cycle:** `test_the_runbooks_adoption_block_brings_paused_crawls_back` extracts the Python block out of `docs/operations.md` and runs it on a fixture catalog under production's own `cycle_days`, `grace_days` and `fill_min_days`.
+A night first shows the hazard (a Mapillary crawl 100 days old and paused is not resumed), the listing writes nothing, `--execute` adopts exactly one of nine cities (its id holds an apostrophe), prints before the first write an undo that spares a row the night wrote on the same date, and refuses while a `run-due` is in flight, and the next night resumes it with the free `gsv` re-run beside it.
+The reading that opens step 5 is run too: waiting before that night, none after.
+The eight others each fail one condition of the block: due, due from this very midnight, held, failing, disabled, no checkpoint, already attempted, on a channel this config does not run.
+`test_the_runbooks_adoption_block_names_a_city_the_fill_cannot_take` runs it on a city whose grid fits the ceiling and whose grid plus walk does not: the block flags it, and the night then resumes only the small one.
+Step 5's reading skips the flagged city's two Mapillary pairs, so it opens after that night instead of waiting for a city no fill takes; killed by counting them.
 
 **The equivalent mutant**: dropping `CHANNEL_METERED_HOST.get(channel) is None` from the resume's free extras (the reviewers' M21) changes nothing, because the coverage gate admits extras only when every usable metered member channel is already in the resume — so no metered channel is left for the extras loop to add. The check stays as the statement of intent.
 
@@ -969,6 +976,13 @@ The rule that replaces the old comment: stub the clock only with a work-advanced
 Three of the nine guard the negative controls specifically, and both hazards they cover are false readings of a **stop-the-line** signal rather than parse errors: two `run-due` invocations on one date are two observations of elapsed hours but only ONE day of `api_usage` (that table is keyed by (date, provider) and already holds the whole day), so counting the row twice inflates the lane side of the exact comparison the script exists to make;
 and `hosts_unavailable` is anchored to the blocked-host note's own `; `-delimited segment rather than searched for anywhere in the summary tail, because that tail also carries the stop reason and the driving-plan error — a plan fetch failing `503 Service Unavailable` would otherwise report a per-IP refusal that never happened.
 
+**`test_refresh_cycle_analyze.py`** pins the script behind `docs/experiments/refresh-cycle-180.md`.
+CI cannot regenerate the record, since the raw extract is not committed, so the counted figures are pinned on small catalogs instead: the first due date against `db.get_due_cities` on both edges and for a non-UTC stamp; Mapillary-only-due without what `gsv` brings; fill candidates between the floor and the new wall; the one-pass price through `analyze`; and which paused pairs count (between the two walls, resumable, a member, not failing, not held, newest launch).
+The model runs on hand-priced cities: the floor, the Sunday rest and the rolling ceiling; the start delay; a due crawl paused at the pool; the city cap and the window; a due backlog holding the fill; the 24 h read at each admission and stamped at each child's end; tomorrow's due work kept its room; only the channels a city has charged.
+Its summary is pinned as medians over the committed ten seeds, with visits under 83 days counted apart from those under 60.
+In `test_fill_underfull_nights.py` it is held to the scheduler: `test_the_model_serves_the_nights_the_scheduler_serves` plays one catalog through `cmd_run_due` and through the model (468, 0, 468 requests on three nights), and `test_the_model_reserves_what_the_scheduler_reserves` compares tomorrow's reserve.
+The writeup's tables and decision figures are read against the committed JSON.
+
 **`test_night_launches.py`** pins the launch reader behind `docs/experiments/night-length.md` (#464, #277, #375): `scripts/night_launches_extract.py`, which runs on the catalog host from stdin, and the `--launches` mode of `scripts/night_length_analyze.py`.
 Its log lines are written in the collectors' own formats, and every "Killed by" in a docstring was run.
 What each group holds:
@@ -979,7 +993,8 @@ What each group holds:
 - **Figures**: exclusive against total hours on a hand-computed overlap; the allowance asked once per city, resumes charged and never held; tile room at a clock-ended night over the inclusive 24 h window, and unknown rather than full when the ledger starts inside it; the steady-state need over each member's latest sweep.
 - **Extractor**: `mode=ro` refuses a write, an older catalog without the newer columns still reads, and the file runs from stdin with no package beside it.
 - **The record**: one eight-night fixture through `main`, asserted on the written files, for the KartaView windows, the regimes, the drain, the forward calendar and the Mapillary columns.
-- **Copies**: the constants (the wall, the failure cap, KartaView's pace, the tile pool) against `config/scheduler.makelab1.toml` and `scheduler.CHANNEL_DEFAULT_MEMBERSHIP`, and the regime dates against the committed deploy table.
+- **Copies**: the channel tables against `scheduler.CHANNEL_DEFAULT_MEMBERSHIP` and `scheduler.CHANNEL_HOSTS`, and the regime dates against the committed deploy table.
+- **Settings of the study**: the wall, the failure cap, KartaView's pace and the tile pool as literals, the values in force on 2026-12-30, deliberately not read from `config/scheduler.makelab1.toml`: the study is finished, and a later config change must neither fail its test nor move its figures.
 
 ## Street coverage and road walks
 

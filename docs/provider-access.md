@@ -835,6 +835,18 @@ What enabling it would change, and what it would not:
 
 Both pages must be read again before the enabling config is deployed.
 
+## The revisit cycle doubles, so the volume steps lose their trigger (2026-12-31)
+
+Production's `cycle_days` goes from 90 to 180 ([`scheduler.md`](scheduler.md), "Revisiting about twice a year").
+It raises no rate, budget, pool or fill ceiling and drops no rest day, so nothing in it asks more of any provider, and the forums were not re-read for it.
+
+- **Existing cities need less than half as much**: one Mapillary pass of the catalog is 77,371 requests, 932 a day over 83 days and 447 over 173.
+- **The backlog the volume steps were sized against leaves the queue on the deploy**: 437 Mapillary-only-due cities on the 2026-12-31 extract become 0.
+  A reading of that population taken after the deploy says nothing about whether the pool is large enough, and it must not be read against the ones before it.
+- **So #444's remaining volume steps have to be argued again from what new cities need**, not from this backlog.
+  Whether to take one is a separate decision that this note does not make.
+- Mapillary nights stay at the rolling pool only while the due slate holds that much work; the fill alone is held to its own ceiling.
+
 ## The scheduled discovery scan runs from a desktop (issue #383, 2026-12-30)
 
 **What is sent.**
@@ -985,7 +997,7 @@ The pace is not decided: 1/min keeps every type an int at 40% less throughput, a
 Both KartaView channels share one machine-wide `host_lock(HOST_KARTAVIEW)`, so that 90/h is the **combined** ceiling for the grid sweep and the road walk, never 90 each; a 12 h night paces at most ~1,080 KartaView requests.
 **At that pace a metro does not fit in one collection cadence**: Singapore's ~9,974 requests are ~111 h of pacing, so at ~37 a launch it would need ~270 nights; the scheduler skips it at its first launch under the per-city ceiling rather than start it (#456 review).
 The enrolled cities were enrolled cheapest-first (#282); read from prod's dry run on 2026-11-09 (`resume_dry_run_2026_11_09` in the writeup's production JSON), 866 are enrolled, 313 are due, and none of the 313 was estimated over the 222-request bar of the time.
-Held to `max_city_minutes` (default 60, ~37 requests a launch at the 0.5 achieved fraction), a fresh sweep of more than one cadence's launches — 83 × 37 = 3,071 requests (`_ceiling_window`, `cycle_days − grace_days` nights) — is **skipped at its first launch**, logged with the levers, not a failure, no reserved slot (#456 review; Jon's decision, 2026-10-28).
+Held to `max_city_minutes` (default 60, ~37 requests a launch at the 0.5 achieved fraction), a fresh sweep of more than one cadence's launches — 173 × 37 = 6,401 requests on prod since the 180-day cycle, 83 × 37 = 3,071 before it (`_ceiling_window`, `cycle_days − grace_days` nights) — is **skipped at its first launch**, logged with the levers, not a failure, no reserved slot (#456 review; Jon's decision, 2026-10-28).
 Until #508 the bar was the six launches before the 7-day checkpoint wall, 222 requests, and a crawl past the wall was discarded and re-swept from zero weekly (Mount Vernon, OH: 25 of 42 cells discarded on 2026-12-19).
 A redirect, an HTML body or a 429 is a `HostBlockedError` at the **first** request (exit 81); 401/403 stays a plain `DownloadError` scoped to the credential; a 404 at every calibration probe, or at the first six requests of a resume with nothing answered, is a moved endpoint (exit 89, amnestied, no `host_refusals` row).
 Widening the enrolled set is a volume change under the top-of-file rule and is therefore staged in tranches with a stop condition, not switched on catalog-wide (issue #282 and the rollout it gates).

@@ -17,10 +17,13 @@ at all. These tests pin, in order:
 * the dry run, and the config loader's fail-closed posture.
 """
 
+import importlib.util
 import os
+import sys
 import time
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -781,13 +784,18 @@ def test_a_bad_fill_key_turns_the_fill_off_rather_than_unbounded(tmp_path, lines
     assert any("fill" in r.message for r in caplog.records)
 
 
-def test_makelab1_fills_at_30_days_under_its_mapillary_ceiling():
+def test_makelab1_fills_under_its_mapillary_ceiling():
     """Pinned with the host budget it must stay BELOW. It started at 2,260 (the
     highest combined night #292 measured clean) under a 3,000 due-slate budget;
     #444 Stage 1 cut both, to 600 under 1,200, after the back-to-back ~2,255
-    fill nights preceded the every-second-night blocks."""
+    fill nights preceded the every-second-night blocks.
+
+    The cycle and the floor moved together (docs/experiments/refresh-cycle-180.md):
+    a city is due 173 days after its last success, and the fill may revisit it
+    once it is fill_min_days old. Killed by either value going back alone."""
     cfg = load_scheduler_config(os.path.join(_PROJECT_ROOT, "config", "scheduler.makelab1.toml"))
-    assert cfg.fill_min_days == 30
+    assert (cfg.cycle_days, cfg.grace_days) == (180, 7)
+    assert cfg.fill_min_days == 90
     assert cfg.fill_host_ceilings == {"mapillary_tiles": 600}
     assert cfg.fill_host_ceilings["mapillary_tiles"] < cfg.host_budgets["mapillary_tiles"]
     assert cfg.fill_min_days < cfg.cycle_days - cfg.grace_days
@@ -2908,3 +2916,351 @@ def test_a_fill_report_the_fill_never_finished_prints_no_left_clause():
     assert report.summary_clause(30).endswith(
         "ended by deadline (12 h); left: 0.0 h of the 12 h window, 5 of 80 city slots"
     )
+
+
+# ---------------------------------------------------------------------------
+# The twice-a-year refresh: adopting crawls the longer wall leaves waiting
+# (docs/operations.md, "Deploying the twice-a-year refresh")
+# ---------------------------------------------------------------------------
+
+
+def _runbook(after, argv):
+    """Run the first Python heredoc of the runbook that follows the text ``after``."""
+    with open(os.path.join(_PROJECT_ROOT, "docs", "operations.md"), encoding="utf-8") as fh:
+        section = fh.read().split("## Deploying the twice-a-year refresh", 1)[1]
+    block = section.split(after, 1)[1].split("<<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("sys.argv", ["-", *map(str, argv)])
+        exec(compile(block, "docs/operations.md", "exec"), {"__name__": "__main__"})
+
+
+def _adopt(config_path, capsys, *flags):
+    """Run the runbook's own adoption block, as `python - CONFIG [--execute]` would."""
+    _runbook("adopt() {", [config_path, *flags])
+    return capsys.readouterr().out
+
+
+def test_the_runbooks_adoption_block_brings_paused_crawls_back(
+    conn, data_dir, tmp_path, monkeypatch, capsys
+):
+    """At production's own cycle, a Mapillary crawl that paused while its pair was
+    due is due no longer, and its city's gsv is too fresh for the fill, so nothing
+    resumes it. The block lists it, writes only with --execute, and the next fill
+    then resumes it. Killed by dropping --execute's write, by writing without
+    --execute, by dropping the age test (Due), the hold and failure test (Held,
+    Failing), the checkpoint test (Idle), the enabled test (Off) or the
+    already-attempted test (Known)."""
+    prod = load_scheduler_config(os.path.join(_PROJECT_ROOT, "config", "scheduler.makelab1.toml"))
+    cycle = {
+        "cycle_days": prod.cycle_days,
+        "grace_days": prod.grace_days,
+        "fill_min_days": prod.fill_min_days,
+    }
+    toml = tmp_path / "prod-cycle.toml"
+    toml.write_text(
+        "[schedule]\n"
+        + "".join(f"{k} = {v}\n" for k, v in cycle.items())
+        + f'[paths]\ndata_dir = "{Path(data_dir).as_posix()}"\n'
+        + "[providers.gsv]\nenabled = true\ndaily_request_budget = 10000000\n"
+        + "[providers.mapillary]\nenabled = true\ndaily_request_budget = 3500\n",
+        encoding="utf-8",
+    )
+    ages = {"gsv": 2, "mapillary": 100}
+    paused = _city(conn, "Pau'sed", ages)  # three enabled cities have an apostrophe
+    assert "'" in paused
+    _city(conn, "Idle", ages)
+    due = _city(conn, "Due", {"gsv": 2, "mapillary": 180})
+    held = _city(conn, "Held", ages)
+    conn.execute("UPDATE schedule_state SET crawl_hold = 'stalled' WHERE city_id = ?", (held,))
+    failing = _city(conn, "Failing", ages)
+    _seed(conn, failing, "mapillary", 100, failures=1)
+    off = _city(conn, "Off", ages)
+    conn.execute("UPDATE cities SET enabled = 0 WHERE city_id = ?", (off,))
+    conn.commit()
+    known = _city(conn, "Known", ages)
+    db.record_fill_attempt(conn, known, TODAY - timedelta(days=100))
+    # Due from the very midnight its last success turns 173 days old.
+    edge = _city(conn, "Edge", ages)
+    wall = TODAY - timedelta(days=prod.cycle_days - prod.grace_days)
+    conn.execute(
+        "UPDATE schedule_state SET last_success_at = ? WHERE city_id = ? AND provider = 'mapillary'",
+        (f"{wall}T00:00:00+00:00", edge),
+    )
+    # A channel this config does not run: nothing would resume it.
+    unrun = _city(conn, "Unrun", {"gsv": 2, "mapillary": 2, "panoramax": 100})
+    db.set_channel_membership(conn, unrun, "panoramax", True, cycle_days=prod.cycle_days)
+    checkpointed = (paused, due, held, failing, off, known, edge)
+    _live_checkpoints(
+        monkeypatch, {(c, "mapillary") for c in checkpointed} | {(unrun, "panoramax")}
+    )
+
+    def attempts():
+        return sorted(tuple(r) for r in conn.execute("SELECT * FROM fill_attempts"))
+
+    before = attempts()
+    ran, _ = _run_night(monkeypatch, conn, _grid_cfg(max_cities_per_day=3, **cycle))
+    assert (due, "mapillary") in ran and (known, "mapillary") in ran
+    assert (paused, "mapillary") not in ran, "the hazard: nothing resumes it"
+    monkeypatch.setattr(sched.db, "connect", _REAL_CONNECT)
+    conn.execute("DELETE FROM fill_attempts WHERE run_date = ?", (TODAY.isoformat(),))
+    _seed(conn, due, "mapillary", 180)
+    conn.execute(
+        "UPDATE schedule_state SET last_success_at = ? WHERE city_id = ? AND provider = 'mapillary'",
+        (f"{wall}T00:00:00+00:00", edge),
+    )
+    conn.commit()
+    assert attempts() == before
+
+    listed = _adopt(toml, capsys)
+    assert listed == (
+        f"{paused} [mapillary]: last success {TODAY - timedelta(days=100)}, 100 d ago, 1 of 2 units done\n"
+        "1 paused pairs in 1 cities\n"
+    )
+    assert attempts() == before, "listing writes nothing"
+
+    monkeypatch.setattr(sched, "_run_due_in_flight", lambda: "pid 7")
+    with pytest.raises(SystemExit, match="run-due is in flight"):
+        _adopt(toml, capsys, "--execute")
+    assert attempts() == before, "refused beside a night"
+    monkeypatch.setattr(sched, "_run_due_in_flight", lambda: None)
+
+    # A row the night itself wrote on the same UTC date: the undo must spare it.
+    db.record_fill_attempt(conn, due, TODAY)
+    before = attempts()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(db, "record_fill_attempt", lambda *a: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            _adopt(toml, capsys, "--execute")
+    assert "to undo before the next night: " in capsys.readouterr().out, "printed before any write"
+    out = _adopt(toml, capsys, "--execute")
+    assert f"adopted 1 cities, dated {TODAY}" in out
+    undo = out.split("to undo before the next night: ", 1)[1].splitlines()[0]
+    conn.execute("SAVEPOINT undo")
+    conn.execute(undo)
+    assert attempts() == before
+    conn.execute("ROLLBACK TO undo")
+    conn.execute("RELEASE undo")
+    assert attempts() == sorted([*before, (paused, TODAY.isoformat())])
+    assert _adopt(toml, capsys) == "0 paused pairs in 0 cities\n"
+
+    # What opens step 5: the listing's Mapillary pairs, each collected since it was taken.
+    listing = tmp_path / "adopt.txt"
+    listing.write_text(listed, encoding="utf-8")
+
+    def still_waiting():
+        _runbook("What opens this step", [toml, listing])
+        return capsys.readouterr().out
+
+    none_skipped = "; 0 skipped in cities that do not fit the fill\n"
+    assert still_waiting() == f"WAITING {paused} [mapillary]\n1 of 1 still waiting{none_skipped}"
+
+    ran, _ = _run_night(monkeypatch, conn, _grid_cfg(**cycle))
+    assert (paused, "mapillary") in ran
+    monkeypatch.setattr(sched.db, "connect", _REAL_CONNECT)
+    assert still_waiting() == f"0 of 1 still waiting{none_skipped}"
+    # The runbook's side effect: gsv re-run two days after its last success.
+    assert (paused, "gsv") in ran
+
+
+def test_the_runbooks_adoption_block_names_a_city_the_fill_cannot_take(
+    conn, data_dir, tmp_path, monkeypatch, capsys, caplog
+):
+    """A resumed grid is priced whole and its walk again, so a city over half the fill's
+    ceiling is declined every night, its paused KartaView with it. The block says so for
+    Big and not for Small, and a night agrees with it. Killed by pricing the grid alone,
+    by dropping the ceiling test, and by pricing a walk the city (Grid) is excluded from.
+
+    Step 5's reading then opens once Small is collected: killed by counting the pairs of
+    a flagged city, which no night clears before they fall due."""
+    channels = ("gsv", "gsv_streets", "mapillary", "mapillary_streets", "kartaview")
+    toml = tmp_path / "big.toml"
+    toml.write_text(
+        "[schedule]\ncycle_days = 180\ngrace_days = 7\nfill_min_days = 60\n"
+        "fill_host_ceilings = { mapillary_tiles = 600 }\n"
+        f'[paths]\ndata_dir = "{Path(data_dir).as_posix()}"\n'
+        "[hosts.mapillary_tiles]\nrolling_24h_request_budget = 1200\n"
+        + "".join(
+            f"[providers.{c}]\nenabled = true\ndaily_request_budget = 10000000\n" for c in channels
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sched, "_walk_network_is_frozen", lambda *a: True)
+    ages = dict.fromkeys(channels, 100) | {"gsv": 2, "gsv_streets": 2}
+    big = _city(conn, "Big", ages, width=30_000, height=30_000)
+    small = _city(conn, "Small", ages, width=5_000, height=5_000)
+    grid = _city(conn, "Grid", ages, width=30_000, height=30_000)  # no walk to price
+    db.set_channel_membership(conn, grid, "mapillary_streets", False, cycle_days=180)
+    for city in (big, small):
+        db.set_channel_membership(conn, city, "kartaview", True, cycle_days=180)
+    tiles = sched.estimate_requests(db.resolve_city(conn, big), "mapillary")
+    assert tiles < 600 < 2 * tiles, "the grid alone would fit"
+    _live_checkpoints(
+        monkeypatch,
+        {(c, p) for c in (big, small, grid) for p in ("mapillary", "kartaview")}
+        | {(big, "mapillary_streets")},
+    )
+    db.set_city_enabled(conn, grid, False)  # it runs on no night below, so it is not waited for
+    listing = tmp_path / "adopt.txt"
+    listing.write_text(_adopt(toml, capsys), encoding="utf-8")
+    db.set_city_enabled(conn, grid, True)
+    out = _adopt(toml, capsys, "--execute")
+    flagged = [line for line in out.splitlines() if "DOES NOT FIT" in line]
+    assert len(flagged) == 1
+    assert flagged[0].startswith(f"{big}: DOES NOT FIT the fill, {2 * tiles} Mapillary requests")
+
+    def still_waiting():
+        _runbook("What opens this step", [toml, listing])
+        return capsys.readouterr().out
+
+    skipped = "; 2 skipped in cities that do not fit the fill\n"  # Big's grid and its walk
+    assert still_waiting() == f"WAITING {small} [mapillary]\n1 of 1 still waiting{skipped}"
+
+    db.set_city_enabled(conn, grid, False)
+    ran, _ = _run_night(monkeypatch, conn, load_scheduler_config(str(toml)))
+    assert {city for city, _ in ran} == {small}
+    assert (small, "kartaview") in ran
+    monkeypatch.setattr(sched.db, "connect", _REAL_CONNECT)
+    assert still_waiting() == f"0 of 1 still waiting{skipped}"
+
+
+# ---------------------------------------------------------------------------
+# The refresh-cycle model against the scheduler it models
+# (scripts/refresh_cycle_analyze.py, docs/experiments/refresh-cycle-180.md)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def rca(monkeypatch):
+    """The study's script, its clock frozen within a night as ``_run_night``'s is."""
+    path = os.path.join(_PROJECT_ROOT, "scripts", "refresh_cycle_analyze.py")
+    monkeypatch.setattr("sys.path", [os.path.dirname(path), *sys.path])
+    spec = importlib.util.spec_from_file_location("refresh_cycle_analyze", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "FIRST_NIGHT", TODAY)
+    monkeypatch.setattr(module, "START_DELAY_MIN", 0)
+    monkeypatch.setattr(module, "CITY_OVERHEAD_MIN", 0)
+    monkeypatch.setattr(module, "MAPILLARY_PER_MIN", float("inf"))
+    return module
+
+
+@pytest.mark.parametrize("due_cities", [0, 2])
+@pytest.mark.parametrize("walks", [False, True])
+def test_the_model_serves_the_nights_the_scheduler_serves(
+    conn, monkeypatch, rca, due_cities, walks
+):
+    """Three nights 24 h apart, played by ``cmd_run_due`` and by the model over the same
+    catalog: the same Mapillary requests each night. With no due work and no walk that is
+    468, 0, 468: the second night finds the first one's fill still inside 24 h. Killed by
+    giving the fill its ceiling afresh each night, by pricing the pair once at admission,
+    and by leaving tonight's due spend out of the window."""
+    channels = ["gsv", "mapillary"] + (["gsv_streets", "mapillary_streets"] if walks else [])
+    monkeypatch.setattr(sched, "_walk_network_is_frozen", lambda *a: True)
+    size = {"width": 20_000, "height": 20_000}
+    for i in range(12):
+        _city(conn, f"C{i}", dict.fromkeys(channels, 100), **size)
+    for i in range(due_cities):
+        _city(conn, f"Due{i}", dict.fromkeys(channels, 180), **size)
+    if not walks:  # the model reads membership; a missing walk row is no pair to it
+        assert not conn.execute(
+            "SELECT 1 FROM schedule_state WHERE provider LIKE '%_streets'"
+        ).fetchone()
+    tiles = sched.estimate_requests(next(iter(db.get_all_cities(conn))), "mapillary")
+    price = {(c.city_id, "mapillary"): tiles for c in db.get_all_cities(conn)}
+    modelled, _ = rca.play(conn, price, wall=173, floor=60, seed=0, days=3)
+
+    cfg = _grid_cfg(
+        cycle_days=180,
+        grace_days=7,
+        fill_min_days=60,
+        host_budgets={"mapillary_tiles": rca.POOL},
+        fill_host_ceilings={"mapillary_tiles": rca.FILL_CEILING},
+        providers={c: ProviderConfig(daily_request_budget=10_000_000) for c in channels},
+    )
+    served = []
+    real_estimate = sched._channel_estimate
+    for night in range(3):
+        monkeypatch.setattr(clock, "_utc_clock", lambda n=night: NOW + timedelta(days=n))
+        grids: set[str] = set()
+        spent = Counter()
+
+        def estimate(cfg_, city, channel, *a, grids=grids, **k):
+            # The census cache: a walk behind tonight's grid is free.
+            if channel == "mapillary_streets" and city.city_id in grids:
+                return 0
+            return real_estimate(cfg_, city, channel, *a, **k)
+
+        def child(cfg_, city, run_today, provider="gsv", grids=grids, spent=spent, **_):
+            tiles_ = 0 if provider != "mapillary_streets" or city.city_id in grids else tiles
+            if provider == "mapillary":
+                grids.add(city.city_id)
+                tiles_ = tiles
+            db.add_api_usage(conn, run_today, tiles_, provider)
+            spent[provider] += tiles_
+            return True
+
+        monkeypatch.setattr(sched, "_channel_estimate", estimate)
+        _run_night(_Keep(monkeypatch, child), conn, cfg, today=TODAY + timedelta(days=night))
+        served.append(spent["mapillary"] + spent["mapillary_streets"])
+    assert [n[2] for n in modelled] == served
+    if not due_cities and not walks:
+        assert served == [3 * tiles, 0, 3 * tiles]
+
+
+class _Keep:
+    """A monkeypatch that installs ``child`` where ``_run_night`` installs its own."""
+
+    def __init__(self, monkeypatch, child):
+        self._monkeypatch, self._child = monkeypatch, child
+
+    def setattr(self, target, name, value):
+        self._monkeypatch.setattr(target, name, self._child if name == "_run_one_city" else value)
+
+
+def test_the_model_reserves_what_the_scheduler_reserves(conn, monkeypatch, rca):
+    """``_tomorrows_tiles`` against ``_tomorrow_due_reserve`` on one catalog: a pair due
+    tomorrow (its walk free), a walk alone (it pays), and one overdue since yesterday that
+    tonight did not reach. Then with a cap of one city a night, and with a ceiling under
+    the demand. Killed by charging the paired walk, by keeping the judged city's own
+    demand, and by dropping either cut."""
+    ages = {
+        "Pair": (172, 172),
+        "Walk": (100, 172),
+        "Left": (174, 174),
+        "Later": (170, 170),
+    }
+    size = {"width": 9_000, "height": 9_000}
+    ids = {
+        name: _city(conn, name, {"mapillary": grid, "mapillary_streets": walk}, **size)
+        for name, (grid, walk) in ages.items()
+    }
+    cfg = _grid_cfg(
+        cycle_days=180,
+        grace_days=7,
+        max_cities_per_day=rca.CITY_CAP,
+        host_budgets={"mapillary_tiles": rca.POOL},
+        fill_host_ceilings={"mapillary_tiles": rca.FILL_CEILING},
+        providers={c: ProviderConfig(daily_request_budget=10_000) for c in rca.MAPILLARY},
+    )
+    tiles = sched.estimate_requests(db.resolve_city(conn, ids["Pair"]), "mapillary")
+    price = {(city, "mapillary"): tiles for city in ids.values()}
+    tomorrow = {
+        (ids[name], channel): age
+        for name, pair in ages.items()
+        for channel, age in zip(rca.MAPILLARY, pair, strict=True)
+        if age + 1 >= 173
+    }
+    for judged, cap, ceiling, expected in (
+        ("Later", rca.CITY_CAP, rca.FILL_CEILING, 3 * tiles),
+        ("Left", rca.CITY_CAP, rca.FILL_CEILING, 2 * tiles),
+        ("Later", 1, rca.FILL_CEILING, tiles),
+        ("Later", rca.CITY_CAP, tiles + 1, tiles + 1),
+    ):
+        monkeypatch.setattr(rca, "CITY_CAP", cap)
+        monkeypatch.setattr(rca, "FILL_CEILING", ceiling)
+        cfg.max_cities_per_day = cap
+        cfg.fill_host_ceilings = {"mapillary_tiles": ceiling}
+        own = {(ids[judged], c) for c in rca.MAPILLARY}
+        real = sched._tomorrow_due_reserve(cfg, conn, TODAY, list(rca.MAPILLARY), credit=own)
+        assert rca._tomorrows_tiles(tomorrow, price, ids[judged]) == real["mapillary_tiles"][0]
+        assert real["mapillary_tiles"][0] == expected
