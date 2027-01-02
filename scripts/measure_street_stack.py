@@ -177,7 +177,7 @@ def _measure(browser, base, data_dir, csv, cap):
         page.route("**/js/streetscape-utils.js*", lowered)
     for host in ("basemaps.cartocdn.com", "googletagmanager.com", "google-analytics.com"):
         page.route(f"**/*{host}/**", lambda r: r.abort())
-    page.goto(f"{base}/city.html?file={csv}")
+    page.goto(f"{base}/city.html?file={csv}&panoramas=1")
     page.wait_for_function("streetController !== null", timeout=600_000)
     page.wait_for_timeout(600)
 

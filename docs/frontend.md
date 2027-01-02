@@ -138,7 +138,19 @@ It now has the landing page's one panel.
   If less than one row is left (`STREET_CHART_MIN_BODY_PX`) it starts collapsed and its title says so.
   Only a click is stored (`streetscape-temporal-collapsed`, `streetscape-street-chart-collapsed`).
 - **The first view is fitted to what nothing covers** (`freeArea`, `fitCity`), before the first plan, so the plan counts the view that is shown.
-  A map nobody has moved is fitted again when the window changes, and on a tablet when the panel opens or closes; a moved one stays.
+  A map nobody has moved is fitted again when the window changes, on a tablet when the panel opens or closes, and on a phone when the sheet comes to rest half way or closes; a moved one stays.
+  A full sheet moves nothing, since nobody would see it, and neither does a phone too low for a half one (320x568 for some cities): the strip of map it leaves is under 60px.
+- **The page opens on its streets, with Panoramas off**, when the city has a street artifact; without one the dots show, as there is no layer row to turn them on with.
+  `loadData` asks for the artifact beside the run and awaits it before the first plan, so no dot is built, and no index, until the layer is turned on.
+  A capture year, a capture date and the imagery switch turn it on (`applyToDots`), since only the dots would answer; clearing a filter does not, and turning it off by hand stands.
+  The drawn notice and "Render all" are there only while it is on; flat-only points have their own switch and need nothing.
+  Another snapshot keeps the layer as it is (`?panoramas=1`, which `switchRun` adds); nothing is stored.
+  If the street layer fails to draw, the dots are turned on.
+- **The head's color bar keys what is drawn** (`drawnScale`): capture years while the dots are on, since they lie over the streets, else the streets' own scale ("Streets: partial" to "full"), and none by street type, whose legend is the chart, or with both layers off.
+- **A mouse over a dot gets a pointer and the capture date and age** (`tipOver`), flat-only and change dots what they are.
+  It is one tooltip for every dot, moved about: one per marker would undo #77's memory saving.
+  It asks Leaflet's own hit test, which has run by then, so it adds none; and a finger gets none (`byTouch`).
+  Squares have no dot to name.
 - **Popups open in the same free area** (`bindRoomyPopup`), all three kinds.
   Leaflet still does the panning, since the planner listens for its `autopanstart`; only its padding is set, in the content function, which runs before the pan.
   On a phone the sheet closes for a popup, and where a popup fits beside nothing the panel and the zoom bar go until it closes (`body.popup-alone`).
@@ -166,7 +178,7 @@ A returning visitor can then run today's `city.js` with last month's `pano-overv
 - `#scatter-toggle` stays in `index.css` for the page of #526, which a browser may show with the new stylesheet and no new script.
   It can go a month after the deploy of #529.
 - `METRICS` keeps `legendTitle` and `titleNoun` for the old `index.js`, which writes "undefined" without them.
-  They, can go a month after the deploy of #526, and the two stylesheets' messages a month after the deploy of #535.
+  They can go a month after the deploy of #526, and the two stylesheets' messages a month after the deploy of #535.
 
 ## A big enough city is drawn as the shape of its coverage (issue #139)
 
@@ -437,14 +449,14 @@ Its container is deliberately NOT `.gsv-mode-toggle`: that class means "this run
 **Panoramas is a proxy layer.**
 The pano dots are reconciled individually (`reconcile()`), not held in a LayerGroup, and the reconcile model hides them in work proportional to what is drawn, never to the city's whole pano count.
 The wide view's squares follow the same switch.
-So `panoVisibilityLayer(setVisible)` is an empty `L.layerGroup()` whose `add`/`remove` events drive `panoDotsHidden` through `applyDesired()`; re-showing respects the mode, year, date and the view (see the next section).
+So `panoVisibilityLayer(setVisible)` is an empty `L.layerGroup()`, off the map at first, whose `add`/`remove` events drive `panoDotsHidden` through `applyDesired()`; re-showing respects the mode, year, date and the view (see the next section).
 Hiding the dots never hides the flat-only points: those have their own checkbox.
 
 **Hovering a street names it, though the dots' canvas is on top.**
 Every canvas pane covers the whole map, so the topmost one takes each pointer event and Leaflet hit-tests only what that canvas draws: the tooltip bound to each street (its type, coverage and date) never opened until this was fixed in #77's wide-view PR.
 `relayHoverToStreets` (`street-coverage.js`) hands each `mousemove` over a map canvas to the street canvases' own hover code, and treats the legend, a control or a popup as leaving the map.
 There are two such canvases, the streets with no imagery over the covered ones; where they cross, only the upper street's tooltip opens.
-At street level a dot sits on its street, so the tooltip shows on dots too; it takes no clicks, so a dot under it still opens its popup.
+At street level a dot sits on its street; over a dot only the dot's own tooltip shows (`overDot`), since a click there is the dot's.
 The price is a hit test over the streets in view on every such `mousemove`.
 It listens on the DOM, not on the Leaflet map, because that hover code fires the map's own `mousemove` and would call itself; it uses two methods private to Leaflet 1.9.4, which has no public hit test.
 
@@ -498,10 +510,9 @@ What such a city draws is now **view-dependent**: a dot per panorama close in, a
 
 - **complete** — the map's area padded 10% each side (`DRAWN_AREA_PAD`) holds at most `RENDER_CAP` in-mode panoramas, so every one of them is drawn, and the notice says "All N in view." with N counted over the visible map, not the padded area.
   Under a year filter it says "All N of 2024 in view.", because N then counts only that year's panoramas and the bare form would read as every panorama there (review 2 of the PR).
-- **overview** — more than that, so the squares are drawn and no dot, and the notice says "N as squares by median year. Zoom in for each."; what a square is is behind the section's (i).
-  Under a year filter N is that year's count, it names the year, and it drops the median, since every square is then that year's colour (but for those of a selected date in another year).
-  With a date selected it adds "The brighter squares hold the selected date."
-  While they lie over street lines it adds "Turn off Panoramas to see the streets' colors."
+- **overview** — more than that, so the squares are drawn and no dot, and the notice says "N as squares. Zoom in for each."; what a square is, and that the squares cover the streets' colors, is behind the section's (i).
+  Under a year filter N is that year's count and it names the year.
+  With a date selected it adds "Brighter ones hold the date."
   It quotes **no threshold**: the tier is counted over the padded area (1.44 × the visible one) with hysteresis, so "every pano once 40,000 or fewer are in view" was false for any view holding about 28,000 to 40,000 that still shows squares (review 1 of #470).
 - A city at or under the cap is never view-dependent (`isViewDependent`): it draws everything, never counts a view and never builds the index, exactly as before.
 
@@ -519,7 +530,7 @@ What such a city draws is now **view-dependent**: a dot per panorama close in, a
 - **Nothing published is behind it.** It is binned in the browser from the columns the page holds, so it follows every filter.
 - **A tile is painted before `createTile` returns it**, so none can arrive late for a filter that has changed.
   `setSquares` redraws only when the filter changes (`squaresKey`: mode, year, date); a pan adds the tiles it uncovers and keeps the rest.
-- **They lie over the covered streets**, so the view a city with a road walk opens on shows capture age; under the lines, the street layer hid 90% of Seattle's lit pixels there.
+- **They lie over the covered streets**, so the wide view with Panoramas on shows capture age; under the lines, the street layer hid 90% of Seattle's lit pixels there.
   While squares are drawn a covered street keeps a third of its width and two thirds of its opacity (`STREET_UNDER_SQUARES`).
   At full width its edges stuck out on both sides of every row of squares and the two mixed into noise, worst at zoom 13 (ink worth 29% of Seattle's lit pixels, 4% thinned); thinned, a street shows mostly where no square is ([`docs/experiments/city-map-wide-view.md`](experiments/city-map-wide-view.md)).
   The street canvas's hit tolerance makes up the lost width, so hovering is no harder.
@@ -528,7 +539,7 @@ What such a city draws is now **view-dependent**: a dot per panorama close in, a
   In the covered streets' pane, 49% to 78% of their drawn length in Seattle was under a square at zooms 11 to 14: one panorama of a nearby street is enough to light the square a gap runs through.
 - **A question about the streets brings them all on top** at full width and fades the squares to 30%: "Highlight gaps", and pointing at or pinning a bar of the street-type chart.
   With the Streets layer off there is nothing to bring forward, so the squares stay at full strength.
-  Color-by is not such a question, since one mode is always on: its colors show with Panoramas off, which the legend's notice says.
+  Color-by is not such a question, since one mode is always on: its colors show with Panoramas off, as the page opens.
 - **The pane order**, bottom to top: basemap (200), covered streets (230), squares (240), covered streets when asked about or among dots (250), streets with no imagery (255), best-area outline (260), dots (400), change dots (420).
 - **The canvases are `aria-hidden`.** The stats table, the capture-date chart and the legend's sentence are the text alternative.
 - **Nothing on a square can be clicked.** A popup opened close in stays open, with its dot, when the reader zooms out, and closing it takes that dot off at once (`popupclose` re-plans).
@@ -555,6 +566,7 @@ Rules that must survive without a read:
   Decided on the year's own count, a year with 38,930 panoramas was thick dots and one with 71,651 fine squares, so less imagery looked like more.
   The price is that a tiny year is a few specks in a wide view; the chart and the legend carry its count.
 - **Nothing is planned until the run has streamed** (`mapReady`): a re-plan mid-stream once recorded a tier for an empty population, and the dense city then announced a change on load.
+  Since #535 no dot is drawn from inside the stream either: the map was not yet fitted, so nobody saw them, and a dense city built 40,000 to throw them away.
   **So the flat-only toggle acts directly** (`toggleFlatOnly` calls `setFlatShown`, not only `applyDesired`), and the stream adds each flat point by `flatOnMap`, the layer's own state: otherwise a toggle mid-stream did nothing to the points already streamed, and on-then-off left the points streamed in between on the map with the toggle off (review 3 of the PR).
 - **A selected date only adds**, and never decides the tier.
   Among dots its in-mode panoramas are unioned into the drawn set, as before #77.

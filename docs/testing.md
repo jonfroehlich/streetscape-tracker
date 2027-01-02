@@ -1997,7 +1997,7 @@ The section: exactly one radio is `aria-checked`, and it is the state's mode, fo
 A source check reads `city.html`: the old `#street-coverage-container` is gone, and `#street-chart-container` starts `hidden`, inside `#bottom-right-panels`, before the temporal panel (swap the two panels).
 
 The e2e side (`test_city_page_folds_street_coverage_into_the_legend_and_layer_control`) pins what node cannot see.
-Panoramas is asserted as an ink DROP on the overlay pane, never `== 0`, because the dots share that canvas with the bounds polygon (wire the proxy backwards).
+Panoramas starts unchecked; once checked, it is asserted as an ink DROP on the overlay pane, never `== 0`, because the dots share that canvas with the bounds polygon (wire the proxy backwards).
 Streets is toggled with Space on the focused checkbox, both ways.
 Highlight gaps is toggled from the keyboard and `document.activeElement` must still be the checkbox after the legend rebuild (restore focus for year buttons only, as before).
 The street chart must sit above the capture-date chart and right-aligned with it, and collapse on its own.
@@ -2182,9 +2182,9 @@ The browser half is e2e tests in `tests/e2e/test_smoke.py` over a 60,000-pano de
 It reads painted pixels, never a layer event: at the fitted view the middle of a district is in its one capture year's colour and the empty district is transparent, so a missing, misplaced or miscoloured layer fails it, and so do squares left under the dots, a canvas not `aria-hidden`, and a pan that rebuilds the tiles.
 `test_the_squares_follow_the_imagery_mode_the_layer_and_the_date` lights the contributor district under "All GSV" only (no redraw on a mode change fails it), hides and restores the squares with the Panoramas layer, and picks the earliest date from the chart by keyboard: its square at full strength, another year's dimmed, and no dot (the date left out of `squaresKey`, or its dots added, fails it).
 `test_the_squares_keep_their_place_among_the_panes` opens Alpha City, which has a road walk, with `RENDER_CAP` at 1, and holds the panes to one listed order: squares over thinned covered streets, and the two swapped under "Highlight gaps", a street type pointed at or pinned in the chart, the Panoramas layer off and dots (squares under the streets, or over the outline or the dots; `setSquares` not telling the street layer; the chart's hover, or its `mouseleave`, not reaching `preview`).
-It reads the squares' opacity at each step, full with the Streets layer off whatever is asked (fading on the question alone), and the legend's notice after each change, and hovers a street's edge, past the thinned line (no hit tolerance for it).
+It reads the squares' opacity at each step, full with the Streets layer off whatever is asked (fading on the question alone), and hovers a street's edge, past the thinned line (no hit tolerance for it).
 `test_a_street_with_no_imagery_is_drawn_over_the_squares` serves that walk with its longest street uncovered, and requires ink in the `streetGaps` pane, its own tooltip, and that tooltip alone where it crosses a covered street (the gap left in the covered streets' pane; each canvas opening its own tooltip).
-The node half, "under the squares a covered street is thinner and hovers as before" and "a question about the streets brings them over the squares", holds the style in every color mode, the gap's unchanged style, and the squares' fade (thinning the gaps too; no fade; a hover preview left out of the rule or of `onStack`; a restyle for every mouse move along one bar).
+The node half, "under the squares a covered street is thinner and hovers as before" and "a question about the streets brings them over the squares", holds the style in every color mode, the gap's unchanged style, and the squares' fade (thinning the gaps too; no fade; a hover preview left out of the rule; a restyle for every mouse move along one bar).
 `test_a_popup_survives_zooming_out_to_the_squares` requires exactly the popup's own dot in the wide view, gone as soon as its close button is pressed (no re-plan in `popupclose` fails it), and one plan, not two, when a year filter is what closes it (re-planning without checking `desiredShown` fails it).
 `test_an_open_popup_survives_its_auto_pan_and_a_pan_away` fails when `city.js` never pins, when it pins only across moves (a real-click Render-all round trip with the pin outside the drawn area), and when legend clicks reach the map; `test_flat_only_points_stay_independent_of_the_panoramas_layer` asserts the pin itself (`pinnedMarker` stays null while a flat marker's popup is open) and fails when a flat marker can be pinned or the layer gates them, while the planner's population check is the other layer of the same rule; `test_a_city_under_the_cap_never_counts_a_view` fails when every city counts its view.
 `test_the_dot_tier_wiring_follows_year_date_mode_and_render_all` serves `streetscape-utils.js` with `RENDER_CAP` lowered to 3,000 (`_route_render_cap`), so one year of the city is over it, and after every step compares the drawn set and each dot's date style against a brute-force set built from `city.js`'s columns, never through the index or planner.
@@ -2204,9 +2204,8 @@ It also reads the legend that toggle rebuilt mid-stream: its year rows count all
 
 Lazy markers (#77) have their own tests, and every count of dots here is of the markers Leaflet holds, compared with `drawn`, the page's record of them (`_dense_state`, `_assert_drawn_as_expected`):
 
-- `test_a_marker_exists_only_while_its_dot_is_on_the_map` counts the pano markers the page asks Leaflet for, through a setter on `window.L`: 40,000 while the 60,000-pano city loads and none held at the fitted view, then at street level exactly those in the drawn area, and the same after a pan away and back (a marker per row; removed but not forgotten; forgotten but not removed).
+- `test_a_marker_exists_only_while_its_dot_is_on_the_map` counts the pano markers the page asks Leaflet for, through a setter on `window.L`: none while the 60,000-pano city loads and opens as squares, then at street level exactly those in the drawn area, and the same after a pan away and back (a marker per row; removed but not forgotten; forgotten but not removed).
 - `test_each_popup_says_what_its_own_row_says` compares popups with the CSV's rows, for an official pano later in the file than the contributor district, in both modes, and for a contributor's (details stored for in-mode rows only).
-- `test_a_popup_opens_with_its_content_while_the_run_streams` opens one from inside the stream (a popup reading the finished columns).
 - `test_the_newest_dots_are_drawn_on_top` reads the canvas's own draw order after the Panoramas layer goes off and on (file order).
 - `test_the_chart_and_the_legend_count_the_same_panos` in both imagery modes (a chart of every row whatever the mode).
 
@@ -2474,8 +2473,12 @@ The e2e CI job is advisory, so what must block is elsewhere:
 - **The docked charts**: the street chart scrolls and the capture-date chart is whole; without room for one row the street chart starts collapsed, and that is never stored.
 - **Fingers**: a tap 6px off a lone dot opens it, a tap in a crowd opens a dot within reach, and a tap on a bare street names it.
   Every target is 44px but the strip's bars, which the buttons under them stand in for.
+- **Streets first**: the page opens with Panoramas off, no dot built and no index, for a small city and one over the cap; each control that acts on the dots turns them on, and clearing its filter does not; the closed head's scale follows what is drawn; another snapshot keeps the layer as it is; and the dots show when there are no streets or their layer fails.
+- **The half sheet**: an untouched map shows the whole city above it at three phone sizes, and is back where it was when it closes, also after two quick taps; a moved one stays.
+- **Pointing**: a dot of each kind, on a street that has its own tooltip, gives one tooltip and a pointer to a mouse and none to a finger; it goes with the dot, with the pointer and for the popup; a mouse gets no reach beyond the dot.
+  The fingers' tests cover a change dot and a street without imagery too.
 - **Popups**: the three kinds open clear of everything at four sizes, 568x320 among them, where the panel has to go.
-- **State**: focus stays on each control that rebuilds the panel, an open definition stays open, and the first Escape clears the date.
+- **State**: focus stays on each control that rebuilds the panel, and on an (i); open definitions, open lists and the scroll position survive a redraw; a year is announced; the drawn notice is two lines at most; and the first Escape clears the date.
 - **Absence**: each provider, a city without a walk and one without imagery show the sections they have and no others.
 
 `www/js/__tests__/year-strip.test.js` and `map-panel.test.js` have the arithmetic, and `tests/test_www_design_system.py` refuses a colour outside the tokens in `city.css` and `map-panel.css`.

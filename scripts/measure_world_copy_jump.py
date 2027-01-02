@@ -200,7 +200,7 @@ def _arrow(page, key, presses):
 
 
 def _open(page, base, csv, *, zoom=None):
-    page.goto(f"{base}/city.html?file={csv}")
+    page.goto(f"{base}/city.html?file={csv}&panoramas=1")
     page.wait_for_function("typeof mapReady !== 'undefined' && mapReady", timeout=180_000)
     page.wait_for_timeout(1000)  # the street overlay loads after the run
     if zoom is not None:
