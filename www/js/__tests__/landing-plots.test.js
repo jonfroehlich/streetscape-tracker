@@ -11,7 +11,8 @@ const utils = require("../streetscape-utils.js");
 const {
   MAIN_ROAD_CLASSES, METRICS, MIN_ROAD_KM, MIN_YEAR_SHARE, PLOTS, PLOT_GROUPS, PROVIDERS,
   RESIDENTIAL_CLASSES, adaptCitiesPayload, captureYears, mergeStreetwalkStats, metricForPlot,
-  plotAxisScale, plotCountText, plotPileText, plotPoints, roadClassAge, roadClassCoverage, walkIndex,
+  numbersWithRoom, plotAxisScale, plotCountText, plotPileText, plotPoints, roadClassAge,
+  roadClassCoverage, walkIndex,
 } = utils;
 
 const PROVIDER_KEYS = Object.keys(PROVIDERS);
@@ -254,6 +255,19 @@ test("a log axis has the powers of ten, and finer numbers between two of them", 
   assert.deepEqual(ticks(8, 200000), [10, 100, 1000, 10000, 100000]);
   assert.deepEqual(ticks(50, 500), [100, 200, 300, 400, 500], "one power is not enough");
   assert.deepEqual(ticks(150, 850), [200, 400, 600, 800]);
+});
+
+test("a log axis writes no number over another, and still has three", () => {
+  const { ticks } = plotAxisScale("log");
+  const shown = (min, max, width) => ticks(min, max, (values) => numbersWithRoom(values,
+    (v) => width * Math.log(v / min) / Math.log(max / min), () => 28));
+  assert.deepEqual(shown(50, 500, 1000), [100, 200, 300, 400, 500], "room for all");
+  assert.deepEqual(shown(50, 500, 225), [100, 200, 300, 500]);
+  assert.deepEqual(shown(12, 760, 225), [100, 200, 400], "even steps leave two: 200 and 400");
+  assert.deepEqual(shown(8, 200000, 225), [10, 100, 1000, 10000, 100000]);
+  assert.deepEqual(numbersWithRoom([10, 42, 73], (v) => v, () => 28), [10, 42], "4px is enough");
+  assert.deepEqual(numbersWithRoom([900, 1000, 1100], (v) => v / 10, () => 8), [1000],
+    "the power of ten, not the first");
 });
 
 test("a percent axis always has three numbers", () => {

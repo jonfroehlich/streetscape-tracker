@@ -1361,22 +1361,46 @@ function roadClassAge(walk, classes) {
     sum + row.median_covered_age_years * row.length_km_covered, 0) / km;
 }
 
+/** Least room between two numbers on an axis, in pixels. */
+const AXIS_NUMBER_GAP = 4;
+
+/**
+ * The numbers that have room beside each other: on a log axis even steps close
+ * up towards the top. A power of ten goes first, the rest in order.
+ *
+ * @param {number[]} values - In order.
+ * @param {function(number): number} placeOf - Pixel of a number's middle.
+ * @param {function(number): number} widthOf - Its width as written, in pixels.
+ * @returns {number[]} In order.
+ */
+function numbersWithRoom(values, placeOf, widthOf) {
+  const isPower = (v) => /^10*$/.test(v);
+  const kept = [];
+  for (const v of [...values.filter(isPower), ...values.filter((v) => !isPower(v))]) {
+    const apart = (k) => Math.abs(placeOf(k) - placeOf(v)) - (widthOf(k) + widthOf(v)) / 2;
+    if (kept.every((k) => apart(k) >= AXIS_NUMBER_GAP)) kept.push(v);
+  }
+  return kept.sort((a, b) => a - b);
+}
+
 /**
  * The numbers to write on an axis: the usual ones in view or, zoomed in too far
- * for those, the roundest that leave at least three.
+ * for those, the roundest that leave at least three. `fit` takes out the ones
+ * without room, if that can happen.
  */
-function axisTicks(usual, least, min, max) {
+function axisTicks(usual, least, min, max, fit = sameValue) {
   const shown = usual.filter((v) => v >= min && v <= max);
   if (shown.length >= least || !(max > min)) return shown;
   const power = 10 ** Math.floor(Math.log10((max - min) / 3));
-  const within = (step) => [Math.ceil(min / step), Math.floor(max / step)];
-  const step = [5, 2, 1].map((n) => n * power).find((s) => {
-    const [first, last] = within(s);
-    return last - first >= 2;
-  });
-  const [first, last] = within(step);
-  return Array.from({ length: last - first + 1 }, (_, i) =>
-    Number(((first + i) * step).toPrecision(6)));
+  let ticks;
+  for (const n of [5, 2, 1, 0.5, 0.2, 0.1]) {
+    const step = n * power;
+    const first = Math.ceil(min / step);
+    ticks = fit(Array.from({ length: Math.floor(max / step) - first + 1 }, (_, i) =>
+      Number(((first + i) * step).toPrecision(6))));
+    if (ticks.length >= 3) break;
+  }
+  return ticks;
 }
 
 const sameValue = (v) => v;
@@ -1387,9 +1411,10 @@ const sameValue = (v) => v;
  * spends half of itself on ages under one.
  *
  * @param {string} kind - "sqrt", "log" (Chart.js's own), "percent" or "count".
- * @returns {{to: Function, from: Function, ticks: ?function(number, number): number[]}}
+ * @returns {{to: Function, from: Function, ticks: ?function(number, number, Function=): number[]}}
  *   `to` and `from` are between a value and its place on a linear scale; `ticks`
- *   gives the numbers for a range of values, null to leave them to Chart.js.
+ *   gives the numbers for a range of values, null to leave them to Chart.js. On a
+ *   log axis it also takes what keeps only the numbers that have room.
  *
  * @example
  *   plotAxisScale("sqrt").ticks(1.05, 1.95); // [1.2, 1.4, 1.6, 1.8]
@@ -1404,7 +1429,7 @@ function plotAxisScale(kind) {
   }
   const powers = Array.from({ length: 12 }, (_, i) => 10 ** i);
   const ticks = {
-    log: (min, max) => axisTicks(powers, 2, min, max),
+    log: (min, max, fit) => axisTicks(powers, 2, min, max, fit),
     percent: (min, max) => axisTicks([0, 20, 40, 60, 80, 100], 3, min, max),
   };
   return { to: sameValue, from: sameValue, ticks: ticks[kind] ?? null };
@@ -2395,6 +2420,7 @@ if (typeof module !== "undefined" && module.exports) {
     captureYears,
     roadClassCoverage,
     roadClassAge,
+    numbersWithRoom,
     plotAxisScale,
     PLOT_GROUPS,
     PLOTS,

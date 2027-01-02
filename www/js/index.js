@@ -2116,6 +2116,19 @@ function onPlotClick(_event, elements) {
 }
 
 /**
+ * numbersWithRoom for a horizontal log axis that Chart.js is still building, so
+ * it cannot be asked for pixels yet, only for its width.
+ */
+function logNumbersWithRoom({ ctx, min, max, width, options }, values, text) {
+  ctx.save();
+  ctx.font = Chart.helpers.toFont(options.ticks.font).string;
+  const kept = numbersWithRoom(values, (v) => width * Math.log(v / min) / Math.log(max / min),
+    (v) => ctx.measureText(text.format(v)).width);
+  ctx.restore();
+  return kept;
+}
+
+/**
  * Chart.js options for one axis of a plot.
  *
  * @param {Object} axis - Of a PLOTS entry.
@@ -2140,13 +2153,15 @@ function plotAxisOptions(axis, top) {
     options.type = "logarithmic";
   }
   if (ticks) {
-    const text = new Intl.NumberFormat("en",
-      axis.scale === "log" ? { notation: "compact" } : { maximumSignificantDigits: 6 });
+    const text = new Intl.NumberFormat("en", {
+      notation: axis.scale === "log" ? "compact" : "standard", maximumSignificantDigits: 6,
+    });
     options.ticks.autoSkip = false;
     options.ticks.callback = (place) => text.format(from(place));
     // From the range in view, so an axis zoomed into has numbers too.
     options.afterBuildTicks = (scale) => {
-      scale.ticks = ticks(from(scale.min), from(scale.max)).map((v) => ({ value: to(v) }));
+      const fit = axis.scale === "log" ? (values) => logNumbersWithRoom(scale, values, text) : undefined;
+      scale.ticks = ticks(from(scale.min), from(scale.max), fit).map((v) => ({ value: to(v) }));
     };
   }
   return options;

@@ -2687,6 +2687,58 @@ def test_a_zoomed_axis_has_only_round_numbers(landing, steps):
         assert in_steps == pytest.approx([round(n) for n in in_steps], abs=1e-3), values
 
 
+def _room_between_numbers(page):
+    """Pixels between neighbours on the bottom axis, from what the chart really draws."""
+    return page.evaluate("""() => {
+      const { ctx, scales: { x } } = scatterChart;
+      const drawn = [];
+      const fillText = ctx.fillText;
+      ctx.fillText = function (text, at, ...rest) {
+        // The axis moves the origin to each number and centers the text on it.
+        const middle = (ctx.getTransform().e / devicePixelRatio) + at;
+        const top = ctx.getTransform().f / devicePixelRatio + (rest[0] ?? 0);
+        if (x.ticks.some((t) => t.label === text) && top > x.top) {
+          drawn.push([middle, ctx.measureText(text).width]);
+        }
+        return fillText.call(this, text, at, ...rest);
+      };
+      scatterChart.draw();
+      delete ctx.fillText;
+      if (drawn.length !== x.ticks.length) throw new Error(`${drawn.length} numbers drawn`);
+      return drawn.slice(1).map(([at, width], i) =>
+        at - drawn[i][0] - (width + drawn[i][1]) / 2);
+    }""")
+
+
+@pytest.mark.parametrize("viewport", [DESKTOP, PHONE], ids=_ids)
+def test_a_zoomed_axis_writes_no_number_over_another(landing, viewport):
+    page = landing(viewport)
+    if viewport == PHONE:
+        page.locator("#map-panel-toggle").click()
+        _settle(page)
+    finer = 0
+    for across in (0.1, 0.5, 0.9):
+        _choose(page, "roads")
+        _choose(page, "years")
+        _middle(page, "#cityScatter")  # in view
+        assert min(_room_between_numbers(page)) >= 2
+        for notch in range(8):
+            _zoom(page, across, 0.5, 1)
+            numbers = [value for value, _ in _ticks(page)[0]]
+            powers = all(math.log10(value) % 1 == 0 for value in numbers)
+            assert len(numbers) >= (2 if powers else 3), numbers
+            assert min(_room_between_numbers(page)) >= 2, (across, notch, numbers)
+            finer += not powers
+    assert finer >= 5, "never zoomed in between two powers of ten"
+
+    # Further in, each number keeps the digits that tell it from the next.
+    page.evaluate("() => scatterChart.zoomScale('x', { min: 12100, max: 12900 }, 'none')")
+    numbers = [value for value, _ in _ticks(page)[0]]
+    assert len(numbers) >= 3 and all(12100 <= value <= 12900 for value in numbers), numbers
+    assert len(set(numbers)) == len(numbers), numbers
+    assert min(_room_between_numbers(page)) >= 2
+
+
 def test_a_zoomed_axis_still_has_numbers_on_it(landing):
     page = landing(DESKTOP)
     box = page.locator("#cityScatter").bounding_box()
