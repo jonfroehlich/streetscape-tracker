@@ -316,7 +316,7 @@ Since #344 a truncated resumable child is not killed at all in the ordinary case
 `mapillary` (rank 2) launches before `mapillary_streets` (rank 3), so within a city the grid run pays for the shared z14 census and the walk reads it for zero requests; `kartaview` (4) and `kartaview_streets` (5) are the same pair over the radius sweep, wired in #258.
 Measured on the first KartaView walk (Krabi, 2026-08-31): 87 sweep requests un-paired, against the 18,851 that same walk costs on `gsv_streets` at one request per on-street sample — and 0 on any night the grid run got there first.
 That is a consequence of the existing ranking rather than a new constraint on it — reversing the pair would simply move which channel's ledger carries the spend, and `census_fetched_by` would record that faithfully either way — but it is why the two are ranked adjacently and why nothing should separate them.
-Nothing else here has that (Mapillary's checkpoint is #256, and a truncated tile census re-spends against the per-IP ceiling — since #385 the 3,000-per-rolling-24-h host pool, which binds before 5,250, the mere sum of the two daily budgets; see docs/provider-access.md).
+Nothing else here has that (Mapillary's checkpoint is #256, and a truncated tile census re-spends against the per-IP ceiling — since #385 the rolling-24-h host pool (3,000 then, 1,500 since #444's volume step 1), which binds before the mere sum of the two daily budgets; see docs/provider-access.md).
 **Cheapest is not free, in two ways that both matter.**
 No channel keeps its ledger row through a SIGKILL, whatever its provider.
 And a SIGKILL still counts a `consecutive_failure` — only a *deliberate* pause (exit `SWEEP_INCOMPLETE_EXIT_CODE`) is amnestied — so the resumption that justifies this ranking is itself bounded at five nights.
@@ -482,7 +482,7 @@ Until 2026-09-21 the share was sent unconditionally, which made each provider's 
 **Two things gated raising it in production. The first is now satisfied; the second is still outside this repo.**
 (1) **Resume for every provider**, because a deadline or a `systemctl stop` now kills up to N children at once instead of 1.
 This is **met as of #256**: GSV grid (`.downloading` sibling), the GSV road walk (same `collect_points_async` engine), KartaView (`checkpoints/`, #239) and both Mapillary channels (`checkpoints/`, #256) all resume,
-so a killed child costs the tiles it had not yet fetched rather than the ones it had — which mattered here because a re-spend lands against the deliberate per-IP ceiling — since #385 the 3,000-per-rolling-24-h host pool, which binds before 5,250, the mere sum of the two daily budgets (#286) — i.e. ban risk rather than merely lost time.
+so a killed child costs the tiles it had not yet fetched rather than the ones it had — which mattered here because a re-spend lands against the deliberate per-IP ceiling — since #385 the rolling-24-h host pool (3,000 then, 1,500 since #444's volume step 1), which binds before the mere sum of the two daily budgets (#286) — i.e. ban risk rather than merely lost time.
 A killed child still records no `api_usage` at all (#238), and that loss multiplies by N — unchanged by the checkpoint, since it is the parent that never sees the number.
 (2) **`gsv` and `gsv_streets` hold no per-IP lock**, because Google meters per Cloud *project* rather than per IP — so running them together is only safe while `GMAPS_API_KEY` and `GMAPS_STREETS_API_KEY` really do live in **separate projects**.
 The projects **are** now recorded — in `config/scheduler.makelab1.toml` beside `max_concurrent_channels`, with the account and the date of the check, as of 2026-09-21; this file said they were recorded nowhere until then.
@@ -947,7 +947,7 @@ The dry run previews the narrowed run and names what it leaves.
 **The fill ceiling is lower than the budget on purpose, and it is fixed.**
 Prod set `fill_host_ceilings = { mapillary_tiles = 2260 }` under the 3,000 `[hosts.mapillary_tiles]` budget, every night with no ramp (Jon, 2026-10-02): 2,260 is the highest combined night the #292 window measured clean (`docs/provider-access.md`).
 The due slate keeps the whole budget, and the fill takes only what is left under its ceiling — so the fill fills unused capacity and never raises any ceiling.
-**Since 2026-10-17 (#444, Stage 1) the pair is 600 under 1,200**: 2,260 did not protect, because the fill made every night a ~2,255-request Mapillary night back to back, and the tile CDN began refusing this IP every second night on the sixth such night.
+**Since 2026-10-17 (#444, Stage 1) the pair was 600 under 1,200, and since #444's volume step 1 it is 750 under 1,500**: 2,260 did not protect, because the fill made every night a ~2,255-request Mapillary night back to back, and the tile CDN began refusing this IP every second night on the sixth such night.
 GSV metadata has no per-IP host and no charge, so on gsv only the daily budget and the deadline bound it.
 
 **The fill never borrows tomorrow's due room** (Jon, 2026-10-02).
@@ -1000,8 +1000,8 @@ What the code already does, read from it rather than assumed:
 
 1. **The whole-city rule asks the latch of the city's RUN SET, never of the night.** `_fill_prebudget_refusal` declines a city only when a channel it would run sits on a latched or held host, so a city excluded from both Mapillary channels (#301), and a city whose Mapillary already succeeded tonight in the due phase, are still admitted on gsv after a latch (both pinned since #443).
 2. **On 2026-10-12 that recovered nothing, and could not have.** Every one of the 239 declines needed Mapillary (any latched or throttled per-IP host earns that token, but the 10-12 log named only the tile CDN), the partly collected cities run first and were done by 3 h in, and a Mapillary-excluded candidate would have been admitted rather than counted there (prod's catalog was not read for this); so alignment-preserving recovery was **0 cities**.
-3. **An idle GSV clock after the fill is not a block-night phenomenon.** Since #444 stage 1 (2026-10-17) prod has `fill_host_ceilings = { mapillary_tiles = 600 }`, rest weekdays (Wed and Sun until #444's step 3, Sun since) and a 36 h refusal cooldown on the tile CDN: on a rest or cooldown night every Mapillary-member city is declined as `host held`.
-   On the other nights the ceiling is not a 600-tile allowance for the fill: `_fill_host_room` takes `600 - the host's rolling-24 h usage`, the due slate's spend INCLUDED (and the due slate may itself spend up to the 1,200 `[hosts.mapillary_tiles]` budget), so after a due night that spent 600 or more the room is gone from the first candidate and the fill ends by `budget (mapillary_tiles)`.
+3. **An idle GSV clock after the fill is not a block-night phenomenon.** Since #444 stage 1 (2026-10-17) prod has had `fill_host_ceilings = { mapillary_tiles = 600 }` (750 since #444's volume step 1), rest weekdays (Wed and Sun until #444's step 3, Sun since) and a 36 h refusal cooldown on the tile CDN: on a rest or cooldown night every Mapillary-member city is declined as `host held`.
+   On the other nights the ceiling is not a tile allowance for the fill: `_fill_host_room` takes `the ceiling - the host's rolling-24 h usage` (750 since #444's volume step 1, 600 before), the due slate's spend INCLUDED (and the due slate may itself spend up to the 1,500 `[hosts.mapillary_tiles]` budget), so after a due night that spent the ceiling or more the room is gone from the first candidate and the fill ends by `budget (mapillary_tiles)`.
    Only a light due night leaves the fill any Mapillary room; nothing here measured how often that happens.
    A block is therefore just one more way the room is gone from the first candidate, so the real question is whether the fill should EVER refresh GSV alone.
 4. **The due phase is deliberately not symmetric.** A refused child costs its city only its remaining channels, and every later due city runs its non-latched channels (`blocking()` skips the latched host's channels alone), so the due phase already runs gsv-only after a block, un-pairs those cities and lets the stranded tier and a later fill realign them. That is a due city's guarantee (`cycle_days`) outranking its pairing; a fill city has no such guarantee to keep, so it keeps the pairing.
@@ -1034,7 +1034,7 @@ The provider forums were not re-read for this change: it raises no rate, no budg
 
 **Production's `cycle_days` goes from 90 to 180 and its `fill_min_days` from 30 to 90; `grace_days` stays 7.**
 A (city, channel) pair is due again 173 days after its last success, and the fill may take a city once every channel it would run is 90 days old.
-The reason is where the capacity goes: from January 2027 new cities matter more than a third or fourth snapshot of the ones already collected, and one pass of the catalog costs 932 Mapillary requests a day over 83 days against 447 over 173, out of a pool of 1,200.
+The reason is where the capacity goes: from January 2027 new cities matter more than a third or fourth snapshot of the ones already collected, and one pass of the catalog costs 932 Mapillary requests a day over 83 days against 447 over 173, out of a pool of 1,200 (1,500 since #444's volume step 1).
 The figures, the model and its limits are in [`experiments/refresh-cycle-180.md`](experiments/refresh-cycle-180.md); the deploy steps are in [`operations.md`](operations.md), "Deploying the twice-a-year refresh".
 `config/scheduler.toml` and the code default keep 90 and 7.
 
@@ -1044,7 +1044,8 @@ The figures, the model and its limits are in [`experiments/refresh-cycle-180.md`
   90 never goes back sooner than the old 83-day wall did, and in exchange finds nothing at all until the first cities pass it (none on 2027-01-04, 76 on 01-11, on the 2026-12-31 extract).
 - **Fill-only nights alternate.**
   `fill_host_ceilings` is a rolling 24 h figure, so a night that spends it leaves the next one almost no room on the tile CDN, and that night's fill ends `budget (mapillary_tiles)` with few cities or none.
-- **67 cities are too big for the fill at any time** (over 300 tiles: the grid and its walk are both priced at admission, against 600), so they are refreshed only when due.
+- **67 cities were too big for the fill at any time** on that extract (over 300 tiles: the grid and its walk are both priced at admission, against 600), so they are refreshed only when due.
+  Since #444's volume step 1 the ceiling is 750 and the bar 375 tiles, so some of them may now fit; the count was not taken again.
 - **A new city is unaffected**: a pair never collected is due at once, ahead of every refresh.
 - **What moves with the wall**, all of it derived from `cycle_days − grace_days`: the first-launch bar for a fresh KartaView crawl (3,071 → 6,401 requests, so a crawl of up to ~173 nights now starts), how long the fill looks for its own paused crawls, how long a stranded walk waits for its city to fall due, and the refresh reserve's staleness.
 - **What does not**: any provider's pace, daily budget, rolling pool or rest day.
