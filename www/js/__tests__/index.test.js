@@ -548,7 +548,7 @@ test("plotSelectHtml: every plot once, in its group, with one selected", () => {
     const groups = html.split("<optgroup ").slice(1);
     assert.deepEqual(groups.map((g) => g.match(/label="([^"]+)"/)[1]), ["City grid", "Streets"]);
     assert.deepEqual(groups.map((g) => [...g.matchAll(/value="(\w+)"/g)].map((m) => m[1])),
-      [["spread", "years"], ["roads", "roadAge", "providers"]]);
+      [["spread", "years", "size"], ["roads", "roadAge", "providers"]]);
     assert.deepEqual([...html.matchAll(/value="(\w+)" selected/g)].map((m) => m[1]), [current]);
   }
   assert.match(plotSelectHtml({ a: { dataset: "g", name: "<b>" } }, { g: "&" }, "a"),

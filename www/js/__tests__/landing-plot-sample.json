@@ -1169,6 +1169,16 @@
      5.0
     ]
    },
+   "size": {
+    "ackley--iowa--united-states": [
+     10.567977,
+     1.5824777549623545
+    ],
+    "ahuimanu--hawaii--united-states": [
+     9.73237,
+     1.8480492813141685
+    ]
+   },
    "roads": {
     "ackley--iowa--united-states": [
      87.07825472531356,
@@ -1219,6 +1229,16 @@
     "ahuimanu--hawaii--united-states": [
      4917.0,
      1.0
+    ]
+   },
+   "size": {
+    "ackley--iowa--united-states": [
+     10.567977,
+     2.2012320328542097
+    ],
+    "ahuimanu--hawaii--united-states": [
+     9.73237,
+     1.1526351813826146
     ]
    },
    "roads": {

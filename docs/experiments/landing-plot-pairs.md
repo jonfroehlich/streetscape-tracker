@@ -8,21 +8,22 @@ No network request and no catalog access.
 
 ## Verdict
 
-**The landing page's two plots showed nothing, and five others show a pattern.**
-Median age has no relation to city size (+0.04<!-- rejected/median_age_with_area -->) or to the number of panoramas (+0.01<!-- rejected/median_age_with_panos -->).
-The page now offers these instead:
+**The landing page's two plots showed no pattern, and five others do.**
+Median age has no relation to city size (+0.04<!-- plots/size/gsv/rho -->) or to the number of panoramas (+0.01<!-- rejected/median_age_with_panos -->).
+The page now offers those five, and keeps city size as a deliberate null result:
 
 | Key | Plot | What it shows for Google |
 |---|---|---|
 | `spread` | Oldest tenth vs. median age | 154<!-- plots/spread/gsv/median_at_most_3_oldest_tenth_at_least_10 --> of 1,298<!-- plots/spread/gsv/n --> cities look fresh (a median of 3 years or less) while a tenth of their imagery is 10 years old or more. |
 | `years` | Capture years vs. panoramas | The more panoramas, the more capture years are in them (+0.73<!-- plots/years/gsv/rho -->). |
+| `size` | Median age vs. city size | No pattern (+0.04<!-- plots/size/gsv/rho -->). |
 | `roads` | Residential streets vs. main roads, covered | Main roads are over 20 points ahead in 322<!-- plots/roads/gsv/main_over_20_points_ahead --> of 1,302<!-- plots/roads/gsv/n --> cities, residential streets over 5 points ahead in 40<!-- plots/roads/gsv/residential_over_5_points_ahead -->. |
 | `roadAge` | Residential streets vs. main roads, age | Residential imagery is over a year older in 156<!-- plots/roadAge/gsv/residential_over_1_year_older --> of 1,252<!-- plots/roadAge/gsv/n --> cities, and over a year newer in 5<!-- plots/roadAge/gsv/residential_over_1_year_newer -->. |
 | `providers` | Mapillary vs. Google, streets covered | Mapillary's 360° imagery covers more streets than Google's in 18<!-- plots/providers/gsv/mapillary_ahead --> of 1,335<!-- plots/providers/gsv/n --> cities. |
 
-![The five plots for Google](figures/landing-plot-pairs-google.png)
+![The plots for Google](figures/landing-plot-pairs-google.png)
 
-![The five plots for Mapillary](figures/landing-plot-pairs-mapillary.png)
+![The plots for Mapillary](figures/landing-plot-pairs-mapillary.png)
 
 ## Method
 
@@ -94,6 +95,26 @@ Within each fifth of city size, panoramas still correlate with capture years (+0
 Within fifths of panorama count, size does not (-0.43<!-- capture_years/rho_with_area_within_fifths_of_panos/3 --> to +0.11<!-- capture_years/rho_with_area_within_fifths_of_panos/4 -->).
 
 It overlaps with `spread`: capture years correlate with the gap there at +0.61<!-- plots/years/gsv/rho_with_spread_gap --> (Google) and +0.75<!-- plots/years/mapillary/rho_with_spread_gap --> (Mapillary).
+
+### `size`
+
+City size is the area of the searched rectangle, in km²; age is in years.
+
+| Provider | n | City size: p25 | p50 | p75 | p90 | Median age: p25 | p50 | p75 | p90 | Rank correlation |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Google | 1,298<!-- plots/size/gsv/n --> | 5.1<!-- plots/size/gsv/x/p25 --> | 26.2<!-- plots/size/gsv/x/p50 --> | 130.7<!-- plots/size/gsv/x/p75 --> | 444.5<!-- plots/size/gsv/x/p90 --> | 0.78<!-- plots/size/gsv/y/p25 --> | 1.58<!-- plots/size/gsv/y/p50 --> | 2.32<!-- plots/size/gsv/y/p75 --> | 2.83<!-- plots/size/gsv/y/p90 --> | +0.04<!-- plots/size/gsv/rho --> |
+| Mapillary | 654<!-- plots/size/mapillary/n --> | 24.7<!-- plots/size/mapillary/x/p25 --> | 95.0<!-- plots/size/mapillary/x/p50 --> | 302.2<!-- plots/size/mapillary/x/p75 --> | 980.8<!-- plots/size/mapillary/x/p90 --> | 0.76<!-- plots/size/mapillary/y/p25 --> | 1.66<!-- plots/size/mapillary/y/p50 --> | 3.48<!-- plots/size/mapillary/y/p75 --> | 6.75<!-- plots/size/mapillary/y/p90 --> | +0.08<!-- plots/size/mapillary/rho --> |
+| KartaView | 13<!-- plots/size/kartaview/n --> | 45.7<!-- plots/size/kartaview/x/p25 --> | 58.4<!-- plots/size/kartaview/x/p50 --> | 100.0<!-- plots/size/kartaview/x/p75 --> | 242.1<!-- plots/size/kartaview/x/p90 --> | 3.69<!-- plots/size/kartaview/y/p25 --> | 4.33<!-- plots/size/kartaview/y/p50 --> | 5.62<!-- plots/size/kartaview/y/p75 --> | 6.12<!-- plots/size/kartaview/y/p90 --> | +0.05<!-- plots/size/kartaview/rho --> |
+| Panoramax | 157<!-- plots/size/panoramax/n --> | 57.6<!-- plots/size/panoramax/x/p25 --> | 144.5<!-- plots/size/panoramax/x/p50 --> | 406.1<!-- plots/size/panoramax/x/p75 --> | 1,239.1<!-- plots/size/panoramax/x/p90 --> | 0.94<!-- plots/size/panoramax/y/p25 --> | 1.12<!-- plots/size/panoramax/y/p50 --> | 1.48<!-- plots/size/panoramax/y/p75 --> | 2.26<!-- plots/size/panoramax/y/p90 --> | +0.15<!-- plots/size/panoramax/rho --> |
+
+**A null result, kept on purpose.**
+This is one of the two plots the page had before, and it was first left out for showing nothing.
+It is back because someone who wonders whether small towns have older imagery can see that size hardly matters.
+For Google the median age is 1.79<!-- plots/size/gsv/by_area_band_km2/0/median_age -->, 1.51<!-- plots/size/gsv/by_area_band_km2/1/median_age -->, 1.58<!-- plots/size/gsv/by_area_band_km2/2/median_age --> and 1.62<!-- plots/size/gsv/by_area_band_km2/3/median_age --> years in cities of up to 1, 1 to 10, 10 to 100 and over 100 km².
+
+The correlation is weak for every provider and largest for Panoramax.
+Mapillary's cities over 100 km² are somewhat older, 2.01<!-- plots/size/mapillary/by_area_band_km2/3/median_age --> years against 1.45<!-- plots/size/mapillary/by_area_band_km2/2/median_age --> at 10 to 100 km², so the page says that size says little about age, and not that it says nothing.
+KartaView's 13<!-- plots/size/kartaview/n --> cities are too few to tell.
 
 ### `roads`
 
@@ -173,6 +194,7 @@ The share of dots that are the nearest to some pixel within 7 px, at the plot's 
 |---|---|---|---|---|
 | `spread` | 90.9<!-- plots/spread/gsv/singled_out_pct/desktop_1440x900 -->% | 92.2<!-- plots/spread/gsv/singled_out_pct/phone_390x844 -->% | 94.2<!-- plots/spread/mapillary/singled_out_pct/desktop_1440x900 -->% | 94.2<!-- plots/spread/mapillary/singled_out_pct/phone_390x844 -->% |
 | `years` | 64.9<!-- plots/years/gsv/singled_out_pct/desktop_1440x900 -->% | 72.9<!-- plots/years/gsv/singled_out_pct/phone_390x844 -->% | 62.7<!-- plots/years/mapillary/singled_out_pct/desktop_1440x900 -->% | 70.5<!-- plots/years/mapillary/singled_out_pct/phone_390x844 -->% |
+| `size` | 98.9<!-- plots/size/gsv/singled_out_pct/desktop_1440x900 -->% | 99.2<!-- plots/size/gsv/singled_out_pct/phone_390x844 -->% | 99.8<!-- plots/size/mapillary/singled_out_pct/desktop_1440x900 -->% | 99.8<!-- plots/size/mapillary/singled_out_pct/phone_390x844 -->% |
 | `roads` | 50.1<!-- plots/roads/gsv/singled_out_pct/desktop_1440x900 -->% | 52.8<!-- plots/roads/gsv/singled_out_pct/phone_390x844 -->% | 44.7<!-- plots/roads/mapillary/singled_out_pct/desktop_1440x900 -->% | 46.2<!-- plots/roads/mapillary/singled_out_pct/phone_390x844 -->% |
 | `roadAge` | 59.1<!-- plots/roadAge/gsv/singled_out_pct/desktop_1440x900 -->% | 64.4<!-- plots/roadAge/gsv/singled_out_pct/phone_390x844 -->% | 93.5<!-- plots/roadAge/mapillary/singled_out_pct/desktop_1440x900 -->% | 94.8<!-- plots/roadAge/mapillary/singled_out_pct/phone_390x844 -->% |
 | `providers` | 56.4<!-- plots/providers/gsv/singled_out_pct/desktop_1440x900 -->% | 58.7<!-- plots/providers/gsv/singled_out_pct/phone_390x844 -->% | 56.4<!-- plots/providers/mapillary/singled_out_pct/desktop_1440x900 -->% | 58.7<!-- plots/providers/mapillary/singled_out_pct/phone_390x844 -->% |
@@ -181,7 +203,7 @@ The share of dots that are the nearest to some pixel within 7 px, at the plot's 
 Main-road coverage is at least 99% in 815<!-- plots/roads/gsv/main_at_least_99 --> cities, and dots down the right edge are the shape that matters.
 Zooming in separates them, except where cities have the same values.
 
-`spread` and `roadAge` use square-root axes: 1,187<!-- plots/spread/gsv/median_at_most_3_years --> of 1,298<!-- plots/spread/gsv/n --> Google cities have a median of 3 years or less, which is 15% of a linear axis that ends at 20 and 39% of a square-root one.
+`spread`, `roadAge` and the age in `size` use square-root axes: 1,187<!-- plots/spread/gsv/median_at_most_3_years --> of 1,298<!-- plots/spread/gsv/n --> Google cities have a median of 3 years or less, which is 15% of a linear axis that ends at 20 and 39% of a square-root one.
 
 ## Does the text about a plot fit?
 
@@ -192,6 +214,7 @@ Measured with `scripts/measure_www_layout.py --plots` into [`landing-plot-pairs_
 
 ## Looked at and not shipped
 
+- **Median age vs. the number of panoramas**: +0.01<!-- rejected/median_age_with_panos -->. The page had it before. City size says the same with an axis that does not depend on the imagery, so one null result is enough.
 - **Google's median age vs. Mapillary's**: +0.05<!-- rejected/google_with_mapillary_median_age/rho --> over 643<!-- rejected/google_with_mapillary_median_age/n --> cities. Mapillary is newer in 250<!-- rejected/google_with_mapillary_median_age/of_those_mapillary_newer --> of the 521<!-- rejected/google_with_mapillary_median_age/n_with_1000_mapillary_panos --> with at least 1,000 panoramas.
 - **Google vs. Mapillary on the grid**: a strip along the floor. Google's median is 31.1<!-- rejected/grid_google_against_mapillary/google/p50 -->%, Mapillary's 0.00<!-- rejected/grid_google_against_mapillary/mapillary/p50 -->% (1.76<!-- rejected/grid_google_against_mapillary/mapillary_any_imagery/p50 -->% with any imagery), and 681<!-- rejected/grid_google_against_mapillary/mapillary_zero --> cities are at zero. Grid points also fall on water and rooftops.
 - **Uncovered streets vs. age**: +0.07<!-- rejected/uncovered_streets_with_age -->.

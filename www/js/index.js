@@ -2132,7 +2132,7 @@ function logNumbersWithRoom({ ctx, min, max, width, options }, values, text) {
  * Chart.js options for one axis of a plot.
  *
  * @param {Object} axis - Of a PLOTS entry.
- * @param {number} top - The highest value of either axis, which two alike share.
+ * @param {number} top - Its highest value, or of both axes where they are alike.
  * @returns {Object}
  */
 function plotAxisOptions(axis, top) {
@@ -2207,7 +2207,9 @@ function createScatterPlot(cities) {
 
   Chart.defaults.font.family = cssToken("--font-ui");
   Chart.defaults.color = cssToken("--ink-muted");
-  const top = points.reduce((most, p) => Math.max(most, p.x, p.y), 0);
+  const topOf = (key) => points.reduce((most, p) => Math.max(most, p[key]), 0);
+  const tops = { x: topOf("x"), y: topOf("y") };
+  if (plot.line) tops.x = tops.y = Math.max(tops.x, tops.y);
   const options = {
     responsive: true,
     maintainAspectRatio: false,
@@ -2256,7 +2258,7 @@ function createScatterPlot(cities) {
         },
       },
     },
-    scales: { x: plotAxisOptions(plot.x, top), y: plotAxisOptions(plot.y, top) },
+    scales: { x: plotAxisOptions(plot.x, tops.x), y: plotAxisOptions(plot.y, tops.y) },
     onClick: onPlotClick,
   };
 

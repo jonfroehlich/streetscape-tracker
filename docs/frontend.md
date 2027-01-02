@@ -47,7 +47,8 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   Dragging its head moves it, with a flick or to the nearest place (`sheetRest`), and a button switches half and full.
   Only the head drags, so the sheet's own scrolling, the plot and the slider keep their gestures.
   Where half and full would be under 64px apart, as on a small phone on its side, there are two places and no button.
-- **One scatter plot, chosen from a menu** (`PLOTS` in `streetscape-utils.js`, [why these five](experiments/landing-plot-pairs.md)).
+- **One scatter plot, chosen from a menu** (`PLOTS` in `streetscape-utils.js`, [why these](experiments/landing-plot-pairs.md)).
+  Five show a pattern; `size`, city size against median age, is kept because it shows none.
   The menu is the plot's heading.
   Each plot belongs to the city grid or to the street walks (`dataset`), as each metric does, and grid and street figures never meet on one plot.
 - **The map and the plot always show the same data.**

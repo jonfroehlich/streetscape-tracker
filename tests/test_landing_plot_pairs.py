@@ -104,6 +104,7 @@ def test_each_plot_s_dots(payloads):
     assert _dots(rows, "spread") == {"a": (2, 12), "b": (3, 3.1), "c": (5, 7)}
     # 1 of 400 panoramas is too few to make a year; 1 of 100 is enough.
     assert _dots(rows, "years") == {"a": (400, 2), "b": (400, 1), "c": (400, 2)}
+    assert _dots(rows, "size") == {"a": (2, 2), "b": (2, 3), "c": (2, 5)}
     # Kilometers add up; "b" has exactly 1 km of main road, which is not over 1.
     assert _dots(rows, "roads") == {"a": (99, 75), "c": (0, 0)}
     # Residential's age is that of `residential` alone.
@@ -114,10 +115,11 @@ def test_each_plot_s_dots(payloads):
 
 def test_the_figures_of_a_small_payload(payloads):
     metrics = lpp.measure(lpp.rows_from(*payloads))
-    spread, years, roads, age, both = (metrics["plots"][p]["gsv"] for p in lpp.PLOTS)
+    spread, years, size, roads, age, both = (metrics["plots"][p]["gsv"] for p in lpp.PLOTS)
     assert spread["median_at_most_3_oldest_tenth_at_least_10"] == 1
     assert spread["within_a_quarter_year"] == 1
     assert years["cities_by_years"] == {"1": 1, "2": 2}
+    assert [(band["n"], band["median_age"]) for band in size["by_area_band_km2"]] == [(3, 3.0)]
     assert (roads["main_over_20_points_ahead"], roads["at_origin"]) == (1, 1)
     assert roads["any_imagery"]["at_origin"] == 0
     assert age["residential_over_1_year_older"] == 1

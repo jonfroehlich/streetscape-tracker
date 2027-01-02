@@ -60,6 +60,7 @@ SAMPLE_CITIES = 2
 # and 390x844, and how near a dot's center a mouse has to be.
 PLOT_AREAS = {"desktop_1440x900": (227, 178), "phone_390x844": (301, 178)}
 REACH_PX = 7
+AREA_BANDS_KM2 = [0, 1, 10, 100, math.inf]
 
 
 # --- Payloads to rows ------------------------------------------------------
@@ -252,6 +253,7 @@ def with_shares(rows: pd.DataFrame) -> pd.DataFrame:
 PLOTS = {
     "spread": ("median_age", "oldest_tenth", "median_age"),
     "years": ("panos", "years_1", "median_age"),
+    "size": ("area_km2", "median_age", "median_age"),
     "roads": ("main_covered_pct", "residential_covered_pct", "street_pct"),
     "roadAge": ("main_age", "residential_age", "street_pct"),
     "providers": ("gsv_street_pct", "mapillary_street_pct", "street_pct"),
@@ -277,12 +279,14 @@ def singled_out(dots: pd.DataFrame, plot: str, size: tuple[int, int]) -> float |
     if dots.empty:
         return None
     width, height = size
+    # Two axes of ages end at one value; beside an area, the ages have their own.
+    top = dots.y.max() if plot == "size" else max(dots.x.max(), dots.y.max())
 
     def place(values, scale):
         if scale == "percent":
             return values / 100
         if scale == "sqrt":
-            return np.sqrt(values) / math.sqrt(max(1, math.ceil(max(dots.x.max(), dots.y.max()))))
+            return np.sqrt(values) / math.sqrt(max(1, math.ceil(top)))
         if scale == "log":
             values = np.log10(values)
             return (values - values.min()) / max(values.max() - values.min(), 1e-9)
@@ -292,6 +296,7 @@ def singled_out(dots: pd.DataFrame, plot: str, size: tuple[int, int]) -> float |
         "spread": ("sqrt", "sqrt"),
         "roadAge": ("sqrt", "sqrt"),
         "years": ("log", "count"),
+        "size": ("log", "sqrt"),
     }.get(plot, ("percent", "percent"))
     x = place(dots.x.to_numpy(), scales[0]) * width
     y = place(dots.y.to_numpy(), scales[1]) * height
@@ -340,6 +345,11 @@ def measure_plot(plot: str, dots: pd.DataFrame) -> dict:
             },
             "rho_with_spread_gap": rho(dots.y, dots.oldest_tenth - dots.median_age),
         }
+    elif plot == "size":
+        out["by_area_band_km2"] = [
+            {"over": band.left, "n": len(own), "median_age": round(float(own.median()), 2)}
+            for band, own in dots.y.groupby(pd.cut(dots.x, AREA_BANDS_KM2), observed=True)
+        ]
     elif plot == "roads":
         out |= {
             "main_over_20_points_ahead": over(-gap, 20),
@@ -381,7 +391,7 @@ def measure_plot(plot: str, dots: pd.DataFrame) -> dict:
 def measure_years(google: pd.DataFrame) -> dict:
     """How "capture years" depends on its threshold, sample size and x axis."""
     axes = {"panos": google.panos, "area": google.area_km2}
-    bands = pd.cut(google.area_km2, [0, 1, 10, 100, math.inf])
+    bands = pd.cut(google.area_km2, AREA_BANDS_KM2)
     fifths = {
         name: pd.qcut(values.rank(method="first"), 5, labels=False) for name, values in axes.items()
     }
@@ -477,7 +487,6 @@ def measure_rejected(rows: pd.DataFrame) -> dict:
     on_grid = other.grid_pct.notna()
     added = 100 * google.panos_added / google.panos.where(google.panos > 0)
     return {
-        "median_age_with_area": rho(google.area_km2, google.median_age),
         "median_age_with_panos": rho(google.panos, google.median_age),
         "google_with_mapillary_median_age": {
             "n": int(both.sum()),
@@ -527,6 +536,7 @@ def measure(rows: pd.DataFrame, generated_at: str | None = None) -> dict:
 LABELS = {
     "spread": ("Median age (years)", "Oldest tenth (years)"),
     "years": ("Panoramas", "Capture years"),
+    "size": ("City size (km²)", "Median age (years)"),
     "roads": ("Main roads covered (%)", "Residential streets covered (%)"),
     "roadAge": ("Main roads, age (years)", "Residential streets, age (years)"),
     "providers": ("Google covers (%)", "Mapillary covers (%)"),
@@ -534,11 +544,11 @@ LABELS = {
 
 
 def draw(rows: pd.DataFrame, directory: Path) -> None:
-    """One figure for each of two providers: the five plots for Google, then for Mapillary."""
+    """One figure for each of two providers: the plots for Google, then for Mapillary."""
     plt = style.agg_pyplot()
     rows = with_shares(rows)
     for provider, name in (("gsv", "google"), ("mapillary", "mapillary")):
-        figure, axes = plt.subplots(1, 5, figsize=(18, 3.8), facecolor=style.SURFACE)
+        figure, axes = plt.subplots(1, len(PLOTS), figsize=(21.6, 3.8), facecolor=style.SURFACE)
         for ax, (plot, columns) in zip(axes, PLOTS.items(), strict=True):
             dots = points(rows, plot, provider, columns)
             style.style_axis(ax)
@@ -548,9 +558,14 @@ def draw(rows: pd.DataFrame, directory: Path) -> None:
                 top = max(1, math.ceil(max(dots.x.max(), dots.y.max())))
                 marks = [v for v in (0, 1, 2, 5, 10, 15, 20) if v <= top]
                 ax.set(xlim=(0, top), ylim=(0, top), xticks=marks, yticks=marks)
-            elif plot == "years":
+            elif plot in ("years", "size"):
                 ax.set_xscale("log")
-            if plot != "years":
+            if plot == "size":
+                ax.set_yscale("function", functions=(np.sqrt, np.square))
+                top = max(1, math.ceil(dots.y.max()))
+                marks = [v for v in (0, 1, 2, 5, 10, 15, 20) if v <= top]
+                ax.set(ylim=(0, top), yticks=marks)
+            elif plot != "years":
                 end = max(ax.get_xlim()[1], ax.get_ylim()[1])
                 ax.plot([0, end], [0, end], "--", color=style.INK_2, linewidth=1)
             ax.scatter(dots.x, dots.y, s=7, alpha=0.5, linewidths=0, color=style.CATEGORICAL[0])

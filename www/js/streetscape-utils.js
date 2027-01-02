@@ -1374,7 +1374,7 @@ const AXIS_NUMBER_GAP = 4;
  * @returns {number[]} In order.
  */
 function numbersWithRoom(values, placeOf, widthOf) {
-  const isPower = (v) => /^10*$/.test(v);
+  const isPower = (v) => /^(0\.0*1|10*)$/.test(v);
   const kept = [];
   for (const v of [...values.filter(isPower), ...values.filter((v) => !isPower(v))]) {
     const apart = (k) => Math.abs(placeOf(k) - placeOf(v)) - (widthOf(k) + widthOf(v)) / 2;
@@ -1427,7 +1427,8 @@ function plotAxisScale(kind) {
       ticks: (min, max) => axisTicks([0, 1, 2, 5, 10, 15, 20], 3, min, max),
     };
   }
-  const powers = Array.from({ length: 12 }, (_, i) => 10 ** i);
+  // From 0.1, as a village can be under 1 km².
+  const powers = Array.from({ length: 12 }, (_, i) => 10 ** (i - 1));
   const ticks = {
     log: (min, max, fit) => axisTicks(powers, 2, min, max, fit),
     percent: (min, max) => axisTicks([0, 20, 40, 60, 80, 100], 3, min, max),
@@ -1436,6 +1437,7 @@ function plotAxisScale(kind) {
 }
 
 const formatYears = (v) => `${v.toFixed(1)} years`;
+const formatArea = (v) => `${v.toFixed(1)} km²`;
 const formatPercent = (v) => `${v.toFixed(1)}%`;
 const formatCount = (v) => v.toLocaleString();
 
@@ -1491,6 +1493,23 @@ const PLOTS = {
     y: {
       title: "Capture years", noun: "capture years", scale: "count", format: formatCount,
       valueOf: (city) => captureYears(city.capture_year_histogram?.counts),
+    },
+  },
+  // Kept as a null result: that it shows no pattern is the finding.
+  size: {
+    dataset: "grid",
+    name: "City size vs. age",
+    line: false,
+    help: () => "City size is the area searched. " +
+      "It says little about how old the panoramas are.",
+    x: {
+      title: "City size (km²)", noun: "city size", scale: "log", format: formatArea,
+      valueOf: (city) => city.search_area_km2 ?? null,
+    },
+    y: {
+      title: "Median age (years)", noun: "median age", scale: "sqrt", format: formatYears,
+      valueOf: (city) => city.pano_age_stats?.median_pano_age_years ?? null,
+      metricOf: () => "age",
     },
   },
   roads: {

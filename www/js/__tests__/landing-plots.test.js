@@ -63,7 +63,7 @@ function pageData(records, walks, provider = "gsv") {
   return { cities, ctx: { provider, walkOf: (p, id) => index.get(`${p}|${id}`) ?? null } };
 }
 
-const pointsOf = (key, { cities, ctx }, metric = key in { spread: 1, years: 1 } ? "age" : "streets") =>
+const pointsOf = (key, { cities, ctx }, metric = PLOTS[key].dataset === "grid" ? "age" : "streets") =>
   plotPoints(cities, PLOTS[key], METRICS[metric], ctx).map(({ x, y, city }) => [city.city_id, x, y]);
 
 test("plotPoints leaves out a city without a value and keeps a measured zero", () => {
@@ -184,7 +184,7 @@ test("grid and road-walk figures never meet on one plot", () => {
 });
 
 test("every plot has what the chooser and the chart need", () => {
-  assert.deepEqual(Object.keys(PLOTS), ["spread", "years", "roads", "roadAge", "providers"]);
+  assert.deepEqual(Object.keys(PLOTS), ["spread", "years", "size", "roads", "roadAge", "providers"]);
   assert.deepEqual(Object.keys(PLOT_GROUPS), ["grid", "walk"]);
   const unit = (axis) => axis.title.match(/\(([^)]+)\)$/)?.[1] ?? "count";
   for (const [key, plot] of Object.entries(PLOTS)) {
@@ -200,7 +200,7 @@ test("every plot has what the chooser and the chart need", () => {
       assert.match(plot.help(provider), /^[A-Z].*\.$/, key);
     }
   }
-  assert.equal(new Set(Object.values(PLOTS).map((p) => p.name)).size, 5);
+  assert.equal(new Set(Object.values(PLOTS).map((p) => p.name)).size, Object.keys(PLOTS).length);
   // A sample records what is served today; a census has every upload.
   assert.match(PLOTS.years.help(PROVIDERS.gsv), /available now/);
   for (const key of PROVIDER_KEYS.filter((k) => k !== "gsv")) {
@@ -228,7 +228,8 @@ test("an axis says which metric it is, and it is right about that", () => {
       }
     }
   }
-  assert.deepEqual(named.sort(), [...PROVIDER_KEYS.map((p) => `${p} spread.x`),
+  assert.deepEqual(named.sort(), [
+    ...PROVIDER_KEYS.flatMap((p) => [`${p} spread.x`, `${p} size.y`]),
     "gsv providers.x", "mapillary providers.y"].sort());
 });
 
@@ -255,6 +256,8 @@ test("a log axis has the powers of ten, and finer numbers between two of them", 
   assert.deepEqual(ticks(8, 200000), [10, 100, 1000, 10000, 100000]);
   assert.deepEqual(ticks(50, 500), [100, 200, 300, 400, 500], "one power is not enough");
   assert.deepEqual(ticks(150, 850), [200, 400, 600, 800]);
+  assert.deepEqual(ticks(0.09, 2000), [0.1, 1, 10, 100, 1000], "a village is under 1 km²");
+  assert.deepEqual(ticks(0.3, 0.9), [0.4, 0.6, 0.8]);
 });
 
 test("a log axis writes no number over another, and still has three", () => {
@@ -268,6 +271,7 @@ test("a log axis writes no number over another, and still has three", () => {
   assert.deepEqual(numbersWithRoom([10, 42, 73], (v) => v, () => 28), [10, 42], "4px is enough");
   assert.deepEqual(numbersWithRoom([900, 1000, 1100], (v) => v / 10, () => 8), [1000],
     "the power of ten, not the first");
+  assert.deepEqual(numbersWithRoom([0.09, 0.1, 0.11], (v) => v * 100, () => 8), [0.1]);
 });
 
 test("a percent axis always has three numbers", () => {

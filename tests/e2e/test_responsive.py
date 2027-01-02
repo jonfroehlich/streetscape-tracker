@@ -166,7 +166,7 @@ def _production_payloads():
             for key in latest["panorama_counts"]:
                 latest["panorama_counts"][key] = round(10 ** (1 + (i * 0.618034 % 1) * 5))
             # Spread along the plot, where the lonely city is alone too.
-            latest["search_area_km2"] = round(10 ** ((i * 0.618034 % 1) * 4), 3) if i else 1e5
+            latest["search_area_km2"] = round(10 ** ((i * 0.618034 % 1) * 4 - 1), 3) if i else 1e5
             for stats in ("all_panos_age_stats", "google_panos_age_stats"):
                 if stats in latest:
                     latest[stats]["median_pano_age_years"] = None if age is None else age + 0.5
@@ -266,7 +266,7 @@ def landing(browser, base_url, payloads):  # noqa: F811
                 provider: currentProvider,
                 walkOf: (provider, id) => walksByKey.get(`${provider}|${id}`) ?? null,
               }).map(({ x, y }) => `${x} ${y}`)).size)""")
-            assert len(distinct) == 5 and min(distinct) >= 50, distinct
+            assert len(distinct) == len(_PLOTS) and min(distinct) >= 50, distinct
         return page
 
     yield open_page
@@ -2450,7 +2450,7 @@ def test_the_copy_pointed_at_is_the_one_that_answers(landing):
 # ── The scatter plot ──────────────────────────────────────────────────────────
 
 
-_PLOTS = ["spread", "years", "roads", "roadAge", "providers"]
+_PLOTS = ["spread", "years", "size", "roads", "roadAge", "providers"]
 
 
 def _choose(page, plot):
@@ -2553,6 +2553,8 @@ def _plotted(made, plot):
         other = walks.get(("mapillary", city["city_id"]))
         if plot == "spread":
             at = stats["median_pano_age_years"], stats["age_percentiles_years"]["p90"]
+        elif plot == "size":
+            at = latest["search_area_km2"], stats["median_pano_age_years"]
         elif plot == "years":
             if stats["median_pano_age_years"] is None:
                 continue  # the map's metric has no value
@@ -2597,8 +2599,14 @@ def test_every_dot_is_where_its_city_s_numbers_say(landing, made, plot):
         [d.city.city_id, dots[i].x, dots[i].y]);
     }""")
     assert {d[0] for d in drawn} == expected.keys() and len(drawn) >= 900
-    root = math.sqrt if plot in ("spread", "roadAge") else float
-    scales = [math.log10 if plot == "years" else root, root]
+    heights = [y for _, _, y in drawn]
+    assert max(heights) - min(heights) > 120, "the dots use the plot's height"
+    scales = {
+        "spread": (math.sqrt, math.sqrt),
+        "years": (math.log10, float),
+        "size": (math.log10, math.sqrt),
+        "roadAge": (math.sqrt, math.sqrt),
+    }.get(plot, (float, float))
     for axis, (scale, ticks) in enumerate(zip(scales, _ticks(page), strict=True)):
         assert len(ticks) >= 3
         (low, at_low), (high, at_high) = ticks[0], ticks[-1]
@@ -2635,7 +2643,7 @@ def test_the_line_runs_through_equal_values_under_the_dots(landing):
     for plot in _PLOTS:
         _choose(page, plot)
         dashed, dots_after = page.evaluate(_DASHED_LINE)
-        if plot == "years":
+        if plot in ("years", "size"):
             assert dashed == []
             continue
         (x0, y0), (x1, y1) = dashed
@@ -2710,8 +2718,9 @@ def _room_between_numbers(page):
     }""")
 
 
+@pytest.mark.parametrize("plot", ["years", "size"])
 @pytest.mark.parametrize("viewport", [DESKTOP, PHONE], ids=_ids)
-def test_a_zoomed_axis_writes_no_number_over_another(landing, viewport):
+def test_a_zoomed_axis_writes_no_number_over_another(landing, viewport, plot):
     page = landing(viewport)
     if viewport == PHONE:
         page.locator("#map-panel-toggle").click()
@@ -2719,7 +2728,7 @@ def test_a_zoomed_axis_writes_no_number_over_another(landing, viewport):
     finer = 0
     for across in (0.1, 0.5, 0.9):
         _choose(page, "roads")
-        _choose(page, "years")
+        _choose(page, plot)
         _middle(page, "#cityScatter")  # in view
         assert min(_room_between_numbers(page)) >= 2
         for notch in range(8):
@@ -2762,6 +2771,7 @@ def test_a_zoomed_axis_still_has_numbers_on_it(landing):
     "plot, lines",
     [
         ("spread", ["Median age: 8.5 years", "Oldest tenth: 8.5 years"]),
+        ("size", ["City size: 100000.0 km²", "Median age: 8.5 years"]),
         (
             "roadAge",
             [
@@ -2779,7 +2789,7 @@ def test_a_dot_says_its_values_and_what_colors_it(landing, plot, lines):
     page.wait_for_function("(n) => highlightedCity?.city === n", arg=LONELY["name"])
     body = page.evaluate("() => scatterChart.tooltip.body[0].lines")
     assert body[0].startswith(LONELY["name"]) and body[1:] == lines
-    if plot == "spread":
+    if plot in ("spread", "size"):
         # No axis shows it once the map is colored by something else.
         page.locator('input[name="metric"][value="coverage"]').check()
         page.mouse.move(700, 850)
@@ -2815,6 +2825,7 @@ def test_the_plot_says_what_it_is_and_how_many_cities_it_has(landing, made):
     total = len(made["cities.json.gz"]["cities"])
     for plot, nouns in (
         ("spread", "oldest tenth against median age"),
+        ("size", "median age against city size"),
         ("roadAge", "age on residential streets against age on main roads"),
     ):
         _choose(page, plot)

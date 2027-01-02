@@ -175,6 +175,7 @@ Two reading rules generalize: Kakao nodes are dated from `shot_date`, never from
 
 Which pairs of per-city numbers make a scatter plot worth showing on the landing page ([#529](https://github.com/jonfroehlich/streetscape-tracker/issues/529)), over one night's published payloads of 1,335 cities.
 Median age has no relation to city size or to the number of panoramas (rank correlations of +0.04 and +0.01), which is what the page used to plot.
+City size stays on the page as a deliberate null result.
 Five pairs do show something: 154 of 1,298 cities have fresh-looking Google imagery with a tenth of it 10 years old or more, and in 322 of 1,302 Google covers main roads at least 20 points better than residential streets.
 One reading rule generalizes: a Google run records the panorama served today, so the capture years in it are the ones still visible and not the years Google drove.
 
