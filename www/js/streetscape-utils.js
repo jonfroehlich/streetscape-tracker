@@ -562,7 +562,8 @@ const METRICS = {
     rangeLabel: (min, max) => `${min * 10}–${(max + 1) * 10}%`,
     sliderLabel: "coverage (%)",
     description: "Share of the searched area with 360° imagery.",
-    // At the edges between deciles, which is where round numbers fall.
+    // At the edges between deciles, which is where round numbers fall. The
+    // stylesheet pins the first and last to the strip's ends.
     axisTicks: [[-0.5, "0%"], [4.5, "50%"], [9.5, "100%"]],
     rampEnds: () => ["0%", "100%"],
     formatValue: (v) => `${v.toFixed(1)}%`,
@@ -1889,6 +1890,8 @@ function runOptionLabel(run) {
  */
 function formatChangeSummary(change) {
   if (!change) return null;
+  // Rounded first, and + 0 turns -0 into 0: no "-0.00".
+  const coverage = Math.round((change.coverage_delta_pct ?? 0) * 100) / 100 + 0;
   return {
     from: change.from ?? change.from_run_date ?? "",
     added: `+${(change.panos_added ?? 0).toLocaleString()} new`,
@@ -1897,7 +1900,7 @@ function formatChangeSummary(change) {
       ? `${change.capture_date_changed.toLocaleString()} panos re-dated`
       : null,
     coverage: change.coverage_delta_pct != null
-      ? `${change.coverage_delta_pct >= 0 ? "+" : ""}${change.coverage_delta_pct.toFixed(2)} pct points`
+      ? `${coverage >= 0 ? "+" : ""}${coverage.toFixed(2)} pct points`
       : null,
   };
 }

@@ -682,6 +682,47 @@ def test_selected_text_does_not_stop_a_drag_of_the_sheet(landing):
     assert page.evaluate(_SHEET_JS)[0] == "full"
 
 
+def test_only_one_finger_or_the_main_button_drags_the_sheet(landing):
+    page = landing((390, 844, False))
+    _open_sheet(page, full=False)
+    y = page.locator(".panel-head").bounding_box()["y"] + 20
+    page.mouse.move(120, y)
+    page.mouse.down(button="right")
+    page.mouse.move(120, 250, steps=8)
+    page.mouse.up(button="right")
+    _settle(page)
+    assert page.evaluate(_SHEET_JS)[0] == "half"
+
+    page = landing(PHONE)
+    _open_sheet(page, full=False)
+    y = page.locator(".panel-head").bounding_box()["y"] + 20
+    _touch(page, ((60, 300), (60, 300)), ((120, y), (120, 250)))
+    _settle(page)
+    assert page.evaluate(_SHEET_JS)[0] == "half", "the first finger is on the map"
+
+
+def test_the_phone_s_sheet_is_opaque(landing):
+    """Much text scrolls there; everything else that floats lets the map through."""
+    look = """(s) => { const c = getComputedStyle(document.querySelector(s));
+      return [c.backgroundColor, c.backdropFilter]; }"""
+    ground, effect = landing(PHONE).evaluate(look, "#map-panel")
+    assert ground.startswith("rgb(") and effect == "none"
+    ground, effect = landing(DESKTOP).evaluate(look, "#map-panel")
+    assert ground.startswith("rgba(") and "blur" in effect
+
+
+def test_the_search_counts_the_cities_of_the_provider_shown(landing):
+    page = landing(DESKTOP, fixture=True)
+    counts = {}
+    for provider in ("gsv", "panoramax", "gsv"):
+        page.locator(f'input[name="provider"][value="{provider}"]').check()
+        n = counts[provider] = page.evaluate("() => mapRectangles.length")
+        expect(page.locator("#city-search-input")).to_have_attribute(
+            "placeholder", re.compile(rf"^Search {n} cit")
+        )
+    assert counts["gsv"] != counts["panoramax"]
+
+
 def test_only_the_head_moves_the_sheet(landing):
     """What it holds scrolls and has a slider and a plot, each with its own gesture."""
     page = landing(PHONE)
@@ -1013,6 +1054,15 @@ def test_the_best_value_is_at_the_right_of_every_legend(landing, metric, viewpor
     page.locator('.legend-column[data-bucket="0"]').evaluate("(e) => e.click()")
     drag(at["0"], at["1"])
     page.wait_for_function("() => filterRange.min === 0 && filterRange.max === 1")
+    # Off the middle now, so the band is seen to be between the thumbs on either side.
+    fill = page.locator("#legend-slider-fill").bounding_box()
+    sides = sorted(at[b] for b in ("0", "1"))
+    assert [fill["x"], fill["x"] + fill["width"]] == pytest.approx(sides, abs=1.5)
+    # Tab goes from the left thumb to the right one.
+    left, right = ("hi", "lo") if flipped else ("lo", "hi")
+    page.locator(f"#legend-slider-{left}").focus()
+    page.keyboard.press("Tab")
+    expect(page.locator(f"#legend-slider-{right}")).to_be_focused()
 
 
 @pytest.mark.parametrize("provider", ["gsv", "mapillary", "kartaview", "panoramax"])
@@ -1158,6 +1208,11 @@ def test_what_a_provider_collects_is_one_button_away(landing, viewport):
     expect(info).to_be_visible()
     button.click()
     expect(info).to_be_hidden()
+    # Escape elsewhere on the page is about something else.
+    button.click()
+    page.locator("#city-search-input").focus()
+    page.keyboard.press("Escape")
+    expect(info).to_be_visible()
     assert page.locator("#provider-toggle").get_attribute("aria-describedby") == "provider-help"
     assert page.locator("#map-panel [title]").count() == 0
 
@@ -1289,6 +1344,7 @@ def test_a_low_window_gives_its_whole_height_to_a_popup(landing, viewport):
         _assert_popup_has_the_low_window(page, name)
     page.keyboard.press("Escape")
     page.evaluate("() => map.closePopup()")
+    expect(page.locator(".leaflet-popup")).to_have_count(0)
     for control in controls.all():
         expect(control).to_be_visible()
     _assert_laid_out(page, "closed again")
@@ -1299,7 +1355,7 @@ def test_a_low_window_gives_its_whole_height_to_a_popup(landing, viewport):
         _assert_popup_has_the_low_window(page, f"searched for {query}")
         page.keyboard.press("Escape")
         expect(search).to_be_focused()
-    # By finger, and out again by a tap beside it.
+        expect(page.locator(".leaflet-popup")).to_have_count(0)
     page.touchscreen.tap(*_city_point(page, LONELY["name"]))
     _assert_popup_has_the_low_window(page, "tapped")
 
@@ -1338,12 +1394,12 @@ def test_a_phone_s_popup_counts_changes_for_a_census_only(landing, provider):
     page.evaluate("""() => {
       const rect = mapRectangles.find((r) => r.city.city === "Made 310");
       rect.city.change = { from: "2026-09-12", panos_added: 46659, panos_removed: 46967,
-                           coverage_delta_pct: -0.02 };
+                           capture_date_changed: 12, coverage_delta_pct: -0.02 };
       openCityPopup(rect);
     }""")
     _assert_popup_in_the_open(page, "opened")
     row = page.locator(".popup-stats dt", has_text="Since 2026-09-12").locator("+ dd")
-    want = "Coverage -0.02 pct points"
+    want = "12 panos re-datedCoverage -0.02 pct points"
     if provider == "mapillary":
         want = "+46,659 new, −46,967 removed" + want
     expect(row).to_have_text(want)
@@ -1613,6 +1669,45 @@ def test_a_city_that_cannot_be_seen_is_pointed_at_from_the_edge(landing, where):
     assert abs((angle - want + 180) % 360 - 180) < 3
 
 
+def test_a_closed_panel_leaves_the_arrow_the_left_edge(landing):
+    page = landing(TABLET)
+    at = """(name) => {
+      const city = mapRectangles.find((r) => r.city.city === name).city;
+      map.setView(boundsNear(city.bounds).getCenter(), 5, { animate: false });
+      map.panBy([map.getSize().x, 0], { animate: false });
+      showHighlight(city);
+    }"""
+    for is_open in (False, True):
+        if is_open:
+            page.locator("#map-panel-toggle").click()
+            _settle(page)
+        page.evaluate(at, LONELY["name"])
+        shown = page.evaluate(_HIGHLIGHT_JS)
+        panel = page.locator("#map-panel").bounding_box()
+        beside = panel["x"] + panel["width"] if is_open else 0
+        assert shown["away"] and 0 < shown["mark"][0] - beside < 30
+
+
+def test_a_city_covered_here_is_shown_on_its_other_copy(landing):
+    page = landing(LAPTOP)
+    page.evaluate("""() => {
+      const city = mapRectangles.find((r) => r.city.city === "Made 310").city;
+      const at = map.project(boundsNear(city.bounds).getCenter());
+      const world = 256 * 2 ** map.getZoom();
+      // 260px from the left is under the panel, and the nearest copy to the middle.
+      map.setView(map.unproject([at.x + map.getSize().x / 2 - 260, map.project(map.getCenter()).y]),
+        map.getZoom(), { animate: false });
+      window.copies = [260, 260 + world];
+      showHighlight(city);
+    }""")
+    near, far = page.evaluate("() => copies.map((x) => Math.abs(x - map.getSize().x / 2))")
+    assert near < far
+    shown = page.evaluate(_HIGHLIGHT_JS)
+    want = page.evaluate("() => copies[1]")
+    assert not shown["away"]
+    assert (shown["mark"][0] + shown["mark"][2]) / 2 == pytest.approx(want, abs=2)
+
+
 @pytest.mark.parametrize("viewport", [NARROWEST, PHONE], ids=_ids)
 def test_a_phone_s_highlight_has_the_window_s_whole_width(landing, viewport):
     """The zoom bar is a row at the top there, not a column to keep clear of."""
@@ -1705,6 +1800,16 @@ def test_a_shape_zoomed_out_of_becomes_a_dot(landing):
       return [b.height, r.isDot];
     }""")
     assert dot and 5 <= size <= 10
+
+
+def test_a_shape_comes_along_to_the_next_copy_of_the_world(landing):
+    page = landing(LAPTOP, fixture=True)
+    shape = page.locator(".leaflet-silhouettes-pane canvas")
+    for lng in (-121, 239, -121):
+        page.evaluate("(x) => map.setView([44.0015, x], 14, { animate: false })", lng)
+        expect(shape).to_have_count(1)
+        box = shape.bounding_box()
+        assert box["x"] < 1280 and box["x"] + box["width"] > 0, lng
 
 
 # ── Taps ──────────────────────────────────────────────────────────────────────
@@ -2225,6 +2330,22 @@ def test_the_plot_switches_its_axis_and_keeps_the_choice(landing):
     assert page.evaluate(axis).startswith("Panoramas")
     expect(page.locator('input[name="scatter-x"][value="panos"]')).to_be_checked()
     assert page.evaluate("() => scatterChart.options.scales.y.title.text") == "Coverage (%)"
+
+
+def test_the_plot_s_tooltip_names_one_city_however_many_are_there(landing):
+    page = landing(DESKTOP)
+    x, y, crowd = page.evaluate("""() => {
+      const dots = scatterChart.getDatasetMeta(0).data;
+      const box = scatterChart.canvas.getBoundingClientRect();
+      const near = (a) => dots.filter((b) => Math.hypot(a.x - b.x, a.y - b.y) < 2).length;
+      const crowd = dots.reduce((best, d) => (near(d) > near(best) ? d : best));
+      return [box.left + crowd.x, box.top + crowd.y, near(crowd)];
+    }""")
+    page.mouse.move(x, y)
+    page.wait_for_function("() => highlightedCity !== null")
+    assert crowd > 1
+    assert page.evaluate("() => scatterChart.tooltip.dataPoints.length") == 1
+    assert page.evaluate("() => scatterChart.tooltip.body.length") == 1
 
 
 def test_closed_the_plot_is_one_named_button(landing):

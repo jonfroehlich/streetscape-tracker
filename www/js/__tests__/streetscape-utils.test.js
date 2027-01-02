@@ -1296,6 +1296,10 @@ test("formatChangeSummary: full block, minimal block, and absent", () => {
   assert.equal(
     formatChangeSummary({ from: "x", coverage_delta_pct: 1.5 }).coverage,
     "+1.50 pct points");
+  // What rounds to nothing has no sign of a loss.
+  assert.equal(
+    formatChangeSummary({ from: "x", coverage_delta_pct: -0.004 }).coverage,
+    "+0.00 pct points");
 });
 
 // --- isGoogleCopyright: whole-string © [YYYY ]Google match ----------------
