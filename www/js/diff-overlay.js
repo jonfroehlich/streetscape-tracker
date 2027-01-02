@@ -21,6 +21,12 @@
  * @module diff-overlay
  */
 
+// Asked for by a page of another build: replace it (docs/frontend.md).
+if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+  document.head.append(Object.assign(document.createElement("script"),
+    { src: "js/refresh-page.js?v=526" }));
+}
+
 /** Dot colors per change type: presence green / absence red / changed amber. */
 const DIFF_COLORS = {
   pano_added: "#2fb974",

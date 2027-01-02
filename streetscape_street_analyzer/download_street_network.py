@@ -34,6 +34,7 @@ from streetscape_metadata_tracker import db
 from streetscape_metadata_tracker.db import CityRow
 from streetscape_metadata_tracker.download_common import (
     HOST_OVERPASS,
+    NETWORK_WINDOW_TOLERANCE_M,
     OVERPASS_ACCEPT_LANGUAGE,
     OVERPASS_REFERER,
     OVERPASS_URL_ENV,
@@ -41,6 +42,7 @@ from streetscape_metadata_tracker.download_common import (
     DownloadError,
     HostBlockedError,
     _pinned_like_osmnx,
+    bbox_shift_m,
     grid_bbox,
     normalize_overpass_url,
 )
@@ -451,6 +453,52 @@ def _download_graph_named(
         ) from e
 
 
+# The GraphML graph attribute holding the bbox a network was fetched for, as
+# comma-separated "min_lon,min_lat,max_lon,max_lat" (issue #185). osmnx writes
+# and reads graph attributes as strings, so it travels inside the file.
+WINDOW_GRAPH_ATTR = "streetscape_window"
+# The same window on graph_to_edges' frame (`edges.attrs`), absent when the
+# network records none. Read it off that frame directly: a derived frame need
+# not keep attrs.
+EDGES_WINDOW_ATTR = "network_window"
+
+
+def recorded_window(graph: nx.MultiDiGraph) -> tuple[float, float, float, float] | None:
+    """The (min_lon, min_lat, max_lon, max_lat) box a network was fetched for,
+    or None for one frozen before the window was recorded."""
+    text = graph.graph.get(WINDOW_GRAPH_ATTR)
+    if not text:
+        return None
+    west, south, east, north = (float(part) for part in text.split(","))
+    return west, south, east, north
+
+
+def _refuse_other_window(
+    graph: nx.MultiDiGraph, bbox: tuple, cache_path: str, city_id: str
+) -> None:
+    """Raise when a frozen network records a window other than ``bbox``.
+
+    Nothing is fetched: whether to replace the only copy of a frozen network is
+    the operator's decision, and so is the Overpass request that takes.
+    """
+    window = recorded_window(graph)
+    if window is None:
+        logger.info(
+            "The frozen network for %s records no window (frozen before issue #185), so "
+            "whether it covers the city's current one is unchecked",
+            city_id,
+        )
+        return
+    shift = bbox_shift_m(window, bbox)
+    if shift > NETWORK_WINDOW_TOLERANCE_M:
+        raise DownloadError(
+            f"The frozen street network for {city_id} ({cache_path}) was fetched for another "
+            f"window: an edge is {shift:,.0f} m from the city's current grid. Nothing was "
+            f"fetched. Re-run with --refresh to replace it with the network of the current "
+            f"window (one Overpass query)."
+        )
+
+
 def _register(
     conn: sqlite3.Connection, city_id: str, network_type: str, graph: nx.MultiDiGraph
 ) -> None:
@@ -481,6 +529,12 @@ def fetch_graph(
     network matches the sampled area. When a cache exists and ``refresh`` is
     False it is loaded; otherwise the graph is downloaded and cached.
 
+    The bbox fetched is recorded inside the GraphML (issue #185), and a cached
+    network recorded for another window raises ``DownloadError`` naming
+    ``--refresh`` instead of being returned. That also catches a city moved
+    while a caller held an older ``city_row``: the network it then freezes is
+    refused by the next load.
+
     When ``conn`` is given, the frozen network is registered in the catalog's
     ``street_networks`` table (issue #103): a fresh download registers (or, on
     ``refresh``, replaces) the row, and a cache hit whose row is missing is
@@ -500,15 +554,6 @@ def fetch_graph(
     # a restart, and a call-time read is the only version a test can exercise.
     _apply_overpass_url()
 
-    cache_path = network_cache_path(city_row.city_id, data_dir, network_type)
-    if not refresh and os.path.exists(cache_path):
-        logger.info("Loading frozen street network from %s", cache_path)
-        graph = ox.load_graphml(cache_path)
-        if conn is not None and db.get_street_network(conn, city_row.city_id, network_type) is None:
-            logger.info("Backfilling street_networks catalog row for %s", city_row.city_id)
-            _register(conn, city_row.city_id, network_type, graph)
-        return graph
-
     bbox = grid_bbox(
         city_row.center_lat,
         city_row.center_lon,
@@ -516,6 +561,16 @@ def fetch_graph(
         city_row.grid_height_m,
         city_row.step_m,
     )
+    cache_path = network_cache_path(city_row.city_id, data_dir, network_type)
+    if not refresh and os.path.exists(cache_path):
+        logger.info("Loading frozen street network from %s", cache_path)
+        graph = ox.load_graphml(cache_path)
+        _refuse_other_window(graph, bbox, cache_path, city_row.city_id)
+        if conn is not None and db.get_street_network(conn, city_row.city_id, network_type) is None:
+            logger.info("Backfilling street_networks catalog row for %s", city_row.city_id)
+            _register(conn, city_row.city_id, network_type, graph)
+        return graph
+
     logger.info(
         "Downloading OSM %s network for %s within frozen bbox %s",
         network_type,
@@ -568,6 +623,7 @@ def fetch_graph(
     # the file's mere existence. `os.replace` is atomic on one filesystem, so
     # the final name either holds a complete network or nothing.
     tmp_path = cache_path + ".tmp"
+    graph.graph[WINDOW_GRAPH_ATTR] = ",".join(repr(float(edge)) for edge in bbox)
     ox.save_graphml(graph, tmp_path)
     os.replace(tmp_path, cache_path)
     logger.info("Froze street network to %s", cache_path)
@@ -593,6 +649,9 @@ def graph_to_edges(graph: nx.MultiDiGraph) -> gpd.GeoDataFrame:
     #103), so it is stable across runs until a ``--refresh`` re-freezes the
     graph. The road-walk collector (issue #99) keys per-edge coverage on it, and
     it makes future run-to-run streetwalk diffs comparable.
+
+    The network's recorded window, when it has one, is on the returned frame as
+    ``edges.attrs[EDGES_WINDOW_ATTR]`` (issue #185).
     """
     edges = ox.graph_to_gdfs(graph, nodes=False)
     # graph_to_gdfs indexes edges by (u, v, key); collapse reciprocal directed
@@ -618,6 +677,9 @@ def graph_to_edges(graph: nx.MultiDiGraph) -> gpd.GeoDataFrame:
     edges = edges[keep].copy()
     edges["edge_id"] = edge_id
     edges = edges.loc[~undirected_key.duplicated()].reset_index(drop=True)
+    window = recorded_window(graph)
+    if window is not None:
+        edges.attrs[EDGES_WINDOW_ATTR] = window
     return edges
 
 

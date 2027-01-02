@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Streetscape Tracker — Driving Plan</title>
 
   <!-- Stylesheets, all local. No Leaflet here — this page is a list, not a
        map; each row links to the city page for the actual map. (The one CDN
        asset on this page is pako, loaded at the bottom, and it carries an SRI
        hash so a tampered response is refused rather than executed.) -->
-  <link rel="stylesheet" href="css/streetscape-shared.css" />
-  <link rel="stylesheet" href="css/data-table.css" />
-  <link rel="stylesheet" href="css/driving.css" />
+  <link rel="preload" href="fonts/Mulish-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="css/streetscape-shared.css?v=526" />
+  <link rel="stylesheet" href="css/data-table.css?v=526" />
+  <link rel="stylesheet" href="css/driving.css?v=526" />
   <!-- Apply a stored "filters collapsed" preference before first paint
        (#438): the sidebar itself mounts only after the data loads, so a
        preference read there would shift the page 236px sideways on every
@@ -149,9 +150,10 @@
             The capture history is built from dates attached to imagery that is
             <em>currently</em> published, so a drive whose panoramas have since
             been replaced leaves no trace in it. Recovering the full per-panorama
-            capture history — every past drive-through and its month — is
-            possible through an unpublished Google endpoint, but that harvester
-            has not been run for any city yet.
+            capture history — every past drive-through and its month — needs an
+            unpublished Google endpoint. This page does not use it; where part
+            of a city&rsquo;s history has been harvested, that city&rsquo;s own
+            page shows any official panoramas it found.
           </p>
           <p class="streets-caveat">
             The plan archive itself only begins in July 2026. For any drive
@@ -168,10 +170,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"
           integrity="sha512-g2TeAWw5GPnX7z0Kn8nFbYfeHcvAu/tx6d6mrLe/90mkCxO+RcptyYpksUz35EO337F83bZwcmUyHiHamspkfg=="
           crossorigin="anonymous"></script>
-  <script src="js/streetscape-utils.js"></script>
-  <script src="js/table-utils.js"></script>
-  <script src="js/histogram-slider.js"></script>
-  <script src="js/table-controls.js"></script>
-  <script src="js/driving.js"></script>
+  <script src="js/streetscape-utils.js?v=526"></script>
+  <script src="js/table-utils.js?v=526"></script>
+  <script src="js/histogram-slider.js?v=526"></script>
+  <script src="js/table-controls.js?v=526"></script>
+  <script src="js/driving.js?v=526"></script>
 </body>
 </html>

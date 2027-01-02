@@ -11,6 +11,9 @@ Compares two collection runs of the same city and reports what changed:
 Grid geometry is frozen in the cities catalog (db.py), so post-migration
 runs of the same city always align; pairs involving a pre-migration
 baseline may not (geocoder drift), in which case grid-point stats are None.
+
+A pair whose two runs sampled different rectangles is not comparable at all
+(issue #185): callers ask window_moved first and record no diff when it answers.
 """
 
 import gzip
@@ -19,9 +22,11 @@ import os
 import re
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
 
 from .analysis import PRESENT_STATUSES
+from .download_common import _meters_per_degree, bbox_shift_m
 from .fileutils import remove_stale_diff_detail
 from .naming import DEFAULT_PROVIDER, KNOWN_PROVIDERS, STREETWALK_DIFF_FILENAME_RE
 
@@ -30,6 +35,14 @@ logger = logging.getLogger(__name__)
 # Rounding used to key grid points; matches the precision the query
 # coordinates survive a CSV round-trip with.
 _COORD_DECIMALS = 6
+
+# The most two runs' query bounds may differ and still be the same window
+# (issue #185), before the allowance for a wide grid in _window_tolerance_m.
+# Above half a step at both the 20 m step and the 30 m archival one: a migrated
+# baseline's center is the mean of its query points, which an odd step count
+# puts half a step off the center its lattice was drawn from.
+WINDOW_TOLERANCE_M = 20.0
+_EARTH_RADIUS_M = 6_371_000
 
 
 @dataclass
@@ -81,6 +94,52 @@ def _grid_keys(df: pd.DataFrame) -> pd.Index:
             df["query_lon"].round(_COORD_DECIMALS),
         ]
     )
+
+
+def _window_tolerance_m(bounds: tuple) -> float:
+    """How far an unmoved window's edges may sit apart, for a run with these
+    (min_lon, min_lat, max_lon, max_lat) query bounds.
+
+    A lattice row is a geodesic, so it sags toward the equator, and the mean of
+    a migrated baseline's query points (its frozen center) is south of the true
+    one by width² · tan(latitude) / 24R: under 1 m on a 10 km side at 45°, 10 m
+    on a 40 km one, 18 m on that at 60°.
+    """
+    lat = (bounds[1] + bounds[3]) / 2
+    width_m = (bounds[2] - bounds[0]) * _meters_per_degree(lat)[1]
+    return WINDOW_TOLERANCE_M + width_m**2 * np.tan(np.radians(abs(lat))) / (24 * _EARTH_RADIUS_M)
+
+
+def window_moved(df_old: pd.DataFrame, df_new: pd.DataFrame) -> str | None:
+    """
+    Why two runs cannot be compared because they queried different rectangles,
+    or None when they sampled the same one.
+
+    Every provider writes its whole lattice, empty and failed points included,
+    so the bounds of a run's query points ARE the window it sampled; no catalog
+    row or filename records a past run's center. ``grid_aligned`` is not this
+    test: two runs of one unmoved window can be unaligned (_window_tolerance_m).
+
+    A frame with no query points is no evidence of a move, so it returns None.
+
+    Example:
+        >>> window_moved(df_jan, df_apr)  # the city was re-centered between them
+        'the sampled window moved by 500 m'
+    """
+    old, new = (
+        (
+            df["query_lon"].min(),
+            df["query_lat"].min(),
+            df["query_lon"].max(),
+            df["query_lat"].max(),
+        )
+        for df in (df_old, df_new)
+    )
+    shift = bbox_shift_m(old, new)
+    # NaN (an empty frame) is not greater than anything.
+    if shift > _window_tolerance_m(old):
+        return f"the sampled window moved by {shift:,.0f} m"
+    return None
 
 
 def compute_run_diff(df_old: pd.DataFrame, df_new: pd.DataFrame) -> RunDiff:

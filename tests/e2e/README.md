@@ -11,6 +11,7 @@ frontend's data fetches intercepted so no live data host is needed.
 | --- | --- |
 | `build_fixture.py` | Regenerates the committed fixture using the project's own summarizer + aggregate code. |
 | `fixture/` | Committed synthetic data: `cities.json.gz` (aggregate v4) + per-run `csv.gz`/`json.gz`. |
+| `test_responsive.py` | Opens the landing page at nine window sizes with about 1,300 generated cities and checks its layout (#526). |
 | `test_smoke.py` | Serves `www/`, intercepts `**/streetscape-tracker/data/**` with the fixture, drives Chromium. |
 
 The fixture has four cities, one per render path the test asserts on:

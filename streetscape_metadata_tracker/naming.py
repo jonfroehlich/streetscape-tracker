@@ -234,10 +234,10 @@ def generate_run_filename(
 
 # ── Historical-dates harvest files (issue #2) ──────────────────────────────
 #
-# The historical-dates harvester (download_gsv_history) writes a DIFFERENT
-# artifact from a normal run: a census of every official Google panorama it
-# could surface in the city, each with its capture date, harvested in one pass
-# from an unpublished endpoint that may change or stop working at any time. It
+# A historical-dates harvest (import_gsv_history.py, from the
+# download_gsv_history crawl) is a DIFFERENT artifact from a normal run: every
+# dated panorama the crawl's searches surfaced in the city, each with its
+# capture date, from an unpublished endpoint that may change or stop working at any time. It
 # is NOT a provider run, so it deliberately does NOT go through
 # generate_run_filename / the FILENAME_RE run-file contract. It carries its own
 # '_gsv_history_' marker so it can never be confused with a sampled run, and so

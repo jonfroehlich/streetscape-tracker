@@ -287,12 +287,13 @@ def test_overview_renders_without_infinity_or_nan(page: Page, base_url):
     # at a time (close between) so the popup locator stays unambiguous.
     popup = page.locator(".leaflet-popup-content")
     for i in range(rects.count()):
-        rects.nth(i).click(force=True)
+        # Not a click: making room for one popup can pan the next city away.
+        page.evaluate("(i) => openCityPopup(mapRectangles[i])", i)
         expect(popup).to_have_count(1)
         text = popup.inner_text()
         for bad in ("Infinity", "NaN", "1969", "1970"):
             assert bad not in text, f"popup {i} contained {bad!r}:\n{text}"
-        page.keyboard.press("Escape")
+        page.evaluate("() => map.closePopup()")
         expect(popup).to_have_count(0)
 
     assert errors == []
@@ -320,31 +321,33 @@ def test_metric_toggle_recolors_and_persists_via_query_param(page: Page, base_ur
     errors = _capture_errors(page)
     page.goto(f"{base_url}/index.html")
     expect(page.locator("path.leaflet-interactive")).to_have_count(3)
-    expect(page.locator("#legend h4")).to_have_text("Median Age (years)")  # default
+    legend = page.locator("#legend")
+    expect(legend).to_have_attribute("aria-label", "Median age legend")  # default
 
     page.locator('input[name="metric"][value="coverage"]').check()
     page.wait_for_url("**metric=coverage**")
     # Same cities, recolored: legend switches to coverage deciles, and the
     # popup's always-on coverage line renders a percentage (no NaN/Infinity).
     expect(page.locator("path.leaflet-interactive")).to_have_count(3)
-    expect(page.locator("#legend h4")).to_have_text("Grid Coverage (%)")
+    expect(legend).to_have_attribute("aria-label", "Coverage legend")
     page.locator("path.leaflet-interactive").first.click(force=True)
     popup = page.locator(".leaflet-popup-content")
     expect(popup).to_have_count(1)
-    assert "Grid Coverage:" in popup.inner_text()
+    expect(popup.locator("dt").first).to_have_text("Coverage")
+    expect(popup.locator("dd").first).to_have_text(re.compile(r"^\d+\.\d%$"))
     page.keyboard.press("Escape")
 
     # The choice survives a reload (persisted in the URL, re-read on load).
     page.reload()
     expect(page.locator('input[name="metric"][value="coverage"]')).to_be_checked()
-    expect(page.locator("#legend h4")).to_have_text("Grid Coverage (%)")
+    expect(legend).to_have_attribute("aria-label", "Coverage legend")
 
     assert errors == []
 
 
 def test_legend_range_filter_slider(page: Page, base_url):
     """The legend's min-max range slider filters (dims) out-of-range buckets,
-    persists via ?filter=, and legend rows snap the range to one bucket."""
+    persists via ?filter=, and the bars snap the range to one bucket."""
     errors = _capture_errors(page)
     # Coverage metric: the slider span is always the full 10 deciles.
     page.goto(f"{base_url}/index.html?metric=coverage")
@@ -357,24 +360,24 @@ def test_legend_range_filter_slider(page: Page, base_url):
     page.keyboard.press("ArrowLeft")
     page.wait_for_url("**filter=0-8**")
     expect(page.locator("#legend-filter-label")).to_have_text("0–90%")
-    # Exactly the 90-100% row falls outside the range and dims.
-    expect(page.locator("button.legend-item.dimmed")).to_have_count(1)
+    # Exactly the 90-100% bar falls outside the range and dims.
+    expect(page.locator("button.legend-column.dimmed")).to_have_count(1)
 
-    # A row click snaps the filter to that single bucket...
-    page.locator('button.legend-item[data-bucket="0"]').click()
+    # A click on a bar snaps the filter to that single bucket...
+    page.locator('button.legend-column[data-bucket="0"]').click()
     page.wait_for_url("**filter=0-0**")
     expect(page.locator("#legend-filter-label")).to_have_text("0–10%")
-    expect(page.locator("button.legend-item.dimmed")).to_have_count(9)
-    # ...and a second click on the sole-selected row clears the filter.
-    page.locator('button.legend-item[data-bucket="0"]').click()
-    expect(page.locator("button.legend-item.dimmed")).to_have_count(0)
+    expect(page.locator("button.legend-column.dimmed")).to_have_count(9)
+    # ...and a second click on the sole-selected bar clears the filter.
+    page.locator('button.legend-column[data-bucket="0"]').click()
+    expect(page.locator("button.legend-column.dimmed")).to_have_count(0)
     assert "filter=" not in page.url
-    expect(page.locator("#legend-filter-label")).to_have_text("all cities")
+    expect(page.locator("#legend-filter-label")).to_have_text("")
 
     # A URL-supplied filter is pre-applied on load.
     page.goto(f"{base_url}/index.html?metric=coverage&filter=3-7")
     expect(page.locator("#legend-filter-label")).to_have_text("30–80%")
-    expect(page.locator("button.legend-item.dimmed")).to_have_count(5)
+    expect(page.locator("button.legend-column.dimmed")).to_have_count(5)
 
     # Dragging the filled window itself slides it, width preserved:
     # 3-7 dragged two deciles right becomes 5-9.
@@ -389,7 +392,7 @@ def test_legend_range_filter_slider(page: Page, base_url):
     page.mouse.up()
     page.wait_for_url("**filter=5-9**")
     expect(page.locator("#legend-filter-label")).to_have_text("50–100%")
-    expect(page.locator("button.legend-item.dimmed")).to_have_count(5)
+    expect(page.locator("button.legend-column.dimmed")).to_have_count(5)
 
     assert errors == []
 
@@ -2054,14 +2057,11 @@ def test_streets_metric_colors_only_the_walked_cities(page: Page, base_url):
     page.goto(f"{base_url}/index.html?metric=streets")
 
     expect(page.locator('input[name="metric"][value="streets"]')).to_be_checked()
-    expect(page.locator("#legend h4")).to_have_text("Street Coverage (% of street-km)")
+    expect(page.locator("#legend")).to_have_attribute("aria-label", "Street coverage legend")
 
     # All three GSV cities still draw; Zero City has no value.
     expect(page.locator("path.leaflet-interactive")).to_have_count(3)
-    expect(page.locator("#legend")).to_contain_text("No data (1)")
-
-    # The banner states the sparse denominator outright.
-    expect(page.locator("#stats")).to_contain_text("2 of 3 Google Street View cities walked")
+    expect(page.locator("#legend")).to_contain_text("Not measured yet 1")
 
     assert errors == []
 
@@ -2080,18 +2080,17 @@ def test_overview_popup_shows_street_coverage_in_the_default_metric(page: Page, 
     popup = page.locator(".leaflet-popup-content")
     with_line = []
     for i in range(rects.count()):
-        rects.nth(i).click(force=True)
+        page.evaluate("(i) => openCityPopup(mapRectangles[i])", i)
         expect(popup).to_have_count(1)
         text = popup.inner_text()
-        if "Street Coverage" in text:
+        if "Street coverage" in text:
             with_line.append(text)
-        page.keyboard.press("Escape")
+        page.evaluate("() => map.closePopup()")
         expect(popup).to_have_count(0)
 
     assert len(with_line) == 2, "exactly two fixture GSV cities have a road-walk"
-    assert any("85.1% of street-km" in text for text in with_line)
-    assert any("80.6% of street-km" in text for text in with_line)
-    assert all("road-walk" in text for text in with_line)
+    assert any("85.1%" in text for text in with_line)
+    assert any("80.6%" in text for text in with_line)
 
     assert errors == []
 
@@ -2368,14 +2367,15 @@ def test_freshness_metric_recolors_by_collection_recency(page: Page, base_url):
     page.goto(f"{base_url}/index.html?metric=freshness")
 
     expect(page.locator('input[name="metric"][value="freshness"]')).to_be_checked()
-    expect(page.locator("#legend h4")).to_have_text("Data Freshness (last collected)")
+    expect(page.locator("#legend")).to_have_attribute("aria-label", "Freshness legend")
     expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
-    # All five recency buckets always render (fixed set, freshest first).
-    legend_rows = page.locator("button.legend-item")
-    expect(legend_rows).to_have_count(5)
-    expect(legend_rows.first).to_contain_text("Last 3 months")
-    expect(legend_rows.last).to_contain_text("Over 1.5 years")
+    # All five recency buckets always render (fixed set, freshest last).
+    bars = page.locator("button.legend-column")
+    expect(bars).to_have_count(5)
+    expect(bars.first).to_have_attribute("aria-label", re.compile("Over 1.5 years"))
+    expect(bars.last).to_have_attribute("aria-label", re.compile("Last 3 months"))
+    expect(page.locator(".legend-axis")).to_have_text(re.compile(r">18 mo.*3–6\s*<3 mo"))
 
     # The popup leads with the collected date.
     page.locator("path.leaflet-interactive").first.click(force=True)
@@ -2387,16 +2387,17 @@ def test_freshness_metric_recolors_by_collection_recency(page: Page, base_url):
     page.keyboard.press("Escape")
     page.reload()
     expect(page.locator('input[name="metric"][value="freshness"]')).to_be_checked()
-    expect(page.locator("#legend h4")).to_have_text("Data Freshness (last collected)")
+    expect(page.locator("#legend")).to_have_attribute("aria-label", "Freshness legend")
 
     assert errors == []
 
 
 def test_overview_chart_drawer_collapses_and_persists(page: Page, base_url):
-    """The scatter plots live in a collapsible drawer at the bottom of the
-    right rail (the rail is what stops the legend/chart overlap); the
-    collapsed choice persists in localStorage."""
+    """The scatter plot is docked at the bottom right, open where there is room
+    for it (#526), and the collapsed choice persists in
+    localStorage."""
     errors = _capture_errors(page)
+    page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(f"{base_url}/index.html")
     expect(page.locator("path.leaflet-interactive")).to_have_count(3)
 
@@ -4345,7 +4346,7 @@ def _route_render_cap(page: Page, cap: int):
         body = response.text().replace("const RENDER_CAP = 40000;", f"const RENDER_CAP = {cap};")
         route.fulfill(response=response, body=body)
 
-    page.route("**/js/streetscape-utils.js", handler)
+    page.route("**/js/streetscape-utils.js*", handler)
 
 
 def test_the_dot_tier_wiring_follows_year_date_mode_and_render_all(
@@ -5237,12 +5238,12 @@ def _expect_shapes(page: Page, count: int):
     expect(page.locator("#silhouette-legend")).to_have_count(1 if count else 0)
 
 
-# A city's rectangle, as [its own fill opacity, the canvas's (null: flat), the
-# opacity the city should have, its outline's south edge].
+# Alpha City's mark, as [its own fill opacity, the canvas's (null: no shape), is it
+# a dot, its bounds' south edge].
 _ALPHA_STYLE_JS = """() => {
   const r = mapRectangles.find((m) => m.city.city_id.startsWith("alpha"));
   return [r.options.fillOpacity, r.silhouette && r.silhouette.getElement().style.opacity,
-          r.cityFillOpacity, r.getBounds().getSouth()];
+          r.isDot, r.getBounds().getSouth()];
 }"""
 
 
@@ -5278,20 +5279,17 @@ def test_zooming_in_swaps_a_city_for_its_shape_and_back(page: Page, base_url):
     _open_overview(page, base_url)
     _alpha_view(page, 13)
     _expect_shapes(page, 0)
-    fill, opacity, _, south = page.evaluate(_ALPHA_STYLE_JS)
-    assert (fill, opacity, south) == (0.6, None, 44.0)
+    assert page.evaluate(_ALPHA_STYLE_JS) == [1, None, True, 44.0]
     assert requests == [], "nothing is fetched before a city is big enough"
 
     _alpha_view(page)
     _expect_shapes(page, 1)
-    fill, opacity, _, south = page.evaluate(_ALPHA_STYLE_JS)
-    # The outline sits on the raster's own bounds, half a grid step further out.
-    assert (fill, opacity) == (0, "0.6")
+    fill, opacity, dot, south = page.evaluate(_ALPHA_STYLE_JS)
+    # The rectangle moves to the raster's own bounds, half a grid step further out.
+    assert (fill, opacity, dot) == (0, "0.7", False)
     assert south < 44.0
     assert requests == [ALPHA_LATEST.replace(".csv.gz", ".json.gz")]
-    expect(page.locator("#silhouette-legend")).to_contain_text(
-        "panorama within 50 m of a sampled point"
-    )
+    expect(page.locator("#silhouette-legend")).to_contain_text("Panorama within 50 m")
     # Ink: only the west column of the 6x6 raster holds points.
     lit = page.evaluate("""() => {
       const c = document.querySelector('.leaflet-silhouettes-pane canvas');
@@ -5301,30 +5299,30 @@ def test_zooming_in_swaps_a_city_for_its_shape_and_back(page: Page, base_url):
       return [c.getAttribute('aria-hidden'), Math.min(...columns), Math.max(...columns)];
     }""")
     assert lit == ["true", 0, 3]
-    # Over the tiles (200), under the rectangle and its outline (400).
+    # Over the tiles (200), under the rectangle that takes the pointer (400).
     pane = page.locator(".leaflet-silhouettes-pane")
     assert 200 < int(pane.evaluate("(p) => getComputedStyle(p).zIndex")) < 400
 
     _alpha_view(page, 15)
     _expect_shapes(page, 0)
     _alpha_view(page)
-    _expect_shapes(page, 1)
+    # A second city came up to 40px on the way in, and is an area until under 30.
+    _expect_shapes(page, 2)
     _alpha_view(page, 13)
     _expect_shapes(page, 0)
-    assert page.evaluate(_ALPHA_STYLE_JS) == [0.6, None, 0.6, 44.0]
-    assert len(requests) == 1, "the second visit draws from the cache"
+    assert page.evaluate(_ALPHA_STYLE_JS) == [1, None, True, 44.0]
+    alpha = ALPHA_LATEST.replace(".csv.gz", ".json.gz")
+    assert requests.count(alpha) == 1, "the second visit draws from the cache"
     assert errors == []
 
 
 def test_hover_filter_and_click_act_on_a_swapped_city(page: Page, base_url):
-    """The three restyling paths keep the shape: none may paint the flat fill back."""
+    """None of them may paint the flat fill back over the shape."""
     errors = _capture_errors(page)
     _open_overview(page, base_url)
     _alpha_view(page)
     _expect_shapes(page, 1)
 
-    # The chart drawer covers the middle of the map at this viewport size.
-    page.locator("#chart-drawer-toggle").click()
     # A real mouse, on the rectangle whose own fill is now fully transparent.
     box = page.evaluate("""() => {
       const r = mapRectangles.find((m) => m.silhouette);
@@ -5333,10 +5331,17 @@ def test_hover_filter_and_click_act_on_a_swapped_city(page: Page, base_url):
       return [m.x + p.x, m.y + p.y];
     }""")
     page.mouse.move(*box)
-    page.wait_for_function(f"() => ({_ALPHA_STYLE_JS})()[1] === '0.8'")
+    ring = page.locator("#city-highlight.area .city-ring")
+    expect(ring).to_be_visible()
+    size, area = page.evaluate("""() => {
+      const r = mapRectangles.find((m) => m.silhouette).getElement().getBoundingClientRect();
+      const b = document.querySelector(".city-ring").getBoundingClientRect();
+      return [[b.width, b.height], [r.width, r.height]];
+    }""")
+    assert size == pytest.approx([s + 6 for s in area], abs=1.5), "the ring is round the area"
     assert page.evaluate(_ALPHA_STYLE_JS)[0] == 0
     page.mouse.move(box[0] + 200, box[1])
-    page.wait_for_function(f"() => ({_ALPHA_STYLE_JS})()[1] === '0.6'")
+    expect(ring).to_be_hidden()
     assert page.evaluate(_ALPHA_STYLE_JS)[0] == 0
 
     page.mouse.click(*box)
@@ -5345,11 +5350,12 @@ def test_hover_filter_and_click_act_on_a_swapped_city(page: Page, base_url):
     page.mouse.move(box[0] + 200, box[1])
 
     # Filtered in, then out, by the legend: the flat fill stays off both times.
-    for low, opacity in ((0, "0.8"), (90, "0.1")):
-        page.evaluate(
-            "(low) => { filterRange = { min: low, max: low + 50 }; applyFilterStyles(); }", low
+    for low, opacity in ((0, "0.7"), (90, "0.08")):
+        page.evaluate("(low) => { filterRange = { min: low, max: low + 50 }; applyFilter(); }", low)
+        assert page.evaluate(_ALPHA_STYLE_JS)[0] == 0
+        assert opacity == page.locator(".leaflet-silhouettes-pane canvas").evaluate(
+            "(c) => getComputedStyle(c).opacity"
         )
-        assert page.evaluate(_ALPHA_STYLE_JS)[:2] == [0, opacity]
     _expect_shapes(page, 1)
     assert errors == []
 
@@ -5359,11 +5365,11 @@ def test_a_metric_switch_repaints_from_the_cache(page: Page, base_url):
     _open_overview(page, base_url, "?provider=mapillary")
     _alpha_view(page)
     _expect_shapes(page, 1)
-    expect(page.locator("#silhouette-legend")).to_contain_text("360° imagery assigned")
+    expect(page.locator("#silhouette-legend")).to_contain_text("Has 360° imagery")
 
     page.locator('input[name="metric"][value="coverage_any"]').check()
     _expect_shapes(page, 1)
-    expect(page.locator("#silhouette-legend")).to_contain_text("Lit: imagery assigned")
+    expect(page.locator("#silhouette-legend")).to_contain_text("Has imagery")
     # A share of street length has no grid shape.
     page.locator('input[name="metric"][value="streets"]').check()
     _expect_shapes(page, 0)
@@ -5388,7 +5394,7 @@ def test_a_provider_switch_mid_fetch_never_draws_the_old_providers_shape(page: P
     page.wait_for_function("() => silhouettesInFlight.size === 0 && silhouetteCache.size === 2")
     _expect_shapes(page, 1)
     assert page.evaluate(painted) == before
-    expect(page.locator("#silhouette-legend")).to_contain_text("360° imagery assigned")
+    expect(page.locator("#silhouette-legend")).to_contain_text("Has 360° imagery")
     assert errors == []
 
 
@@ -5448,7 +5454,7 @@ def test_a_city_without_a_shape_keeps_its_rectangle(page: Page, base_url, missin
     page.evaluate("() => mapRectangles.find((m) => m.city.city_id.startsWith('alpha')).openPopup()")
     page.wait_for_timeout(300)
     _expect_shapes(page, 0)
-    assert page.evaluate(_ALPHA_STYLE_JS) == [0.6, None, 0.6, 44.0]
+    assert page.evaluate(_ALPHA_STYLE_JS) == [0.7, None, False, 44.0]
     assert len(requests) == (0 if missing == "flag" else 1)
 
 
@@ -5462,7 +5468,7 @@ _SHAPE_COLOR_JS = """() => {
     if (d[i + 3] === 255) seen.add([d[i], d[i + 1], d[i + 2]].join());
   }
   const probe = document.createElement("canvas").getContext("2d");
-  probe.fillStyle = r.options.color;
+  probe.fillStyle = r.cityColor;
   probe.fillRect(0, 0, 1, 1);
   return [[...seen], [...probe.getImageData(0, 0, 1, 1).data.slice(0, 3)].join()];
 }"""
@@ -5536,7 +5542,7 @@ def test_a_city_just_outside_the_view_is_fetched_before_it_is_panned_to(page: Pa
 _FOCUSED_ROW_SEEN_JS = """() => {
   const row = document.activeElement;
   const r = row.getBoundingClientRect();
-  const panel = row.closest("#legend").getBoundingClientRect();
+  const panel = row.closest(".panel-scroll").getBoundingClientRect();
   const top = Math.max(r.top, panel.top);
   const bottom = Math.min(r.bottom, panel.bottom);
   const hit = document.elementFromPoint(r.x + r.width / 2, (top + bottom) / 2);
@@ -5545,54 +5551,69 @@ _FOCUSED_ROW_SEEN_JS = """() => {
 
 
 @pytest.mark.parametrize(
-    ("width", "height"), [(1440, 700), (1440, 620), (1280, 400), (1024, 500), (844, 390)]
+    ("width", "height", "sticks"),
+    [
+        (1440, 700, True),
+        (1440, 540, True),
+        (1024, 520, True),
+        (1280, 280, False),
+        (844, 270, False),
+    ],
 )
-def test_a_focused_legend_row_is_never_under_the_shape_section(page: Page, base_url, width, height):
+def test_a_focused_legend_bar_is_never_under_the_shape_section(
+    page: Page, base_url, width, height, sticks
+):
     """The section sticks to the panel's end only where that leaves the rows room.
 
-    The page is resized, and its chart drawer toggled, with the shape already
-    drawn: neither moves the map, so neither re-renders the section.
+    The page is resized with the shape already drawn, which does not move the
+    map, so it does not re-render the section.
     """
     _open_overview(page, base_url)
     _alpha_view(page)
     _expect_shapes(page, 1)
     page.set_viewport_size({"width": width, "height": height})
-    legend = page.locator("#legend")
-    rows = page.locator("#legend button.legend-item")
-    for drawer in ("open", "closed"):
-        if drawer == "closed":
-            page.locator("#chart-drawer-toggle").click()
-        page.wait_for_timeout(100)
-        _expect_shapes(page, 1)
-        if width != 1440 or drawer == "open":
-            assert legend.evaluate("(l) => l.scrollHeight > l.clientHeight"), "it scrolls"
-        # Stuck wherever it can be, so the section is still seen without scrolling.
-        sticky = page.locator("#silhouette-legend").evaluate(
-            "(s) => getComputedStyle(s).position === 'sticky'"
-        )
-        assert sticky == (drawer == "closed" or height == 700)
-        rows.first.focus()
-        for key in ("Tab", "Shift+Tab"):
-            for i in range(rows.count()):
-                assert page.evaluate(_FOCUSED_ROW_SEEN_JS), (drawer, key, i)
-                if i < rows.count() - 1:
-                    page.keyboard.press(key)
+    page.wait_for_timeout(300)
+    if page.locator("#map-panel.collapsed").count():
+        page.locator("#map-panel-toggle").click()
+        page.wait_for_timeout(300)
+    _expect_shapes(page, 1)
+    scroller = page.locator("#map-panel .panel-scroll")
+    rows = page.locator("#legend button.legend-column")
+    if height < 700:
+        assert scroller.evaluate("(l) => l.scrollHeight > l.clientHeight"), "it scrolls"
+    sticky = page.locator("#silhouette-legend").evaluate(
+        "(s) => getComputedStyle(s).position === 'sticky'"
+    )
+    assert sticky == sticks
+    rows.first.focus()
+    for key in ("Tab", "Shift+Tab"):
+        for i in range(rows.count()):
+            assert page.evaluate(_FOCUSED_ROW_SEEN_JS), (key, i)
+            if i < rows.count() - 1:
+                page.keyboard.press(key)
     if height == 700:
         # Larger text, with no map move: the reserved room follows.
-        page.evaluate("document.getElementById('silhouette-legend').style.fontSize = '18px'")
+        before = page.locator("#silhouette-legend").evaluate("(s) => s.offsetHeight + 10")
+        page.evaluate("document.getElementById('silhouette-legend').style.fontSize = '26px'")
+        page.evaluate(
+            "document.querySelectorAll('#silhouette-legend .legend-item')"
+            ".forEach((row) => { row.style.font = 'inherit'; })"
+        )
         page.wait_for_function(
-            """() => {
+            """(before) => {
           const s = document.getElementById("silhouette-legend");
-          const room = document.getElementById("legend").style.scrollPaddingBottom;
-          return s.offsetHeight > 120 && room === `${s.offsetHeight}px`;
+          const room = document.querySelector("#map-panel .panel-scroll").style.scrollPaddingBottom;
+          return s.offsetHeight > before && room === `${s.offsetHeight}px`;
         }""",
+            arg=before,
             timeout=5000,
         )
     # The room it reserves goes with it.
     _alpha_view(page, 13)
     _expect_shapes(page, 0)
     page.wait_for_function(
-        "() => document.getElementById('legend').style.scrollPaddingBottom === ''", timeout=5000
+        "() => !document.querySelector('#map-panel .panel-scroll').style.scrollPaddingBottom",
+        timeout=5000,
     )
 
 
@@ -5634,13 +5655,13 @@ def test_an_old_page_without_the_silhouette_script_still_works(page: Page, base_
     """A browser can hold a cached index.html beside a new index.js."""
     errors = _capture_errors(page)
     requests = _record_run_requests(page)
-    page.route("**/js/silhouette.js", lambda r: r.fulfill(body="", content_type="text/javascript"))
+    page.route("**/js/silhouette.js*", lambda r: r.fulfill(body="", content_type="text/javascript"))
     _open_overview(page, base_url)
     _alpha_view(page)
     page.evaluate("() => mapRectangles[0].openPopup()")
     expect(page.locator(".leaflet-popup-content")).to_be_visible()
     page.wait_for_timeout(300)
-    assert page.evaluate(_ALPHA_STYLE_JS)[:2] == [0.6, None]
+    assert page.evaluate(_ALPHA_STYLE_JS)[1:3] == [None, True], "still its dot"
     # Alpha's popup asks for no file the page could not decode.
     assert requests == []
     assert errors == []
@@ -5671,6 +5692,11 @@ def test_an_unanswered_share_is_hatched_and_named_in_the_popup(page: Page, base_
     popup = page.locator(".leaflet-popup-content")
     expect(popup).to_be_visible()
     expect(popup.locator("[data-no-answer-for]")).to_be_hidden()
+    page.evaluate("""() => {
+      window.pans = 0;
+      const pan = panPopupIntoView;
+      window.panPopupIntoView = (...args) => { window.pans++; pan(...args); };
+    }""")
     held.pop().fulfill(
         status=200,
         body=gzip.compress(json.dumps(run).encode()),
@@ -5678,7 +5704,8 @@ def test_an_unanswered_share_is_hatched_and_named_in_the_popup(page: Page, base_
     )
     line = popup.locator("[data-no-answer-for]")
     expect(line).to_be_visible()
-    expect(line).to_contain_text("No answer: 2.5% of search points")
+    expect(line).to_contain_text("2.5% of grid points")
+    assert page.evaluate("() => window.pans") == 1, "a taller popup is fitted in again"
     # The popup waited for the request already in flight.
     assert len(requests) == 1
-    expect(page.locator("#silhouette-legend")).to_contain_text("Hatched")
+    expect(page.locator("#silhouette-legend")).to_contain_text("Request failed")

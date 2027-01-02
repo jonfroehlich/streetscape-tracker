@@ -769,12 +769,14 @@ def _register_run(
         try:
             from .cli import _compute_and_record_diff
 
-            _compute_and_record_diff(
+            change = _compute_and_record_diff(
                 conn, city_row, prev_run, run_id, run.run_date, df, data_dir, provider=run.provider
             )
-            result.diffs.append(
-                f"{run.provider} {run.row['run_date']}: diffed against {prev_run.run_date}"
-            )
+            # None is a diff that was refused or impossible, already logged.
+            if change is not None:
+                result.diffs.append(
+                    f"{run.provider} {run.row['run_date']}: diffed against {prev_run.run_date}"
+                )
         except Exception:
             logger.exception(
                 f"{bundle.city_id} [{run.provider}]: diff against {prev_run.run_date} failed; "

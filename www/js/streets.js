@@ -36,6 +36,12 @@
  * table-controls.js: createTableControls.
  */
 
+// Asked for by a page of another build: replace it (docs/frontend.md).
+if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+  document.head.append(Object.assign(document.createElement("script"),
+    { src: "js/refresh-page.js?v=526" }));
+}
+
 // ── Display helpers ───────────────────────────────────────────
 
 /**

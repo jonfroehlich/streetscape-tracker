@@ -275,7 +275,7 @@ module.exports = [
   {
     // What a city over the cap draws (issue #77): pure index, binning and planner, no
     // globals consumed. Node export shim (`module`) for the unit tests.
-    files: ["js/pano-overview.js"],
+    files: ["js/pano-overview.js", "js/refresh-page.js"],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "script",
@@ -321,6 +321,7 @@ module.exports = [
         SILHOUETTE_PAINT_PX: "readonly",
         decodeSilhouette: "readonly",
         silhouetteCells: "readonly",
+        drawsArea: "readonly",
         planSilhouette: "readonly",
         paintSilhouette: "readonly",
         silhouetteLegendHtml: "readonly",

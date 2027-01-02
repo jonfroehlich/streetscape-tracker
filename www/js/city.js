@@ -31,6 +31,12 @@
  * @module city
  */
 
+// Asked for by a page of another build: replace it (docs/frontend.md).
+if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+  document.head.append(Object.assign(document.createElement("script"),
+    { src: "js/refresh-page.js?v=526" }));
+}
+
 // ── Map setup ──────────────────────────────────────────────────
 // preferCanvas: pano markers render on a shared <canvas> instead of one
 // SVG DOM node each — the difference between usable and frozen for large
@@ -863,7 +869,7 @@ function updateLegend() {
   }
 
   // ── Section 2c: harvested capture history (issue #109) ────
-  // A census of Google's archive from an out-of-band harvest, rendered as its
+  // What an out-of-band harvest found in Google's archive, rendered as its
   // own dataset -- never overlaid on the run's sampled counts above.
   html += captureHistoryLegendHtml(captureHistoryGlobal, providerGlobal);
 

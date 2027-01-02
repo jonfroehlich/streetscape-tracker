@@ -15,7 +15,8 @@ Instrument: the Mapillary discovery screen of [`mapillary-discovery-screen.md`](
 **The screen found 128 uncatalogued places that pass every rule: 93 in the US and 35 in ten other countries.**
 A 25-place tranche is drawn from them: 15 US places, which carry an advance prediction, and 10 international places, which are exploratory.
 Eight rows are registered on a fixed 6 × 6 km grid rather than their vetted geometry, which brings one collection of the tranche to **635 Mapillary z14 tiles** and 3,789,683 GSV grid points.
-Nothing is registered by this writeup: registration waits on the production Mapillary tile pool (#495), whose due backlog was growing on 2026-12-16.
+Nothing is registered by this writeup: on 2026-12-16 registration waited on the production Mapillary tile pool, whose due backlog was growing.
+Since 2026-12-31 it waits on the twice-a-year refresh instead, which empties that backlog; the steps are in [`operations.md`](../operations.md), "Deploying the twice-a-year refresh".
 
 ## The question
 

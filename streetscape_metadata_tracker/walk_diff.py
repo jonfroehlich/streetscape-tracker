@@ -17,7 +17,9 @@ the orchestrator skips such pairs entirely (the same_grid_geometry gate
 semantics of the grid pipeline). A ``--refresh``'d OSM network shrinks the
 shared edge set instead: the diff proceeds over the intersection, and
 one-sided edges are counted as added/removed but never as coverage gained or
-lost (network churn is not imagery churn).
+lost (network churn is not imagery churn). That holds only while both networks
+cover the same ground, so a changed edge set is compared only when both
+artifacts record the same ``network_window`` (issue #185, ``walk_ground_moved``).
 
 Lives in the tracker package, not streetscape_street_analyzer, because the
 scheduler's walk-salvage path needs it too and the dependency direction is
@@ -36,6 +38,7 @@ import numpy as np
 import pandas as pd
 
 from . import db
+from .download_common import NETWORK_WINDOW_TOLERANCE_M, bbox_shift_m
 from .fileutils import remove_stale_diff_detail
 from .naming import generate_streetwalk_diff_filename
 
@@ -132,6 +135,35 @@ def _edge_frame(fc: dict) -> pd.DataFrame:
         ],
     ).set_index("edge_id")
     return frame[~frame.index.duplicated(keep="first")]
+
+
+def walk_ground_moved(fc_old: dict, fc_new: dict) -> str | None:
+    """
+    Why two walks cannot be compared because they are not known to be on the
+    same ground, or None when they are (issue #185).
+
+    The same edges are the same ground, whatever the artifacts record. Different
+    edges are a refreshed network on the same ground only when both artifacts
+    carry the window their network was fetched for (``network_window``) and the
+    two agree. An absent window is unknown, never agreement: the network was
+    frozen before windows were recorded.
+    """
+    old_ids, new_ids = (
+        {(f.get("properties") or {}).get("edge_id") for f in fc.get("features", [])}
+        for fc in (fc_old, fc_new)
+    )
+    if old_ids == new_ids:
+        return None
+    old_window, new_window = (
+        fc.get("properties", {}).get("metadata", {}).get("network_window")
+        for fc in (fc_old, fc_new)
+    )
+    if not old_window or not new_window:
+        return "the street network changed and the window of at least one of them is unrecorded"
+    shift = bbox_shift_m(old_window, new_window)
+    if shift <= NETWORK_WINDOW_TOLERANCE_M:
+        return None
+    return f"the street network changed and its window moved by {shift:,.0f} m"
 
 
 def _date_str(value) -> str | None:
@@ -334,7 +366,8 @@ def compute_and_record_walk_diff(
     is nothing to diff: no previous walk (every first walk), a changed sample
     frame (spacing/match-dist mismatch — nothing survives that comparison, so
     like the grid's geometry gate the pair is skipped entirely and diffs
-    resume once two same-frame walks exist), or a missing previous artifact.
+    resume once two same-frame walks exist), a missing previous artifact, or
+    two walks not known to be on the same ground (``walk_ground_moved``).
 
     The DB row is recorded even when nothing changed — "diffed, no changes"
     and "never diffed" are different facts — but the published detail file is
@@ -411,6 +444,14 @@ def compute_and_record_walk_diff(
             return None
         fc_new = load_streetwalk_coverage(os.path.join(data_dir, new_row["coverage_filename"]))
     fc_old = load_streetwalk_coverage(prev_path)
+
+    moved = walk_ground_moved(fc_old, fc_new)
+    if moved:
+        logger.warning(
+            f"{city_id}: {moved} since the previous walk ({prev['run_date']}); skipping walk "
+            "diff — diffs resume once two walks are on the same ground"
+        )
+        return None
 
     diff = compute_walk_diff(fc_old, fc_new)
 

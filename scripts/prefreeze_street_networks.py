@@ -60,7 +60,7 @@ the default pause is well over an hour and a pass started too late is still
 fetching when the 02:00 timer fires. The night and the pass would be two
 Overpass talkers from one IP, which the host lock would serialize but which is
 still the profile that earned the 2026-08-14 ban — and the walk that loses the
-lock exits busy and strands its city for ~83 days (the very failure #341 is
+lock exits busy and strands its city for a whole cycle (the very failure #341 is
 about). Run a hand pass clear of the 02:00 fire and of the chained pass
 (``systemctl --user is-active streetscape-prefreeze.service``).
 
@@ -590,7 +590,7 @@ def _alert(
     body = [
         "The post-batch street-network prefreeze pass (issues #341, #355, #389) did not finish.",
         "Every network it left cold is one Overpass refusal tonight away from stranding",
-        "its city's walk for ~83 days. Re-run it by hand once the cause is cleared:",
+        f"its city's walk for ~{cfg.cycle_days - cfg.grace_days} days. Re-run it by hand once the cause is cleared:",
         f"  scripts/prefreeze_street_networks.py --config <prod.toml> {mode} --execute",
         "",
         *report,

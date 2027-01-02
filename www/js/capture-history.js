@@ -2,17 +2,22 @@
  * capture-history.js
  * The city page's "Capture history" legend section (issue #109).
  *
- * Renders a city's harvested GSV capture history -- every official Google
- * panorama an out-of-band harvest (issue #2) found, by capture year -- from
+ * Renders a city's harvested GSV capture history -- the official Google
+ * panoramas an out-of-band harvest (issue #2) found, by capture year -- from
  * the PRE-AGGREGATED summary JSON the aggregate points at
  * (`providers.<p>.capture_history.json_file`). The history CSV itself is never
  * streamed here; a per-pano map layer is a later slice of #109.
  *
- * Three rules this file holds:
- *   - ONE dataset. The harvest is a census and the run beside it a grid
- *     sample, so their counts are not comparable and are never overlaid.
- *   - The caveat is the summary's own `source.caveat`, shown VERBATIM -- the
- *     wording lives once, in Python (json_summarizer.CAPTURE_HISTORY_CAVEAT).
+ * Four rules this file holds:
+ *   - ONE dataset. The harvest and the grid-sample run beside it count
+ *     different things, so their counts are never overlaid.
+ *   - A harvest that searched PART of a city says so. An imported crawl (#442)
+ *     carries a `coverage` block; every word about being partial is gated on
+ *     it, never on the provider, and a summary without one renders as the
+ *     grid-point harvest it is.
+ *   - The caveat and the coverage note are the summary's own `source.caveat`
+ *     and `coverage.note`, shown VERBATIM -- the wording lives once, in Python
+ *     (json_summarizer).
  *   - Dates are shown as the ISO strings the JSON carries. Nothing is parsed
  *     with `new Date()`, which reads a bare date as UTC midnight and shifts it
  *     a day west of Greenwich (the #226 class).
@@ -24,6 +29,12 @@
  *
  * @module capture-history
  */
+
+// Asked for by a page of another build: replace it (docs/frontend.md).
+if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+  document.head.append(Object.assign(document.createElement("script"),
+    { src: "js/refresh-page.js?v=526" }));
+}
 
 /** DOM id of the section's chart canvas. */
 const CAPTURE_HISTORY_CANVAS_ID = "capture-history-chart";
@@ -51,7 +62,7 @@ function captureHistoryYears(summary) {
 /**
  * The last year the chart's gap-fill may run through: the HARVEST's year.
  *
- * A harvest is a one-time census as of its harvest date, so a year after it
+ * A harvest looked once, as of its harvest date, so a year after it
  * was never observed -- a zero bar there would claim "Google did not drive
  * here" about a year nobody looked at. The viewer's clock is therefore NOT
  * the end of the range (it is still what bars are aged against).
@@ -79,7 +90,8 @@ function captureHistoryEndYear(summary, currentYear) {
  * Bar-chart series for the year histogram, gap-filled through the HARVEST year.
  *
  * A year with no imagery renders as a zero bar rather than being skipped: a
- * year Google did not drive the city is information, not missing data.
+ * year the harvest found nothing from is information, not missing data. (In a
+ * partial harvest it may still have imagery elsewhere, as the caveat says.)
  * The fill stops at the harvest's year (captureHistoryEndYear), never the
  * viewer's: a year after the harvest was not observed, so it gets no bar.
  * Each bar is coloured by its AGE (currentYear - year) on the provider's
@@ -146,6 +158,13 @@ function captureHistoryLegendHtml(summary, provider) {
   const harvested = escapeHtml(summary.harvest?.harvest_date ?? "");
   const count = panos.plausibly_dated_panos ?? years.reduce((n, y) => n + histogram[y], 0);
   const yearsText = pluralCount(years.length, "year", "years");
+  const coverage = summary.coverage;
+  const partial = Boolean(coverage) && coverage.complete === false;
+  const found = coverage ? " found" : "";
+  const note = coverage?.note
+    ? `
+      <p class="legend-meta capture-history-note" style="margin:4px 0 0">${escapeHtml(coverage.note)}</p>`
+    : "";
 
   const rows = years
     .map((y) => `<tr><td>${y}</td><td>${Number(histogram[y]).toLocaleString()}</td></tr>`)
@@ -153,11 +172,11 @@ function captureHistoryLegendHtml(summary, provider) {
 
   let html = `
       <div class="legend-divider"></div>
-      <div class="legend-year-header">Capture history <span class="legend-meta">(harvested)</span></div>
-      <p class="legend-meta" style="margin:4px 0 0">${escapeHtml(pluralCount(count, "official panorama", "official panoramas"))} across ${escapeHtml(yearsText)} (${oldest} – ${newest}), harvested ${harvested}.</p>
+      <div class="legend-year-header">Capture history <span class="legend-meta">(${partial ? "partial harvest" : "harvested"})</span></div>
+      <p class="legend-meta" style="margin:4px 0 0">${escapeHtml(pluralCount(count, "official panorama", "official panoramas"))}${found} across ${escapeHtml(yearsText)} (${oldest} – ${newest}), harvested ${harvested}.</p>${note}
       <div id="capture-history-wrap">
         <canvas id="${CAPTURE_HISTORY_CANVAS_ID}" role="img"
-                aria-label="Official Google panoramas by capture year, ${oldest} to ${newest}, ${escapeHtml(yearsText)} with imagery"></canvas>
+                aria-label="Official Google panoramas by capture year, ${oldest} to ${newest}, ${escapeHtml(yearsText)} with imagery${partial ? ", partial harvest" : ""}"></canvas>
       </div>
       <details class="capture-history-table">
         <summary>Counts by year</summary>

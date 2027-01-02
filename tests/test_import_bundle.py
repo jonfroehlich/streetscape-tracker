@@ -601,7 +601,7 @@ def test_a_networks_fetched_at_is_carried_not_restamped(cfg, bundle_dir):
     assert fetched == "2026-09-09T12:00:00+00:00"
 
 
-def _prod_run(cfg, run_date, panos):
+def _prod_run(cfg, run_date, panos, **factory_kw):
     """Register the city on this host with one Mapillary run (CSV on disk)."""
     conn = db.connect(cfg.db_path)
     db.register_city(conn, **CITY)
@@ -614,7 +614,7 @@ def _prod_run(cfg, run_date, panos):
         provider="mapillary",
     )
     write_city_csv_gz(
-        make_mapillary_city_df(panos, run_date=run_date),
+        make_mapillary_city_df(panos, run_date=run_date, **factory_kw),
         os.path.join(cfg.data_dir, stem + ".csv.gz"),
     )
     db.register_run(
@@ -628,7 +628,9 @@ def _prod_run(cfg, run_date, panos):
     conn.close()
 
 
-def test_a_run_extending_this_hosts_series_is_diffed_against_the_previous_run(cfg, bundle_dir):
+def test_a_run_extending_this_hosts_series_is_diffed_against_the_previous_run(
+    cfg, bundle_dir, capsys
+):
     """
     The bundle's catalog knew only the laptop's runs, so nothing in it describes
     the change since THIS host's previous snapshot — and regenerate_run_json
@@ -636,8 +638,10 @@ def test_a_run_extending_this_hosts_series_is_diffed_against_the_previous_run(cf
     JSON's change block is null and city.js falls back to constructing the
     detail filename from run history: a 404 on the site.
     """
-    _prod_run(cfg, date(2026, 6, 1), [("p1", "2024-05-01")])  # the bundle adds p2
+    # The bundle adds p2, on the same three query points (issue #185).
+    _prod_run(cfg, date(2026, 6, 1), [("p1", "2024-05-01")], n_empty=2)
     assert cmd_import_bundle(cfg, str(bundle_dir), execute=True) == 0
+    assert "diffed against 2026-06-01" in capsys.readouterr().out
     conn = _prod(cfg)
     diff = conn.execute("SELECT panos_added, detail_filename FROM run_diffs").fetchone()
     assert diff is not None and diff["panos_added"] == 1
@@ -647,6 +651,21 @@ def test_a_run_extending_this_hosts_series_is_diffed_against_the_previous_run(cf
         change = json.load(fh)["change_from_previous_run"]
     assert change is not None
     assert change["diff_file"] == diff["detail_filename"]
+
+
+def test_a_run_on_a_moved_window_is_imported_and_claims_no_diff(cfg, bundle_dir, capsys):
+    """This host's previous run sampled another rectangle at the same size
+    (issue #185), so no diff is recorded, and the report must not say one was."""
+    _prod_run(cfg, date(2026, 6, 1), [("p1", "2024-05-01")], n_empty=2, grid_origin=(44.0, -121.1))
+    assert cmd_import_bundle(cfg, str(bundle_dir), execute=True) == 0
+    assert "diffed against" not in capsys.readouterr().out
+    conn = _prod(cfg)
+    assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 2
+    assert conn.execute("SELECT COUNT(*) FROM run_diffs").fetchone()[0] == 0
+    assert not [name for name in os.listdir(cfg.data_dir) if "_diff_" in name]
+    _, run_json = _run_names()
+    with gzip.open(os.path.join(cfg.data_dir, run_json), "rt", encoding="utf-8") as fh:
+        assert json.load(fh)["change_from_previous_run"] is None
 
 
 def test_a_run_older_than_this_hosts_newest_is_refused(cfg, bundle_dir):

@@ -10,7 +10,7 @@ The [v1.0.0 release](https://github.com/jonfroehlich/streetscape-tracker/release
 ## How it works
 
 Every run of a (city, provider) produces an immutable dated `csv.gz` snapshot plus a JSON summary, cataloged in a local SQLite database that also freezes each city's grid geometry — future runs sample the exact same points, so snapshots align and diffs are meaningful.
-Each provider keeps its own independent run series on the shared grid, and a nightly scheduler staggers cities so the full corpus re-collects roughly quarterly without exceeding API limits.
+Each provider keeps its own independent run series on the shared grid, and a nightly scheduler staggers cities so the full corpus re-collects about twice a year without exceeding API limits.
 The full data model, pipeline, and filename contract live in [`docs/architecture.md`](docs/architecture.md).
 
 ## Imagery providers

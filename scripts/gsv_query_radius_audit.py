@@ -14,7 +14,16 @@ present) it takes the haversine distance to its query point
 ``docs/experiments/gsv-query-radius_metrics.json``: files and rows measured,
 the count and share beyond 50 / 100 / 1,000 m, how many files hold any row
 beyond each, the per-city distribution of the >50 m share, each file's worst
-case, and how many >50 m rows carry a non-Google copyright.
+case, and how many >50 m rows carry a non-Google copyright. Rows beyond
+1,000 m are also split by copyright (official Google / non-Google / unknown),
+with every far official pano listed (issue #395), and the farthest one is
+placed by its nearest city in each of the two nearest countries, from the
+vendored GeoNames file.
+
+The record names its sample by hash. Re-running onto an existing ``--out`` with
+the same ``--sample`` and ``--seed`` but different files -- a catalog that has
+gained runs -- is refused with exit 2 unless ``--allow-new-sample``, so the
+committed numbers cannot quietly come to describe other files.
 
 Usage:
     python scripts/gsv_query_radius_audit.py                         # 60 files, seed 0
@@ -23,17 +32,20 @@ Usage:
 """
 
 import argparse
+import hashlib
 import json
 import os
 import random
 import sqlite3
 import sys
+from collections.abc import Iterable
 
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from scripts.build_worldwide_frame import load_cities  # noqa: E402
 from streetscape_metadata_tracker.analysis import (  # noqa: E402
     GSV_QUERY_RADIUS_M,
     PRESENT_STATUSES,
@@ -44,6 +56,8 @@ from streetscape_metadata_tracker.geoutils import haversine_m  # noqa: E402
 from streetscape_metadata_tracker.paths import get_default_data_dir, get_project_root  # noqa: E402
 
 THRESHOLDS_M = (50, 100, 1000)
+GEONAMES = os.path.join(get_project_root(), "data_sources", "cities15000.txt")
+FAR_M = 1000  # the "beyond 1 km" rows split by copyright (#395)
 DEFAULT_OUT = os.path.join(
     get_project_root(), "docs", "experiments", "gsv-query-radius_metrics.json"
 )
@@ -60,6 +74,77 @@ def _gsv_run_files(data_dir: str) -> list[tuple[str, str]]:
     finally:
         conn.close()
     return [(c, f) for c, f in rows if os.path.exists(os.path.join(data_dir, f))]
+
+
+def sample_hash(csv_filenames: Iterable[str]) -> str:
+    """sha256 of the sorted filenames, one per line: which files a record measured."""
+    return hashlib.sha256("\n".join(sorted(csv_filenames)).encode("utf-8")).hexdigest()
+
+
+def _recorded_sample_hash(out_path: str, generated_by: str) -> str | None:
+    """
+    The hash of the sample an existing record measured with these same
+    arguments, or None when there is no such record to protect.
+    """
+    if not os.path.exists(out_path):
+        return None
+    with open(out_path, encoding="utf-8") as fh:
+        record = json.load(fh)
+    if record["_about"]["generated_by"] != generated_by:
+        return None
+    return record["sample_files_sha256"]
+
+
+def nearest_city_by_country(lat: float, lon: float, countries: int = 2) -> list[dict]:
+    """The nearest GeoNames city (``cities15000``) in each of the nearest ``countries``."""
+    nearest: dict[str, dict] = {}
+    cities = load_cities(GEONAMES)
+    km = haversine_m(lat, lon, np.array([c.lat for c in cities]), np.array([c.lon for c in cities]))
+    for i in np.argsort(km):
+        c = cities[i]
+        nearest.setdefault(
+            c.iso2,
+            {"city": c.name, "country": c.iso2, "distance_km": round(km[i] / 1000, 1)},
+        )
+        if len(nearest) == countries:
+            break
+    return list(nearest.values())
+
+
+def _far_by_copyright(panos: pd.DataFrame, d: np.ndarray) -> dict:
+    """
+    The rows beyond ``FAR_M`` by who the copyright says owns them.
+
+    Official is ``is_google_copyright``'s whole-string rule, never a substring:
+    a photographer's name can contain "Google", and Google's own string may
+    carry a year.
+    """
+    far = panos[d > FAR_M].assign(distance_m=d[d > FAR_M])
+    official = is_google_copyright(far["copyright_info"])
+    unknown = far["copyright_info"].isna()
+    records = []
+    for pano_id, rows in far[official].groupby("pano_id", dropna=False):
+        row = rows.sort_values("distance_m").iloc[-1]
+        records.append(
+            {
+                "pano_id": str(pano_id),
+                "rows": int(len(rows)),
+                "min_distance_m": round(float(rows["distance_m"].min()), 1),
+                "max_distance_m": round(float(rows["distance_m"].max()), 1),
+                "pano": [float(row["pano_lat"]), float(row["pano_lon"])],
+                "capture_date": None
+                if pd.isna(row["capture_date"])
+                else row["capture_date"].strftime("%Y-%m-%d"),
+                "copyright_info": str(row["copyright_info"]),
+                "status": str(row["status"]),
+            }
+        )
+    return {
+        "official": int(official.sum()),
+        "non_google": int((~official & ~unknown).sum()),
+        "unknown": int(unknown.sum()),
+        "official_panos": records,
+    }
 
 
 def _measure(path: str) -> dict:
@@ -97,6 +182,7 @@ def _measure(path: str) -> dict:
         ),
         "far_copyright_unknown": int((~copyright_known).sum()),
         "worst": worst,
+        "far": _far_by_copyright(panos, d),
     }
 
 
@@ -112,6 +198,11 @@ def main(argv=None) -> int:
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", default=DEFAULT_OUT)
+    parser.add_argument(
+        "--allow-new-sample",
+        action="store_true",
+        help="Overwrite a record whose same --sample/--seed measured different files",
+    )
     args = parser.parse_args(argv)
 
     candidates = _gsv_run_files(args.data_dir)
@@ -123,6 +214,17 @@ def main(argv=None) -> int:
     else:
         chosen = candidates
 
+    generated_by = f"scripts/gsv_query_radius_audit.py --sample {args.sample} --seed {args.seed}"
+    files_hash = sample_hash(name for _, name in chosen)
+    recorded = None if args.allow_new_sample else _recorded_sample_hash(args.out, generated_by)
+    if recorded not in (None, files_hash):
+        print(
+            f"{args.out} measured a different set of files with these arguments "
+            f"(recorded {recorded}, now {files_hash}); pass --allow-new-sample to replace it",
+            file=sys.stderr,
+        )
+        return 2
+
     per_file = []
     for i, (city_id, name) in enumerate(chosen, 1):
         print(f"[{i}/{len(chosen)}] {name}", file=sys.stderr)
@@ -133,13 +235,25 @@ def main(argv=None) -> int:
     beyond = {t: sum(f["beyond"][t] for f in per_file) for t in THRESHOLDS_M}
     share_50 = [f["beyond"][50] / f["pano_rows"] * 100 for f in per_file if f["pano_rows"]]
     far_total = beyond[50]
+    km_total = beyond[FAR_M]
+    km = {k: sum(f["far"][k] for f in per_file) for k in ("official", "non_google", "unknown")}
+    official_panos = sorted(
+        (
+            {"city_id": f["city_id"], "csv_filename": f["csv_filename"], **pano}
+            for f in per_file
+            for pano in f["far"]["official_panos"]
+        ),
+        key=lambda p: -p["max_distance_m"],
+    )
+
+    def km_share(rows: int) -> float | None:
+        return round(rows / km_total * 100, 3) if km_total else None
+
     metrics = {
         "_about": {
             "experiment": "gsv-query-radius",
             "writeup": "docs/experiments/gsv-query-radius.md",
-            "generated_by": (
-                f"scripts/gsv_query_radius_audit.py --sample {args.sample} --seed {args.seed}"
-            ),
+            "generated_by": generated_by,
             "note": (
                 "Haversine distance from (query_lat, query_lon) to (pano_lat, pano_lon) over "
                 "every row with a pano (status OK or NO_DATE, both pano coordinates present) "
@@ -186,6 +300,26 @@ def main(argv=None) -> int:
             ),
             key=lambda w: -w["distance_m"],
         ),
+        "beyond_1km_by_copyright": {
+            "rows": km_total,
+            "official_google_rows": km["official"],
+            "official_google_share_pct": km_share(km["official"]),
+            "non_google_rows": km["non_google"],
+            "non_google_share_pct": km_share(km["non_google"]),
+            "copyright_unknown_rows": km["unknown"],
+            "copyright_unknown_share_pct": km_share(km["unknown"]),
+            "files_with_any_official": sum(1 for f in per_file if f["far"]["official"]),
+            "distinct_official_panos": len({p["pano_id"] for p in official_panos}),
+            "official_panos": official_panos,
+        },
+        "sample_files_sha256": files_hash,
+        "farthest_official_pano_nearest_cities": {
+            "source": "data_sources/cities15000.txt (GeoNames, vendored)",
+            "pano_id": official_panos[0]["pano_id"],
+            "cities": nearest_city_by_country(*official_panos[0]["pano"]),
+        }
+        if official_panos
+        else None,
     }
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:

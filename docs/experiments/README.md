@@ -117,11 +117,12 @@ The growth rate, ~1,220 new panos per day per million Google samples, is a singl
 
 ### `gsv-query-radius.md`
 
-Issue #367 — how far from its grid point the pano Google returns actually is, measured over 60 archived GSV files with no API calls.
-**The metadata `radius` is a hint, not a bound**: 10.4% of rows with a pano sat more than 50 m away in the issue's sample and 11.2% in a re-measure (per-file median 12.5%), 0.02–0.04% more than 1 km, and a few on other continents or at Null Island — including an official `© Google` pano 12,044 km from its Newark query point.
+Issue #367 — how far from its grid point the pano Google returns actually is, measured over 60 archived GSV files with no API calls, plus one re-query.
+**The metadata `radius` is a hint, not a bound**: 10.4% of rows with a pano sat more than 50 m away in the issue's sample and 11.2% in a re-measure (per-file median 12.5%), 0.02–0.04% more than 1 km, and a few on other continents or at Null Island — including an official `© Google` pano 12,044 km from its Newark query point, which Google still returned for that point on 2027-01-01 (#395).
+Of the rows beyond 1 km, 98.3% are third-party and 1.7% (17 rows, 3 panos) official, so neither distance nor copyright stands in for the other.
 It is not even monotone (in Teaneck a smaller radius returned a farther pano).
 The transferable lesson is the one READ THIS FIRST states for pacing, arriving for a request parameter: a documented parameter describes what you ask for, not what comes back, so check the answer against it.
-The issue's original numbers trace to nothing committed (its sampling script lived in the issue); the re-measure's trace to `gsv-query-radius_metrics.json`, from `scripts/gsv_query_radius_audit.py`.
+The issue's original numbers trace to nothing committed (its sampling script lived in the issue); the re-measure's trace to `gsv-query-radius_metrics.json`, from `scripts/gsv_query_radius_audit.py`, and the re-query's to `gsv-query-radius_requery.json`, from `scripts/gsv_requery_point.py`.
 
 ### `gsv-throughput.md`
 
@@ -289,6 +290,11 @@ Its transferable lesson is that a log holds **three** populations that look alik
 — the exact `Published in N.N s` line, the pre-#229 `Publishing via` → next-line *upper bound*, and failures, whose 0.05–0.30 s values are not publish durations at all and halve p25 if pooled
 — plus a fourth thing that is not an observation: a healthy pre-#229 night logged nothing after `Publishing via`, so most nights are simply unmeasurable and are reported as an excluded count rather than dropped.
 
+### `refresh-cycle-180.md`
+
+What moving production's revisit cycle from 90 to 180 days leaves a night to do, and what `fill_min_days` should be, read out of one production extract before the change was deployed.
+What transfers is the split in its record: figures **counted** by the scheduler's own queries over a throwaway catalog, and figures from a **model** of the nights that follow, kept in separate keys so neither can be quoted as the other.
+
 ### `street-best-area.md`
 
 Issue #493 — the largest square, 2 to 6 km, that is ≥ 90% covered by street-km and dense enough to be urban, per road walk, read over the latest `drive` walk of all 3,978 (city, provider) pairs before the statistic is cataloged.
@@ -318,6 +324,14 @@ On 2026-12-22, read from a copy of the production catalog: 321 of 1,335 Mapillar
 Two method points generalize.
 **(1) A baseline that must be read again after the change cannot come from a newest-only table**: `schedule_state` keeps one stamp per channel, so the script reads the dated `runs` and `street_walks` series as of a date.
 **(2) Price a duplicate from the run that paid, and read the provenance column the writer actually writes**: a run that reused a sibling's census records 0 requests, so pricing from the latest run makes the duplicate look free — and a paying run names its own channel in `census_fetched_by`, never NULL, which the agreed plan got wrong and review caught (a fixture inserting rows by hand had written a NULL no writer produces).
+
+### `www-responsive-layout.md`
+
+Issue #526 — what a visitor to the site sees first at nine window sizes, before and after the landing page was redesigned.
+With the 1,335 cities of 2026-12-31, a 320px phone showed **none** of them in the open and a 390px one 39, under up to 12 pairs of overlapping panels; after, 1,269 to 1,288 on a phone held upright and at least 1,332 on a laptop.
+Two things generalize.
+**(1) At the first view every city was under 2px on its short side (median 0.15px at zoom 2)**, so what a visitor saw was outlines, and a map of small places needs dots before it needs colours.
+**(2) A fingertip covers a median of 935 cities at zoom 0 and 2 at zoom 6**, so a tap can mean a city only once the map is zoomed in.
 
 The generating code is `scripts/{topic}_{collect,analyze,common}.py` (kept so the result can be reproduced, not because it runs routinely) and its test pins the sampling invariant.
 What is genuinely identical across studies lives in one place instead: `scripts/experiment_style.py` for the figure palette, `scripts/experiment_stats.py` for the percentile/`describe` summary every writeup quotes.

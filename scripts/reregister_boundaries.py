@@ -538,14 +538,20 @@ def main() -> int:
     hand_chosen = sum(bool(current_by_id[d.city_id].hand_chosen_notes) for d in defer)
     if hand_chosen:
         print(f"  of which recorded hand-chosen: {hand_chosen}")
-    print(
-        f"Grid-point delta from resizes:   {point_delta:+,} "
-        f"(one-time; free GSV metadata, ~{point_delta // 90:+,}/day over the 90-day cycle)"
-    )
+    print(f"Grid-point delta from resizes:   {point_delta:+,} (one-time; free GSV metadata)")
     print(f"\nPlan written to:          {plan_path}")
     print(f"Manual-review list:       {manual_path}")
     for line in orphaned_checkpoint_lines(d.city_id for d in resize):
         print(line)
+
+    # Every target is checked before the first write, so a refusal never leaves
+    # the batch half applied (issue #185).
+    held = db.cities_holding_networks(conn, (d.city_id for d in resize), args.data_dir)
+    if held:
+        print(f"\n{db.networks_held_message(held, execute=args.execute)}", file=sys.stderr)
+        if args.execute:
+            conn.close()
+            return 2
 
     if not args.execute:
         print("\nDRY RUN — no catalog changes made. Re-run with --execute to apply.")
