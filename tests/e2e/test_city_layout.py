@@ -600,6 +600,12 @@ def test_the_dots_show_when_the_streets_cannot(city):
     assert page.evaluate("() => drawn.size") == 3
     assert page.evaluate(_LAYERS_JS)["ramp"][0].startswith("20")
 
+    def spoil(body):
+        body["features"][0]["geometry"]["type"] = "Scribble"
+
+    page = city(LAPTOP, edit={_walk_name(): spoil}, walk=False)
+    page.wait_for_function("() => drawn.size === 3")
+
 
 # ── Pointing at a dot ─────────────────────────────────────────────────────────
 
@@ -1087,7 +1093,8 @@ def test_the_drawn_notice_is_two_lines_at_most(city, viewport):
         _settle(page)
     # As wide as the largest city's count.
     page.evaluate("""() => { const e = document.getElementById("map-drawn-notice");
-      e.textContent = drawnNoticeText({ mode: "squares", population: 266219, year: null }); }""")
+      e.textContent = e.textContent.replace(/^[\\d,]+/, "266,219"); }""")
+    expect(page.locator("#map-drawn-notice")).to_have_text(re.compile("^266,219 as squares"))
     lines = page.evaluate("""() => { const e = document.getElementById("map-drawn-notice");
       return e.offsetHeight / parseFloat(getComputedStyle(e).lineHeight); }""")
     assert lines <= 2.05, lines
