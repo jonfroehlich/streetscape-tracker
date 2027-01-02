@@ -5,10 +5,17 @@ Write the capture-history summary JSON beside every harvested `_gsv_history_` CS
 Background: issue #109 gave each history harvest (issue #2) a sibling summary,
 `{history_base}.json.gz`, which the aggregate points at and the city page
 renders.
-`scripts/harvest_gsv_history.py` now writes it at harvest time, but a harvest
-cataloged before that has only its CSV -- and the aggregate deliberately
-reads, never builds, the summary (the nightly tail must not grow a CSV pass),
-so such a harvest stays invisible on the site until this script summarizes it.
+A harvest cataloged without one has only its CSV -- and the aggregate
+deliberately reads, never builds, the summary (the nightly tail must not grow
+a CSV pass), so such a harvest stays invisible on the site until this script
+summarizes it.
+
+It only summarizes the grid-point harvests of the retired route. A CSV with a
+`third_party` column was derived from a road-walk crawl (#442), whose summary
+says how much of the city was searched; that is not in the CSV, so writing it
+from here would publish a partial harvest as "a census of every official
+Google panorama". Such a row is always left to `scripts/import_gsv_history.py`,
+--force included.
 
 Catalog/disk-only: it reads `history_harvests` rows and their CSVs, contacts no
 endpoint, and writes no catalog row.
@@ -21,6 +28,7 @@ the new one, never half of one.
 Dry run by default. Every harvest row is reported as one of:
   * up to date  -- its summary exists (rewrite it with --force);
   * would write / written;
+  * left to the importer -- see above; never read past its header;
   * missing CSV -- the cataloged CSV is not in --data-dir; reported, never
     guessed at, and the script then exits 1.
 
@@ -45,6 +53,8 @@ import logging
 import os
 import sys
 from datetime import date
+
+import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -84,9 +94,9 @@ def backfill(conn, data_dir: str, *, city_id=None, execute=False, force=False) -
     Summarize every harvest row (or one city's) that lacks a summary.
 
     Returns counts: ``written`` (would-write on a dry run), ``up_to_date``,
-    ``missing_csv``.
+    ``missing_csv``, ``imported``.
     """
-    counts = {"written": 0, "up_to_date": 0, "missing_csv": 0}
+    counts = {"written": 0, "up_to_date": 0, "missing_csv": 0, "imported": 0}
     verb = "wrote" if execute else "would write"
     for row in db.get_history_harvests(conn, city_id):
         label = f"{row['city_id']} [{row['provider']}] {row['harvest_date']}"
@@ -95,6 +105,10 @@ def backfill(conn, data_dir: str, *, city_id=None, execute=False, force=False) -
         if not os.path.exists(csv_path):
             print(f"{label}: MISSING CSV {row['csv_filename']} in {data_dir}; skipped")
             counts["missing_csv"] += 1
+            continue
+        if "third_party" in pd.read_csv(csv_path, nrows=0).columns:
+            print(f"{label}: imported from a crawl; left to scripts/import_gsv_history.py")
+            counts["imported"] += 1
             continue
         if os.path.exists(json_path) and not force:
             print(f"{label}: up to date ({os.path.basename(json_path)})")
@@ -159,6 +173,7 @@ def main(argv=None) -> int:
     print(
         f"{total} rows: {counts['written']} {written_label}, "
         f"{counts['up_to_date']} up to date, {counts['missing_csv']} missing CSV"
+        + (f", {counts['imported']} left to the importer" if counts["imported"] else "")
     )
     if not args.execute and counts["written"]:
         print("Dry run: nothing was written. Re-run with --execute.")

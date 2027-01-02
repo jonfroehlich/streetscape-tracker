@@ -52,8 +52,8 @@ Collection model (#442):
     is the parser-health signal a pilot reads.
 
 The per-city, per-pano `HISTORY_DTYPES` artifact (`_gsv_history_` CSV, #2) and
-its #109 summary are DERIVED from these per-sample results by a later import
-step; the grid-point sweep that used to write them directly was retired in
+its #109 summary are DERIVED from these per-sample results by
+`scripts/import_gsv_history.py` (`gsv_history_import`); the grid-point sweep that used to write them directly was retired in
 #442 (it queried the wrong unit and kept no link to the place it searched).
 
 History is near-static (Google's archive), so a point is harvested ONCE; this is
@@ -95,8 +95,8 @@ logger = logging.getLogger(__name__)
 # pano. Distinct from config.METADATA_DTYPES (a per-grid-point run sample);
 # this is a per-pano historical census, so it gets its own columns. Read by
 # fileutils.load_history_csv_file and summarized by json_summarizer (#109); since
-# #442 it is DERIVED from the per-sample SAMPLE_HISTORY_COLUMNS output below,
-# and the importer that derives it MUST carry `third_party`: on the RPC route
+# #442 it is DERIVED from the per-sample SAMPLE_HISTORY_COLUMNS output below
+# (gsv_history_import), and that derivation MUST carry `third_party`: on the RPC route
 # user photospheres come dated (20 + 179 rows in the pilot), so a present
 # date no longer means official imagery and the summarizer filters on the
 # flag. A harvest written before the column existed came from the retired
@@ -108,8 +108,8 @@ HISTORY_DTYPES = {
     # the endpoint's precision is a month)
     "pano_lat": np.float64,
     "pano_lon": np.float64,
-    "nearest_query_lat": np.float64,  # grid point whose search first
-    "nearest_query_lon": np.float64,  # surfaced this pano
+    "nearest_query_lat": np.float64,  # the closest searched point that surfaced
+    "nearest_query_lon": np.float64,  # this pano, ties to the lower (edge_id, sample_idx)
     "harvested_at": str,  # UTC ISO 8601
     "third_party": bool,  # a user photosphere, never official Google imagery
 }
@@ -336,6 +336,11 @@ def _str_or_none(value: Any) -> str | None:
     return None if value is None else str(value)
 
 
+def _pano_id_or_none(value: Any) -> str | None:
+    """A served pano id, or None for one that names no pano (null, blank, not text)."""
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def parse_search(text: str) -> SearchResult:
     """
     Parse one RPC response into the dated panos at a location.
@@ -353,6 +358,10 @@ def parse_search(text: str) -> SearchResult:
     A date no longer marks official imagery (third-party photospheres come
     dated here), so each pano carries ``third_party`` from the node's type
     code, with the id-shape rule as fallback.
+
+    A node with no usable id is skipped, the current pano included: nothing
+    could say which pano its date belongs to. It still counts in
+    ``panos_total``, and the body is still an answer.
 
     A body that is not an answer at all (not JSON, empty, HTML, an unknown
     response code, a code 0 with no pano message) comes back with
@@ -376,7 +385,7 @@ def parse_search(text: str) -> SearchResult:
         return SearchResult(code, (), None, unanswered=reason)
     try:
         msg = data[1]
-        main_id = str(msg[1][1])
+        main_id = _pano_id_or_none(msg[1][1])
         nodes = msg[5][0][3][0] or []
     except (IndexError, KeyError, TypeError):
         return SearchResult(code, (), None, unanswered="response code 0 without a pano message")
@@ -417,8 +426,10 @@ def parse_search(text: str) -> SearchResult:
 
     def _node(node) -> dict[str, Any] | None:
         try:
-            pano_id = str(node[0][1])
+            pano_id = _pano_id_or_none(node[0][1])
         except (IndexError, KeyError, TypeError):
+            return None
+        if pano_id is None:
             return None
         try:
             kind: int | None = int(node[0][0])
@@ -445,7 +456,7 @@ def parse_search(text: str) -> SearchResult:
 
     out: list[HistoricalPano] = []
     seen: set[str] = set()
-    if main_date and main_latlon is not None:
+    if main_id and main_date and main_latlon is not None:
         # The current pano's own node (type code, pose) is the one in the
         # list that carries its id -- normally the first.
         own = next((n for n in (_node(x) for x in nodes) if n and n["pano_id"] == main_id), None)
@@ -912,9 +923,32 @@ def check_output_shapes(paths: dict[str, str]) -> None:
             )
 
 
+@dataclass(frozen=True)
+class LastAnswer:
+    """What the ledger says about a key's last answered query."""
+
+    fetched_at: str  # the stamp the answer's history rows carry as `harvested_at`
+    panos_dated: int | None  # the history rows that answer wrote; None when unreadable
+
+
 def read_done_keys(queries_path: str) -> set[tuple[str, int]]:
     """
     Keys already answered, read back from the queries ledger.
+
+    The keys of ``read_last_answers``, whose docstring carries the rules
+    (complete members only; an unanswered row does not make its key done; a
+    member of another shape is refused with ``OutputShapeError``).
+    """
+    return set(read_last_answers(queries_path))
+
+
+def read_last_answers(queries_path: str) -> dict[tuple[str, int], LastAnswer]:
+    """
+    The LAST ANSWERED ledger row of every key that has one.
+
+    The ledger is append-only, so file order is time order and the last
+    answered row is the key's last answer. An unanswered row never counts,
+    so one written after an answer does not un-answer the key.
 
     Only COMPLETE gzip members count: a member a crash cut short is ignored
     whole (and ``repair_gz_tail`` drops it before the next append), so what
@@ -926,9 +960,9 @@ def read_done_keys(queries_path: str) -> set[tuple[str, int]]:
     set, which a plain ``DictReader`` would map through the first member's
     header, shifted), is REFUSED with ``OutputShapeError`` rather than read.
     """
-    done: set[tuple[str, int]] = set()
+    answers: dict[tuple[str, int], LastAnswer] = {}
     if not os.path.exists(queries_path):
-        return done
+        return answers
     with open_complete_members(queries_path) as (text, _dropped):
         reader = csv.DictReader(text)
         header = reader.fieldnames or []
@@ -955,17 +989,25 @@ def read_done_keys(queries_path: str) -> set[tuple[str, int]]:
             if row.get("unanswered"):
                 continue
             try:
-                done.add((row["edge_id"], int(row["sample_idx"])))
+                key = (row["edge_id"], int(row["sample_idx"]))
             except ValueError:
                 continue
-    return done
+            try:
+                panos_dated = int(row["panos_dated"])
+            except ValueError:
+                panos_dated = None
+            answers[key] = LastAnswer(row["fetched_at"], panos_dated)
+    return answers
 
 
 def load_queries_ledger(queries_path: str) -> pd.DataFrame:
     """
-    Every row of a queries ledger: one per REQUEST, unanswered rows included.
+    Every row of a queries ledger: one per ANSWERED BODY, unanswered 200s included.
 
-    For an analyzer counting requests; keys done come from ``read_done_keys``.
+    Not one per request: a transport failure (a timeout, a 503) and each of its
+    retries reach neither this file nor the raw store, so a row count is a
+    floor on the requests sent, never their number. Keys done come from
+    ``read_done_keys``.
     Complete members only, through the streaming reader, so a ledger a crash
     cut short (or copied mid-write) reads to the cut instead of raising.
     """
@@ -1222,27 +1264,47 @@ def load_sample_history(history_path: str, queries_path: str | None = None) -> p
     The crawl appends history rows BEFORE the ledger row that marks their key
     done, so a crash between the two leaves the rows on disk, the key
     un-done, and the resume appends the key's rows a second time. The file is
-    never rewritten; this reader applies the rule instead: for each
-    ``(edge_id, sample_idx)`` only the rows of its LAST query (the greatest
-    ``harvested_at``) are kept -- the same "last answer wins" as
-    ``rebuild_from_raw`` -- and, when the queries ledger is given, rows whose
-    key the ledger does not hold as done are dropped (rows a crash stranded
-    before any ledger row). Only complete gzip members are read. Every
-    importer and analyzer reads through this, never ``pd.read_csv`` directly.
+    never rewritten; this reader applies the rule instead -- the same "last
+    answer wins" as ``rebuild_from_raw``.
+
+    With the queries ledger given (every importer and analyzer should), a row
+    is kept only when its ``harvested_at`` is the ``fetched_at`` of its key's
+    last answered ledger row: the crawl writes one stamp to both. That drops
+    the rows of a key the ledger does not hold as done, and the rows a later
+    answer superseded, even when that answer found no dated pano and so wrote
+    no row -- the one case where "the greatest ``harvested_at`` on disk" would
+    return the stranded ones.
+
+    Without it, only the rows of each key's greatest ``harvested_at`` are
+    kept, which cannot see a later answer that found no dated pano. Only
+    complete gzip members are read. Every importer and analyzer reads through
+    this, never ``pd.read_csv`` directly.
     """
     with open_complete_members(history_path) as (text, _dropped):
-        df = pd.read_csv(
-            text, dtype={"edge_id": str, "pano_id": str, "anchor_pano_id": str, "city_id": str}
-        )
+        try:
+            df = pd.read_csv(
+                text,
+                dtype={"edge_id": str, "pano_id": str, "anchor_pano_id": str, "city_id": str},
+                # The importer publishes these coordinates, and pandas' default
+                # parser reads some one ULP off their own text (#425).
+                float_precision="round_trip",
+            )
+        except pd.errors.EmptyDataError:
+            # No complete member: a crash cut the very first flush.
+            df = pd.DataFrame(columns=SAMPLE_HISTORY_COLUMNS)
     if df.empty:
         return df
-    last = df.groupby(["edge_id", "sample_idx"])["harvested_at"].transform("max")
-    df = df[df["harvested_at"] == last]
-    if queries_path is not None:
-        done = read_done_keys(queries_path)
-        keep = [(e, int(i)) in done for e, i in zip(df["edge_id"], df["sample_idx"], strict=True)]
-        df = df[keep]
-    return df.reset_index(drop=True)
+    if queries_path is None:
+        last = df.groupby(["edge_id", "sample_idx"])["harvested_at"].transform("max")
+        return df[df["harvested_at"] == last].reset_index(drop=True)
+    answers = read_last_answers(queries_path)
+    keep = [
+        (answer := answers.get((edge, int(idx)))) is not None and stamp == answer.fetched_at
+        for edge, idx, stamp in zip(
+            df["edge_id"], df["sample_idx"], df["harvested_at"], strict=True
+        )
+    ]
+    return df[keep].reset_index(drop=True)
 
 
 class HarvestIncompleteError(DownloadError):

@@ -1,6 +1,7 @@
-// Offline unit tests for pano-overview.js — the city map's viewport-true dot
-// tier (issue #77): the slippy-map cell math, the spatial index, the exact
-// in-view count and id set, and the pure view planner. Run with
+// Offline unit tests for pano-overview.js — what the city map draws of a city
+// over the render cap (issue #77): the slippy-map cell math, the spatial index,
+// the exact in-view count and id set, the wide view's squares, and the pure view
+// planner. Run with
 // `node --test "js/__tests__/**/*.test.js"` — no network, no Leaflet, no DOM.
 //
 // The planner is where the fast, blocking suite protects this feature: the
@@ -20,7 +21,17 @@ const {
   mortonEncode,
   mortonDecode,
   createPanoColumns,
+  dayNumber,
   populationFilter,
+  SQUARE_FLOOR_M,
+  SQUARE_ALPHA,
+  SQUARE_DIM_ALPHA,
+  squareLevel,
+  squaresFilter,
+  squaresKey,
+  binSquares,
+  squarePixels,
+  indexBounds,
   indexLayout,
   buildPanoIndex,
   indexCellOf,
@@ -33,6 +44,7 @@ const {
   planMapView,
   drawnNoticeText,
 } = require("../pano-overview.js");
+const { PROVIDERS, getColor } = require("../streetscape-utils.js");
 
 // --- helpers ------------------------------------------------------------------
 
@@ -290,6 +302,173 @@ test("populationFilter is the mode and year rule", () => {
   }
 });
 
+// --- the wide view's squares -------------------------------------------------------
+
+/** A square's side on the ground at a latitude, from the projection itself. */
+const squareMetres = (level, lat) => (2 * Math.PI * 6378137 * Math.cos((lat * Math.PI) / 180)) / 2 ** level;
+
+/** Columns of [lat, lon, year, official, day] rows. */
+function columnsOf(rows) {
+  const cols = createPanoColumns(2);
+  for (const row of rows) cols.push(...row);
+  return cols.finish();
+}
+
+const EVERY = { officialOnly: false, year: null, day: null };
+
+test("squareLevel: 2 px squares, floored in ground metres at the city's latitude, for every provider", () => {
+  assert.deepEqual(Object.keys(SQUARE_FLOOR_M).sort(), Object.keys(PROVIDERS).sort());
+  for (const provider of Object.keys(PROVIDERS)) {
+    const floor = SQUARE_FLOOR_M[provider];
+    assert.ok(floor > 0, provider);
+    for (const lat of [0, 40.44, 42.8, 43.1, 60, -61.2]) {
+      for (let zoom = 3; zoom <= 19; zoom++) {
+        const level = squareLevel(zoom, lat, provider);
+        assert.ok(level >= zoom && level <= zoom + 7, `${provider} z${zoom}: ${level}`);
+        const at = `${provider} at ${lat}, z${zoom}`;
+        // On the ground: never under the floor (unless the tile itself is)...
+        assert.ok(level === zoom || squareMetres(level, lat) >= floor, at);
+        // ...and never coarser than it has to be: a finer level breaks one rule.
+        assert.ok(level === zoom + 7 || squareMetres(level + 1, lat) < floor, at);
+      }
+    }
+  }
+  // Spelled out. The same zoom and provider differ by latitude: level 21 is
+  // 14.5 m in Pittsburgh, but 13.9 m at 43.3 N and 9.2 m in Anchorage.
+  assert.equal(squareLevel(12, 40.44, "gsv"), 19);
+  assert.equal(squareLevel(16, 40.44, "gsv"), 21);
+  assert.equal(squareLevel(16, 43.3, "gsv"), 20);
+  assert.equal(squareLevel(16, 61.2, "gsv"), 20);
+  assert.equal(squareLevel(17, 42.35, "mapillary"), 23);
+  // Past the floor's own level a square is a whole tile, never more than one.
+  assert.equal(squareLevel(22, 40.44, "gsv"), 22);
+  assert.throws(() => squareLevel(12, 40, "nobody"), RangeError);
+});
+
+test("binSquares: tiles covering a city hold every admitted pano once, in the square mercatorCell names", () => {
+  const box = STRADDLING_CITY;
+  const seeded = seededColumns(3000, box, 77);
+  const rows = [];
+  for (let id = 0; id < seeded.length; id++) {
+    rows.push([seeded.lat[id], seeded.lon[id], seeded.year[id], seeded.official[id] === 1]);
+  }
+  // Panos exactly on tile edges: whole columns of a zoom-12 tile lie on dyadic
+  // longitudes, which the projection reproduces exactly.
+  for (let k = 0; k < 8; k++) {
+    rows.push([Z8_CORNER_LAT + 0.01 * k, ((43 * 16 + k) / 4096) * 360 - 180, 2015, true]);
+  }
+  const cols = columnsOf(rows);
+  const index = buildPanoIndex(cols);
+  // Zooms on both sides of the index level (16), where a tile is one of an
+  // index cell's descendants rather than its ancestor.
+  for (const [z, level] of [[9, 16], [12, 19], [17, 19]]) {
+    for (const filter of FILTERS) {
+      const accept = squaresFilter(cols, { ...filter, day: null });
+      const want = new Map();
+      const tiles = new Map();
+      let population = 0;
+      for (let id = 0; id < cols.length; id++) {
+        if (!accept(id)) continue;
+        population++;
+        const { x, y } = mercatorCell(cols.lat[id], cols.lon[id], level);
+        want.set(`${x},${y}`, (want.get(`${x},${y}`) ?? 0) + 1);
+        // Every tile that touches the pano, so a double count would show.
+        const t = mercatorCell(cols.lat[id], cols.lon[id], z);
+        for (const dx of [-1, 0]) for (const dy of [-1, 0]) {
+          tiles.set(`${t.x + dx},${t.y + dy}`, { x: t.x + dx, y: t.y + dy, z });
+        }
+      }
+      let total = 0;
+      const got = new Map();
+      for (const tile of tiles.values()) {
+        const bins = binSquares(index, cols, tile, level, accept);
+        assert.equal(bins.side, 2 ** (level - z));
+        bins.count.forEach((k, s) => {
+          if (!k) return;
+          total += k;
+          got.set(`${tile.x * bins.side + (s % bins.side)},${tile.y * bins.side + Math.floor(s / bins.side)}`, k);
+        });
+      }
+      const what = `z${z} ${JSON.stringify(filter)}`;
+      assert.equal(total, population, what);
+      assert.deepEqual([...got].sort(), [...want].sort(), what);
+    }
+  }
+});
+
+test("binSquares: a square's year is the lower median of its panos, any year at all", () => {
+  const yearsAt = (years) => {
+    const cols = columnsOf(years.map((y) => [40.44, -80, y, true]));
+    const tile = { ...mercatorCell(40.44, -80, 12), z: 12 };
+    const bins = binSquares(buildPanoIndex(cols), cols, tile, 19, () => true);
+    const lit = [...bins.count.keys()].filter((s) => bins.count[s]);
+    assert.equal(lit.length, 1);
+    assert.equal(bins.count[lit[0]], years.length);
+    assert.equal(bins.year.filter((y) => y).length, 1, "an empty square has no year");
+    return bins.year[lit[0]];
+  };
+  assert.equal(yearsAt([2010, 2020, 2020]), 2020);
+  assert.equal(yearsAt([2024, 2010, 2011]), 2011); // neither newest, mean nor first
+  assert.equal(yearsAt([2020, 2010]), 2010);
+  assert.equal(yearsAt([1987]), 1987);
+  assert.equal(yearsAt([2044, 2044, 2008]), 2044);
+});
+
+test("squaresFilter: the selected day joins the year's panos, in the imagery mode only", () => {
+  const cols = columnsOf([
+    [40, -80, 2019, true, 20190704],
+    [40, -80, 2022, true, 20220501],
+    [40, -80, 2022, false, 20220501],
+    [40, -80, 2022, true, 20220502],
+  ]);
+  const admitted = (filter) => [0, 1, 2, 3].filter(squaresFilter(cols, filter));
+  assert.deepEqual(admitted({ officialOnly: true, year: 2019, day: 20220501 }), [0, 1]);
+  assert.deepEqual(admitted({ officialOnly: false, year: 2019, day: 20220501 }), [0, 1, 2]);
+  assert.deepEqual(admitted({ officialOnly: true, year: 2019, day: null }), [0]);
+  // With no year filter a date narrows nothing.
+  assert.deepEqual(admitted({ officialOnly: true, year: null, day: 20220501 }), [0, 1, 3]);
+});
+
+test("squaresKey changes with the mode, the year and the date, and not otherwise", () => {
+  const base = { officialOnly: true, year: null, day: null };
+  const keys = [
+    base, { ...base, officialOnly: false }, { ...base, year: 2019 }, { ...base, year: 2020 },
+    { ...base, day: 20190704 }, { ...base, day: 20190705 }, { ...base, year: 2019, day: 20190704 },
+  ].map(squaresKey);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.equal(squaresKey({ ...base }), squaresKey(base));
+});
+
+test("squarePixels: the median year's colour; a date dims every square that lacks it", () => {
+  // Three squares apart in one tile: 2012; 2020 with the date; 2020 without.
+  const day = dayNumber(new Date(2020, 4, 1));
+  assert.equal(day, 20200501);
+  const cols = columnsOf([
+    [40.44, -80.00, 2012, true, 20120501],
+    [40.44, -79.98, 2020, true, day],
+    [40.44, -79.98, 2020, true, 20200502],
+    [40.44, -79.96, 2020, true, 20200502],
+  ]);
+  const tile = { ...mercatorCell(40.44, -80, 10), z: 10 };
+  const bins = binSquares(buildPanoIndex(cols), cols, tile, 17, squaresFilter(cols, EVERY), day);
+  const lit = [...bins.count.keys()].filter((s) => bins.count[s]).sort((a, b) => a % bins.side - (b % bins.side));
+  assert.equal(lit.length, 3);
+  const colorOf = (y) => getColor(2026 - y, "gsv");
+  const full = Math.round(255 * SQUARE_ALPHA);
+  const dim = Math.round(255 * SQUARE_DIM_ALPHA);
+  assert.ok(dim < full / 2);
+  const rgb = (y) => colorOf(y).match(/\d+/g).map(Number);
+  const at = (pixels, s) => [...pixels.subarray(4 * s, 4 * s + 4)];
+  const plain = squarePixels(bins, colorOf, false);
+  assert.deepEqual(lit.map((s) => at(plain, s)), [[...rgb(2012), full], [...rgb(2020), full], [...rgb(2020), full]]);
+  const dated = squarePixels(bins, colorOf, true);
+  assert.deepEqual(lit.map((s) => at(dated, s)), [[...rgb(2012), dim], [...rgb(2020), full], [...rgb(2020), dim]]);
+  // Nothing else is painted, in either.
+  for (const pixels of [plain, dated]) {
+    assert.equal(pixels.filter((v, i) => i % 4 === 3 && v > 0).length, 3);
+  }
+});
+
 // --- the view planner -------------------------------------------------------------
 
 const BUDGET = 40000;
@@ -302,11 +481,10 @@ function state(overrides = {}) {
     populationSize: 250000,
     renderAll: false,
     panosHidden: false,
-    prevTier: "sampled",
+    prevTier: "overview",
     freezeTier: false,
     flatOn: false,
     populationItems: () => ["p1", "p2", "p3"],
-    sampleItems: () => ["s1", "s2"],
     countInView: () => 1000,
     viewItems: () => ["v1", "v2", "v3", "v4"],
     dateItems: null,
@@ -326,7 +504,6 @@ test("planner: a city at or under the budget takes the pre-#77 path and never co
       prevTier: null,
       countInView: boom("countInView"),
       viewItems: boom("viewItems"),
-      sampleItems: boom("sampleItems"),
     }));
     assert.equal(plan.mode, "all");
     assert.equal(plan.tier, "complete");
@@ -350,15 +527,15 @@ test("planner: a view within the budget draws every pano in it", () => {
     assert.deepEqual([...plan.desired], ["v1", "v2", "v3", "v4"]);
   }
   const over = planMapView(state({ countInView: () => BUDGET + 1 }));
-  assert.equal(over.mode, "sample");
-  assert.equal(over.tier, "sampled");
-  assert.deepEqual([...over.desired], ["s1", "s2"]);
+  assert.equal(over.mode, "squares");
+  assert.equal(over.tier, "overview");
+  assert.equal(over.desired.size, 0);
 });
 
 test("planner: hysteresis — enter at the budget, stay through the band, leave above it", () => {
   // Enter: from the sample, only at <= budget.
-  assert.equal(planMapView(state({ prevTier: "sampled", countInView: () => BUDGET })).tier, "complete");
-  assert.equal(planMapView(state({ prevTier: "sampled", countInView: () => BUDGET + 1 })).tier, "sampled");
+  assert.equal(planMapView(state({ prevTier: "overview", countInView: () => BUDGET })).tier, "complete");
+  assert.equal(planMapView(state({ prevTier: "overview", countInView: () => BUDGET + 1 })).tier, "overview");
   // Stay: once complete, anywhere in the band.
   for (const count of [BUDGET + 1, Math.floor(BUDGET * 1.1), LEAVE]) {
     const plan = planMapView(state({ prevTier: "complete", countInView: () => count }));
@@ -367,41 +544,40 @@ test("planner: hysteresis — enter at the budget, stay through the band, leave 
   }
   // Leave: only above 1.25 x budget.
   const left = planMapView(state({ prevTier: "complete", countInView: () => LEAVE + 1 }));
-  assert.equal(left.tier, "sampled");
+  assert.equal(left.tier, "overview");
   assert.equal(LEAVE, 50000);
 });
 
 test("planner: a 'complete' from mode all earns no band — the view re-enters at the budget", () => {
-  // PR #470 review 3, the reproduced case: a 45,000-pano city. A year filter
-  // (or Render all) drew it whole in mode "all", tier "complete"; clearing the
-  // filter must not then hold 45,000 dots in the band at every zoom.
+  // PR #470 review 3: a 45,000-pano city whose smaller imagery mode fits the
+  // budget is drawn whole there (mode "all", tier "complete"), as it is under
+  // Render all; leaving either must not then hold 45,000 dots in the band.
   const size = 45000;
-  const all = planMapView(state({ populationSize: BUDGET - 1, prevTier: "sampled" }));
+  const all = planMapView(state({ populationSize: BUDGET - 1, prevTier: "overview" }));
   assert.equal(all.mode, "all");
   assert.equal(all.tier, "complete");
   assert.equal(completeFromView(all), false);
   const back = planMapView(state({
     populationSize: size, prevTier: all.tier, prevPlan: all, countInView: () => size,
   }));
-  assert.equal(back.tier, "sampled");
-  assert.equal(back.mode, "sample");
-  assert.deepEqual([...back.desired], ["s1", "s2"]);
-  assert.equal(back.announce, TIER_ANNOUNCEMENTS.sampled);
+  assert.equal(back.tier, "overview");
+  assert.equal(back.mode, "squares");
+  assert.equal(back.announce, TIER_ANNOUNCEMENTS.overview);
   // Render all off, the same.
   const renderAll = planMapView(state({ populationSize: size, renderAll: true }));
   const capped = planMapView(state({
     populationSize: size, prevTier: renderAll.tier, prevPlan: renderAll, countInView: () => size,
   }));
-  assert.equal(capped.tier, "sampled");
+  assert.equal(capped.tier, "overview");
   // A frozen tier (a popup's auto-pan) holds no "all"-earned "complete" either.
   const frozen = planMapView(state({
     populationSize: size, prevTier: "complete", prevPlan: all, freezeTier: true, countInView: () => size,
   }));
-  assert.equal(frozen.tier, "sampled");
+  assert.equal(frozen.tier, "overview");
   // The freeze was refused, so what is drawn changed: that is announced.
-  assert.equal(frozen.announce, TIER_ANNOUNCEMENTS.sampled);
+  assert.equal(frozen.announce, TIER_ANNOUNCEMENTS.overview);
   // The band still holds a "complete" the view earned...
-  const entered = planMapView(state({ populationSize: size, prevTier: "sampled", countInView: () => BUDGET }));
+  const entered = planMapView(state({ populationSize: size, prevTier: "overview", countInView: () => BUDGET }));
   assert.equal(entered.mode, "view");
   assert.equal(completeFromView(entered), true);
   const held = planMapView(state({
@@ -410,7 +586,7 @@ test("planner: a 'complete' from mode all earns no band — the view re-enters a
   assert.equal(held.tier, "complete");
   assert.equal(held.announce, null);
   // ...and turning the Panoramas layer off and on keeps or withholds it as before.
-  for (const [prev, want] of [[all, "sampled"], [entered, "complete"]]) {
+  for (const [prev, want] of [[all, "overview"], [entered, "complete"]]) {
     const hidden = planMapView(state({ panosHidden: true, prevTier: prev.tier, prevPlan: prev }));
     const shown = planMapView(state({
       populationSize: size, prevTier: hidden.tier, prevPlan: hidden, countInView: () => size,
@@ -422,7 +598,7 @@ test("planner: a 'complete' from mode all earns no band — the view re-enters a
 test("planner: the band holds only while the zoom is unchanged", () => {
   // Issue #478: a zoom-in earned "complete" on a 45,000-pano city, and the band
   // then drew every one of its panos at every zoom for the rest of the session.
-  const entered = planMapView(state({ prevTier: "sampled", zoom: 16, countInView: () => BUDGET }));
+  const entered = planMapView(state({ prevTier: "overview", zoom: 16, countInView: () => BUDGET }));
   assert.equal(entered.tier, "complete");
   assert.equal(entered.zoom, 16);
   const next = (zoom, count) => planMapView(state({
@@ -434,13 +610,13 @@ test("planner: the band holds only while the zoom is unchanged", () => {
   assert.equal(panned.announce, null);
   // Zoomed out: the budget, and the change is said.
   const out = next(15, LEAVE);
-  assert.equal(out.tier, "sampled");
-  assert.equal(out.announce, TIER_ANNOUNCEMENTS.sampled);
+  assert.equal(out.tier, "overview");
+  assert.equal(out.announce, TIER_ANNOUNCEMENTS.overview);
   assert.equal(out.zoom, 15);
   // Zoomed out to a view that still fits the budget: nothing to leave.
   assert.equal(next(15, BUDGET).tier, "complete");
   // Zoomed in is a zoom too.
-  assert.equal(next(17, LEAVE).tier, "sampled");
+  assert.equal(next(17, LEAVE).tier, "overview");
   // The freeze is not zoom-gated: a frozen plan keeps the tier whatever its zoom.
   assert.equal(planMapView(state({
     prevTier: entered.tier, prevPlan: entered, zoom: 15, freezeTier: true, countInView: () => LEAVE,
@@ -450,7 +626,7 @@ test("planner: the band holds only while the zoom is unchanged", () => {
 test("planner: a hidden plan carries the zoom of the plan it hid", () => {
   // Moves are not planned while the Panoramas layer is off, but a date click
   // is, so the current zoom must not be recorded as the one that earned the tier.
-  const entered = planMapView(state({ prevTier: "sampled", zoom: 16, countInView: () => BUDGET }));
+  const entered = planMapView(state({ prevTier: "overview", zoom: 16, countInView: () => BUDGET }));
   const hide = (prev) => planMapView(state({
     panosHidden: true, prevTier: prev.tier, prevPlan: prev, zoom: 12,
   }));
@@ -459,40 +635,40 @@ test("planner: a hidden plan carries the zoom of the plan it hid", () => {
   const show = (zoom) => planMapView(state({
     prevTier: hidden.tier, prevPlan: hidden, zoom, countInView: () => LEAVE,
   }));
-  assert.equal(show(12).tier, "sampled");
+  assert.equal(show(12).tier, "overview");
   assert.equal(show(16).tier, "complete");
 });
 
 test("planner: announces once per actual tier change, never on the first plan or a plain pan", () => {
   assert.equal(
-    planMapView(state({ prevTier: "sampled", countInView: () => 10 })).announce,
+    planMapView(state({ prevTier: "overview", countInView: () => 10 })).announce,
     TIER_ANNOUNCEMENTS.complete
   );
   assert.equal(
     planMapView(state({ prevTier: "complete", countInView: () => LEAVE + 1 })).announce,
-    TIER_ANNOUNCEMENTS.sampled
+    TIER_ANNOUNCEMENTS.overview
   );
   assert.equal(planMapView(state({ prevTier: "complete", countInView: () => 10 })).announce, null);
-  assert.equal(planMapView(state({ prevTier: "sampled", countInView: () => 10 ** 6 })).announce, null);
+  assert.equal(planMapView(state({ prevTier: "overview", countInView: () => 10 ** 6 })).announce, null);
   assert.equal(planMapView(state({ prevTier: null, countInView: () => 10 })).announce, null);
-  assert.match(TIER_ANNOUNCEMENTS.sampled, /zoom in/i);
+  assert.match(TIER_ANNOUNCEMENTS.overview, /zoom in/i);
 });
 
 test("planner: under a year filter the announcement says 'of this year', as the notice does", () => {
   // PR #470 review 4: the live region said "Every panorama in view is now
   // drawn." while the visible notice said "...of this year in view".
-  const complete = planMapView(state({ prevTier: "sampled", countInView: () => 10, yearFiltered: true }));
+  const complete = planMapView(state({ prevTier: "overview", countInView: () => 10, yearFiltered: true }));
   assert.equal(complete.announce, TIER_ANNOUNCEMENTS_YEAR.complete);
   assert.match(complete.announce, /of this year in view/);
-  const sampled = planMapView(state({ prevTier: "complete", countInView: () => LEAVE + 1, yearFiltered: true }));
-  assert.equal(sampled.announce, TIER_ANNOUNCEMENTS_YEAR.sampled);
-  assert.match(sampled.announce, /of this year in view.*zoom in/i);
-  // A year filter that fits the cap is drawn whole (mode "all"): same words.
-  const all = planMapView(state({ populationSize: BUDGET - 1, prevTier: "sampled", yearFiltered: true }));
+  const overview = planMapView(state({ prevTier: "complete", countInView: () => LEAVE + 1, yearFiltered: true }));
+  assert.equal(overview.announce, TIER_ANNOUNCEMENTS_YEAR.overview);
+  assert.match(overview.announce, /panoramas of this year\..*zoom in/i);
+  // Render all is mode "all": same words.
+  const all = planMapView(state({ renderAll: true, prevTier: "overview", yearFiltered: true }));
   assert.equal(all.mode, "all");
   assert.equal(all.announce, TIER_ANNOUNCEMENTS_YEAR.complete);
   // The wording never decides the tier.
-  for (const [prevTier, count] of [["sampled", 10], ["complete", LEAVE + 1], ["complete", LEAVE]]) {
+  for (const [prevTier, count] of [["overview", 10], ["complete", LEAVE + 1], ["complete", LEAVE]]) {
     const bare = planMapView(state({ prevTier, countInView: () => count }));
     const year = planMapView(state({ prevTier, countInView: () => count, yearFiltered: true }));
     assert.deepEqual([year.mode, year.tier], [bare.mode, bare.tier]);
@@ -503,9 +679,9 @@ test("planner: a popup's own auto-pan never re-tiers", () => {
   const frozen = planMapView(state({ prevTier: "complete", freezeTier: true, countInView: () => 10 ** 6 }));
   assert.equal(frozen.tier, "complete");
   assert.equal(frozen.announce, null);
-  const frozenSample = planMapView(state({ prevTier: "sampled", freezeTier: true, countInView: () => 1 }));
-  assert.equal(frozenSample.tier, "sampled");
-  assert.deepEqual([...frozenSample.desired], ["s1", "s2"]);
+  const frozenOverview = planMapView(state({ prevTier: "overview", freezeTier: true, countInView: () => 1 }));
+  assert.equal(frozenOverview.tier, "overview");
+  assert.equal(frozenOverview.mode, "squares");
   // ...and the open popup's pano is kept drawn.
   const pinned = planMapView(state({ prevTier: "complete", countInView: () => 5, pinnedItem: "popup" }));
   assert.ok(pinned.desired.has("popup"));
@@ -530,15 +706,15 @@ test("planner: flat-only points follow their own switch, never the Panoramas lay
 });
 
 test("planner: the Panoramas layer off hides every dot and keeps the tier, so turning it on is silent", () => {
-  const hidden = planMapView(state({ panosHidden: true, prevTier: "sampled", countInView: boom("countInView") }));
-  assert.equal(hidden.tier, "sampled");
+  const hidden = planMapView(state({ panosHidden: true, prevTier: "overview", countInView: boom("countInView") }));
+  assert.equal(hidden.tier, "overview");
   assert.equal(hidden.announce, null);
   const back = planMapView(state({ prevTier: hidden.tier, countInView: () => BUDGET + 5 }));
   assert.equal(back.announce, null);
 });
 
-test("planner: a selected date only adds its panos; it never decides the tier or narrows the set", () => {
-  for (const [count, prevTier] of [[10, "sampled"], [BUDGET + 1, "sampled"], [LEAVE, "complete"]]) {
+test("planner: a selected date only adds its panos to the dots; it never decides the tier or narrows the set", () => {
+  for (const [count, prevTier] of [[10, "overview"], [LEAVE, "complete"]]) {
     const without = planMapView(state({ prevTier, countInView: () => count }));
     const withDate = planMapView(state({ prevTier, countInView: () => count, dateItems: () => ["d1", "v1"] }));
     assert.equal(withDate.tier, without.tier);
@@ -559,85 +735,87 @@ test("planner: an open popup's pano is kept on every re-plan, and dropped only w
     renderAllOn: { renderAll: true },
     renderAllOff: { renderAll: false },
   };
-  for (const [prevTier, count] of [["complete", 5], ["sampled", 10 ** 6]]) {
+  for (const [prevTier, count] of [["complete", 5], ["overview", 10 ** 6]]) {
     for (const [cause, extra] of Object.entries(causes)) {
       const plan = planMapView(state({
         prevTier, countInView: () => count, pinnedItem: "popup", inPopulation: () => true, ...extra,
       }));
       assert.ok(plan.desired.has("popup"), `${cause} in ${prevTier}`);
-      assert.equal(plan.pinnedItem, "popup");
     }
   }
   // A year or imagery mode the reader chose that excludes the pano drops it.
   const excluded = planMapView(state({ countInView: () => 5, pinnedItem: "popup", inPopulation: () => false }));
   assert.equal(excluded.desired.has("popup"), false);
-  assert.equal(excluded.pinnedItem, null);
   // So does turning the Panoramas layer off.
   assert.equal(planMapView(state({ panosHidden: true, pinnedItem: "popup" })).desired.size, 0);
 });
 
-test("planner: a re-plan in the same sample reuses its set and builds nothing", () => {
-  const first = planMapView(state({ prevTier: "sampled", countInView: () => 10 ** 6, sampleKey: "g0|true|null" }));
-  assert.equal(first.reused, false);
-  // A pan that stays sampled: the same Set object, and neither list is asked for.
-  const pan = planMapView(state({
-    prevTier: "sampled", prevPlan: first, countInView: () => 10 ** 6 + 7, sampleKey: "g0|true|null",
-    sampleItems: boom("sampleItems"), dateItems: null,
-  }));
-  assert.equal(pan.reused, true);
-  assert.equal(pan.desired, first.desired);
-  assert.equal(pan.mode, "sample");
-  // Anything that changes the set rebuilds it: another sample, a date, a pin.
-  for (const extra of [
-    { sampleKey: "g0|true|2019" },
-    { sampleKey: "g1|true|null" },
-    { dateItems: () => ["d1"], dateKey: "Mon Apr 13 2026" },
-    { pinnedItem: "popup" },
-  ]) {
-    const plan = planMapView(state({
-      prevTier: "sampled", prevPlan: first, countInView: () => 10 ** 6, sampleKey: "g0|true|null", ...extra,
-    }));
-    assert.equal(plan.reused, false, JSON.stringify(extra));
-    assert.notEqual(plan.desired, first.desired);
-  }
-  // The complete tier never reuses: its set depends on the view.
-  const view = planMapView(state({ prevTier: "complete", prevPlan: { ...first, mode: "view" }, countInView: () => 5 }));
-  assert.equal(view.reused, false);
+test("planner: among squares the only dot is an open popup's pano", () => {
+  const wide = {
+    countInView: () => 10 ** 6, populationItems: boom("populationItems"), viewItems: boom("viewItems"),
+  };
+  assert.equal(planMapView(state(wide)).desired.size, 0);
+  // Not even the selected date's: its biggest day in Pittsburgh is 56,915 panos.
+  const dated = planMapView(state({ ...wide, dateItems: boom("dateItems") }));
+  assert.equal(dated.mode, "squares");
+  assert.equal(dated.desired.size, 0);
+  const pinned = planMapView(state({ ...wide, dateItems: boom("dateItems"), pinnedItem: "popup" }));
+  assert.deepEqual([...pinned.desired], ["popup"]);
+  const excluded = planMapView(state({ ...wide, pinnedItem: "popup", inPopulation: () => false }));
+  assert.equal(excluded.desired.size, 0);
 });
 
-test("drawnNoticeText makes no claim the sampled tier's own band falsifies", () => {
+test("indexBounds holds every pano, of either imagery mode", () => {
+  const cols = seededColumns(400, STRADDLING_CITY, 5);
+  const b = indexBounds(buildPanoIndex(cols));
+  assert.equal(bruteIds(cols, b, () => true).length, cols.length);
+  // Tight to a level-16 tile (0.0055 degrees), not the whole world.
+  assert.ok(b.north - b.south < STRADDLING_CITY.north - STRADDLING_CITY.south + 0.011);
+  assert.ok(b.east - b.west < STRADDLING_CITY.east - STRADDLING_CITY.west + 0.011);
+});
+
+test("drawnNoticeText makes no claim the overview tier's own band falsifies", () => {
   // Review 1's reproduction: 1,791 panos in the visible map, 2,577 in the padded
-  // area the tier is counted on, budget 2,000. The tier stays sampled, so any
+  // area the tier is counted on, budget 2,000. The tier stays the overview, so any
   // "every pano once N or fewer are in view" would be false in this state.
   const budget = 2000;
-  const plan = planMapView(state({ budget, populationSize: 59316, prevTier: "sampled", countInView: () => 2577 }));
-  assert.equal(plan.tier, "sampled");
-  const text = drawnNoticeText({ mode: plan.mode, drawn: budget, population: 59316, visible: null, budget });
+  const plan = planMapView(state({ budget, populationSize: 59316, prevTier: "overview", countInView: () => 2577 }));
+  assert.equal(plan.tier, "overview");
+  const text = drawnNoticeText({ mode: plan.mode, population: 59316, visible: null });
   assert.doesNotMatch(text, /in view/);
   assert.doesNotMatch(text, /or fewer/);
-  assert.equal(text, "Showing a spatial sample: 2,000 of 59,316 panoramas. Zoom in to see every panorama.");
+  assert.equal(text, "Showing all 59,316 dated panoramas as squares colored by their median capture year. "
+    + "Zoom in to see each one.");
 });
 
-test("drawnNoticeText says, in words, which state the dots are in", () => {
+test("drawnNoticeText says, in words, which state the map is in", () => {
   const n = (v) => v.toLocaleString();
-  const sample = drawnNoticeText({ mode: "sample", drawn: 40000, population: 250000, visible: null, budget: BUDGET });
-  assert.match(sample, /spatial sample/);
-  assert.ok(sample.includes(`${n(40000)} of ${n(250000)}`));
-  assert.match(sample, /Zoom in to see every panorama/);
-  const view = drawnNoticeText({ mode: "view", drawn: 1300, population: 250000, visible: 1234, budget: BUDGET });
+  const squares = drawnNoticeText({ mode: "squares", population: 250000, visible: null });
+  assert.equal(squares, `Showing all ${n(250000)} dated panoramas as squares colored by their median capture year. `
+    + "Zoom in to see each one.");
+  const view = drawnNoticeText({ mode: "view", population: 250000, visible: 1234 });
   assert.equal(view, `Showing all ${n(1234)} panoramas in view.`);
-  assert.doesNotMatch(view, /sample/);
-  assert.equal(drawnNoticeText({ mode: "view", drawn: 1, population: 9, visible: 1, budget: BUDGET }),
-    "Showing all 1 panorama in view.");
-  assert.equal(drawnNoticeText({ mode: "all", drawn: 9, population: 9, budget: BUDGET, yearFiltered: true }),
+  assert.equal(drawnNoticeText({ mode: "view", population: 9, visible: 1 }), "Showing all 1 panorama in view.");
+  assert.equal(drawnNoticeText({ mode: "all", population: 9, yearFiltered: true }),
     "Showing all 9 panoramas of this year.");
   // Under a year filter the in-view count is that year's, so the words say so
   // (review 2: "all 498 in view" while 7,195 dated panoramas were in view).
-  assert.equal(drawnNoticeText({ mode: "view", drawn: 520, population: 3420, visible: 498, yearFiltered: true }),
+  assert.equal(drawnNoticeText({ mode: "view", population: 3420, visible: 498, yearFiltered: true }),
     "Showing all 498 panoramas of this year in view.");
-  // ...and the sampled tier's population is that year's too (review 4).
-  assert.equal(drawnNoticeText({ mode: "sample", drawn: 40000, population: 44000, visible: null, yearFiltered: true }),
-    "Showing a spatial sample: 40,000 of 44,000 panoramas of this year. Zoom in to see every panorama.");
+  // ...and so is the count of panoramas in the squares.
+  assert.equal(drawnNoticeText({ mode: "squares", population: 3420, visible: null, yearFiltered: true }),
+    `Showing all ${n(3420)} dated panoramas of this year as squares. Zoom in to see each one.`);
+  // A date dims every square but its own, which would otherwise go unexplained...
+  assert.equal(drawnNoticeText({ mode: "squares", population: 3420, visible: null, dateSelected: true }),
+    `Showing all ${n(3420)} dated panoramas as squares colored by their median capture year. `
+    + "The brighter squares hold the selected date. Zoom in to see each one.");
+  // The squares lie over the streets, whose own legend would otherwise describe colors nobody sees.
+  assert.equal(drawnNoticeText({ mode: "squares", population: 3420, visible: null, overStreets: true }),
+    `Showing all ${n(3420)} dated panoramas as squares colored by their median capture year. `
+    + "The squares cover the streets with imagery: turn off Panoramas to see those streets' colors. Zoom in to see each one.");
+  assert.equal(drawnNoticeText({ mode: "view", population: 250000, visible: 1234, overStreets: true }), view);
+  // ...and among dots there is no square to explain.
+  assert.equal(drawnNoticeText({ mode: "view", population: 250000, visible: 1234, dateSelected: true }), view);
   assert.match(drawnNoticeText({ mode: "all", population: 50001, renderAll: true }), /all 50,001.*slow/);
   assert.match(drawnNoticeText({ mode: "hidden" }), /hidden/);
 });

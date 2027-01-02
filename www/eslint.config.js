@@ -273,7 +273,7 @@ module.exports = [
     rules: browserRules,
   },
   {
-    // The viewport-true dot tier (issue #77): pure index and planner, no
+    // What a city over the cap draws (issue #77): pure index, binning and planner, no
     // globals consumed. Node export shim (`module`) for the unit tests.
     files: ["js/pano-overview.js"],
     languageOptions: {
@@ -347,7 +347,14 @@ module.exports = [
         rebuildCaptureHistoryChart: "readonly",
         // pano-overview.js (issue #77), also loaded by city.html only.
         createPanoColumns: "readonly",
+        dayNumber: "readonly",
         populationFilter: "readonly",
+        squareLevel: "readonly",
+        squaresFilter: "readonly",
+        squaresKey: "readonly",
+        binSquares: "readonly",
+        squarePixels: "readonly",
+        indexBounds: "readonly",
         buildPanoIndex: "readonly",
         countPerCell: "readonly",
         countInBounds: "readonly",

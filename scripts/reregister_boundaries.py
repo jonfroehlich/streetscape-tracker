@@ -538,10 +538,7 @@ def main() -> int:
     hand_chosen = sum(bool(current_by_id[d.city_id].hand_chosen_notes) for d in defer)
     if hand_chosen:
         print(f"  of which recorded hand-chosen: {hand_chosen}")
-    print(
-        f"Grid-point delta from resizes:   {point_delta:+,} "
-        f"(one-time; free GSV metadata, ~{point_delta // 90:+,}/day over the 90-day cycle)"
-    )
+    print(f"Grid-point delta from resizes:   {point_delta:+,} (one-time; free GSV metadata)")
     print(f"\nPlan written to:          {plan_path}")
     print(f"Manual-review list:       {manual_path}")
     for line in orphaned_checkpoint_lines(d.city_id for d in resize):
