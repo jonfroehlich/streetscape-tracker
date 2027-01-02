@@ -403,6 +403,38 @@ def test_parse_skips_malformed_date_node_keeps_good_sibling():
     assert panos[1].capture_date == "2015-06-01"
 
 
+NO_ID = [None, "", "  ", 7, ["x"]]
+
+
+@pytest.mark.parametrize("bad", NO_ID)
+def test_a_dated_node_with_no_usable_id_is_skipped_and_its_siblings_kept(bad):
+    # str(None) used to be written as the text "None", which every reader of
+    # the history file takes for a missing id.
+    result = dgh.parse_search(
+        make_response(
+            main=("gMAIN", 45.0, -122.0, (2024, 1)),
+            historical=[(bad, 45.0, -122.0, (2012, 6)), ("gOLD", 45.0, -122.0, (2009, 5))],
+        )
+    )
+    assert [(p.pano_id, p.capture_date) for p in result.panos] == [
+        ("gMAIN", "2024-01-01"),
+        ("gOLD", "2009-05-01"),  # still its own date: the index counts the skipped node
+    ]
+    assert result.panos_total == 3 and result.unanswered is None
+
+
+@pytest.mark.parametrize("bad", NO_ID)
+def test_a_current_pano_with_no_usable_id_is_skipped_and_the_body_is_still_an_answer(bad):
+    result = dgh.parse_search(
+        make_response(
+            main=(bad, 45.0, -122.0, (2024, 1)),
+            historical=[("gOLD", 45.0, -122.0, (2009, 5))],
+        )
+    )
+    assert [(p.pano_id, p.is_current) for p in result.panos] == [("gOLD", False)]
+    assert result.unanswered is None and result.copyright == "© 2026 Google"
+
+
 # ── Work-list crawl (endpoint mocked) ───────────────────────────────────────
 
 
@@ -826,6 +858,26 @@ def test_parse_keeps_everything_the_response_carries():
     # Nothing served is required: a bare response parses with every extra None.
     bare = dgh.parse_search(make_response(main=("g1", 45.0, -122.0, (2020, 1))))
     assert bare.country_code is None and bare.panos[0].heading_deg is None
+
+
+def test_a_node_with_no_id_reaches_neither_file_in_the_crawl_or_its_rebuild(monkeypatch, tmp_path):
+    body = make_response(
+        main=("g2023", 44.0, -121.0, (2023, 6)),
+        historical=[(None, 44.0, -121.0, (2012, 6)), (TP_ID, 44.0, -121.0, (2019, 1), 10)],
+    )
+    _patch_fetch(monkeypatch, lambda url: (200, body))
+    wl = _worklist(2)
+    paths = _run(wl, tmp_path)["paths"]
+    frames = {
+        "crawl": (_read(paths["history"]), _read(paths["queries"])),
+        "rebuild": dgh.rebuild_from_raw(paths["raw"], wl, 1),
+    }
+    for history, queries in frames.values():
+        assert list(history["pano_id"]) == ["g2023", TP_ID] * 2
+        # The importer refuses a key whose count is not its rows.
+        assert list(queries["panos_dated"]) == [2, 2]
+        assert list(queries["panos_third_party"]) == [1, 1]
+        assert list(queries["panos_total"]) == [3, 3]
 
 
 def test_rebuild_from_raw_reproduces_the_crawl_and_keeps_the_last_answer_per_key(
@@ -1724,6 +1776,75 @@ def test_history_rows_duplicated_by_a_crash_between_appends_read_as_one_answer(
         dgh.load_sample_history(paths["history"])["harvested_at"] == "2099-01-01T00:00:00+00:00"
     ).sum() == 2
     assert len(dgh.load_sample_history(paths["history"], paths["queries"])) == 6
+
+
+def test_rows_a_requery_superseded_with_fewer_or_no_panos_are_not_read_back(tmp_path):
+    # "The greatest harvested_at among the history rows" is not always the
+    # key's last answer: a crash strands a key's rows before its ledger row,
+    # and when the re-query answers with no dated pano it appends no history
+    # row at all, so the stranded ones are still the newest on disk. With the
+    # ledger given, a row counts only when it carries the stamp of its key's
+    # LAST ANSWERED ledger row.
+    wl = _worklist(4)
+    rows = list(wl.itertuples(index=False))
+    paths = dgh.output_paths(str(tmp_path), "bend", 1)
+    first, second, third = (f"2026-10-2{d}T00:00:00+00:00" for d in (6, 7, 8))
+    two, none = dgh.parse_search(BODY), dgh.SearchResult(dgh.NO_IMAGES_CODE, (), 0)
+    one = dgh.SearchResult(0, two.panos[:1], 1)
+    refused = dgh.SearchResult(5, (), None, unanswered="response code 5: decommissioned")
+
+    def history(i, result, stamp):
+        text = dgh._csv_text(
+            dgh.history_rows(rows[i], result, 1, stamp),
+            dgh.SAMPLE_HISTORY_COLUMNS,
+            header=not os.path.exists(paths["history"]),
+        )
+        dgh._append_gz(paths["history"], text)
+
+    def ledger(i, result, stamp):
+        text = dgh._csv_text(
+            [dgh.query_row(rows[i], result, 200, stamp)],
+            dgh.QUERY_COLUMNS,
+            header=not os.path.exists(paths["queries"]),
+        )
+        dgh._append_gz(paths["queries"], text)
+
+    history(0, two, first)  # stranded, then re-queried with fewer
+    history(1, two, first)  # stranded, then re-queried with none
+    history(2, two, first)  # answered, then an unanswered row: still answered
+    ledger(2, two, first)
+    history(0, one, second)
+    ledger(0, one, second)
+    ledger(1, none, second)
+    ledger(2, refused, second)
+    history(3, two, first)  # answered twice: the last answer, not the first
+    ledger(3, two, first)
+    history(3, one, third)
+    ledger(3, one, third)
+
+    read = dgh.load_sample_history(paths["history"], paths["queries"])
+    got = {e: list(g["harvested_at"]) for e, g in read.groupby("edge_id")}
+    assert got == {
+        rows[0].edge_id: [second],
+        rows[2].edge_id: [first, first],
+        rows[3].edge_id: [third],
+    }
+    answers = dgh.read_last_answers(paths["queries"])
+    assert {k[0]: (a.fetched_at, a.panos_dated) for k, a in answers.items()} == {
+        rows[0].edge_id: (second, 1),
+        rows[1].edge_id: (second, 0),
+        rows[2].edge_id: (first, 2),
+        rows[3].edge_id: (third, 1),
+    }
+    assert set(answers) == dgh.read_done_keys(paths["queries"])
+
+
+def test_a_history_file_with_no_complete_member_reads_as_no_rows(tmp_path):
+    # A crash in the very first flush leaves one cut member and nothing else.
+    path = tmp_path / "h.csv.gz"
+    path.write_bytes(gzip.compress(b"edge_id\n")[:-7])
+    df = dgh.load_sample_history(str(path))
+    assert df.empty and list(df.columns) == dgh.SAMPLE_HISTORY_COLUMNS
 
 
 # ── The CLI ──────────────────────────────────────────────────────────────────

@@ -784,7 +784,8 @@ cd ~/streetscape-tracker
 ## Backfilling the capture-history summaries (issue #109)
 
 #109 gives each GSV capture-history harvest (#2) a sibling summary JSON, which the aggregate points at and `city.html` renders ([`capture-dates.md`](capture-dates.md)).
-Since #442 the harvest CSV is derived from the crawler's per-sample results by the import step that lands them (a follow-up, which also writes the summary); a harvest cataloged by any other route has only its CSV, and the aggregate reads summaries and never builds them, so that city shows no capture-history section until this backfill runs.
+Since #442 the harvest CSV is derived from the crawler's per-sample results by `scripts/import_gsv_history.py` (next section), which also writes the summary, and this script never touches such a harvest: a CSV with a `third_party` column is reported as left to the importer, `--force` included.
+A harvest cataloged by any other route has only its CSV, and the aggregate reads summaries and never builds them, so that city shows no capture-history section until this backfill runs.
 **The dry run is also how to learn whether production holds any harvest at all** — none may exist, in which case it reports `0 rows` and there is nothing more to do.
 `0 rows` is trustworthy because a wrong path cannot produce it: a `--data-dir` that is not a directory, or a catalog path that does not exist (`--db-path`, default `<data-dir>/streetscape_tracker.db` — e.g. the code checkout's default `./data` holds none), is **refused with exit 2** before anything is opened, rather than letting `db.connect` create an empty catalog and answer `0 rows`.
 
@@ -805,6 +806,46 @@ It contacts no endpoint and writes no catalog row: it reads each `history_harves
 That is why it needs **no timer pause and no in-flight gate**: a publish running beside it ships the old file or the new one, never half of one.
 An existing summary is left alone unless `--force` (the way to re-derive every summary after the guard's definition moves); `--city` limits it to one city.
 A row whose CSV is missing from `--data-dir` is reported and skipped, and the script then exits 1.
+
+## Importing finished GSV capture-history crawls (issue #442)
+
+`scripts/import_gsv_history.py` turns finished pass-1 crawls into the published per-city capture history; what it writes and every rule it refuses by is in [`capture-dates.md`](capture-dates.md).
+**`--execute` is the publish step.** It writes into `data/` and the catalog, and the next nightly tail ships the CSVs, the summaries and the city page's section with no further action.
+
+1. **Preconditions**: the maintainer has decided that the per-pano CSV is published, and has approved the note's and the caveat's wording.
+2. Deploy the checkout that holds the importer to the catalog host the normal way.
+   It refuses a catalog at any other schema version (exit 64) and never migrates one, so it runs only from the checkout that host runs.
+3. Verify the archived results against their checksums.
+4. Point `--worklist-dir` at the work-list builder's own output directory on the catalog host (`experiments/gsv-history/worklists` beside `data/`), where the `.worklist.json` sidecars were written, not at a copy that holds the CSVs alone.
+5. Dry-run everything into a log, and read every verdict.
+6. **Review a sample before anything is written**: the dry run prints each city's note, caveat and year histogram; read them for a large and a small city.
+7. Resolve each `REFUSED`, or leave the city out.
+   When the history or ledger file is at fault, rebuild both from the raw store: run `scripts/reparse_gsv_history_raw.py` with `--out-dir <fresh results dir>/<same directory name>`, then import that city with `--results-dir` pointing at the fresh results dir.
+8. Run the pre-run checklist above, confirm no `run-due` is in flight (the script refuses `--execute` while one is, but checks only when it starts, so start well clear of 02:00: a full import runs for minutes), and re-run with `--execute`.
+9. Open two city pages after the publish and check the label, the note and the chart.
+10. Write up what the import found (cities imported and refused, panos, year shapes) in `docs/experiments/`.
+
+```bash
+cd ~/streetscape-tracker
+DATA=/projects/makeabilitylab/streetscape-tracker/data
+# 5. Dry run (RESULTS: the archived results, one directory per work list).
+.venv-makelab2/bin/python scripts/import_gsv_history.py --data-dir $DATA \
+    --results-dir $RESULTS --worklist-dir $DATA/../experiments/gsv-history/worklists \
+    --all >> logs/import_442_dry.log 2>&1
+# 8. Write, and so publish with the next nightly tail.
+.venv-makelab2/bin/python scripts/import_gsv_history.py --data-dir $DATA \
+    --results-dir $RESULTS --worklist-dir $DATA/../experiments/gsv-history/worklists \
+    --all --execute >> logs/import_442.log 2>&1
+# Optional: publish now instead of with the night.
+.venv-makelab2/bin/python -m streetscape_metadata_tracker.scheduler \
+    --config config/scheduler.makelab1.toml regenerate-aggregate --publish
+```
+
+- Exit 0 is done, 1 is at least one city refused or failed (the others still ran), 2 is bad arguments, 64 is refused whole.
+- It is safe to run again: an unchanged city is `UP TO DATE`, and a missing summary or catalog row is written.
+  `--force` replaces a harvest of the same date whose content changed, and overrides no other refusal.
+- It works one city at a time, in memory, and the largest city needs several GiB.
+- An older harvest's files stay published when a newer one supersedes them; the page reads the newest.
 
 ## Landing a laptop investigation in this catalog: `scheduler import-bundle` (issue #330)
 
