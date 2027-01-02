@@ -1,7 +1,7 @@
-/* exported switchRun, toggleYear, setGsvMode, toggleFlatOnly, setRenderAll, toggleDiffOverlay, setStreetMode, toggleStreetGaps, streetModeKeydown */
-// (switchRun/toggleYear/setGsvMode/toggleFlatOnly/setRenderAll/toggleDiffOverlay
+/* exported switchRun, toggleYear, stepToYear, setGsvMode, toggleFlatOnly, setRenderAll, toggleDiffOverlay, setStreetMode, toggleStreetGaps, streetModeKeydown */
+// (switchRun/toggleYear/stepToYear/setGsvMode/toggleFlatOnly/setRenderAll/toggleDiffOverlay
 // and the street section's setStreetMode/toggleStreetGaps/streetModeKeydown
-// are invoked from onchange/onclick/onkeydown attributes in the legend HTML,
+// are invoked from onchange/onclick/onkeydown attributes in the panel's HTML,
 // so ESLint can't see those string references.)
 /**
  * city.js
@@ -12,7 +12,8 @@
  * STREETSCAPE_DATA_BASE_URL. The imagery provider (GSV vs Mapillary) is derived
  * from the data filename's provider token.
  *
- * Also depends on the page's other scripts: pano-overview.js (the pano
+ * Also depends on the page's other scripts: map-panel.js (the panel and the
+ * layout modes), year-strip.js (the capture-year strip), pano-overview.js (the pano
  * index, the wide view's squares and the planner, issue #77), street-coverage.js
  * (renderStreetCoverage), diff-overlay.js (renderDiffOverlay) and
  * capture-history.js (captureHistoryLegendHtml, rebuildCaptureHistoryChart --
@@ -41,8 +42,16 @@ if (globalThis.document?.currentScript?.src.endsWith("?v=535") === false) {
 // preferCanvas: pano markers render on a shared <canvas> instead of one
 // SVG DOM node each — the difference between usable and frozen for large
 // cities (10⁵+ markers).
-const map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([0, 0], 13);
-L.control.zoom({ position: "bottomleft" }).addTo(map);
+/** A dot is 3px across its middle; a finger needs more. Nothing for a mouse, which
+ *  would open a popup beside the pointer. */
+const DOT_TAP_PX = window.matchMedia("(pointer: coarse)").matches ? 8 : 0;
+
+const map = L.map("map", {
+  zoomControl: false,
+  preferCanvas: true,
+  renderer: L.canvas({ tolerance: DOT_TAP_PX }),
+}).setView([0, 0], 13);
+L.control.zoom({ position: "topright" }).addTo(map);
 
 addBasemapLayer(map);
 
@@ -50,8 +59,6 @@ addBasemapLayer(map);
 const PAGE_YEAR = new Date().getFullYear(); // a dot's age is counted from this year
 let activeYears = new Set();
 let selectedDate = null;
-let cityNameGlobal = "";
-let stateNameGlobal = "";
 let totalPanosGlobal = 0;
 let collectionDateGlobal = "";
 let statsGlobal = null;
@@ -368,7 +375,7 @@ function drawPano(id, lat, lon, year) {
     fillOpacity: 0.8,
     panoIdx: id,
   });
-  marker.bindPopup(panoPopupHtml).addTo(map);
+  bindRoomyPopup(marker, panoPopupHtml).addTo(map);
   drawn.set(id, marker);
   return marker;
 }
@@ -561,7 +568,7 @@ function drawnNotice() {
     mode: lastPlan.mode,
     population: currentPopulationSize(),
     visible: lastPlan.visible,
-    yearFiltered: activeYears.size > 0,
+    year: activeYearOrNull(),
     renderAll: renderAllOverride,
     dateSelected: selectedDate != null,
     overStreets: Boolean(streetController?.isUnderSquares()),
@@ -593,220 +600,315 @@ function setRenderAll(on) {
   updateLegend();
 }
 
-// ── Legend (Leaflet control) ───────────────────────────────────
-const legendControl = L.control({ position: "topright" });
-legendControl.onAdd = () => {
-  const div = L.DomUtil.create("div", "legend");
-  // Keep legend interaction local: without these, clicking a year toggle
-  // also fires the map's click handler and scrolling the legend zooms
-  // the map underneath it.
-  L.DomEvent.disableClickPropagation(div);
-  L.DomEvent.disableScrollPropagation(div);
-  // disableClickPropagation alone is not enough here: it marks the div and
-  // Leaflet walks up from the click's target to find the mark, but most legend
-  // buttons rebuild the legend (innerHTML) in their own handler, so by the time
-  // the click reaches the map the target is detached, the walk never finds the
-  // mark, and Leaflet reads it as a map click and closes any open popup.
-  L.DomEvent.on(div, "click", L.DomEvent.stopPropagation);
-  return div;
-};
-legendControl.addTo(map);
+// ── Layout (issue #535) ────────────────────────────────────────
+//
+// One panel holds everything about the city (map-panel.js) and the two charts are
+// docked at the bottom right, or in the panel where the window has no room for
+// them. What is left of the map is where a popup and the first view go.
 
-/** Smallest legend height worth keeping; the bottom-right stack yields first. */
-const LEGEND_MIN_HEIGHT_PX = 160;
+/** The header and the zoom bar on a phone, which the sheet keeps clear of. */
+const SHEET_TOP_PX = 112;
 
-/**
- * Smallest street-chart body worth showing expanded: one 30px row plus the
- * chart's ~44px of axis and padding (street-coverage.js sizes the wrap at
- * `rows × 30 + 44`), plus the body's 10px bottom padding. With less room than
- * this the chart starts collapsed and its header says why.
- */
+/** Less than one row of the street chart with its axis: then it starts closed. */
 const STREET_CHART_MIN_BODY_PX = 84;
 
-/** Vertical gap kept between the legend's bottom edge and the stack. */
-const LEGEND_STACK_GAP_PX = 10;
+/** A popup's content is at most this wide, and has this much around it. */
+const POPUP_MAX_PX = 300;
+const POPUP_SIDES_PX = 36;
+const POPUP_ENDS_PX = 46;
 
-/**
- * Keep the bottom-right panel stack from ever covering the legend (issue
- * #104). Both are right-anchored and the stack sits above Leaflet's controls,
- * so without this a tall street-type chart (17 rows on an `all_public` walk)
- * slides over the legend's snapshot picker, Imagery filter, street section
- * and year filter.
- *
- * The legend keeps a floor of `min(its content height, LEGEND_MIN_HEIGHT_PX)`
- * and the STACK yields the rest. First the street chart's body is capped to
- * the room that remains, but never below one row (STREET_CHART_MIN_BODY_PX),
- * and scrolls inside its panel, so every row stays reachable. If that is still
- * not enough — a body already at its one-row floor, or the capture-date panel
- * alone too tall — the whole stack caps and scrolls (its panels are
- * `flex-shrink: 0`, so they overflow the cap rather than shrink and clip).
- * The legend then gets every pixel above the stack, as before. Re-run
- * whenever the stack changes size (a panel collapses, the street chart
- * appears), a panel is toggled, the legend rebuilds, or the window resizes.
- *
- * @returns {number} The room the street chart's body had before its one-row
- *   floor (below STREET_CHART_MIN_BODY_PX, even negative, means not one row
- *   fits), or Infinity when it was left at its natural height (or is not shown).
- */
-function fitLegendAboveBottomPanels() {
-  const legend = document.querySelector(".legend");
-  const stack = document.getElementById("bottom-right-panels");
-  if (!legend || !stack) return Infinity;
-  const body = document.getElementById("street-chart-body");
+let cityBounds = null;     // of the panos drawn first; null until the run is read
+let fittedView = null;     // where fitCity left the map, to know whether it was moved
+let fitting = false;       // while the map is on its way there
+let roomyPopup = null;     // the open popup
+let startDateChart = null; // what setupCollapsiblePanel returned for each chart
+let startStreetChart = null;
 
-  // Measure the natural layout: clear the caps a previous pass set.
-  stack.style.maxHeight = "";
-  stack.style.overflowY = "";
-  if (body) body.style.maxHeight = "";
-
-  const legendTop = legend.getBoundingClientRect().top;
-  const legendFloor = Math.min(legend.scrollHeight, LEGEND_MIN_HEIGHT_PX);
-  const stackRoom = Math.floor(
-    stack.getBoundingClientRect().bottom - legendTop - legendFloor - LEGEND_STACK_GAP_PX
-  );
-  let excess = stack.offsetHeight - stackRoom;
-
-  let bodyRoom = Infinity;
-  const bodyHeight = body ? body.offsetHeight : 0; // 0 when hidden or collapsed
-  if (excess > 0 && bodyHeight > 0) {
-    // Never below one row: an expanded chart showing only its padding reads
-    // as broken while its button says it is open. The stack scrolls the rest.
-    bodyRoom = bodyHeight - excess;
-    const bodyCap = Math.max(Math.min(bodyHeight, STREET_CHART_MIN_BODY_PX), bodyRoom);
-    body.style.maxHeight = `${bodyCap}px`;
-    excess -= bodyHeight - bodyCap;
+/** Dock the charts, or put each under its section of the panel. */
+function placeCharts(mode) {
+  const docked = mode === "wide";
+  const date = document.getElementById("temporal-plot-container");
+  const streets = document.getElementById("street-chart-container");
+  if (docked) document.getElementById("bottom-right-panels").append(streets, date);
+  else {
+    document.getElementById("city-panos").after(date);
+    document.getElementById("city-streets").after(streets);
   }
-  if (excess > 0) {
-    stack.style.maxHeight = `${Math.max(0, stackRoom)}px`;
-    stack.style.overflowY = "auto";
-  }
-
-  const room = stack.getBoundingClientRect().top - legendTop - LEGEND_STACK_GAP_PX;
-  legend.style.maxHeight = `${Math.max(legendFloor, Math.floor(room))}px`;
-  return bodyRoom;
+  for (const box of [date, streets]) box.classList.toggle("panel", docked);
+  temporalChartGlobal?.resize();
+  streetController?.chart?.resize();
+  startCharts(mode);
 }
-{
-  const stack = document.getElementById("bottom-right-panels");
-  if (stack && typeof ResizeObserver === "function") {
-    // Deferred a frame: the fit resizes the very element observed, and doing
-    // that inside the callback is what raises "ResizeObserver loop completed
-    // with undelivered notifications". The next observation measures the
-    // capped size, recomputes the same caps, and stops.
-    let pending = false;
-    new ResizeObserver(() => {
-      if (pending) return;
-      pending = true;
-      requestAnimationFrame(() => {
-        pending = false;
-        fitLegendAboveBottomPanels();
-      });
-    }).observe(stack);
-  }
-  window.addEventListener("resize", fitLegendAboveBottomPanels);
-  fitLegendAboveBottomPanels();
+
+/** Open or close the docked charts as last chosen, and as they fit. */
+function startCharts(mode = layoutMode()) {
+  if (mode !== "wide") return;
+  startDateChart?.(() => true); // it always fits: the other one gives way
+  startStreetChart?.(() =>
+    document.getElementById("street-chart-body").clientHeight >= STREET_CHART_MIN_BODY_PX);
 }
 
 /**
- * Rebuild the legend HTML to reflect the current marker state.
- * Renders two sections: a data overview table and an interactive year filter.
- * Everything it counts is right while the run streams, when the flat-only toggle
- * can rebuild it.
+ * The part of the map that nothing covers and that has the most room for a box.
+ *
+ * @param {{width: number, height: number}} box
+ * @returns {{left: number, top: number, right: number, bottom: number, scale: number}}
+ *   In px of the map, a gap from what is beside it. `scale` is how many times larger
+ *   the box could be there; under 1 it does not fit.
  */
-function updateLegend() {
-  const div = document.querySelector(".legend");
-  const currentYear = new Date().getFullYear();
-  const sortedYears = [...yearTally.keys()].sort((a, b) => b - a);
-
-  // ── Section 1: Data overview ───────────────────────────────
-  // City/state names originate in OSM/Nominatim (publicly editable) via
-  // the run's JSON metadata — escape before injecting.
-  let html = `<h4>${escapeHtml(cityNameGlobal)}${stateNameGlobal ? `, ${escapeHtml(stateNameGlobal)}` : ""}</h4>`;
-
-  if (statsGlobal) {
-    const s = statsGlobal;
-    const fmt = (v) => (v != null ? v.toFixed(1) : "—");
-    const oldest = oldestDateGlobal?.toLocaleDateString() ?? "—";
-    const newest = newestDateGlobal?.toLocaleDateString() ?? "—";
-    const median = fmt(panoStatsGlobal.age_stats.median_pano_age_years);
-    const avg    = fmt(panoStatsGlobal.age_stats.avg_pano_age_years);
-    const sd     = fmt(panoStatsGlobal.age_stats.stdev_pano_age_years);
-
-    html += `
-      <table class="legend-stats" aria-label="Dataset statistics">
-        <tbody>
-          <tr>
-            <td>Collected</td>
-            <td>${collectionDateGlobal || "Unknown"}</td>
-          </tr>
-          <tr>
-            <td>Dated panoramas</td>
-            <td>${totalPanosGlobal.toLocaleString()}</td>
-          </tr>
-          <tr>
-            <td>Grid area</td>
-            <td>${s.search_grid.area_km2.toFixed(1)} km²</td>
-          </tr>
-          <tr>
-            <td>Search points</td>
-            <td>${s.search_grid.total_search_points.toLocaleString()}</td>
-          </tr>
-          <tr>
-            <td>Step size</td>
-            <td>${s.search_grid.step_length_meters} m</td>
-          </tr>
-          <tr class="legend-stats-divider">
-            <td>Oldest pano</td>
-            <td>${oldest}</td>
-          </tr>
-          <tr>
-            <td>Newest pano</td>
-            <td>${newest}</td>
-          </tr>
-          <tr>
-            <td>Median age</td>
-            <td>${median} yrs</td>
-          </tr>
-          <tr>
-            <td>Avg age</td>
-            <td>${avg} yrs <span class="legend-stats-sd">(±${sd})</span></td>
-          </tr>
-        </tbody>
-      </table>`;
+function freeArea(box) {
+  const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+  const { x: width, y: height } = map.getSize();
+  const mode = layoutMode();
+  const header = rect(".site-header").bottom;
+  const attribution = rect("#map .leaflet-control-attribution");
+  const whole = { left: 0, top: header, right: width, bottom: attribution.top };
+  const areas = [];
+  if (document.body.classList.contains("popup-alone")) {
+    areas.push({ ...whole, bottom: height - attribution.height });
   } else {
-    html += `<p class="legend-meta">Dated panos: ${totalPanosGlobal.toLocaleString()}</p>`;
+    const panel = rect("#map-panel");
+    const zoom = rect("#map .leaflet-control-zoom");
+    const head = rect("#map-panel .panel-head").height; // the body may be on its way
+    if (mode === "sheet") {
+      // Opening a popup closes the sheet, so what counts is the closed one.
+      const body = rect("#map-panel-body").height;
+      const top = panel.height ? height - panel.height + body : height;
+      areas.push({ ...whole, top: zoom.bottom, bottom: top - attribution.height });
+    } else {
+      const between = { ...whole, left: panel.right, right: zoom.left };
+      const dock = rect("#bottom-right-panels");
+      if (mode !== "wide") areas.push(between);
+      else if (document.querySelector("#bottom-right-panels > :not([hidden], .collapsed)")) {
+        areas.push({ ...between, right: dock.left });
+      } else areas.push({ ...between, bottom: Math.min(whole.bottom, dock.top || height) });
+      if (mode !== "wide" && isPanelClosed()) {
+        areas.push({ ...whole, top: Math.max(panel.top + head, zoom.bottom) });
+      }
+    }
   }
+  return areas.map((area) => {
+    const [left, top] = [area.left + CHROME_GAP_PX, area.top + CHROME_GAP_PX];
+    const [right, bottom] = [area.right - CHROME_GAP_PX, area.bottom - CHROME_GAP_PX];
+    const scale = Math.min((right - left) / box.width, (bottom - top) / box.height);
+    return { left, top, right, bottom, scale };
+  }).reduce((a, b) => (b.scale > a.scale ? b : a));
+}
 
-  // Archival imports carry no copyright column, so the Google-vs-contributor
-  // split below is unavailable and the counts above include every pano. Said
-  // here because this is now the only place that caveat appears.
-  if (!copyrightAvailableGlobal) {
-    html += `<p class="legend-meta"><em>Copyright not recorded (archival import);
-      counts include all panoramas</em></p>`;
+/** A free area as the padding Leaflet's fitBounds and its popups take. */
+function paddingFor({ left, top, right, bottom }) {
+  const size = map.getSize();
+  return [L.point(left, top), L.point(size.x - right, size.y - bottom)];
+}
+
+/** Show the whole city in the free part of the map. */
+function fitCity(animate = false) {
+  const corner = (latlng) => map.project(latlng, 20);
+  const size = corner(cityBounds.getSouthEast()).subtract(corner(cityBounds.getNorthWest()));
+  const [topLeft, bottomRight] =
+    paddingFor(freeArea({ width: size.x + 1, height: size.y + 1 }));
+  fitting = true;
+  map.once("moveend", () => {
+    fitting = false;
+    fittedView = { center: map.getCenter(), zoom: map.getZoom() };
+  });
+  map.fitBounds(cityBounds, {
+    animate, paddingTopLeft: topLeft, paddingBottomRight: bottomRight,
+  });
+}
+
+/** Whether the map is where fitCity left it, with no popup open. */
+function isUntouched() {
+  if (!cityBounds || roomyPopup) return false;
+  if (fitting) return true;
+  return map.getZoom() === fittedView.zoom &&
+    map.project(map.getCenter()).distanceTo(map.project(fittedView.center)) < 3;
+}
+
+/** Open or close the panel; on a tablet an untouched map makes room for it. */
+function togglePanel(open) {
+  const untouched = isUntouched();
+  setPanelOpen(open);
+  if (untouched && layoutMode() === "side") fitCity(!prefersReducedMotion());
+}
+
+/**
+ * Give a marker a popup that opens clear of the panel, the zoom bar and the charts.
+ *
+ * @param {L.CircleMarker} marker
+ * @param {function(L.CircleMarker): string} html - Called each time it opens.
+ * @returns {L.CircleMarker} The marker.
+ */
+function bindRoomyPopup(marker, html) {
+  return marker.bindPopup(() => {
+    const content = html(marker);
+    makeRoomForPopup(marker.getPopup(), content);
+    return content;
+  });
+}
+
+/**
+ * Set where a popup may be panned to. Runs as its content is made, which Leaflet
+ * does before it measures and pans. Where no part of the map is large enough,
+ * the panel and the zoom bar go until it closes.
+ */
+function makeRoomForPopup(popup, content) {
+  if (layoutMode() === "sheet" && !isPanelClosed()) setPanelOpen(false);
+  popup.options.maxWidth = Math.min(POPUP_MAX_PX, map.getSize().x - 68);
+  const probe = L.DomUtil.create("div", "leaflet-popup-content popup-measure", map.getContainer());
+  probe.style.maxWidth = `${popup.options.maxWidth}px`;
+  probe.innerHTML = content;
+  const box = {
+    width: probe.offsetWidth + POPUP_SIDES_PX,
+    height: probe.offsetHeight + POPUP_ENDS_PX,
+  };
+  probe.remove();
+  setPopupAlone(false);
+  let area = freeArea(box);
+  if (area.scale < 1) {
+    setPopupAlone(true);
+    area = freeArea(box);
   }
+  [popup.options.autoPanPaddingTopLeft, popup.options.autoPanPaddingBottomRight] =
+    paddingFor(area);
+}
 
-  // ── Drawn notice (issues #77/#58) ─────────────────────────
-  // Only for cities above the render cap (in-mode panos, flat-only excluded).
-  // The stat table above always shows the full count; this line is the one
-  // place that says what is drawn: every pano in view as a dot, or squares
-  // because the view holds too many (pano-overview.js, drawnNoticeText). A pan
-  // or zoom patches its text in place (applyDesired) rather than rebuilding
-  // the legend, which would rebuild two charts.
-  if (totalInMode > RENDER_CAP) {
+/** Hide the panel and the zoom bar for a popup that needs their room, or show them. */
+function setPopupAlone(alone) {
+  document.body.classList.toggle("popup-alone", alone);
+  liftAttribution();
+}
+
+map.on("popupopen", (e) => { roomyPopup = e.popup; });
+map.on("popupclose", () => {
+  roomyPopup = null;
+  setPopupAlone(false);
+});
+
+initMapPanel({
+  map,
+  // Under the figures, or under the year strip's readout.
+  stops: (end) => ["#city-key", "#city-panos .year-readout-row"]
+    .map((selector) => document.querySelector(selector)).filter(Boolean).map(end),
+  topInset: SHEET_TOP_PX,
+  onToggle: togglePanel,
+  onLayout: placeCharts,
+});
+// Leaflet reports a resize a frame later, when the layout above has followed.
+map.on("resize", () => {
+  const untouched = isUntouched();
+  fitSheet();
+  liftAttribution();
+  if (untouched) fitCity();
+  roomyPopup?.update();
+});
+
+/** The charts' text, in the page's font: Chart.js draws it on a canvas. */
+Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+
+/** Name the city in the page's title and the panel's head, and show the panel. */
+function showCityName(name) {
+  document.title = `${name} · Streetscape Tracker`;
+  document.getElementById("city-title").textContent = name;
+  const panel = document.getElementById("map-panel");
+  panel.querySelector(".panel-title").textContent = name;
+  panel.querySelector(".panel-source").textContent =
+    [PROVIDERS[providerGlobal].label, collectionDateGlobal].filter(Boolean).join(" · ");
+  panel.hidden = false;
+}
+
+// ── The panel's sections ───────────────────────────────────────
+
+/** The years of the current imagery mode, as year-strip.js takes them. */
+function yearStrip() {
+  return stripYears(
+    [...yearTally.keys()],
+    (year) => yearTally.count(year, !showAllGsv),
+    (year) => getColor(PAGE_YEAR - year, providerGlobal)
+  );
+}
+
+/** Three figures: how old, how much of the streets, how many. */
+function keyFiguresHtml() {
+  const median = panoStatsGlobal?.age_stats.median_pano_age_years;
+  const figure = (value, name) => `<td><strong>${value}</strong><span>${name}</span></td>`;
+  // Archival imports carry no copyright column, so the Google-vs-contributor split
+  // is unavailable and every count includes every pano. Said only here.
+  const caveat = copyrightAvailableGlobal ? "" : `
+    <p class="control-hint">Copyright not recorded (archival import); counts include all panoramas</p>`;
+  return `
+    <table class="legend-stats" aria-label="Key figures"><tbody><tr>
+      ${figure(median != null ? `${median.toFixed(1)} yrs` : "—", "Median age")}
+      ${streetUi ? figure(`${streetUi.coveredPct}%`, "Streets with imagery") : ""}
+      ${figure(totalPanosGlobal.toLocaleString(), "Panoramas")}
+    </tr></tbody></table>${caveat}`;
+}
+
+/** The capture-year strip, and what of the panoramas is drawn. */
+function panoramasHtml(strip) {
+  const overCap = totalInMode > RENDER_CAP;
+  const byCopyright = providerHasCopyrightFilter() && copyrightAvailableGlobal;
+  const info = infoParts("panos-help", "About these panoramas", [
+    strip.length && "<strong>Bars:</strong> panoramas per capture year, on a square-root scale.",
+    byCopyright && "<strong>Google only:</strong> official panoramas (© Google). "
+      + "<strong>All GSV:</strong> also those that contributors uploaded.",
+    flatOnlyMarkers.length && "<strong>Flat-only points:</strong> "
+      + "flat photos but no 360° panorama. They have no date.",
+    overCap && "<strong>Squares:</strong> stand in for the dots where there are too many, "
+      + "each in the color of its median capture year.",
+  ]);
+  let html = `
+    <div class="panel-label-row">
+      <span class="panel-label legend-year-header">Capture year</span>${info.button}
+    </div>${info.text}`;
+  html += strip.length
+    ? yearStripHtml(strip, activeYearOrNull()) + yearReadoutHtml(strip, activeYearOrNull())
+    : `<p class="control-hint">No dated panoramas</p>`;
+
+  // Only for a provider that publishes a copyright field, on a run that recorded
+  // it. The wording is GSV's own, until a second such provider exists.
+  if (byCopyright) {
+    const option = (id, label, all) => `
+      <button type="button" id="${id}" class="gsv-mode-btn${showAllGsv === all ? " active" : ""}"
+              role="radio" aria-checked="${showAllGsv === all}" onclick="setGsvMode(${all})">
+        ${label} <span class="year-count">(${yearTally.total(!all).toLocaleString()})</span>
+      </button>`;
     html += `
-      <div class="legend-divider"></div>
+      <div class="gsv-mode-toggle" role="radiogroup" aria-label="Google Street View imagery filter">
+        ${option("gsv-google", "Google only", false)}${option("gsv-all", "All GSV", true)}
+      </div>`;
+  }
+
+  // Points with flat imagery but no 360° pano (issue #116). Whether the run has any
+  // is the whole condition: a provider test beside it once hid another provider's.
+  if (flatOnlyMarkers.length > 0) {
+    html += `
+      <label class="check-row">
+        <input type="checkbox" id="flat-only-toggle"${showFlatOnly ? " checked" : ""}
+               onchange="toggleFlatOnly()">
+        <i class="flat-chip" style="background:${FLAT_ONLY_COLOR}" aria-hidden="true"></i>
+        Flat-only points <span class="year-count">(${flatOnlyMarkers.length.toLocaleString()})</span>
+      </label>`;
+  }
+
+  // What is drawn (issues #77/#58), only over the render cap. A pan or zoom
+  // patches the text in place (patchDrawnNotice) rather than redrawing all this.
+  if (overCap) {
+    html += `
       <div class="legend-cap-notice">
-        <p class="legend-meta" id="map-drawn-notice">${escapeHtml(drawnNotice())}</p>
-        <button type="button" class="gsv-mode-btn" id="render-all-btn"
-                title="${renderAllOverride
-                  ? "Return to drawing what is in view: every panorama when they fit, squares by capture year when they do not (faster on dense cities)"
-                  : "Draw every panorama dot at every zoom — can be slow on dense cities"}"
+        <p class="control-hint" id="map-drawn-notice">${escapeHtml(drawnNotice())}</p>
+        <button type="button" class="btn" id="render-all-btn"
                 onclick="setRenderAll(${!renderAllOverride})">
           ${renderAllOverride ? "Limit to view" : "Render all"}
         </button>
       </div>`;
   }
+  return html;
+}
 
-  // ── Section 2: Snapshot history (v2 temporal data) ────────
+/** The snapshot menu with its chart, and what changed since the one before. */
+function runsHtml() {
+  let html = "";
   if (runsGlobal.length > 1) {
     const options = runsGlobal
       .slice()
@@ -817,178 +919,158 @@ function updateLegend() {
       })
       .join("");
     html += `
-      <div class="legend-divider"></div>
-      <div class="legend-year-header">
-        <label for="run-select">Snapshot (${runsGlobal.length} runs)</label>
+      <div class="panel-label-row">
+        <label class="panel-label legend-year-header" for="run-select">Snapshot</label>
+        <select id="run-select" class="select" onchange="switchRun(this.value)">${options}</select>
       </div>
-      <select id="run-select" aria-label="Select collection snapshot"
-              title="View an earlier collection snapshot of this city"
-              style="width:100%;margin-top:4px"
-              onchange="switchRun(this.value)">${options}</select>
       <div id="run-history-wrap">
         <canvas id="run-history-chart" role="img"
-                aria-label="Panorama count across ${runsGlobal.length} collection runs; click a point to open that snapshot"></canvas>
+                aria-label="Panorama count across ${runsGlobal.length} snapshots; click a point to open that snapshot"></canvas>
       </div>`;
   }
-
-  // ── Section 2b: change since previous run + diff overlay ──
-  // The counts come from the run's own JSON (no fetch); the "Show changes on
-  // map" button lazily fetches the published diff detail CSV and overlays
-  // added/removed/re-dated dots (diff-overlay.js).
+  // The counts come from the run's own JSON; the button fetches the diff detail.
   const change = formatChangeSummary(changeGlobal);
   const diffFile = currentDiffFilename();
-  if (change || diffFile) {
-    const from = change?.from || previousRunDate() || "";
+  if (!change && !diffFile) return html;
+  const parts = !change ? [] : [
+    `<span class="change-added">${change.added}</span> / <span class="change-removed">${change.removed}</span>`,
+    change.redated,
+    change.coverage && `Coverage ${change.coverage}`,
+  ].filter(Boolean);
+  const from = change?.from || previousRunDate() || "";
+  html += `
+      <div class="run-change">
+        <p class="control-hint">Since ${escapeHtml(from)}</p>`;
+  if (diffFile) {
+    // aria-disabled, not disabled: the focus stays on it while the file loads.
+    const label = diffOverlay.loading
+      ? "Loading…"
+      : diffOverlay.shown ? "Hide changes" : "Show changes";
     html += `
-      <div class="legend-divider"></div>
-      <div class="legend-year-header">Since ${escapeHtml(from)}</div>`;
-    if (change) {
-      html += `
-      <p class="legend-meta" style="margin:4px 0 0">
-        <span class="change-added">${change.added}</span> /
-        <span class="change-removed">${change.removed}</span>
-        ${change.redated ? `<br>${change.redated}` : ""}
-        ${change.coverage ? `<br>Coverage ${change.coverage}` : ""}
-      </p>`;
-    }
-    if (diffFile) {
-      const btnLabel = diffOverlay.loading
-        ? "Loading…"
-        : diffOverlay.shown ? "Hide changes on map" : "Show changes on map";
-      html += `
-      <button type="button" class="gsv-mode-btn" id="diff-overlay-btn"
-              style="width:100%;margin-top:6px"
-              aria-pressed="${diffOverlay.shown}"${diffOverlay.loading ? " disabled" : ""}
-              title="Overlay the panoramas added (green), removed (red), or re-dated (amber) since the previous snapshot"
-              onclick="toggleDiffOverlay()">${btnLabel}</button>`;
-      const status = diffStatusHtml();
-      if (status) {
-        html += `<p class="legend-meta" id="diff-overlay-status" style="margin:4px 0 0">${status}</p>`;
-      }
-    }
+        <button type="button" class="btn" id="diff-overlay-btn" aria-pressed="${diffOverlay.shown}"
+                aria-disabled="${diffOverlay.loading}" onclick="toggleDiffOverlay()">${label}</button>`;
   }
+  const status = diffFile ? diffStatusHtml() : "";
+  return `${html}
+      </div>${parts.length ? `
+      <p class="control-hint">${parts.join("<br>")}</p>` : ""}${status ? `
+      <p class="control-hint" id="diff-overlay-status">${status}</p>` : ""}`;
+}
 
-  // ── Section 2c: harvested capture history (issue #109) ────
-  // What an out-of-band harvest found in Google's archive, rendered as its
-  // own dataset -- never overlaid on the run's sampled counts above.
-  html += captureHistoryLegendHtml(captureHistoryGlobal, providerGlobal);
-
-  // ── Section 3: imagery mode toggle ───────────────────────
-  // Only for a provider that publishes a copyright field, on a run that
-  // actually recorded it (so fleet vs contributor is known). Both marker sets
-  // are already in memory — this flips which are drawn without any refetch.
-  // A provider with no copyright field has rows that are all provider imagery,
-  // so there is nothing to toggle.
-  //
-  // The button WORDING below is still GSV-specific ("Google only", "All GSV"),
-  // deliberately: that is a change to what the page says rather than to what it
-  // decides, and it waits for a second copyright-filtered provider to exist so
-  // the replacement can be written against a real one rather than guessed.
-  if (providerHasCopyrightFilter() && copyrightAvailableGlobal) {
-    const allCount = yearTally.total(false);
-    const googleCount = yearTally.total(true);
-    html += `
-      <div class="legend-divider"></div>
-      <div class="legend-year-header">Imagery</div>
-      <div class="gsv-mode-toggle" role="radiogroup" aria-label="Google Street View imagery filter">
-        <button type="button" class="gsv-mode-btn ${!showAllGsv ? "active" : ""}"
-                role="radio" aria-checked="${!showAllGsv}"
-                title="Only official Google panoramas (copyright exactly '© Google' or '© YYYY Google') — the imagery Google's own cars collected"
-                onclick="setGsvMode(false)">
-          Google only <span class="year-count">(${googleCount.toLocaleString()})</span>
-        </button>
-        <button type="button" class="gsv-mode-btn ${showAllGsv ? "active" : ""}"
-                role="radio" aria-checked="${showAllGsv}"
-                title="All panoramas served by Street View, including contributor-uploaded (user-generated) imagery"
-                onclick="setGsvMode(true)">
-          All GSV <span class="year-count">(${allCount.toLocaleString()})</span>
-        </button>
-      </div>`;
+/** The rest of the run's facts, and the counts behind the strip's bars. */
+function detailsHtml(strip) {
+  const fixed = (v) => (v != null ? v.toFixed(1) : "—");
+  const date = (d) => d?.toLocaleDateString() ?? "—";
+  const { search_grid: grid } = statsGlobal;
+  const age = panoStatsGlobal.age_stats;
+  const rows = [
+    ["Collected", collectionDateGlobal || "Unknown"],
+    ["Oldest panorama", date(oldestDateGlobal)],
+    ["Newest panorama", date(newestDateGlobal)],
+    ["Average age", `${fixed(age.avg_pano_age_years)} yrs (±${fixed(age.stdev_pano_age_years)})`],
+    ["Grid area", `${grid.area_km2.toFixed(1)} km²`],
+    ["Search points", grid.total_search_points.toLocaleString()],
+    ["Step size", `${grid.step_length_meters} m`],
+  ];
+  if (streetUi) {
+    const n = (v) => Number(v).toLocaleString();
+    rows.push(["Street segments with imagery", `${n(streetUi.covered)} of ${n(streetUi.segments)}`]);
   }
+  const facts = rows.map(([name, value]) => `<tr><td>${name}</td><td>${value}</td></tr>`).join("");
+  const counts = strip.filter((s) => s.count > 0).reverse()
+    .map((s) => `<tr><td>${s.year}</td><td>${s.count.toLocaleString()}</td></tr>`).join("");
+  return `
+    <table class="city-facts" aria-label="Dataset statistics"><tbody>${facts}</tbody></table>${
+    counts ? `
+    <details id="year-counts" class="capture-history-table">
+      <summary>Counts by year</summary>
+      <table class="city-facts" aria-label="Panoramas by capture year"><tbody>${counts}</tbody></table>
+    </details>` : ""}`;
+}
 
-  // ── Section 3b: Flat-only imagery toggle (issue #116) ─────
-  // A census run can cover a grid point with flat imagery but no 360° pano
-  // (a FLAT_ONLY row). Those markers are off by default; this reveals them so
-  // any-imagery coverage is visible alongside the pano layer. Shown only when
-  // the run actually has flat-only points -- which is the whole condition. The
-  // provider test that used to sit beside it was redundant (only a provider
-  // emitting FLAT_ONLY rows can have any) AND wrong for a third one: the
-  // markers were parsed and built, and then had no way to be shown.
-  if (flatOnlyMarkers.length > 0) {
-    html += `
-      <div class="legend-divider"></div>
-      <div class="legend-year-header">Any imagery</div>
-      <button type="button" class="year-item ${showFlatOnly ? "active-item" : ""}"
-              aria-pressed="${showFlatOnly}"
-              aria-label="Toggle flat-only imagery markers, ${flatOnlyMarkers.length.toLocaleString()} points"
-              title="Grid points covered only by flat/perspective imagery (no 360° panorama) — undated, so they sit outside the age coloring"
-              onclick="toggleFlatOnly()">
-        <i style="background:${FLAT_ONLY_COLOR}" class="${showFlatOnly ? "active" : ""}"
-           aria-hidden="true"></i>
-        Flat-only points <span class="year-count">(${flatOnlyMarkers.length.toLocaleString()})</span>
-      </button>`;
-  }
+/**
+ * Redraw the panel's sections from the current state. Everything they count is
+ * right while the run streams, when the flat-only switch can redraw them.
+ */
+function updateLegend() {
+  const panel = document.getElementById("map-panel");
+  const scroller = panel.querySelector(".panel-scroll");
+  const strip = yearStrip();
+  const ends = strip.length ? [strip[0], strip[strip.length - 1]] : [];
+  document.getElementById("panel-ramp").hidden = strip.length === 0;
+  panel.querySelectorAll(".ramp-end").forEach((el, i) => { el.textContent = ends[i]?.year ?? ""; });
+  panel.querySelector(".ramp-strip").style.background =
+    `linear-gradient(to right, ${[...strip, ...ends.slice(1)].map((s) => s.color).join(", ")})`;
 
-  // ── Section 3c: Street coverage (issue #104) ──────────────
-  // Present once renderStreetCoverage has drawn an overlay. Re-derived from
-  // the reported state on every rebuild, like every other section here, since
-  // the innerHTML swap below would otherwise wipe it.
-  if (streetUi) html += streetLegendSectionHtml(streetUi);
-
-  // ── Section 4: Interactive year filter ────────────────────
-  if (sortedYears.length > 0) {
-    html += `
-      <div class="legend-divider"></div>
-      <div class="legend-year-header">Filter by Year</div>`;
-
-    sortedYears.forEach((year) => {
-      const age = currentYear - year;
-      const color = getColor(age, providerGlobal);
-      const isActive = activeYears.has(year);
-      // Count only panos in the current mode, so the year rows never advertise
-      // contributor panos that are hidden in Google-only.
-      const count = yearTally.count(year, !showAllGsv);
-      if (count === 0) return; // a year that is all-contributor drops out in Google-only mode
-
-      // Real <button>s (native Enter/Space + focus) with aria-pressed
-      // toggle state; the color swatch is decorative.
-      html += `
-        <button type="button" class="year-item ${isActive ? "active-item" : ""}"
-                data-year="${year}" aria-pressed="${isActive}"
-                aria-label="Filter to year ${year}, ${count.toLocaleString()} panoramas"
-                onclick="toggleYear(${year})">
-          <i style="background:${color}" class="${isActive ? "active" : ""}"
-             aria-hidden="true"></i>
-          ${year} <span class="year-count">(${count.toLocaleString()})</span>
-        </button>`;
-    });
-  }
-
-  // Replacing innerHTML destroys the focused element; put focus back on the
-  // equivalent control so keyboard users don't get dropped to <body> on every
-  // toggle (the street section's checkbox and radios rebuild the legend too).
+  // What a redraw would lose: the focus, the place, and the texts and lists that
+  // are open.
   const focusSelector = legendFocusSelectorFor(
-    div.contains(document.activeElement) ? document.activeElement : null
+    scroller.contains(document.activeElement) ? document.activeElement : null
   );
-  div.innerHTML = html;
-  if (focusSelector) div.querySelector(focusSelector)?.focus();
+  const { scrollTop } = scroller;
+  const openTexts = [...scroller.querySelectorAll(".info-button[aria-expanded='true']")]
+    .map((button) => button.getAttribute("aria-controls"));
+  const openLists = [...scroller.querySelectorAll("details[id][open]")].map((el) => el.id);
 
-  // The innerHTML swap above destroyed any previous chart canvas — rebuild.
+  const sections = {
+    "city-key": statsGlobal ? keyFiguresHtml() : "",
+    "city-panos": panoramasHtml(strip),
+    "city-streets": streetUi ? streetLegendSectionHtml(streetUi) : "",
+    "city-runs": runsHtml(),
+    // What an out-of-band harvest found in Google's archive (issue #109), as its
+    // own dataset: never beside the run's sampled counts.
+    "city-history": captureHistoryLegendHtml(captureHistoryGlobal, providerGlobal),
+  };
+  for (const [id, html] of Object.entries(sections)) {
+    const section = document.getElementById(id);
+    section.innerHTML = html;
+    section.hidden = !html;
+  }
+  document.getElementById("city-details").hidden = !statsGlobal;
+  document.getElementById("city-details-body").innerHTML = statsGlobal ? detailsHtml(strip) : "";
+
+  for (const id of openLists) document.getElementById(id)?.setAttribute("open", "");
+  for (const id of openTexts) {
+    const text = document.getElementById(id);
+    if (!text) continue;
+    text.hidden = false;
+    scroller.querySelector(`[aria-controls="${id}"]`).setAttribute("aria-expanded", "true");
+  }
+  // The clear button goes with the filter it clears.
+  if (focusSelector) {
+    (scroller.querySelector(focusSelector) ?? document.getElementById("year-later"))
+      ?.focus({ preventScroll: true });
+  }
+  scroller.scrollTop = scrollTop;
+
+  // The redraw destroyed the sections' chart canvases.
   rebuildRunHistoryChart();
   captureHistoryChart = rebuildCaptureHistoryChart(
     captureHistoryGlobal, providerGlobal, captureHistoryChart);
+}
 
-  // Fit after BOTH chart rebuilds, so the legend's content height includes
-  // the capture-history section: the legend's floor is its content height
-  // when that is under the floor, so a rebuild can change how much room the
-  // bottom-right stack may take.
-  fitLegendAboveBottomPanels();
+// A bar's count, without filtering to it: the readout says it while the bar is
+// pointed at or has the keyboard's focus. Not for a tap, which filters.
+{
+  const section = document.getElementById("city-panos");
+  const say = (el) => {
+    const readout = document.getElementById("year-readout");
+    if (!readout) return;
+    const year = Number(el?.dataset.year ?? el?.dataset.emptyYear) || activeYearOrNull();
+    const shown = yearStrip().find((s) => s.year === year);
+    readout.textContent = shown ? yearText(shown) : "All years";
+  };
+  const column = (e) => e.target.closest?.(".year-column");
+  section.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse") say(column(e)); });
+  section.addEventListener("pointerleave", () => say(null));
+  section.addEventListener("focusin", (e) => say(e.target.matches(":focus-visible") ? column(e) : null));
+  section.addEventListener("focusout", () => say(null));
 }
 
 /**
  * A selector that finds a legend control's replacement after an innerHTML
  * rebuild: by id when it has one (e.g. #street-gaps-toggle), else the same
- * year button, else the same street colour-mode radio.
+ * year button, else the same street colour-mode radio, else the same (i).
  *
  * @param {?HTMLElement} el - The focused element inside the legend, or null.
  * @returns {?string} A CSS selector, or null when there is nothing to restore.
@@ -998,7 +1080,8 @@ function legendFocusSelectorFor(el) {
   if (el.id) return `[id="${el.id}"]`;
   if (el.dataset?.year != null) return `.year-item[data-year="${el.dataset.year}"]`;
   if (el.dataset?.mode) return `.street-mode-btn[data-mode="${el.dataset.mode}"]`;
-  return null;
+  const text = el.getAttribute("aria-controls");
+  return text && `.info-button[aria-controls="${text}"]`;
 }
 
 /**
@@ -1024,7 +1107,7 @@ function streetModeKeydown(event) {
   if (!next) return;
   event.preventDefault();
   setStreetMode(next);
-  document.querySelector(`.legend .street-mode-btn[data-mode="${next}"]`)?.focus();
+  document.querySelector(`#city-streets .street-mode-btn[data-mode="${next}"]`)?.focus();
 }
 
 /**
@@ -1149,7 +1232,8 @@ async function toggleDiffOverlay() {
   diffOverlay.loading = true;
   updateLegend();
   try {
-    const { layer, counts, drawn } = await renderDiffOverlay(map, diffFile, providerGlobal);
+    const { layer, counts, drawn } = await renderDiffOverlay(
+      map, diffFile, providerGlobal, { tolerance: DOT_TAP_PX, bindPopup: bindRoomyPopup });
     Object.assign(diffOverlay, { layer, counts, drawn, shown: true });
   } catch (e) {
     console.info("Change detail unavailable for this run:", e.message);
@@ -1158,6 +1242,10 @@ async function toggleDiffOverlay() {
   diffOverlay.loading = false;
   updateLegend();
 }
+
+/** Text and lines of the charts, which all stand on the map's tone. */
+const CHART_TEXT = "#c3c7cc";
+const CHART_LINE = "#8a9199";
 
 // ── Run-history mini-chart ─────────────────────────────────────
 
@@ -1181,11 +1269,11 @@ function rebuildRunHistoryChart() {
       labels: runsGlobal.map((r) => r.run_date),
       datasets: [{
         data: runsGlobal.map((r) => r.unique_panos ?? null),
-        borderColor: "#1a73e8",
-        backgroundColor: "#1a73e8",
+        borderColor: CHART_LINE,
         borderWidth: 2,
         pointRadius: runsGlobal.map((_, i) => (i === idx ? 5 : 3)),
-        pointBackgroundColor: runsGlobal.map((_, i) => (i === idx ? "#1a73e8" : "#8ab0ea")),
+        pointBorderWidth: 0,
+        pointBackgroundColor: runsGlobal.map((_, i) => (i === idx ? "#ffffff" : CHART_LINE)),
         spanGaps: true, // old runs can carry null counts — bridge, don't break
       }],
     },
@@ -1199,8 +1287,12 @@ function rebuildRunHistoryChart() {
         evt.native.target.style.cursor = elements.length ? "pointer" : "default";
       },
       scales: {
-        x: { ticks: { font: { size: 9 }, maxRotation: 0, autoSkip: true }, grid: { display: false } },
-        y: { beginAtZero: true, ticks: { font: { size: 9 } }, grid: { color: "rgba(0,0,0,0.08)" } },
+        x: { ticks: { color: CHART_TEXT, maxRotation: 0, autoSkip: true }, grid: { display: false } },
+        y: {
+          beginAtZero: true,
+          ticks: { color: CHART_TEXT, maxTicksLimit: 4 },
+          grid: { color: withAlpha("rgb(255, 255, 255)", 0.1) },
+        },
       },
       plugins: {
         legend: { display: false },
@@ -1237,6 +1329,18 @@ function toggleYear(year) {
   if (!wasActive) activeYears.add(year);
   applyDesired();
   updateLegend();
+  document.getElementById("year-status").textContent =
+    wasActive ? "All years" : yearText(yearStrip().find((s) => s.year === year));
+}
+
+/**
+ * Filter to the next or the previous year that has panoramas.
+ *
+ * @param {number} step - 1 for later, -1 for earlier.
+ */
+function stepToYear(step) {
+  const year = stepYear(yearStrip(), activeYearOrNull(), step);
+  if (year != null) toggleYear(year);
 }
 
 /**
@@ -1571,21 +1675,17 @@ function createTemporalPlot(canvas) {
       responsive: true,
       maintainAspectRatio: false,
       scales: {
-        // Tick/title color: #ccc on the rgba(80,80,80,.9) panel ≈ 6:1
-        // contrast (#999 was ~2.9:1, below WCAG AA).
         x: {
           type: "time",
           time: { unit: "year", displayFormats: { year: "YYYY" } },
-          grid: { display: false, color: "#888" },
-          border: { color: "#888" },
-          ticks: { color: "#ccc" },
-          title: { color: "#ccc", display: true, text: "Capture Date" },
+          grid: { display: false },
+          border: { color: CHART_LINE },
+          ticks: { color: CHART_TEXT, maxRotation: 0, autoSkipPadding: 12 },
         },
         y: {
-          grid: { display: false, color: "#888" },
-          ticks: { color: "#ccc" },
-          border: { color: "#888" },
-          title: { color: "#ccc", display: true, text: "Num of Panoramas" },
+          grid: { display: false },
+          ticks: { color: CHART_TEXT, maxTicksLimit: 6 },
+          border: { color: CHART_LINE },
           beginAtZero: true,
         },
       },
@@ -1605,13 +1705,14 @@ function createTemporalPlot(canvas) {
     plugins: [verticalLinePlugin],
   });
   temporalChartGlobal = chart;
-  setupCollapsiblePanel({
+  startDateChart = setupCollapsiblePanel({
     containerId: "temporal-plot-container",
     toggleId: "temporal-plot-toggle",
     storageKey: "streetscape-temporal-collapsed",
     what: "capture-date chart",
     onExpand: () => chart.resize(),
   });
+  startCharts();
 
   /** Apply (or toggle off) the date filter for one capture date. */
   function selectFilterDate(date) {
@@ -1670,6 +1771,7 @@ function createTemporalPlot(canvas) {
       e.preventDefault();
       temporalKeyboardIdx = temporalDataGlobal.length - 1;
     } else if (e.key === "Escape") {
+      if (!selectedDate) return; // then it is the panel's
       e.preventDefault();
       temporalKeyboardIdx = -1;
       selectFilterDate(null);
@@ -1688,64 +1790,47 @@ function createTemporalPlot(canvas) {
 }
 
 /**
- * Wire a bottom-right .map-panel's minimize/expand button (the capture-date
- * chart, and since issue #104 the street-type chart above it). Collapsing
- * hides the panel body so it stops covering the map; the choice persists
- * across runs/reloads in localStorage under `storageKey`. `onExpand` exists
- * because Chart.js can't measure a display:none parent, so a chart has to be
- * resized when its body comes back.
- *
- * @example
- *   setupCollapsiblePanel({
- *     containerId: "temporal-plot-container", toggleId: "temporal-plot-toggle",
- *     storageKey: "streetscape-temporal-collapsed", what: "capture-date chart",
- *     onExpand: () => chart.resize(),
- *   });
+ * Wire a docked chart's minimize/expand button. The choice persists across runs
+ * and reloads in localStorage under `storageKey`, and only a click stores it.
+ * In the panel the chart is always open and the button is not shown (city.css).
  *
  * @param {Object} opts
  * @param {string} opts.containerId - The .map-panel element's id.
  * @param {string} opts.toggleId - The header button's id.
  * @param {string} opts.storageKey - localStorage key ("1" = collapsed).
  * @param {string} opts.what - Noun phrase for the button's label ("Minimize <what>").
- * @param {function(): void} [opts.onExpand] - Called whenever the body is shown.
- * @param {?string} [opts.autoCollapseNote] - When set, the panel starts collapsed
- *   even without a stored choice, and this note is appended to its title until
- *   the user toggles it. Never persisted: it describes this screen, not a
- *   preference (used when there is no room for even one street-chart row).
+ * @param {function(): void} [opts.onExpand] - Called whenever the body is shown:
+ *   Chart.js cannot measure a display:none parent.
+ * @returns {function(function(): boolean): void} Puts the chart in the state last
+ *   chosen, or open; then, if the function it is given says that it does not fit,
+ *   collapsed, with a note in its title until the next click.
  */
-function setupCollapsiblePanel({ containerId, toggleId, storageKey, what, onExpand, autoCollapseNote }) {
+function setupCollapsiblePanel({ containerId, toggleId, storageKey, what, onExpand }) {
   const container = document.getElementById(containerId);
   const toggle = document.getElementById(toggleId);
-  if (!container || !toggle) return;
   const title = container.querySelector(".map-panel-title");
-  const baseTitle = title?.textContent ?? "";
+  const baseTitle = title.textContent;
 
-  const apply = (collapsed, note = null) => {
-    container.classList.toggle("collapsed", collapsed);
-    toggle.setAttribute("aria-expanded", String(!collapsed));
-    toggle.setAttribute("aria-label", `${collapsed ? "Expand" : "Minimize"} ${what}`);
-    toggle.textContent = collapsed ? "+" : "–";
-    if (title) title.textContent = note ? `${baseTitle} · ${note}` : baseTitle;
-    if (!collapsed && onExpand) onExpand();
+  const show = (open, note = "") => {
+    container.classList.toggle("collapsed", !open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", `${open ? "Minimize" : "Expand"} ${what}`);
+    title.textContent = baseTitle + note;
+    if (open) onExpand?.();
   };
-
-  let collapsed = false;
-  try { collapsed = localStorage.getItem(storageKey) === "1"; } catch { /* storage may be blocked */ }
-  if (!collapsed && autoCollapseNote) {
-    collapsed = true;
-    apply(true, autoCollapseNote);
-  } else {
-    apply(collapsed);
-  }
+  let chosen = null; // for a browser that refuses storage
+  try { chosen = localStorage.getItem(storageKey); } catch { /* storage may be blocked */ }
 
   toggle.addEventListener("click", () => {
-    collapsed = !collapsed;
-    try { localStorage.setItem(storageKey, collapsed ? "1" : "0"); } catch { /* storage may be blocked */ }
-    apply(collapsed);
-    // Inside a capped stack a toggle changes the content but not the stack's
-    // box, so the ResizeObserver never sees it; refit explicitly.
-    fitLegendAboveBottomPanels();
+    const open = container.classList.contains("collapsed");
+    chosen = open ? "0" : "1";
+    try { localStorage.setItem(storageKey, chosen); } catch { /* storage may be blocked */ }
+    show(open);
   });
+  return (fits) => {
+    show(chosen !== "1");
+    if (chosen !== "1" && !fits()) show(false, " · collapsed to fit");
+  };
 }
 
 // ── Marker / chart style helpers ───────────────────────────────
@@ -1835,11 +1920,11 @@ function buildPopupHtml(captureDate, ageFormatted, panoId, photographer, row) {
   // map fallback by (pano_lat, pano_lon); a null back from either means that
   // link is not addressable and it is omitted rather than pointed at nothing.
   return `
-    <div style="font-family:sans-serif">
+    <div class="pano-popup">
       <strong>Capture Date:</strong> ${captureDate.toLocaleDateString()}<br>
       <strong>Age:</strong> ${ageFormatted}<br>
       <strong>Photographer:</strong> ${escapeHtml(photographer)}<br>
-      <strong>Pano ID:</strong> ${escapeHtml(panoId)}<br><br>
+      <strong>Pano ID:</strong> ${escapeHtml(panoId)}<br>
       ${viewerLinksHtml(provider, panoId, row)}
     </div>
   `;
@@ -1874,15 +1959,15 @@ function buildFlatOnlyPopupHtml(panoId, photographer, row) {
   const note = "Flat imagery only — no 360° panorama here";
   const links = viewerLinksHtml(provider, panoId, row);
   if (!panoId) {
-    return `<div style="font-family:sans-serif">${note}${links ? `<br><br>${links}` : ""}</div>`;
+    return `<div class="pano-popup">${note}${links ? `<br><br>${links}` : ""}</div>`;
   }
   // photographer and panoId are third-party content straight from the CSV —
   // both must be escaped before entering popup HTML (cf. buildPopupHtml).
   return `
-    <div style="font-family:sans-serif">
+    <div class="pano-popup">
       ${note}<br><br>
       ${photographer ? `<strong>Photographer:</strong> ${escapeHtml(photographer)}<br>` : ""}
-      <strong>Image ID:</strong> ${escapeHtml(panoId)}<br><br>
+      <strong>Image ID:</strong> ${escapeHtml(panoId)}<br>
       ${links}
     </div>
   `;
@@ -1911,7 +1996,7 @@ function buildFlatOnlyPopupHtml(panoId, photographer, row) {
 /**
  * Show a load error in the progress panel. Replaces the old alert(),
  * which blocked the page and left no trace once dismissed; the panel
- * stays visible next to the "Back to Overview Map" link.
+ * stays visible next to the header's links.
  *
  * @param {string} message
  */
@@ -2058,6 +2143,12 @@ async function loadData() {
     // metadata and CSV instead of adding a serial round trip. It resolves to
     // null (never rejects) for a city with no harvest or a failed fetch.
     let captureHistoryPromise = Promise.resolve(null);
+    // Canvas text does not repaint when a late font arrives, so the charts wait for
+    // it, up to a second.
+    const fontPromise = Promise.race([
+      document.fonts.load("12px Mulish").catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 1000)),
+    ]);
 
     // Locate this city's run history for the snapshot selector — only the
     // active provider's runs, so the <select> never mixes provider series
@@ -2096,8 +2187,6 @@ async function loadData() {
     const stateName = stats.city.state?.name ?? null;
     const cityLabel = stateName ? `${cityName}, ${stateName}` : cityName;
 
-    cityNameGlobal = cityName;
-    stateNameGlobal = stateName ?? "";
     collectionDateGlobal = stats.download?.end_time
       ? new Date(stats.download.end_time).toLocaleDateString()
       : "";
@@ -2110,6 +2199,8 @@ async function loadData() {
     panoStatsGlobal = stats.google_panos ?? stats.all_panos;
     oldestDateGlobal = panoDateOrNull(panoStatsGlobal.age_stats.oldest_pano_date);
     newestDateGlobal = panoDateOrNull(panoStatsGlobal.age_stats.newest_pano_date);
+
+    showCityName(cityLabel);
 
     // Draw city bounds outline
     const bounds = stats.city.bounds;
@@ -2214,8 +2305,8 @@ async function loadData() {
             weight: 0,
             fillOpacity: 0.55,
           });
-          flatMarker.bindPopup(
-            buildFlatOnlyPopupHtml(row.pano_id, row.copyright_info, row));
+          const html = buildFlatOnlyPopupHtml(row.pano_id, row.copyright_info, row);
+          bindRoomyPopup(flatMarker, () => html);
           flatOnlyMarkers.push(flatMarker);
           // By `flatOnMap`, the layer's own state, so a later setFlatShown
           // (the toggle) removes or keeps exactly what this added.
@@ -2377,8 +2468,11 @@ async function loadData() {
     totalInMode = yearTally.total(!showAllGsv);
     totalPanosGlobal = totalInMode;
     // Unanimated, so the view the first plan counts is the fitted one.
+    // The docked chart first: the view keeps clear of it.
+    document.getElementById("temporal-plot-container").hidden = false;
     if (inModeBounds.isValid()) {
-      map.fitBounds(inModeBounds, { animate: false });
+      cityBounds = inModeBounds;
+      fitCity();
       cityLng = map.getCenter().lng;
     }
     mapReady = true;
@@ -2386,6 +2480,7 @@ async function loadData() {
 
     // Long since settled in practice (it raced the whole CSV stream).
     captureHistoryGlobal = await captureHistoryPromise;
+    await fontPromise;
     updateLegend();
 
     createTemporalPlot(document.getElementById("temporal-plot"));
@@ -2403,9 +2498,8 @@ async function loadData() {
     // same thing — so it is selected deliberately, never fallen back to.
     //
     // The overlay has no panel of its own (issue #104): it renders into the
-    // legend (a "Street coverage" section re-derived from the state reported
-    // through onChange), a top-left layer control (Panoramas + Streets) and the
-    // street-type chart stacked above the capture-date chart. "Panoramas" is a
+    // panel (a section re-derived from the state reported through onChange, and
+    // the layer control, which moves there) and the street-type chart. "Panoramas" is a
     // proxy layer whose add/remove goes through the reconcile model, so
     // re-showing respects the mode, year, date and the view's tier (#77), and
     // hiding stays bounded by what is drawn.
@@ -2426,6 +2520,7 @@ async function loadData() {
       streetwalkFile: streetwalk?.coverage_filename,
       networkType: streetwalk ? streetNetworkType : null,
       panoLayer,
+      tolerance: DOT_TAP_PX,
       onChange: (state) => {
         streetUi = state;
         updateLegend();
@@ -2435,20 +2530,20 @@ async function loadData() {
       .then((controller) => {
         streetController = controller;
         controller?.setSquaresDrawn(squaresShown != null);
+        if (controller) {
+          const layers = document.getElementById("city-layers");
+          layers.append(controller.layersControl.getContainer());
+          layers.hidden = false;
+        }
         if (controller?.chart) {
-          // The panel just appeared: fit now (not a frame later) so the room
-          // left for the chart is known before choosing its starting state.
-          // Less than one row's worth starts it collapsed, and says so.
-          const bodyRoom = fitLegendAboveBottomPanels();
-          setupCollapsiblePanel({
+          startStreetChart = setupCollapsiblePanel({
             containerId: "street-chart-container",
             toggleId: "street-chart-toggle",
             storageKey: "streetscape-street-chart-collapsed",
             what: "street-type chart",
             onExpand: () => controller.chart.resize(),
-            autoCollapseNote:
-              bodyRoom < STREET_CHART_MIN_BODY_PX ? "collapsed to fit this screen" : null,
           });
+          startCharts();
         }
       })
       .catch((e) => console.warn("Street-coverage overlay failed:", e));

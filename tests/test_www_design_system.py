@@ -15,9 +15,9 @@ from scripts import measure_www_layout
 
 _WWW = Path(__file__).resolve().parents[1] / "www"
 _SHARED = _WWW / "css" / "streetscape-shared.css"
-# Stylesheets whose colours are all tokens. city.css is not one of them yet, and
-# the table pages' sheets join when those pages are redesigned.
-_TOKEN_ONLY = ["index.css", "map-panel.css", "streetscape-shared.css"]
+# Stylesheets whose colours are all tokens; the table pages' sheets join when those
+# pages are redesigned.
+_TOKEN_ONLY = ["city.css", "index.css", "map-panel.css", "streetscape-shared.css"]
 _PAGES = sorted(p.name for p in _WWW.glob("*.html"))
 
 

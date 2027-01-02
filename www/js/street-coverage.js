@@ -89,7 +89,7 @@ const BEST_AREA_STYLE = { color: "#ffffff", weight: 3, opacity: 0.95, dashArray:
 
 /** Chart panel surface (the bottom-right .map-panel stack, city.css); also the
  *  inter-bar gap colour in the street-type chart, so the two must match. */
-const STREET_PANEL_BG = "#1b1f24";
+const STREET_PANEL_BG = "#0f0f0f";
 
 /**
  * Parse a #rrggbb hex to an [r, g, b] triple.
@@ -484,18 +484,17 @@ const STREET_MODES = [
   {
     mode: "age",
     label: "Age",
-    title: "Color covered streets by how old their imagery is (same scale as the pano dots)",
+    meaning: "how old a street's imagery is, in the colors of the dots.",
   },
   {
     mode: "coverage",
     label: "Amount",
-    title:
-      "Color covered streets by how much of their length is covered — pale (barely sampled) to full green (driven end to end)",
+    meaning: "how much of a street's length has imagery.",
   },
   {
     mode: "type",
     label: "Type",
-    title: "Color streets by their OSM classification (motorway, residential, …)",
+    meaning: "OpenStreetMap's class, such as residential.",
   },
 ];
 
@@ -548,8 +547,8 @@ function streetLegendChipsHtml(state) {
 }
 
 /**
- * The legend's best-area line (issue #493): the same words as the table cell,
- * then the figures or the reason. Empty when not computed. The swatch
+ * The best-area line (issue #493): the same words as the table cell. The figures
+ * or the reason are behind the section's (i). Empty when not computed. The swatch
  * appears only with an outline to key.
  *
  * @param {StreetUiState} state
@@ -562,9 +561,7 @@ function bestAreaLegendHtml(state) {
     ? `<span class="street-chip"><i class="best-area" aria-hidden="true"></i></span>`
     : "";
   return `
-      <p class="legend-meta street-best-area">${swatch}Best area: <strong>${escapeHtml(text)}</strong>
-        <span class="street-headline-sub">${escapeHtml(bestAreaSentence(state.bestArea))}</span>
-      </p>`;
+      <p class="street-best-area">${swatch}Best area: <strong>${escapeHtml(text)}</strong></p>`;
 }
 
 /**
@@ -612,45 +609,42 @@ function nextStreetMode(mode, key) {
 }
 
 /**
- * The legend's "Street coverage" section (issue #104): header, headline,
- * Color-by radiogroup, Highlight-gaps checkbox and the per-mode chips. Pure,
- * so it is node-testable; city.js inserts it into the legend on every rebuild.
- *
- * The headline is stated in the positive — "98.9% of street-km has imagery" —
- * the same orientation as the coverage numbers everywhere else on the site.
- * The Color-by group is a radiogroup like the Imagery one directly above it in
- * the legend: two adjacent same-shaped controls expose the same role.
+ * The panel's "Street coverage" section (issue #104): header, best area, Color-by
+ * radiogroup, Highlight-gaps checkbox and the per-mode chips. Pure, so it is
+ * node-testable; city.js inserts it on every redraw. The percentage is one of
+ * the panel's key figures, and the segment counts are in its Details.
  *
  * @param {StreetUiState} state
- * @returns {string} HTML, starting with the section divider.
+ * @returns {string} HTML.
  */
 function streetLegendSectionHtml(state) {
   const header = state.networkLabel
     ? `Street coverage · ${escapeHtml(state.networkLabel)}`
     : "Street coverage";
-  const buttons = STREET_MODES.map(({ mode, label, title }) => {
+  const sentence = bestAreaSentence(state.bestArea);
+  const info = infoParts("streets-help", "About street coverage", [
+    `<strong>Streets with imagery:</strong> the share of street length with ${
+      escapeHtml(state.providerLabel)} imagery.`,
+    sentence && `<strong>Best area:</strong> ${escapeHtml(sentence)}.`,
+    ...STREET_MODES.map(({ label, meaning }) => `<strong>${label}:</strong> ${meaning}`),
+    "<strong>Highlight gaps:</strong> the streets without imagery, in red.",
+  ]);
+  const buttons = STREET_MODES.map(({ mode, label }) => {
     const on = mode === state.mode;
     return `
         <button type="button" class="gsv-mode-btn street-mode-btn${on ? " active" : ""}"
                 role="radio" aria-checked="${on}" data-mode="${mode}"
-                title="${title}"
                 onclick="setStreetMode('${mode}')">${label}</button>`;
   }).join("");
   return `
-    <div class="legend-divider"></div>
     <div id="street-legend-section">
-      <div class="legend-year-header">${header}</div>
-      <p class="legend-meta street-headline">
-        <strong class="street-headline-pct">${state.coveredPct}%</strong>
-        of street-km has ${escapeHtml(state.providerLabel)} imagery
-        <span class="street-headline-sub">(${Number(state.covered).toLocaleString()} of
-        ${Number(state.segments).toLocaleString()} segments covered)</span>
-      </p>${bestAreaLegendHtml(state)}
+      <div class="panel-label-row">
+        <span class="panel-label legend-year-header">${header}</span>${info.button}
+      </div>${info.text}${bestAreaLegendHtml(state)}
       <div class="street-mode" role="radiogroup" aria-label="Color streets by"
            onkeydown="streetModeKeydown(event)">${buttons}
       </div>
-      <label class="street-gaps-toggle legend-meta"
-             title="Spotlight the streets with NO imagery in red; everything covered fades back">
+      <label class="check-row street-gaps-toggle">
         <input type="checkbox" id="street-gaps-toggle"${state.gapsOnly ? " checked" : ""}
                onchange="toggleStreetGaps(this.checked)"> Highlight gaps
       </label>
@@ -694,13 +688,19 @@ function panoVisibilityLayer(setVisible) {
  * `_handleMouseOut` are private to Leaflet (1.9.4); there is no public hit test.
  *
  * @param {L.Map} map
+ * A tap sends the same `mousemove` before its click, but on a touch screen Leaflet
+ * closes every tooltip at a click, so the click opens the street's again. A popup
+ * that the click opened takes the tooltip's place.
+ *
  * @param {L.Canvas[]} renderers - The street canvases, top first. Where a street on
  *   one crosses a street on the next, only the upper one's tooltip opens.
  */
 function relayHoverToStreets(map, renderers) {
   const container = map.getContainer();
   const mapPane = map.getPane("mapPane");
+  let last = null;
   container.addEventListener("mousemove", (e) => {
+    last = e;
     const onMap = e.target === container
       || (e.target.tagName === "CANVAS" && mapPane.contains(e.target));
     let found = !onMap; // over the legend, a control or a popup, no street is
@@ -710,6 +710,13 @@ function relayHoverToStreets(map, renderers) {
       else if (e.target !== renderer._container) renderer._onMouseMove(e);
       found ||= Boolean(renderer._hoveredLayer);
     }
+  });
+  container.addEventListener("click", (e) => {
+    const street = renderers.map((renderer) => renderer._hoveredLayer).find(Boolean);
+    street?.openTooltip(map.mouseEventToLatLng(e));
+  });
+  map.on("popupopen", () => {
+    if (last) for (const renderer of renderers) renderer._handleMouseOut(last);
   });
   container.addEventListener("mouseleave", (e) => {
     for (const renderer of renderers) renderer._handleMouseOut(e);
@@ -757,6 +764,7 @@ function relayHoverToStreets(map, renderers) {
  *   the legend header, and only for a manifest walk (the grid artifact has none).
  * @param {L.Layer} [options.panoLayer] - The pano-dot proxy (panoVisibilityLayer),
  *   already on the map; listed in the layer control as "Panoramas".
+ * @param {number} [options.tolerance] - Px beside a street that still hit it.
  * @param {function(StreetUiState): void} [options.onChange] - Called with a copy of
  *   the state once the overlay exists and after every change.
  * @param {function(): void} [options.onStack] - Called when the covered streets have
@@ -803,6 +811,12 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
   (map.getPane("streetGaps") ?? map.createPane("streetGaps")).style.zIndex = 255;
   (map.getPane("bestArea") ?? map.createPane("bestArea")).style.zIndex = 260;
 
+  // Before the lines are: each works out its hit box as it is added.
+  const rendererOf = (pane) => map.getRenderer({ options: { pane } });
+  const streetRenderer = rendererOf("streetCoverage");
+  const tapPx = options.tolerance ?? 0;
+  for (const pane of ["streetCoverage", "streetGaps"]) rendererOf(pane).options.tolerance = tapPx;
+
   const layer = L.geoJSON(fc, {
     pane: "streetCoverage",
     style: (feature) => styleForMode(feature, initialMode, provider),
@@ -817,8 +831,6 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
       lyr.bindTooltip(`${p.highway} · ${status}`, { sticky: true });
     },
   }).addTo(map);
-  const rendererOf = (pane) => map.getRenderer({ options: { pane } });
-  const streetRenderer = rendererOf("streetCoverage");
   relayHoverToStreets(map, [rendererOf("streetGaps"), streetRenderer]);
 
   // ── Layer control (top-left) ─────────────────────────────────
@@ -885,7 +897,8 @@ async function renderStreetCoverage(map, dataFile, provider, options = {}) {
     streetPane.style.zIndex = under ? STREET_PANE_Z.under : STREET_PANE_Z.over;
     // Give the pointer back what thinning takes from each side of a 3 px line.
     // Before the restyle, which is when each line's hit box is worked out.
-    streetRenderer.options.tolerance = under ? (3 * (1 - STREET_UNDER_SQUARES.weight)) / 2 : 0;
+    streetRenderer.options.tolerance =
+      tapPx + (under ? (3 * (1 - STREET_UNDER_SQUARES.weight)) / 2 : 0);
     applyStreetStyles(layer, state.mode, provider, selection, state.gapsOnly, under);
     if (under !== wasUnder) options.onStack?.();
   }
@@ -1035,8 +1048,8 @@ function buildStreetCoverageChart(controller, meta) {
       scales: {
         x: {
           stacked: true,
-          title: { display: true, text: "Street length (km)", color: "#c3c2b7" },
-          ticks: { color: "#a9a9a4" },
+          title: { display: true, text: "Street length (km)", color: "#c3c7cc" },
+          ticks: { color: "#c3c7cc" },
           grid: { color: "rgba(255,255,255,0.10)" },
         },
         y: {
@@ -1206,7 +1219,7 @@ const coveragePctLabelPlugin = {
     const meta = chart.getDatasetMeta(0); // covered dataset
     if (!meta || meta.hidden) return;
     ctx.save();
-    ctx.font = "600 10px system-ui, -apple-system, sans-serif";
+    ctx.font = `600 11px ${Chart.defaults.font.family}`;
     ctx.textBaseline = "middle";
     ctx.textAlign = "right";
     meta.data.forEach((bar, i) => {

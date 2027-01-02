@@ -19,6 +19,7 @@ const {
   METRICS,
   adaptCityRecord,
   escapeHtml,
+  infoParts,
   viewerLinksHtml,
   getColor,
   coverageColor,
@@ -2483,4 +2484,12 @@ test("adaptCityRecord: has_silhouette is a boolean on every record version (#139
   const v2 = { city_id: "x", city: {}, latest: { ...latest, has_silhouette: true } };
   assert.equal(adaptCityRecord(v2).has_silhouette, true);
   assert.equal(adaptCityRecord({ city: "X" }).has_silhouette, false);
+});
+
+test("infoParts: a button that names its text, closed at first, without the absent definitions", () => {
+  const { button, text } = infoParts("help", 'About "x"', ["<strong>A:</strong> one", 0, false, "", null, "two"]);
+  assert.match(button, /class="info-button" aria-label="About &quot;x&quot;"/);
+  assert.match(button, /aria-expanded="false" aria-controls="help"/);
+  assert.equal(text,
+    '<div id="help" class="control-hint" hidden><p><strong>A:</strong> one</p><p>two</p></div>');
 });

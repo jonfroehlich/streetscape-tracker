@@ -41,6 +41,7 @@ const sharedGlobals = {
   recencyColor: "readonly",
   FRESHNESS_BUCKETS: "readonly",
   escapeHtml: "readonly",
+  infoParts: "readonly",
   quoteForMessage: "readonly",
   cityDisplayLabel: "readonly",
   cityFullLabel: "readonly",
@@ -295,9 +296,9 @@ module.exports = [
     rules: browserRules,
   },
   {
-    // What a city over the cap draws (issue #77): pure index, binning and planner, no
-    // globals consumed. Node export shim (`module`) for the unit tests.
-    files: ["js/pano-overview.js", "js/refresh-page.js"],
+    // What a city over the cap draws (issue #77): pure index, binning and planner; and
+    // the capture-year strip (issue #535). No globals consumed. Node export shim (`module`) for the unit tests.
+    files: ["js/pano-overview.js", "js/refresh-page.js", "js/year-strip.js"],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "script",
@@ -378,6 +379,12 @@ module.exports = [
         // capture-history.js (issue #109), also loaded by city.html only.
         captureHistoryLegendHtml: "readonly",
         rebuildCaptureHistoryChart: "readonly",
+        // year-strip.js (issue #535), also loaded by city.html only.
+        stepYear: "readonly",
+        stripYears: "readonly",
+        yearReadoutHtml: "readonly",
+        yearStripHtml: "readonly",
+        yearText: "readonly",
         // pano-overview.js (issue #77), also loaded by city.html only.
         createPanoColumns: "readonly",
         dayNumber: "readonly",

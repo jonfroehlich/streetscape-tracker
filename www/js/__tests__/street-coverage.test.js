@@ -20,8 +20,9 @@ global.streetNetworkLabel = (n) => ({ drive: "Roads", all_public: "Roads + paths
 
 // The real wording, not a stub: the legend and the table share it (#493).
 {
-  const { bestAreaText, bestAreaSentence, isBestAreaSquare } = require("../streetscape-utils.js");
-  Object.assign(global, { bestAreaText, bestAreaSentence, isBestAreaSquare });
+  const { bestAreaText, bestAreaSentence, infoParts, isBestAreaSquare } =
+    require("../streetscape-utils.js");
+  Object.assign(global, { bestAreaText, bestAreaSentence, infoParts, isBestAreaSquare });
 }
 
 const {
@@ -468,6 +469,7 @@ function stubRenderEnv(fetchImpl) {
       return pane === "streetCoverage" ? captured.renderer : { options: {} };
     },
     hasLayer: () => captured.onMap,
+    on: () => {},
   };
   return captured;
 }
@@ -549,7 +551,7 @@ test("renderStreetCoverage: hover is relayed to the street panes' canvases, what
   // layer's renderer finds another canvas.
   const env = stubRenderEnv(() => streetwalkArtifact());
   await renderStreetCoverage(env.map, GRID_RUN, "gsv", { streetwalkFile: WALK_FILE });
-  assert.deepEqual(env.rendererPanes.sort(), ["streetCoverage", "streetGaps"]);
+  assert.deepEqual([...new Set(env.rendererPanes)].sort(), ["streetCoverage", "streetGaps"]);
   teardownRenderEnv();
 });
 
@@ -723,12 +725,12 @@ test("streetLegendSectionHtml: exactly one radio is checked and it is the state'
   }
 });
 
-test("streetLegendSectionHtml: the gaps checkbox mirrors state and the headline carries pct, counts and the ESCAPED provider label", () => {
+test("streetLegendSectionHtml: the gaps checkbox mirrors state, and the definitions escape the provider label", () => {
   const off = streetLegendSectionHtml(uiState({ providerLabel: "<b>X</b>" }));
   assert.ok(off.includes("&lt;b&gt;X&lt;/b&gt;"), off);
   assert.ok(!off.includes("<b>X</b>"), off);
-  assert.ok(off.includes("85.1%"));
-  assert.ok(/2 of\s+2 segments covered/.test(off), off);
+  // The percentage is a key figure and the counts are in Details: said once each.
+  assert.doesNotMatch(off, /85\.1|segments/);
   const box = (html) => html.match(/<input[^>]*id="street-gaps-toggle"[^>]*>/)[0];
   assert.ok(!/\schecked[\s>]/.test(box(off)), box(off));
   const on = streetLegendSectionHtml(uiState({ gapsOnly: true }));
@@ -736,7 +738,7 @@ test("streetLegendSectionHtml: the gaps checkbox mirrors state and the headline 
 });
 
 test("streetLegendSectionHtml: names the network only when given one", () => {
-  const header = (html) => html.match(/<div class="legend-year-header">([^<]*)<\/div>/)[1];
+  const header = (html) => html.match(/legend-year-header">([^<]*)<\/span>/)[1];
   assert.equal(
     header(streetLegendSectionHtml(uiState({ networkLabel: "Roads + paths" }))),
     "Street coverage · Roads + paths"
@@ -1067,7 +1069,7 @@ test("streetLegendSectionHtml: the radiogroup routes its keydown to streetModeKe
 test("city.html: the street panel is gone and the chart panel starts hidden above the temporal plot", () => {
   const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../city.html"), "utf8");
   assert.ok(!html.includes("street-coverage-container"));
-  const panel = html.match(/<div id="street-chart-container"[^>]*>/);
+  const panel = html.match(/<section id="street-chart-container"[^>]*>/);
   assert.ok(panel, "chart panel missing");
   assert.ok(/\shidden[\s>]/.test(panel[0]), panel[0]);
   const stack = html.indexOf('id="bottom-right-panels"');
@@ -1076,8 +1078,8 @@ test("city.html: the street panel is gone and the chart panel starts hidden abov
   assert.ok(stack !== -1 && stack < chart && chart < temporal, { stack, chart, temporal });
   // Both panels sit inside the stack: nothing closes it before the temporal one.
   const stackBody = html.slice(stack, temporal);
-  const opens = (stackBody.match(/<div\b/g) || []).length;
-  const closes = (stackBody.match(/<\/div>/g) || []).length;
+  const opens = (stackBody.match(/<(div|section)\b/g) || []).length;
+  const closes = (stackBody.match(/<\/(div|section)>/g) || []).length;
   assert.ok(opens - closes >= 1, "temporal panel is outside #bottom-right-panels");
 });
 
@@ -1191,9 +1193,7 @@ test("best area: a found square is outlined, on by default, and listed once in t
   assert.match(html, /Best area: <strong>3 km<\/strong>/);
   assert.match(html, /99\.6% of 126\.0 km/);
   assert.match(html, /<i class="best-area"[^>]*aria-hidden="true"/);
-  // Directly under the headline: at the end of the section it sat below the
-  // fold of the legend's own scroller.
-  assert.ok(html.indexOf("street-headline") < html.indexOf("street-best-area"));
+  // At the top of the section, above the controls.
   assert.ok(html.indexOf("street-best-area") < html.indexOf('class="street-mode"'));
 });
 
@@ -1215,7 +1215,7 @@ test("best area: an absent or unknown block adds nothing to the map, control or 
   const plain = await renderWithBestArea(undefined);
   assert.equal(plain.env.rectangles, undefined);
   assert.deepEqual(Object.keys(plain.env.layersControl.overlays), ["Panoramas", "Streets"]);
-  assert.doesNotMatch(plain.html, /best/i);
+  assert.doesNotMatch(plain.html, /best area/i);
   const unknown = await renderWithBestArea({ ...BEST_FOUND, definition: 9, status: "someday" });
   assert.equal(unknown.env.rectangles, undefined);
   assert.equal(unknown.html, plain.html);

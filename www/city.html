@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover.0">
   <title>Streetscape Tracker — Panorama Ages</title>
 
   <!-- Stylesheets (CDN assets carry SRI hashes: a compromised or tampered
@@ -11,6 +11,7 @@
         integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw=="
         crossorigin="anonymous" />
   <link rel="stylesheet" href="css/streetscape-shared.css?v=535" />
+  <link rel="stylesheet" href="css/map-panel.css?v=535" />
   <link rel="stylesheet" href="css/city.css?v=535" />
 </head>
 <body>
@@ -38,46 +39,93 @@
        target="_blank" rel="noopener">About &#8599;</a>
   </header>
 
-  <div id="map" role="application" aria-label="City panorama age map"></div>
-  <!-- Says, once per change, whether the map draws every panorama in view or
-       squares by capture year (issue #77); the legend carries the same in words. -->
-  <div id="map-tier-status" class="visually-hidden" role="status" aria-live="polite"></div>
+  <!-- city.js writes the city's name here, in the panel's head and in the title. -->
+  <h1 id="city-title" class="visually-hidden">City map</h1>
 
-  <!-- Bottom-right panel stack: the street-type chart (issue #104) above the
-       capture-date chart. Each panel collapses on its own; the chart panel
-       stays hidden until a run has a street-coverage artifact. The rest of the
-       street overlay renders into the legend and the top-left layer control. -->
+  <div id="map" role="application" aria-label="Map of the city's panoramas, colored by age"></div>
+  <!-- Says, once per change, whether the map draws every panorama in view or
+       squares by capture year (issue #77); the panel carries the same in words. -->
+  <div id="map-tier-status" class="visually-hidden" role="status" aria-live="polite"></div>
+  <!-- The year filtered to: the readout itself is redrawn with its section. -->
+  <div id="year-status" class="visually-hidden" role="status" aria-live="polite"></div>
+
+  <!-- Everything about the city in one panel: docked at the left on a wide
+       screen, a bottom sheet on a phone (docs/frontend.md, "The city page's
+       panel"). map-panel.js opens and closes it; city.js fills its sections, each
+       on its own, so that the charts can stand between them where there is no
+       room for them on the map. -->
+  <section id="map-panel" class="panel collapsed" aria-label="City, legend and filters" hidden>
+    <div class="panel-head">
+      <button id="map-panel-toggle" type="button" aria-expanded="false" aria-controls="map-panel-body">
+        <span class="panel-title"></span>
+        <span class="panel-summary">
+          <span id="panel-ramp">
+            <span class="ramp-end"></span><span class="ramp-strip" aria-hidden="true"></span><span class="ramp-end"></span>
+          </span>
+        </span>
+        <span class="panel-source"></span>
+        <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4" /></svg>
+      </button>
+      <!-- The phone's sheet opens half way first; dragging the head does it too. -->
+      <button id="map-panel-size" type="button" aria-label="Full height" aria-pressed="false"
+              aria-controls="map-panel-body">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 5 3-3 3 3M8 2v12M5 11l3 3 3-3" /></svg>
+      </button>
+    </div>
+    <div id="map-panel-body">
+      <div class="panel-scroll legend">
+        <div id="city-key" class="panel-section" hidden></div>
+        <!-- Leaflet's own layer control, moved here (city.js). -->
+        <div id="city-layers" class="panel-section" hidden></div>
+        <div id="city-panos" class="panel-section" role="group" aria-label="Panoramas by capture year" hidden></div>
+        <div id="city-streets" class="panel-section" hidden></div>
+        <div id="city-runs" class="panel-section" hidden></div>
+        <div id="city-history" class="panel-section" hidden></div>
+        <details id="city-details" class="panel-section" hidden>
+          <summary>Details</summary>
+          <div id="city-details-body"></div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- The two charts, docked from 1100px wide. Below that city.js moves each into
+       the panel, under the section it belongs to. The street-type chart stays
+       hidden until a run has a street-coverage artifact. -->
   <div id="bottom-right-panels">
-    <div id="street-chart-container" class="map-panel" hidden
-         role="region" aria-label="Street coverage by street type">
+    <section id="street-chart-container" class="map-panel panel" hidden
+             aria-label="Street coverage by street type">
       <div class="map-panel-head">
-        <span id="street-chart-title" class="map-panel-title">Coverage by street type (km)</span>
-        <button type="button" id="street-clear-selection" hidden>✕ clear</button>
+        <span id="street-chart-title" class="map-panel-title">Street types</span>
+        <button type="button" id="street-clear-selection" hidden>Clear</button>
         <button type="button" id="street-chart-toggle" aria-expanded="true"
-                aria-controls="street-chart-body" aria-label="Minimize street-type chart">–</button>
+                aria-controls="street-chart-body" aria-label="Minimize street-type chart"><svg
+                class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button>
       </div>
       <div id="street-chart-body" class="map-panel-body">
         <div id="street-chart-wrap"><canvas id="street-coverage-chart"></canvas></div>
       </div>
-    </div>
-    <div id="temporal-plot-container" class="map-panel">
+    </section>
+    <section id="temporal-plot-container" class="map-panel panel" hidden
+             aria-label="Panoramas by capture date">
       <div id="temporal-plot-head" class="map-panel-head">
         <span id="temporal-plot-title" class="map-panel-title">Panoramas by capture date</span>
         <button type="button" id="temporal-plot-toggle" aria-expanded="true"
-                aria-controls="temporal-plot-body" aria-label="Minimize capture-date chart">–</button>
+                aria-controls="temporal-plot-body" aria-label="Minimize capture-date chart"><svg
+                class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button>
       </div>
       <div id="temporal-plot-body" class="map-panel-body">
         <canvas id="temporal-plot"></canvas>
       </div>
-    </div>
+    </section>
   </div>
 
-  <div id="progress-container" role="status" aria-live="polite">
+  <div id="progress-container" class="panel" role="status" aria-live="polite">
     <div id="progress-bar">
-      <div id="progress-fill" role="progressbar"
+      <div id="progress-fill" role="progressbar" aria-label="Download"
            aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
     </div>
-    <div id="progress-text">Initializing download…</div>
+    <div id="progress-text">Loading…</div>
   </div>
 
   <!-- Scripts (order matters: libs → shared utils → page logic) -->
@@ -100,6 +148,8 @@
           integrity="sha512-dfX5uYVXzyU8+KHqj8bjo7UkOdg18PaOtpa48djpNbZHwExddghZ+ZmzWT06R5v6NSk3ZUfsH6FNEDepLx9hPQ=="
           crossorigin="anonymous"></script>
   <script src="js/streetscape-utils.js?v=535"></script>
+  <script src="js/map-panel.js?v=535"></script>
+  <script src="js/year-strip.js?v=535"></script>
   <script src="js/pano-overview.js?v=535"></script>
   <script src="js/street-coverage.js?v=535"></script>
   <script src="js/diff-overlay.js?v=535"></script>
