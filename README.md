@@ -64,16 +64,16 @@ Without `--provider`, the tool collects Google Street View and Mapillary, so it 
 
 - [Usage](docs/usage.md): providers and keys, commands, output files
 - [Architecture](docs/architecture.md): data model, pipeline, file names
-- [Street coverage](docs/street-coverage.md): sampling along streets instead of a grid
+- [Street coverage](docs/street-coverage.md): sampling along streets
 - [City sampling](docs/city_sampling.md): which cities are tracked, and why
 - [Imagery providers](docs/imagery-providers.md): sources we use or ruled out, and related tools
-- [Contributing](CONTRIBUTING.md): setup, tests, proposing a change
+- [Contributing](CONTRIBUTING.md): setup, tests, pull requests
 
 Running it nightly: [operations](docs/operations.md), [scheduler](docs/scheduler.md), [provider access](docs/provider-access.md), [deployment](deploy/README.md).
 
 ## Citation and credits
 
-If you use Streetscape Tracker in research, please cite our [GeoIndustry '25 paper](https://doi.org/10.1145/3764919.3770883), which used the [v1.0.0 release](https://github.com/jonfroehlich/streetscape-tracker/releases/tag/v1.0.0).
+In research, please cite our [GeoIndustry '25 paper](https://doi.org/10.1145/3764919.3770883), which used the [v1.0.0 release](https://github.com/jonfroehlich/streetscape-tracker/releases/tag/v1.0.0).
 GitHub's "Cite this repository" gives the full reference.
 
 Formerly *GSV Tracker*, the project began in 2021 under Jon E. Froehlich.
