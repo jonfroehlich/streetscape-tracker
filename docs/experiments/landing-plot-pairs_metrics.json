@@ -1,0 +1,1111 @@
+{
+  "generated_by": "scripts/landing_plot_pairs.py",
+  "payload_generated_at": "2026-12-31T22:05:27.888824+00:00",
+  "cities": 1335,
+  "plots": {
+    "spread": {
+      "gsv": {
+        "n": 1298,
+        "x": {
+          "n": 1298,
+          "min": 0.08,
+          "p25": 0.78,
+          "p50": 1.58,
+          "p75": 2.32,
+          "p90": 2.83,
+          "p95": 4.24,
+          "max": 19.1
+        },
+        "y": {
+          "n": 1298,
+          "min": 0.14,
+          "p25": 2.41,
+          "p50": 4.26,
+          "p75": 7.61,
+          "p90": 12.64,
+          "p95": 14.58,
+          "max": 19.33
+        },
+        "rho": 0.232,
+        "at_origin": 0,
+        "singled_out_pct": {
+          "desktop_1440x900": 90.9,
+          "phone_390x844": 92.2
+        },
+        "median_at_most_3_years": 1187,
+        "median_at_most_3_oldest_tenth_at_least_10": 154,
+        "gap": {
+          "n": 1298,
+          "min": 0.0,
+          "p25": 0.08,
+          "p50": 2.83,
+          "p75": 5.83,
+          "p90": 10.0,
+          "p95": 12.35,
+          "max": 18.67
+        },
+        "within_a_quarter_year": 378,
+        "of_those_newest_tenth_over_1_year_newer": 85
+      },
+      "mapillary": {
+        "n": 654,
+        "x": {
+          "n": 654,
+          "min": 0.01,
+          "p25": 0.76,
+          "p50": 1.66,
+          "p75": 3.48,
+          "p90": 6.75,
+          "p95": 8.84,
+          "max": 14.66
+        },
+        "y": {
+          "n": 654,
+          "min": 0.04,
+          "p25": 1.21,
+          "p50": 2.7,
+          "p75": 5.84,
+          "p90": 8.7,
+          "p95": 9.49,
+          "max": 14.75
+        },
+        "rho": 0.775,
+        "at_origin": 0,
+        "singled_out_pct": {
+          "desktop_1440x900": 94.2,
+          "phone_390x844": 94.2
+        },
+        "median_at_most_3_years": 458,
+        "median_at_most_3_oldest_tenth_at_least_10": 7,
+        "gap": {
+          "n": 654,
+          "min": 0.0,
+          "p25": 0.0,
+          "p50": 0.05,
+          "p75": 1.45,
+          "p90": 3.8,
+          "p95": 5.45,
+          "max": 10.91
+        },
+        "within_a_quarter_year": 390,
+        "of_those_newest_tenth_over_1_year_newer": 58
+      },
+      "kartaview": {
+        "n": 13,
+        "x": {
+          "n": 13,
+          "min": 1.08,
+          "p25": 3.69,
+          "p50": 4.33,
+          "p75": 5.62,
+          "p90": 6.12,
+          "p95": 7.71,
+          "max": 9.92
+        },
+        "y": {
+          "n": 13,
+          "min": 1.08,
+          "p25": 3.7,
+          "p50": 4.77,
+          "p75": 5.77,
+          "p90": 6.72,
+          "p95": 8.22,
+          "max": 10.29
+        },
+        "rho": 0.846,
+        "at_origin": 0,
+        "singled_out_pct": {
+          "desktop_1440x900": 100.0,
+          "phone_390x844": 100.0
+        },
+        "median_at_most_3_years": 3,
+        "median_at_most_3_oldest_tenth_at_least_10": 0,
+        "gap": {
+          "n": 13,
+          "min": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 0.04,
+          "p90": 0.32,
+          "p95": 1.43,
+          "max": 3.03
+        },
+        "within_a_quarter_year": 11,
+        "of_those_newest_tenth_over_1_year_newer": 0
+      },
+      "panoramax": {
+        "n": 157,
+        "x": {
+          "n": 157,
+          "min": 0.03,
+          "p25": 0.94,
+          "p50": 1.12,
+          "p75": 1.48,
+          "p90": 2.26,
+          "p95": 2.92,
+          "max": 10.46
+        },
+        "y": {
+          "n": 157,
+          "min": 0.1,
+          "p25": 0.97,
+          "p50": 1.32,
+          "p75": 1.72,
+          "p90": 2.82,
+          "p95": 3.69,
+          "max": 10.5
+        },
+        "rho": 0.877,
+        "at_origin": 0,
+        "singled_out_pct": {
+          "desktop_1440x900": 84.1,
+          "phone_390x844": 83.4
+        },
+        "median_at_most_3_years": 149,
+        "median_at_most_3_oldest_tenth_at_least_10": 0,
+        "gap": {
+          "n": 157,
+          "min": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 0.08,
+          "p90": 0.5,
+          "p95": 1.16,
+          "max": 2.42
+        },
+        "within_a_quarter_year": 128,
+        "of_those_newest_tenth_over_1_year_newer": 13
+      }
+    },
+    "years": {
+      "gsv": {
+        "n": 1298,
+        "x": {
+          "n": 1298,
+          "min": 42.0,
+          "p25": 1416.75,
+          "p50": 6949.0,
+          "p75": 36219.25,
+          "p90": 138863.3,
+          "p95": 324130.5,
+          "max": 1243261.0
+        },
+        "y": {
+          "n": 1298,
+          "min": 1.0,
+          "p25": 3.0,
+          "p50": 4.0,
+          "p75": 7.0,
+          "p90": 9.0,
+          "p95": 10.0,
+          "max": 14.0
+        },
+        "rho": 0.729,
+        "at_origin": 0,
+        "singled_out_pct": {
+          "desktop_1440x900": 64.9,
+          "phone_390x844": 72.9
+        },
+        "under_100_dated_panos": 6,
+        "cities_by_years": {
+          "1": 66,
+          "2": 169,
+          "3": 226,
+          "4": 200,
+          "5": 148,
+          "6": 131,
+          "7": 120,
+          "8": 81,
+          "9": 64,
+          "10": 46,
+          "11": 22,
+          "12": 12,
+          "13": 11,
+          "14": 2
+        },
+        "rho_with_spread_gap": 0.608
+      },
+      "mapillary": {
+        "n": 654,
+        "x": {
+          "n": 654,
+          "min": 1.0,
+          "p25": 1757.5,
+          "p50": 13565.5,
+          "p75": 71336.5,
+          "p90": 207263.5,
+          "p95": 437390.65,
+          "max": 15980083.0
+        },
+        "y": {
+          "n": 654,
+          "min": 1.0,
+          "p25": 1.0,
+          "p50": 2.0,
+          "p75": 3.0,
+          "p90": 5.0,
+          "p95": 8.0,
+          "max": 11.0
+        },
+        "rho": 0.626,
+        "at_origin": 0,
+        "singled_out_pct": {
+          "desktop_1440x900": 62.7,
+          "phone_390x844": 70.5
+        },
+        "under_100_dated_panos": 33,
+        "cities_by_years": {
+          "1": 240,
+          "2": 165,
+          "3": 103,
+          "4": 50,
+          "5": 33,
+          "6": 16,
+          "7": 12,
+          "8": 13,
+          "9": 19,
+          "10": 2,
+          "11": 1
+        },
+        "rho_with_spread_gap": 0.751
+      },
+      "kartaview": {
+        "n": 13,
+        "x": {
+          "n": 13,
+          "min": 35.0,
+          "p25": 549.0,
+          "p50": 1309.0,
+          "p75": 16913.0,
+          "p90": 28060.8,
+          "p95": 39157.8,
+          "max": 52224.0
+        },
+        "y": {
+          "n": 13,
+          "min": 1.0,
+          "p25": 1.0,
+          "p50": 1.0,
+          "p75": 1.0,
+          "p90": 1.8,
+          "p95": 3.2,
+          "max": 5.0
+        },
+        "rho": 0.236,
+        "at_origin": 0,
+        "singled_out_pct": {
+          "desktop_1440x900": 100.0,
+          "phone_390x844": 100.0
+        },
+        "under_100_dated_panos": 3,
+        "cities_by_years": {
+          "1": 11,
+          "2": 1,
+          "5": 1
+        },
+        "rho_with_spread_gap": 0.717
+      },
+      "panoramax": {
+        "n": 157,
+        "x": {
+          "n": 157,
+          "min": 1.0,
+          "p25": 189.0,
+          "p50": 867.0,
+          "p75": 7543.0,
+          "p90": 35208.2,
+          "p95": 121549.8,
+          "max": 546100.0
+        },
+        "y": {
+          "n": 157,
+          "min": 1.0,
+          "p25": 1.0,
+          "p50": 1.0,
+          "p75": 2.0,
+          "p90": 2.0,
+          "p95": 3.0,
+          "max": 5.0
+        },
+        "rho": 0.561,
+        "at_origin": 0,
+        "singled_out_pct": {
+          "desktop_1440x900": 77.1,
+          "phone_390x844": 84.7
+        },
+        "under_100_dated_panos": 28,
+        "cities_by_years": {
+          "1": 104,
+          "2": 40,
+          "3": 8,
+          "4": 3,
+          "5": 2
+        },
+        "rho_with_spread_gap": 0.707
+      }
+    },
+    "roads": {
+      "gsv": {
+        "n": 1302,
+        "x": {
+          "n": 1302,
+          "min": 0.0,
+          "p25": 96.93,
+          "p50": 99.76,
+          "p75": 100.0,
+          "p90": 100.0,
+          "p95": 100.0,
+          "max": 100.0
+        },
+        "y": {
+          "n": 1302,
+          "min": 0.0,
+          "p25": 74.35,
+          "p50": 87.89,
+          "p75": 94.07,
+          "p90": 97.31,
+          "p95": 98.49,
+          "max": 100.0
+        },
+        "rho": 0.133,
+        "at_origin": 23,
+        "singled_out_pct": {
+          "desktop_1440x900": 50.1,
+          "phone_390x844": 52.8
+        },
+        "main_over_20_points_ahead": 322,
+        "residential_over_5_points_ahead": 40,
+        "main_at_least_99": 815,
+        "in_the_united_states": 1156,
+        "any_imagery": {
+          "main": {
+            "n": 1302,
+            "min": 0.0,
+            "p25": 96.93,
+            "p50": 99.76,
+            "p75": 100.0,
+            "p90": 100.0,
+            "p95": 100.0,
+            "max": 100.0
+          },
+          "residential": {
+            "n": 1302,
+            "min": 0.0,
+            "p25": 74.35,
+            "p50": 87.89,
+            "p75": 94.07,
+            "p90": 97.31,
+            "p95": 98.49,
+            "max": 100.0
+          },
+          "at_origin": 23
+        }
+      },
+      "mapillary": {
+        "n": 1302,
+        "x": {
+          "n": 1302,
+          "min": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 30.32,
+          "p90": 66.74,
+          "p95": 83.85,
+          "max": 100.0
+        },
+        "y": {
+          "n": 1302,
+          "min": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 4.54,
+          "p90": 43.76,
+          "p95": 72.4,
+          "max": 100.0
+        },
+        "rho": 0.938,
+        "at_origin": 652,
+        "singled_out_pct": {
+          "desktop_1440x900": 44.7,
+          "phone_390x844": 46.2
+        },
+        "main_over_20_points_ahead": 233,
+        "residential_over_5_points_ahead": 65,
+        "main_at_least_99": 11,
+        "in_the_united_states": 1156,
+        "any_imagery": {
+          "main": {
+            "n": 1302,
+            "min": 0.0,
+            "p25": 20.58,
+            "p50": 55.67,
+            "p75": 83.33,
+            "p90": 95.92,
+            "p95": 98.88,
+            "max": 100.0
+          },
+          "residential": {
+            "n": 1302,
+            "min": 0.0,
+            "p25": 0.6,
+            "p50": 4.74,
+            "p75": 23.76,
+            "p90": 68.03,
+            "p95": 84.9,
+            "max": 100.0
+          },
+          "at_origin": 230
+        }
+      },
+      "kartaview": {
+        "n": 854,
+        "x": {
+          "n": 854,
+          "min": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 0.0,
+          "p90": 0.0,
+          "p95": 0.0,
+          "max": 97.81
+        },
+        "y": {
+          "n": 854,
+          "min": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 0.0,
+          "p90": 0.0,
+          "p95": 0.0,
+          "max": 82.25
+        },
+        "rho": 0.805,
+        "at_origin": 842,
+        "singled_out_pct": {
+          "desktop_1440x900": 1.5,
+          "phone_390x844": 1.5
+        },
+        "main_over_20_points_ahead": 2,
+        "residential_over_5_points_ahead": 1,
+        "main_at_least_99": 0,
+        "in_the_united_states": 829,
+        "any_imagery": {
+          "main": {
+            "n": 854,
+            "min": 0.0,
+            "p25": 0.0,
+            "p50": 17.48,
+            "p75": 40.85,
+            "p90": 66.93,
+            "p95": 79.25,
+            "max": 100.0
+          },
+          "residential": {
+            "n": 854,
+            "min": 0.0,
+            "p25": 0.0,
+            "p50": 0.08,
+            "p75": 2.16,
+            "p90": 7.75,
+            "p95": 17.62,
+            "max": 90.27
+          },
+          "at_origin": 360
+        }
+      },
+      "panoramax": {
+        "n": 472,
+        "x": {
+          "n": 472,
+          "min": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 2.96,
+          "p90": 18.34,
+          "p95": 33.46,
+          "max": 95.63
+        },
+        "y": {
+          "n": 472,
+          "min": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 0.01,
+          "p90": 1.41,
+          "p95": 6.93,
+          "max": 84.17
+        },
+        "rho": 0.852,
+        "at_origin": 321,
+        "singled_out_pct": {
+          "desktop_1440x900": 27.3,
+          "phone_390x844": 28.4
+        },
+        "main_over_20_points_ahead": 30,
+        "residential_over_5_points_ahead": 3,
+        "main_at_least_99": 0,
+        "in_the_united_states": 359,
+        "any_imagery": {
+          "main": {
+            "n": 472,
+            "min": 0.0,
+            "p25": 0.0,
+            "p50": 0.02,
+            "p75": 12.23,
+            "p90": 30.74,
+            "p95": 45.44,
+            "max": 95.94
+          },
+          "residential": {
+            "n": 472,
+            "min": 0.0,
+            "p25": 0.0,
+            "p50": 0.0,
+            "p75": 0.25,
+            "p90": 4.01,
+            "p95": 11.56,
+            "max": 84.17
+          },
+          "at_origin": 183
+        }
+      }
+    },
+    "roadAge": {
+      "gsv": {
+        "n": 1252,
+        "x": {
+          "n": 1252,
+          "min": 0.08,
+          "p25": 0.68,
+          "p50": 1.33,
+          "p75": 1.99,
+          "p90": 2.43,
+          "p95": 2.74,
+          "max": 18.3
+        },
+        "y": {
+          "n": 1252,
+          "min": 0.08,
+          "p25": 0.78,
+          "p50": 1.63,
+          "p75": 2.4,
+          "p90": 3.15,
+          "p95": 4.47,
+          "max": 19.11
+        },
+        "rho": 0.795,
+        "at_origin": 0,
+        "singled_out_pct": {
+          "desktop_1440x900": 59.1,
+          "phone_390x844": 64.4
+        },
+        "residential_over_1_year_older": 156,
+        "residential_over_1_year_newer": 5,
+        "residential_over_1_year_older_than_every_main_class": 96,
+        "residential_over_1_year_newer_than_every_main_class": 1,
+        "within_a_quarter_year": 827,
+        "rho_with_coverage_gap": -0.015
+      },
+      "mapillary": {
+        "n": 479,
+        "x": {
+          "n": 479,
+          "min": 0.01,
+          "p25": 1.06,
+          "p50": 1.92,
+          "p75": 3.83,
+          "p90": 6.58,
+          "p95": 8.38,
+          "max": 14.47
+        },
+        "y": {
+          "n": 479,
+          "min": 0.01,
+          "p25": 0.9,
+          "p50": 1.74,
+          "p75": 3.9,
+          "p90": 7.18,
+          "p95": 8.73,
+          "max": 14.47
+        },
+        "rho": 0.845,
+        "at_origin": 0,
+        "singled_out_pct": {
+          "desktop_1440x900": 93.5,
+          "phone_390x844": 94.8
+        },
+        "residential_over_1_year_older": 35,
+        "residential_over_1_year_newer": 45,
+        "residential_over_1_year_older_than_every_main_class": 3,
+        "residential_over_1_year_newer_than_every_main_class": 4,
+        "within_a_quarter_year": 299,
+        "rho_with_coverage_gap": -0.046
+      },
+      "kartaview": {
+        "n": 7,
+        "x": {
+          "n": 7,
+          "min": 3.69,
+          "p25": 4.02,
+          "p50": 4.33,
+          "p75": 5.04,
+          "p90": 7.49,
+          "p95": 8.8,
+          "max": 10.11
+        },
+        "y": {
+          "n": 7,
+          "min": 3.69,
+          "p25": 3.99,
+          "p50": 4.33,
+          "p75": 5.23,
+          "p90": 7.5,
+          "p95": 8.81,
+          "max": 10.13
+        },
+        "rho": 1.0,
+        "at_origin": 0,
+        "singled_out_pct": {
+          "desktop_1440x900": 100.0,
+          "phone_390x844": 100.0
+        },
+        "residential_over_1_year_older": 0,
+        "residential_over_1_year_newer": 0,
+        "residential_over_1_year_older_than_every_main_class": 0,
+        "residential_over_1_year_newer_than_every_main_class": 0,
+        "within_a_quarter_year": 6,
+        "rho_with_coverage_gap": -0.09
+      },
+      "panoramax": {
+        "n": 77,
+        "x": {
+          "n": 77,
+          "min": 0.14,
+          "p25": 0.96,
+          "p50": 1.35,
+          "p75": 1.68,
+          "p90": 2.2,
+          "p95": 2.41,
+          "max": 5.53
+        },
+        "y": {
+          "n": 77,
+          "min": 0.03,
+          "p25": 0.88,
+          "p50": 1.31,
+          "p75": 1.63,
+          "p90": 2.21,
+          "p95": 2.36,
+          "max": 5.53
+        },
+        "rho": 0.821,
+        "at_origin": 0,
+        "singled_out_pct": {
+          "desktop_1440x900": 96.1,
+          "phone_390x844": 96.1
+        },
+        "residential_over_1_year_older": 2,
+        "residential_over_1_year_newer": 3,
+        "residential_over_1_year_older_than_every_main_class": 2,
+        "residential_over_1_year_newer_than_every_main_class": 0,
+        "within_a_quarter_year": 66,
+        "rho_with_coverage_gap": -0.168
+      }
+    },
+    "providers": {
+      "gsv": {
+        "n": 1335,
+        "x": {
+          "n": 1335,
+          "min": 0.0,
+          "p25": 80.45,
+          "p50": 90.3,
+          "p75": 95.2,
+          "p90": 97.6,
+          "p95": 98.5,
+          "max": 100.0
+        },
+        "y": {
+          "n": 1335,
+          "min": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 13.95,
+          "p90": 50.2,
+          "p95": 69.09,
+          "max": 99.5
+        },
+        "rho": 0.211,
+        "at_origin": 32,
+        "singled_out_pct": {
+          "desktop_1440x900": 56.4,
+          "phone_390x844": 58.7
+        },
+        "mapillary_ahead": 18,
+        "mapillary_ahead_any_imagery": 66,
+        "mapillary_any_imagery": {
+          "n": 1335,
+          "min": 0.0,
+          "p25": 6.85,
+          "p50": 22.7,
+          "p75": 43.65,
+          "p90": 74.22,
+          "p95": 87.85,
+          "max": 99.7
+        }
+      },
+      "mapillary": {
+        "n": 1335,
+        "x": {
+          "n": 1335,
+          "min": 0.0,
+          "p25": 80.45,
+          "p50": 90.3,
+          "p75": 95.2,
+          "p90": 97.6,
+          "p95": 98.5,
+          "max": 100.0
+        },
+        "y": {
+          "n": 1335,
+          "min": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 13.95,
+          "p90": 50.2,
+          "p95": 69.09,
+          "max": 99.5
+        },
+        "rho": 0.211,
+        "at_origin": 32,
+        "singled_out_pct": {
+          "desktop_1440x900": 56.4,
+          "phone_390x844": 58.7
+        },
+        "mapillary_ahead": 18,
+        "mapillary_ahead_any_imagery": 66,
+        "mapillary_any_imagery": {
+          "n": 1335,
+          "min": 0.0,
+          "p25": 6.85,
+          "p50": 22.7,
+          "p75": 43.65,
+          "p90": 74.22,
+          "p95": 87.85,
+          "max": 99.7
+        }
+      },
+      "kartaview": {
+        "n": 883,
+        "x": {
+          "n": 883,
+          "min": 0.0,
+          "p25": 80.3,
+          "p50": 90.1,
+          "p75": 95.3,
+          "p90": 98.1,
+          "p95": 98.9,
+          "max": 100.0
+        },
+        "y": {
+          "n": 883,
+          "min": 0.0,
+          "p25": 0.0,
+          "p50": 0.0,
+          "p75": 9.05,
+          "p90": 43.28,
+          "p95": 65.69,
+          "max": 99.5
+        },
+        "rho": 0.171,
+        "at_origin": 14,
+        "singled_out_pct": {
+          "desktop_1440x900": 47.5,
+          "phone_390x844": 50.3
+        },
+        "mapillary_ahead": 8,
+        "mapillary_ahead_any_imagery": 34,
+        "mapillary_any_imagery": {
+          "n": 883,
+          "min": 0.0,
+          "p25": 0.0,
+          "p50": 17.2,
+          "p75": 38.1,
+          "p90": 72.88,
+          "p95": 85.29,
+          "max": 99.7
+        }
+      },
+      "panoramax": {
+        "n": 472,
+        "x": {
+          "n": 472,
+          "min": 0.0,
+          "p25": 85.47,
+          "p50": 92.65,
+          "p75": 96.3,
+          "p90": 97.99,
+          "p95": 98.5,
+          "max": 99.9
+        },
+        "y": {
+          "n": 472,
+          "min": 0.0,
+          "p25": 0.88,
+          "p50": 9.0,
+          "p75": 28.8,
+          "p90": 64.65,
+          "p95": 79.83,
+          "max": 97.0
+        },
+        "rho": 0.093,
+        "at_origin": 5,
+        "singled_out_pct": {
+          "desktop_1440x900": 91.1,
+          "phone_390x844": 93.2
+        },
+        "mapillary_ahead": 9,
+        "mapillary_ahead_any_imagery": 36,
+        "mapillary_any_imagery": {
+          "n": 472,
+          "min": 0.0,
+          "p25": 21.6,
+          "p50": 35.25,
+          "p75": 58.7,
+          "p90": 81.29,
+          "p95": 92.57,
+          "max": 98.6
+        }
+      }
+    }
+  },
+  "capture_years": {
+    "median_by_area_band_km2": [
+      {
+        "over": 0.0,
+        "n": 59,
+        "median_years": 2.0
+      },
+      {
+        "over": 1.0,
+        "n": 400,
+        "median_years": 3.0
+      },
+      {
+        "over": 10.0,
+        "n": 461,
+        "median_years": 5.0
+      },
+      {
+        "over": 100.0,
+        "n": 378,
+        "median_years": 7.0
+      }
+    ],
+    "rho_by_threshold_pct": {
+      "any": {
+        "panos": 0.84,
+        "area": 0.699
+      },
+      "0.5": {
+        "panos": 0.762,
+        "area": 0.608
+      },
+      "1": {
+        "panos": 0.729,
+        "area": 0.579
+      },
+      "2": {
+        "panos": 0.655,
+        "area": 0.516
+      },
+      "5": {
+        "panos": 0.404,
+        "area": 0.322
+      },
+      "10": {
+        "panos": 0.167,
+        "area": 0.135
+      }
+    },
+    "rho_in_equal_draws": {
+      "100": {
+        "n": 1292,
+        "panos": 0.772,
+        "area": 0.619
+      },
+      "300": {
+        "n": 1241,
+        "panos": 0.738,
+        "area": 0.576
+      },
+      "1000": {
+        "n": 1048,
+        "panos": 0.661,
+        "area": 0.446
+      }
+    },
+    "rho_of_effective_years": {
+      "panos": 0.508,
+      "area": 0.411
+    },
+    "rho_area_with_panos": 0.934,
+    "rho_with_panos_within_fifths_of_area": [
+      0.464,
+      0.557,
+      0.679,
+      0.672,
+      0.561
+    ],
+    "rho_with_area_within_fifths_of_panos": [
+      0.046,
+      -0.249,
+      -0.365,
+      -0.427,
+      0.114
+    ]
+  },
+  "road_classes": {
+    "by_minimum_km": {
+      "0": {
+        "n": 1317,
+        "main_median": 99.8,
+        "residential_median": 87.9,
+        "main_over_20_points_ahead": 327,
+        "main_over_20_points_ahead_pct": 24.8
+      },
+      "1": {
+        "n": 1302,
+        "main_median": 99.8,
+        "residential_median": 87.9,
+        "main_over_20_points_ahead": 322,
+        "main_over_20_points_ahead_pct": 24.7
+      },
+      "2": {
+        "n": 1263,
+        "main_median": 99.7,
+        "residential_median": 87.9,
+        "main_over_20_points_ahead": 310,
+        "main_over_20_points_ahead_pct": 24.5
+      },
+      "5": {
+        "n": 1103,
+        "main_median": 99.6,
+        "residential_median": 88.4,
+        "main_over_20_points_ahead": 246,
+        "main_over_20_points_ahead_pct": 22.3
+      },
+      "10": {
+        "n": 934,
+        "main_median": 99.3,
+        "residential_median": 88.6,
+        "main_over_20_points_ahead": 187,
+        "main_over_20_points_ahead_pct": 20.0
+      }
+    },
+    "unclassified_as_residential": {
+      "n": 1306,
+      "main_median": 99.8,
+      "residential_median": 86.6,
+      "main_over_20_points_ahead": 361,
+      "main_over_20_points_ahead_pct": 27.6
+    },
+    "unclassified_coverage": {
+      "n": 961,
+      "min": 0.0,
+      "p25": 54.6,
+      "p50": 81.5,
+      "p75": 94.2,
+      "p90": 100.0,
+      "p95": 100.0,
+      "max": 100.0
+    },
+    "share_of_km_pct": {
+      "main": 34.2,
+      "residential": 60.3,
+      "unclassified": 5.4
+    }
+  },
+  "zero_walks": {
+    "walks": {
+      "gsv": 1335,
+      "mapillary": 1335,
+      "kartaview": 883,
+      "panoramax": 472
+    },
+    "zero": {
+      "gsv": 40,
+      "mapillary": 697,
+      "kartaview": 872,
+      "panoramax": 331
+    },
+    "google": {
+      "no_panorama_of_any_kind": 12,
+      "only_other_photographers": 24,
+      "some_official_imagery": 4,
+      "with_an_earlier_walk": 37,
+      "of_those_unchanged": 37
+    }
+  },
+  "rejected": {
+    "median_age_with_area": 0.035,
+    "median_age_with_panos": 0.014,
+    "google_with_mapillary_median_age": {
+      "n": 643,
+      "rho": 0.054,
+      "n_with_1000_mapillary_panos": 521,
+      "of_those_mapillary_newer": 250
+    },
+    "uncovered_streets_with_age": 0.075,
+    "busiest_year_share_with_median_age": -0.15,
+    "added_since_last_run_pct": {
+      "n": 1257,
+      "min": 0.0,
+      "p25": 12.4,
+      "p50": 25.8,
+      "p75": 40.7,
+      "p90": 64.3,
+      "p95": 82.5,
+      "max": 1904.1
+    },
+    "added_since_last_run_with_median_age": -0.441,
+    "latitude_with_median_age": -0.154,
+    "grid_google_against_mapillary": {
+      "n": 1335,
+      "google": {
+        "n": 1335,
+        "min": 0.0,
+        "p25": 20.32,
+        "p50": 31.15,
+        "p75": 45.54,
+        "p90": 62.05,
+        "p95": 74.17,
+        "max": 95.13
+      },
+      "mapillary": {
+        "n": 1335,
+        "min": 0.0,
+        "p25": 0.0,
+        "p50": 0.0,
+        "p75": 1.13,
+        "p90": 5.57,
+        "p95": 9.82,
+        "max": 47.68
+      },
+      "mapillary_any_imagery": {
+        "n": 1335,
+        "min": 0.0,
+        "p25": 0.33,
+        "p50": 1.76,
+        "p75": 5.23,
+        "p90": 11.23,
+        "p95": 16.79,
+        "max": 48.44
+      },
+      "mapillary_zero": 681,
+      "mapillary_under_5_pct": 1191,
+      "mapillary_ahead": 2,
+      "mapillary_any_imagery_ahead": 10
+    }
+  }
+}

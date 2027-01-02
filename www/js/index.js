@@ -2,7 +2,7 @@
  * index.js
  * Overview-map logic for Streetscape City Explorer.
  *
- * Depends on globals from streetscape-utils.js (PROVIDERS, METRICS, getColor,
+ * Depends on globals from streetscape-utils.js (PROVIDERS, METRICS, PLOTS, getColor,
  * fetchGzippedJson, adaptCitiesPayload, STREETSCAPE_DATA_BASE_URL), from
  * silhouette.js (the coverage shapes, issue #139), and the Leaflet / Chart.js
  * libraries.
@@ -10,16 +10,16 @@
  * View state, all persisted in the URL:
  *   ?provider= — which imagery provider's data to show (a PROVIDERS key)
  *   ?metric=   — which scalar colors the view (a METRICS key); the map
- *                marks, the legend and the plot's y axis all
- *                follow the active metric
+ *                marks, the legend and the plot's dots all follow it,
+ *                and the plot is one of the same data (PLOTS)
  *   ?filter=   — inclusive MIN-MAX bucket range of the active metric
  *                (legend range slider); out-of-range cities are dimmed
  */
 
 // Asked for by a page of another build: replace it (docs/frontend.md).
-if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+if (globalThis.document?.currentScript?.src.endsWith("?v=529") === false) {
   document.head.append(Object.assign(document.createElement("script"),
-    { src: "js/refresh-page.js?v=526" }));
+    { src: "js/refresh-page.js?v=529" }));
 }
 
 // ── Global state ──────────────────────────────────────────────
@@ -61,8 +61,8 @@ const map = new FilledMap("map", {
 }).setView([0, 0], 2);
 let scatterChart = null;
 
-/** What the scatter plot's horizontal axis shows: a SCATTER_X key. */
-let scatterX = "area";
+/** The plot each data set shows, a PLOTS key: "Color by" decides which of the two. */
+const plotChoice = { grid: "spread", walk: "roads" };
 const mapRectangles = [];
 let allCityBounds = null;
 let rawCitiesData = null; // the fetched cities.json.gz payload (all providers)
@@ -72,6 +72,7 @@ let rawCitiesData = null; // the fetched cities.json.gz payload (all providers)
 // read of this is null-tolerant. Merged onto the adapted city records each
 // render by mergeStreetwalkStats().
 let streetwalkManifest = null;
+let walksByKey = new Map(); // its drive walks, see walkIndex
 let adaptedCityCount = 0; // cities in the active provider's view
 
 // The one live popup histogram. Popups are content-functions (built on
@@ -94,6 +95,8 @@ const providerParam = overviewUrlParams.get("provider");
 let currentProvider = isKnownProvider(providerParam) ? providerParam : "gsv";
 const metricParam = overviewUrlParams.get("metric");
 let currentMetric = isKnownMetric(metricParam) ? metricParam : "age";
+// What a grid plot brings back after a street plot has changed the metric.
+let lastGridMetric = METRICS[currentMetric].dataset === "grid" ? currentMetric : "age";
 
 // Active metric filter: an inclusive bucket-id range {min, max} set by the
 // legend's range slider or a legend-row click, or null (no filter). Reset
@@ -1965,15 +1968,6 @@ function cssToken(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-/** A log axis's tick text: 1K, 10K, 1M at the powers of ten, nothing between. */
-function logTickText(value) {
-  // A rounded exponent, because log10(1000) is 2.9999999999999996.
-  const exponent = Math.log10(value);
-  if (Math.abs(exponent - Math.round(exponent)) > 1e-9) return null;
-  return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 3 })
-    .format(value);
-}
-
 const PLOT_GRID = { color: "rgb(255 255 255 / 0.1)", drawTicks: false };
 
 /**
@@ -1991,16 +1985,95 @@ const plotSurfacePlugin = {
   },
 };
 
-/** Show the "Reset zoom" button exactly while the plot is zoomed or panned. */
+/** Draw y = x under the dots: on it, a city has the same on both axes. */
+const plotLinePlugin = {
+  id: "plotLine",
+  beforeDatasetsDraw({ ctx, scales: { x, y } }, _args, { color }) {
+    const from = Math.max(x.min, y.min);
+    const to = Math.min(x.max, y.max);
+    if (from >= to) return; // zoomed in on one side of it
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x.getPixelForValue(from), y.getPixelForValue(from));
+    ctx.lineTo(x.getPixelForValue(to), y.getPixelForValue(to));
+    ctx.stroke();
+    ctx.restore();
+  },
+};
+
+/**
+ * Show what depends on the zoom: the button that resets it exactly while the
+ * plot is zoomed or panned, and the count of the pile at zero otherwise, as that
+ * is under the button.
+ */
 function updateChartZoomReset() {
-  document.querySelector(".chart-zoom-reset").hidden = !scatterChart?.isZoomedOrPanned();
+  const zoomed = scatterChart?.isZoomedOrPanned() ?? false;
+  document.querySelector(".chart-zoom-reset").hidden = !zoomed;
+  const pile = document.getElementById("plot-pile");
+  pile.hidden = zoomed || !pile.textContent;
 }
 
-/** What the plot can have on its horizontal axis. */
-const SCATTER_X = {
-  area: { valueOf: (city) => city.search_area_km2, title: "City size (km², log scale)", noun: "city size" },
-  panos: { valueOf: (city) => city.pano_count, title: "Panoramas (log scale)", noun: "panorama count" },
-};
+/** The PLOTS key of the plot shown now. */
+function currentPlot() {
+  return plotChoice[METRICS[currentMetric].dataset];
+}
+
+/**
+ * Options of the plot menu, every plot in its group.
+ *
+ * @param {Object} plots - PLOTS.
+ * @param {Object<string, string>} groups - PLOT_GROUPS.
+ * @param {string} current - Key of the plot shown.
+ * @returns {string} HTML for the inside of #plot-select.
+ */
+function plotSelectHtml(plots, groups, current) {
+  return Object.entries(groups).map(([dataset, label]) => `
+    <optgroup label="${escapeHtml(label)}">${Object.entries(plots)
+      .filter(([, plot]) => plot.dataset === dataset)
+      .map(([key, plot]) =>
+        `<option value="${key}"${key === current ? " selected" : ""}>${escapeHtml(plot.name)}</option>`)
+      .join("")}</optgroup>`).join("");
+}
+
+/**
+ * Show a plot. The map shows the same data as the plot, so one of the other data
+ * set takes "Color by" along, which clears the filter as any change of it does.
+ *
+ * @param {string} key - PLOTS key.
+ */
+function setPlot(key) {
+  plotChoice[PLOTS[key].dataset] = key;
+  const metric = metricForPlot(key, currentMetric, lastGridMetric);
+  if (metric !== currentMetric) {
+    setMetric(metric);
+    // On a phone the map may be out of sight, and to a screen reader it always is.
+    document.getElementById("plot-status").textContent =
+      `Map now shows ${METRICS[metric].label.toLowerCase()}`;
+  } else if (rawCitiesData) {
+    createScatterPlot(mapRectangles.map((rect) => rect.city));
+  }
+}
+
+/**
+ * A dot in words: its value on both axes, and of what colors it if that is
+ * neither of them.
+ *
+ * @param {Object} dot - An item of the plot's data.
+ * @returns {string[]}
+ */
+function plotDotLines({ city, values }) {
+  const plot = PLOTS[currentPlot()];
+  const axes = [plot.x, plot.y];
+  const lines = axes.map((axis, i) =>
+    `${axis.title.replace(/ \([^)]*\)$/, "")}: ${axis.format(values[i])}`);
+  if (!axes.some((axis) => axis.metricOf?.(currentProvider) === currentMetric)) {
+    const metric = METRICS[currentMetric];
+    lines.push(`${metric.label}: ${metric.formatValue(metric.valueOf(city))}`);
+  }
+  return lines;
+}
 
 /** How long the plot keeps its last city once the pointer is between two dots. */
 const PLOT_LEAVE_MS = 80;
@@ -2040,36 +2113,87 @@ function onPlotClick(_event, elements) {
 }
 
 /**
- * Create the scatter plot of the active metric against `scatterX`, one dot per
- * city in the map's colours. Replaces the one before it.
+ * Chart.js options for one axis of a plot.
  *
- * @param {Object[]} cities - Array of city records.
+ * @param {Object} axis - Of a PLOTS entry.
+ * @param {number} top - The highest value of either axis, which two alike share.
+ * @returns {Object}
+ */
+function plotAxisOptions(axis, top) {
+  const { to, from, ticks } = plotAxisScale(axis.scale);
+  const options = {
+    grid: PLOT_GRID,
+    ticks: { maxRotation: 0, padding: 6 },
+    title: { display: true, text: axis.title },
+  };
+  if (axis.scale === "count") {
+    Object.assign(options, { beginAtZero: true });
+    Object.assign(options.ticks, { precision: 0, maxTicksLimit: 8 });
+  } else if (axis.scale === "percent") {
+    Object.assign(options, { min: 0, max: 100 });
+    options.ticks.maxTicksLimit = 6;
+  } else if (axis.scale === "sqrt") {
+    Object.assign(options, { min: 0, max: to(Math.max(1, Math.ceil(top))) });
+  } else {
+    options.type = "logarithmic";
+  }
+  if (ticks) {
+    const text = new Intl.NumberFormat("en",
+      axis.scale === "log" ? { notation: "compact" } : { maximumSignificantDigits: 6 });
+    options.ticks.autoSkip = false;
+    options.ticks.callback = (place) => text.format(from(place));
+    // From the range in view, so an axis zoomed into has numbers too.
+    options.afterBuildTicks = (scale) => {
+      scale.ticks = ticks(from(scale.min), from(scale.max)).map((v) => ({ value: to(v) }));
+    };
+  }
+  return options;
+}
+
+/**
+ * Create the current plot, one dot per city in the map's colors. Replaces the
+ * one before it.
+ *
+ * @param {Object[]} cities - Array of city records, in the map's drawing order.
  */
 function createScatterPlot(cities) {
   const metric = METRICS[currentMetric];
-  const axis = SCATTER_X[scatterX];
-
-  // Cities without a metric value have no y value to plot — they stay on
-  // the map (greyed) but are omitted here. In the map's order, rare values on
-  // top. 75%-opaque: with ~1,300 overlapping dots, slight translucency shows
-  // density instead of a solid mass.
-  const data = cities.filter((c) => metric.valueOf(c) != null).map((city) => ({
-    x: axis.valueOf(city),
-    y: metric.valueOf(city),
-    city,
-    color: metric.color(metric.valueOf(city), currentProvider),
+  const plot = PLOTS[currentPlot()];
+  const points = plotPoints(cities, plot, metric, {
+    provider: currentProvider,
+    walkOf: (provider, cityId) => walksByKey.get(`${provider}|${cityId}`) ?? null,
+  });
+  const [x, y] = [plot.x, plot.y].map((axis) => plotAxisScale(axis.scale).to);
+  const data = points.map((point) => ({
+    x: x(point.x),
+    y: y(point.y),
+    values: [point.x, point.y],
+    city: point.city,
+    color: metric.color(metric.valueOf(point.city), currentProvider),
   }));
 
-  document.getElementById("cityScatter").setAttribute("aria-label",
-    `Scatter plot: ${metric.label.toLowerCase()} by ${axis.noun}. ` +
+  scatterChart?.destroy();
+  scatterChart = null;
+  const canvas = document.getElementById("cityScatter");
+  canvas.hidden = data.length === 0;
+  document.getElementById("plot-empty").hidden = data.length > 0;
+  document.getElementById("plot-pile").textContent = plotPileText(plot, points) ?? "";
+  document.getElementById("plot-help").textContent = plot.help(PROVIDERS[currentProvider]);
+  updateChartZoomReset();
+  if (data.length === 0) return;
+
+  canvas.setAttribute("aria-label",
+    `Scatter plot: ${plot.y.noun} against ${plot.x.noun}, ${citiesText(data.length)}. ` +
     "Arrow keys move between cities, Enter goes to one.");
 
   Chart.defaults.font.family = cssToken("--font-ui");
   Chart.defaults.color = cssToken("--ink-muted");
+  const top = points.reduce((most, p) => Math.max(most, p.x, p.y), 0);
   const options = {
     responsive: true,
     maintainAspectRatio: false,
     animation: false,
+    layout: { padding: { top: 8, right: 8 } }, // half a ringed dot, at 100%
     // No touch events: a finger that starts here is usually scrolling. A tap
     // still arrives, as a mouse move and a click.
     events: ["mousemove", "mouseout", "click"],
@@ -2077,6 +2201,7 @@ function createScatterPlot(cities) {
     interaction: { mode: "nearest", intersect: true },
     plugins: {
       legend: { display: false },
+      plotLine: { color: cssToken("--line-control") },
       tooltip: {
         displayColors: false,
         caretPadding: 10,
@@ -2084,7 +2209,7 @@ function createScatterPlot(cities) {
         callbacks: {
           label: (ctx) => [
             getCityLabel(ctx.raw.city),
-            `${metric.label}: ${metric.formatValue(ctx.raw.y)}`,
+            ...plotDotLines(ctx.raw),
           ],
         },
       },
@@ -2108,32 +2233,13 @@ function createScatterPlot(cities) {
         },
       },
     },
-    scales: {
-      // Auto-ranged: a fixed minimum hid every city with fewer than 100 panos,
-      // and sub-km² villages.
-      x: {
-        type: "logarithmic",
-        grid: PLOT_GRID,
-        ticks: { callback: logTickText, maxRotation: 0, autoSkip: false, padding: 6 },
-        title: { display: true, text: axis.title },
-      },
-      y: {
-        beginAtZero: true,
-        // Coverage is a percentage — pin the top at 100 so a 40%-max
-        // provider view doesn't stretch to look like full coverage
-        max: metric.yMax ?? undefined,
-        grid: PLOT_GRID,
-        ticks: { padding: 6, maxTicksLimit: 6 },
-        title: { display: true, text: metric.axisTitle },
-      },
-    },
+    scales: { x: plotAxisOptions(plot.x, top), y: plotAxisOptions(plot.y, top) },
     onClick: onPlotClick,
   };
 
-  scatterChart?.destroy();
-  scatterChart = new Chart(document.getElementById("cityScatter"), {
+  scatterChart = new Chart(canvas, {
     type: "scatter",
-    plugins: [plotSurfacePlugin, plotHoverPlugin],
+    plugins: [plotSurfacePlugin, plotHoverPlugin, ...(plot.line ? [plotLinePlugin] : [])],
     data: {
       datasets: [{
         data,
@@ -2146,6 +2252,8 @@ function createScatterPlot(cities) {
         pointHoverBorderWidth: 2,
         hoverBorderColor: "#ffffff",
         hoverBackgroundColor: data.map((d) => d.color),
+        // 75%-opaque: with ~1,300 overlapping dots, slight translucency shows
+        // density instead of a solid mass (plotDotColors).
         // Let marks at the scale extremes (100% coverage, rightmost pano
         // counts) draw their full circle instead of being cut by the plot
         // edge; 8px covers pointHoverRadius + border.
@@ -2154,7 +2262,7 @@ function createScatterPlot(cities) {
     },
     options,
   });
-  updateChartZoomReset();
+  if (highlightedCity) highlightPlotDot(highlightedCity); // an open popup's
 }
 
 /** Each dot's fill: a filter fades the ones outside it. */
@@ -2180,7 +2288,8 @@ function highlightPlotDot(city, withTooltip = false) {
  * @param {number} step - 1 or -1; Infinity and -Infinity are the two ends.
  */
 function stepPlotCity(step) {
-  const cities = scatterChart.data.datasets[0].data
+  const dots = scatterChart.data.datasets[0].data;
+  const cities = dots
     .filter((d) => !filterRange || isInFilterRange(d.city))
     .sort((a, b) => a.x - b.x || a.y - b.y)
     .map((d) => d.city);
@@ -2192,24 +2301,19 @@ function stepPlotCity(step) {
   const city = cities[next];
   showHighlight(city);
   highlightPlotDot(city, true);
-  const metric = METRICS[currentMetric];
   document.getElementById("plot-status").textContent =
-    `${getCityLabel(city)}, ${metric.label.toLowerCase()} ${metric.formatValue(metric.valueOf(city))}`;
+    [getCityLabel(city), ...plotDotLines(dots.find((d) => d.city === city))].join(", ");
 }
 
 const PLOT_KEYS = {
   ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, End: Infinity, Home: -Infinity,
 };
 
-/** Wire the axis switch, and the plot's presses and keys. */
+/** Fill and wire the plot menu, and wire the plot's presses and keys. */
 function initScatterPlot() {
-  document.querySelectorAll('input[name="scatter-x"]').forEach((radio) => {
-    radio.checked = radio.value === scatterX; // a browser may restore the last one
-    radio.addEventListener("change", () => {
-      scatterX = radio.value;
-      if (scatterChart) createScatterPlot(mapRectangles.map((rect) => rect.city));
-    });
-  });
+  const select = document.getElementById("plot-select");
+  select.innerHTML = plotSelectHtml(PLOTS, PLOT_GROUPS, currentPlot());
+  select.addEventListener("change", () => setPlot(select.value));
   const canvas = document.getElementById("cityScatter");
   canvas.addEventListener("pointerdown", (e) => {
     plotPress = { touch: e.pointerType !== "mouse", city: highlightedCity };
@@ -2297,6 +2401,7 @@ function renderProvider(fitMap = false) {
     updatePanelHead();
     document.getElementById("legend").innerHTML =
       `<p>No ${providerInfo.label} data yet</p>`;
+    createScatterPlot([]);
     return;
   }
 
@@ -2437,6 +2542,10 @@ function initProviderToggle() {
 function setMetric(metric) {
   if (!isKnownMetric(metric) || metric === currentMetric) return;
   currentMetric = metric;
+  if (METRICS[metric].dataset === "grid") lastGridMetric = metric;
+  // The radio, when a plot chose the metric, or the plot, when the radio did.
+  document.querySelector(`input[name="metric"][value="${metric}"]`).checked = true;
+  document.getElementById("plot-select").value = currentPlot();
 
   const url = new URL(window.location);
   if (metric === "age") url.searchParams.delete("metric");
@@ -2643,25 +2752,34 @@ function initSheetDrag() {
   }, true);
 }
 
-/** Show or hide what the metric and the imagery mean. */
-function setInfoOpen(open) {
-  document.getElementById("provider-help").hidden = !open;
-  document.getElementById("info-toggle").setAttribute("aria-expanded", String(open));
-}
+/** The (i) buttons with their text and the part of the page they are in, inner first. */
+const INFOS = [["plot-info", "plot-help", ".chart-container"],
+  ["info-toggle", "provider-help", "#map-panel"]];
 
-/** Wire the (i) button. Escape closes its text before it closes anything else. */
+/** Wire the (i) buttons. Escape closes a text before it closes anything else. */
 function initInfo() {
-  const info = document.getElementById("provider-help");
-  const button = document.getElementById("info-toggle");
-  button.addEventListener("click", () => setInfoOpen(info.hidden));
+  const infos = INFOS.map(([button, text, part]) => ({
+    button: document.getElementById(button),
+    text: document.getElementById(text),
+    part: document.querySelector(part),
+  }));
+  const show = ({ button, text }, open) => {
+    text.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+  };
+  infos.forEach((info) =>
+    info.button.addEventListener("click", () => show(info, info.text.hidden)));
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || info.hidden) return;
+    if (e.key !== "Escape") return;
     // Safari does not focus a clicked button, so the key may come from <body>.
     const from = document.activeElement;
-    if (from !== document.body && !document.getElementById("map-panel").contains(from)) return;
+    const info = infos.find(({ text, part }) =>
+      text.getClientRects().length > 0 && getComputedStyle(text).visibility === "visible" &&
+      (from === document.body || part.contains(from)));
+    if (!info) return;
     e.stopPropagation();
-    setInfoOpen(false);
-    button.focus();
+    show(info, false);
+    info.button.focus();
   }, true);
 }
 
@@ -2811,6 +2929,7 @@ async function loadData() {
     ]);
     rawCitiesData = cities;
     streetwalkManifest = manifest;
+    walksByKey = walkIndex(manifest);
     document.getElementById("loading").style.display = "none";
     renderProvider(true);
   } catch (error) {
@@ -2839,9 +2958,9 @@ if (typeof module !== "undefined" && module.exports) {
     legendAxisTicks,
     dotRadius,
     legendBarHeight,
-    logTickText,
     nearestCopy,
     openingCenter,
+    plotSelectHtml,
     pointToward,
     popupPanPadding,
     popupSide,

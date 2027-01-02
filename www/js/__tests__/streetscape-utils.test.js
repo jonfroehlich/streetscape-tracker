@@ -1625,7 +1625,6 @@ test("METRICS: every entry carries the titles a cached index.js reads (#526)", (
 test("METRICS: every entry carries what the panel needs to show it", () => {
   for (const [key, metric] of Object.entries(METRICS)) {
     assert.ok(metric.description.length > 20, `${key}: description`);
-    assert.ok(metric.axisTitle, `${key}: axisTitle`);
     assert.ok(["low", "high"].includes(metric.best), `${key}: best`);
     assert.equal(metric.rampEnds([0, 20]).length, 2, `${key}: rampEnds`);
   }

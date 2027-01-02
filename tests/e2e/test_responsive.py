@@ -86,6 +86,49 @@ def _places():
         yield (30 + (i * 0.618034 % 1) * 18, -121 + (i * 0.754878 % 1) * 45)
 
 
+def _vary_for_plots(city, walk, i):
+    """Give city ``i`` values of its own on every plot, over and under the minimums.
+
+    Returns its walks, one per provider: the fixture's has a single short class.
+    """
+    for block in city["providers"].values():
+        latest = block["latest"]
+        for stats in ("all_panos_age_stats", "google_panos_age_stats"):
+            if stats in latest:
+                oldest = latest[stats]["median_pano_age_years"]
+                if oldest is not None:
+                    oldest += (i * 0.381966 % 1) * (19.5 - oldest)
+                latest[stats]["age_percentiles_years"] = {"p90": oldest}
+        # 1 to 14 years, and one with too few panoramas to count.
+        counts = {str(2024 - y): 100 for y in range(1 + i % 14)} | {"2007": 1 if i % 14 else 0}
+        for histogram in latest["histogram_of_capture_dates_by_year"].values():
+            histogram["counts"] = counts
+
+    def road(km, share, years):
+        return {
+            "length_km": km,
+            "length_km_covered": km * share,
+            "median_covered_age_years": years if share else None,
+        }
+
+    walks = []
+    for p, provider in enumerate(city["providers"]):
+        part = (i * 0.618034 + p * 0.29) % 1 if i else 0.5
+        side = part * (0.3 + (i * 0.754878 % 1) * 0.7)
+        main_km = 0.9 if i % 13 == 12 else 8  # here and there too little to say anything
+        classes = {
+            "primary": road(main_km, part, 1 + i % 7 if i else 12),
+            "tertiary": road(main_km / 20, 1, 15),
+            "residential": road(20, side, 2 + i % 11 + p if i else 18),
+            "unclassified": road(30, 1 - part, 9),
+        }
+        km = sum(c["length_km"] for c in classes.values())
+        covered = sum(c["length_km_covered"] for c in classes.values())
+        its = {"city_id": city["city_id"], "provider": provider, "coverage_by_highway": classes}
+        walks.append({**walk, **its, "coverage_pct_by_length": round(100 * covered / km, 1)})
+    return walks
+
+
 def _production_payloads():
     """Build (cities.json, streetwalks.json) from the fixture's four-provider city."""
     with gzip.open(os.path.join(FIXTURE_DIR, "cities.json.gz")) as f:
@@ -100,7 +143,7 @@ def _production_payloads():
     ages = [year for year, n in AGE_COUNTS.items() for _ in range(n)] + [None] * NO_AGE
     made, made_walks = [], []
     places = _places()
-    for i, age in enumerate([1, *ages]):
+    for i, age in enumerate([8, *ages]):
         city = copy.deepcopy(alpha)
         city["city_id"] = f"made-{i}"
         if i == 0:
@@ -120,7 +163,8 @@ def _production_payloads():
         for block in city["providers"].values():
             latest = block["latest"]
             latest["coverage_rate_percent"] = (i * 37) % 100
-            latest["panorama_counts"]["unique_panos"] = 10 ** (1 + i % 6)
+            for key in latest["panorama_counts"]:
+                latest["panorama_counts"][key] = round(10 ** (1 + (i * 0.618034 % 1) * 5))
             # Spread along the plot, where the lonely city is alone too.
             latest["search_area_km2"] = round(10 ** ((i * 0.618034 % 1) * 4), 3) if i else 1e5
             for stats in ("all_panos_age_stats", "google_panos_age_stats"):
@@ -128,33 +172,44 @@ def _production_payloads():
                     latest[stats]["median_pano_age_years"] = None if age is None else age + 0.5
         made.append(city)
         # One in ten is not walked yet, which the street metric fades.
-        if i % 10:
-            made_walks.append({**alpha_walk, "city_id": city["city_id"]})
+        its_walks = _vary_for_plots(city, alpha_walk, i)
+        if i == 0 or i % 10:
+            made_walks.extend(its_walks)
     cities["cities"] = made
     walks["walks"] = made_walks
     return {"cities.json.gz": cities, "streetwalks.json.gz": walks}
 
 
 @pytest.fixture(scope="session")
-def payloads():
-    return {
-        name: gzip.compress(json.dumps(body).encode(), 1)
-        for name, body in _production_payloads().items()
-    }
+def made():
+    """The payloads as objects; a test that changes them works on a copy."""
+    return _production_payloads()
+
+
+def _gzipped(bodies):
+    return {name: gzip.compress(json.dumps(body).encode(), 1) for name, body in bodies.items()}
+
+
+@pytest.fixture(scope="session")
+def payloads(made):
+    return _gzipped(made)
 
 
 @pytest.fixture
 def landing(browser, base_url, payloads):  # noqa: F811
     """Return ``open(viewport, query="", **context)``: the loaded overview page.
 
-    ``fixture=True`` serves the committed four-city fixture instead, ``setup``
+    ``fixture=True`` serves the committed four-city fixture instead, ``served``
+    other payloads in the form of ``made``. ``setup``
     is called with the browser context before the page opens, and ``drawn=False``
     returns without waiting for the cities. Teardown fails the test on any
     console or page error.
     """
     contexts, errors = [], []
 
-    def open_page(viewport, query="", *, fixture=False, setup=None, drawn=True, **options):
+    def open_page(
+        viewport, query="", *, fixture=False, served=None, setup=None, drawn=True, **options
+    ):
         width, height, touch = viewport
         context = browser.new_context(
             viewport={"width": width, "height": height},
@@ -163,11 +218,12 @@ def landing(browser, base_url, payloads):  # noqa: F811
             **options,
         )
         contexts.append(context)
+        files = _gzipped(served) if served else payloads
 
         def serve(route):
             name = route.request.url.split("/data/")[-1].split("?")[0]
             path = os.path.join(FIXTURE_DIR, name)
-            body = None if fixture else payloads.get(name)
+            body = None if fixture else files.get(name)
             if body is None and os.path.isfile(path):
                 with open(path, "rb") as f:
                     body = f.read()
@@ -195,7 +251,7 @@ def landing(browser, base_url, payloads):  # noqa: F811
             return page
         page.wait_for_function("() => mapRectangles.length > 0")
         page.evaluate("() => document.fonts.ready.then(() => true)")
-        if not fixture:
+        if not fixture and not served:
             # The guards: what the small fixture cannot show.
             n, buckets, empty = page.evaluate("""() => {
               const c = [...document.querySelectorAll("#legend button.legend-column")];
@@ -205,6 +261,12 @@ def landing(browser, base_url, payloads):  # noqa: F811
             assert n >= 1000
             if "metric=" not in query:
                 assert buckets >= 20 and empty >= 1
+            distinct = page.evaluate("""() => Object.values(PLOTS).map((plot) => new Set(
+              plotPoints(mapRectangles.map((r) => r.city), plot, METRICS[currentMetric], {
+                provider: currentProvider,
+                walkOf: (provider, id) => walksByKey.get(`${provider}|${id}`) ?? null,
+              }).map(({ x, y }) => `${x} ${y}`)).size)""")
+            assert len(distinct) == 5 and min(distinct) >= 50, distinct
         return page
 
     yield open_page
@@ -2156,7 +2218,8 @@ def test_everything_the_keyboard_reaches_shows_a_full_strength_ring(landing, met
         "info-toggle",
         "metric",
         "dimmed",
-        "scatter-x",
+        "plot-select",
+        "plot-info",
         "chart-drawer-toggle",
         "cityScatter",
     ):
@@ -2174,8 +2237,9 @@ def test_targets_are_sized_for_a_finger(landing, viewport):
         page.locator("#map-panel-toggle").click()
         _settle(page)
     # Under 16px, iOS zooms the page into the field.
-    size = page.locator("#city-search-input").evaluate("(e) => getComputedStyle(e).fontSize")
-    assert size == "16px"
+    for field in ("#city-search-input", "#plot-select"):
+        size = page.locator(field).evaluate("(e) => getComputedStyle(e).fontSize")
+        assert size == "16px", field
     for selector in (
         "#city-search-input",
         "#map-panel-toggle",
@@ -2183,6 +2247,7 @@ def test_targets_are_sized_for_a_finger(landing, viewport):
         ".leaflet-control-zoom-out",
         "#city-search-reset",
         ".info-button",
+        "#plot-select",
         ".site-nav a",
         ".seg label",
     ):
@@ -2248,7 +2313,7 @@ def test_a_finger_on_the_plot_scrolls_the_sheet_and_two_still_zoom(landing):
     page = landing(PHONE)
     page.locator("#map-panel-toggle").click()
     _settle(page)
-    page.locator("#scatter-toggle label").nth(1).tap()
+    page.locator("#plot-select").select_option("years")
     canvas = "#cityScatter"
     scrolled = "() => document.querySelector('#map-panel .panel-scroll').scrollTop"
     # A line of text first: if a touch does not scroll there, the test is what is broken.
@@ -2385,39 +2450,396 @@ def test_the_copy_pointed_at_is_the_one_that_answers(landing):
 # ── The scatter plot ──────────────────────────────────────────────────────────
 
 
-def test_the_plot_switches_its_axis_and_keeps_the_choice(landing):
-    page = landing(DESKTOP)
-    assert page.locator(".chart-container canvas").count() == 1
-    axis = "() => scatterChart.options.scales.x.title.text"
-    first = "() => scatterChart.data.datasets[0].data.slice(0, 50).map((d) => [d.x, d.city[%r]])"
-    assert page.evaluate(axis).startswith("City size")
-    assert all(x == size for x, size in page.evaluate(first % "search_area_km2"))
-    canvas = page.locator("#cityScatter")
-    expect(canvas).to_have_attribute("aria-label", re.compile("median age by city size"))
+_PLOTS = ["spread", "years", "roads", "roadAge", "providers"]
 
+
+def _choose(page, plot):
+    page.locator("#plot-select").select_option(plot)
+
+
+def _shown(page):
+    """The plot, the metric's radio, what is in the URL, and the legend's first bar."""
+    return page.evaluate("""() => [
+      document.getElementById("plot-select").value,
+      document.querySelector("input[name=metric]:checked").value,
+      new URL(location).searchParams.get("metric"),
+      document.querySelector(".legend-column").ariaLabel.split(" ")[0],
+    ]""")
+
+
+def test_the_map_and_the_plot_always_show_the_same_data(landing):
+    page = landing(DESKTOP)
+    assert _shown(page) == ["spread", "age", None, "Median"]
+    _choose(page, "years")
+    assert _shown(page) == ["years", "age", None, "Median"]
+
+    page.locator('input[name="metric"][value="freshness"]').check()
+    page.locator('.legend-column[data-bucket="1"]').click()
+    assert page.evaluate("() => filterRange") is not None
+    _choose(page, "providers")
+    assert _shown(page) == ["providers", "streets", "streets", "Street"]
+    assert page.evaluate("() => filterRange") is None, "as with Color by"
+    expect(page.locator("#plot-status")).to_have_text("Map now shows street coverage")
+    assert page.evaluate("""() => scatterChart.data.datasets[0].data.every((d) => d.color ===
+      METRICS.streets.color(METRICS.streets.valueOf(d.city), currentProvider))""")
+
+    # Back to the grid metric the visitor had, not to the default.
+    _choose(page, "spread")
+    assert _shown(page) == ["spread", "freshness", "freshness", "Freshness"]
+    expect(page.locator("#plot-status")).to_have_text("Map now shows freshness")
+    # "Color by" brings back each data set's last plot, and a provider keeps it.
+    page.locator('input[name="metric"][value="streets"]').check()
+    assert _shown(page)[0] == "providers"
+    page.locator('input[name="provider"][value="mapillary"]').check()
+    assert _shown(page)[0] == "providers"
+    page.locator('input[name="metric"][value="coverage"]').check()
+    assert _shown(page)[0] == "spread"
+
+
+def test_a_link_to_street_coverage_opens_on_a_street_plot(landing):
+    page = landing(DESKTOP, "?metric=streets")
+    assert _shown(page) == ["roads", "streets", "streets", "Street"]
+    _choose(page, "years")
+    assert _shown(page)[:2] == ["years", "age"]
+
+
+def test_choosing_within_a_data_set_keeps_the_filter_and_resets_the_zoom(landing):
+    page = landing(DESKTOP)
     page.locator('.legend-column[data-bucket="3"]').click()
     page.mouse.move(1290, 750)
     page.mouse.wheel(0, -300)
     reset = page.get_by_role("button", name="Reset zoom")
     expect(reset).to_be_visible()
-    page.locator("#scatter-toggle label").nth(1).click()
+    _choose(page, "years")
     expect(reset).to_be_hidden()
-    assert page.evaluate(axis).startswith("Panoramas")
-    assert all(x == count for x, count in page.evaluate(first % "pano_count"))
-    # The filter still shows.
-    faded = """() => {
+    assert page.evaluate("""() => {
       const { data, backgroundColor } = scatterChart.data.datasets[0];
-      return data.every((d, i) => backgroundColor[i].endsWith(
-        isInFilterRange(d.city) ? "0.75)" : "0.12)"));
-    }"""
-    assert page.evaluate(faded)
-    page.locator("#chart-drawer-toggle").click()
-    page.locator('input[name="metric"][value="coverage"]').check()
+      const inside = data.filter((d) => isInFilterRange(d.city)).length;
+      return inside > 0 && inside < data.length && data.every((d, i) =>
+        backgroundColor[i].endsWith(isInFilterRange(d.city) ? "0.75)" : "0.12)"));
+    }""")
+
+
+_ROADS = ["motorway", "trunk", "primary", "secondary", "tertiary"]
+
+
+def _plotted(made, plot):
+    """{city_id: (x, y)} as the payload has it for Google, worked out here again."""
+
+    def coverage(walk, names):
+        rows = [c for n, c in walk["coverage_by_highway"].items() if n in names]
+        km = sum(c["length_km"] for c in rows)
+        return 100 * sum(c["length_km_covered"] for c in rows) / km if km > 1 else None
+
+    def age(walk, names):
+        rows = [c for n, c in walk["coverage_by_highway"].items() if n in names]
+        rows = [c for c in rows if c["median_covered_age_years"] is not None]
+        km = sum(c["length_km_covered"] for c in rows)
+        total = sum(c["median_covered_age_years"] * c["length_km_covered"] for c in rows)
+        return total / km if km > 1 else None
+
+    walks = {(w["provider"], w["city_id"]): w for w in made["streetwalks.json.gz"]["walks"]}
+    points = {}
+    for city in made["cities.json.gz"]["cities"]:
+        latest = city["providers"]["gsv"]["latest"]
+        stats = latest["google_panos_age_stats"]
+        walk = walks.get(("gsv", city["city_id"]))
+        other = walks.get(("mapillary", city["city_id"]))
+        if plot == "spread":
+            at = stats["median_pano_age_years"], stats["age_percentiles_years"]["p90"]
+        elif plot == "years":
+            if stats["median_pano_age_years"] is None:
+                continue  # the map's metric has no value
+            counts = latest["histogram_of_capture_dates_by_year"]["google_panos"]["counts"]
+            years = sum(n == 100 for n in counts.values())
+            at = latest["panorama_counts"]["unique_google_panos"], years
+        elif walk is None:
+            continue
+        elif plot == "roads":
+            at = coverage(walk, _ROADS), coverage(walk, ["residential", "living_street"])
+        elif plot == "roadAge":
+            at = age(walk, _ROADS), age(walk, ["residential"])
+        else:
+            at = walk["coverage_pct_by_length"], other["coverage_pct_by_length"]
+        if None not in at:
+            points[city["city_id"]] = at
+    return points
+
+
+def _ticks(page):
+    """[(value, pixel), ...] of the numbers written on each axis."""
+    axes = page.evaluate("""() => ["x", "y"].map((a) => {
+      const scale = scatterChart.scales[a];
+      return scale.ticks.map((t, i) => [String(t.label), scale.getPixelForTick(i)]);
+    })""")
+
+    def number(text):
+        return float(text.rstrip("KM")) * {"K": 1e3, "M": 1e6}.get(text[-1], 1)
+
+    return [[(number(text), px) for text, px in axis] for axis in axes]
+
+
+@pytest.mark.parametrize("plot", _PLOTS)
+def test_every_dot_is_where_its_city_s_numbers_say(landing, made, plot):
+    """Checked against the numbers on the axes, which is what a visitor reads."""
+    page = landing(DESKTOP)
+    _choose(page, plot)
+    expected = _plotted(made, plot)
+    drawn = page.evaluate("""() => {
+      const dots = scatterChart.getDatasetMeta(0).data;
+      return scatterChart.data.datasets[0].data.map((d, i) =>
+        [d.city.city_id, dots[i].x, dots[i].y]);
+    }""")
+    assert {d[0] for d in drawn} == expected.keys() and len(drawn) >= 900
+    root = math.sqrt if plot in ("spread", "roadAge") else float
+    scales = [math.log10 if plot == "years" else root, root]
+    for axis, (scale, ticks) in enumerate(zip(scales, _ticks(page), strict=True)):
+        assert len(ticks) >= 3
+        (low, at_low), (high, at_high) = ticks[0], ticks[-1]
+        per = (at_high - at_low) / (scale(high) - scale(low))
+        for value, px in ticks:
+            assert px == pytest.approx(at_low + (scale(value) - scale(low)) * per, abs=0.6)
+        for city, *at in drawn:
+            want = at_low + (scale(expected[city][axis]) - scale(low)) * per
+            assert at[axis] == pytest.approx(want, abs=0.6), (city, axis, expected[city])
+
+
+def test_the_line_runs_through_equal_values_under_the_dots(landing):
+    page = landing(DESKTOP)
+    for plot in _PLOTS:
+        _choose(page, plot)
+        dashed, dots_after = page.evaluate("""() => {
+          const { ctx } = scatterChart, line = [];
+          let dash = false, after = false;
+          const spy = (name, note) => {
+            ctx[name] = function (...args) {
+              note(args);
+              return CanvasRenderingContext2D.prototype[name].apply(this, args);
+            };
+          };
+          spy("setLineDash", ([d]) => { dash = d.length > 0; });
+          spy("moveTo", (at) => { if (dash) line.push(at); });
+          spy("lineTo", (at) => { if (dash) line.push(at); });
+          spy("restore", () => { dash = false; });
+          spy("arc", () => { after ||= line.length > 0; });
+          scatterChart.draw();
+          for (const name of ["setLineDash", "moveTo", "lineTo", "restore", "arc"]) delete ctx[name];
+          return [line, after];
+        }""")
+        if plot == "years":
+            assert dashed == []
+            continue
+        (x0, y0), (x1, y1) = dashed
+        assert dots_after and x1 - x0 > 150
+        across, up = (dict(axis) for axis in _ticks(page))
+        assert len(across.keys() & up.keys()) >= 3
+        for value in across.keys() & up.keys():
+            on_line = y0 + (across[value] - x0) * (y1 - y0) / (x1 - x0)
+            assert up[value] == pytest.approx(on_line, abs=0.6), (plot, value)
+
+
+def test_a_zoomed_axis_still_has_numbers_on_it(landing):
+    page = landing(DESKTOP)
+    box = page.locator("#cityScatter").bounding_box()
+    across, up = (dict(axis) for axis in _ticks(page))
+    page.mouse.move(box["x"] + (across[1] + across[2]) / 2, box["y"] + (up[1] + up[2]) / 2)
+    shown = "() => scatterChart.scales.x.max ** 2 - scatterChart.scales.x.min ** 2"
+    for _ in range(40):
+        if page.evaluate(shown) < 0.8:
+            break
+        page.mouse.wheel(0, -120)
+        page.wait_for_timeout(60)
+    assert page.evaluate(shown) < 0.8
+    for axis in _ticks(page):
+        values = [value for value, _ in axis]
+        assert len(values) >= 3 and len(set(values)) == len(values), values
+
+
+@pytest.mark.parametrize(
+    "plot, lines",
+    [
+        ("spread", ["Median age: 8.5 years", "Oldest tenth: 8.5 years"]),
+        (
+            "roadAge",
+            [
+                "Main roads, age: 12.3 years",
+                "Residential streets, age: 18.0 years",
+                "Street coverage: 38.4%",
+            ],
+        ),
+    ],
+)
+def test_a_dot_says_its_values_and_what_colors_it(landing, plot, lines):
+    page = landing(DESKTOP)
+    _choose(page, plot)
+    page.mouse.move(*_plot_dot(page, LONELY["name"]))
+    page.wait_for_function("(n) => highlightedCity?.city === n", arg=LONELY["name"])
+    body = page.evaluate("() => scatterChart.tooltip.body[0].lines")
+    assert body[0].startswith(LONELY["name"]) and body[1:] == lines
+    page.mouse.move(700, 850)
+    page.wait_for_function("() => highlightedCity === null")
+    page.locator("#cityScatter").focus()
+    page.keyboard.press("Home")
+    for _ in range(3):
+        page.keyboard.press("ArrowRight")
+    # What a screen reader hears is what the tooltip shows.
+    heard, body = page.evaluate("""() => [document.getElementById("plot-status").textContent,
+      scatterChart.tooltip.body[0].lines.join(", ")]""")
+    assert heard == body and len(heard) > 30
+
+
+@every_viewport
+def test_the_plot_s_head_fits_with_its_text_open_or_closed(landing, viewport):
+    page = landing(viewport)
+    if page.locator("#map-panel.collapsed").count():
+        page.locator("#map-panel-toggle").click()
+        _settle(page)
+    if page.locator("#chart-drawer-toggle:visible").count() and not (
+        page.locator("#cityScatter").is_visible()
+    ):
+        page.locator("#chart-drawer-toggle").click()
+    for is_open in (False, True):
+        if is_open:
+            page.locator("#plot-info").click()
+        for plot in _PLOTS:
+            _choose(page, plot)
+            _settle(page)
+            _assert_laid_out(page, (plot, is_open))
+            boxes, outside, room = page.evaluate("""() => {
+              const box = (e) => {
+                const r = e.getBoundingClientRect();
+                return [r.left, r.top, r.right, r.bottom];
+              };
+              const whole = box(document.querySelector(".chart-container"));
+              const parts = [...document.querySelectorAll(
+                ".chart-head > *, #plot-help, #cityScatter")].filter((e) => e.checkVisibility());
+              const select = document.getElementById("plot-select");
+              const style = getComputedStyle(select);
+              const ctx = document.createElement("canvas").getContext("2d");
+              ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+              return [
+                parts.map((e) => [e.id, box(e)]),
+                parts.filter((e) => box(e)[0] < whole[0] || box(e)[2] > whole[2]
+                  || (e !== select && e.scrollWidth > e.clientWidth + 1)).map((e) => e.id),
+                select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+                  - ctx.measureText(select.selectedOptions[0].text).width,
+              ];
+            }""")
+            assert outside == [] and room >= 0, (plot, room)
+            assert ("plot-help" in dict(boxes)) == is_open
+            for (a, box_a), (b, box_b) in itertools.combinations(boxes, 2):
+                assert not _overlap(box_a, box_b), (plot, a, b)
+
+
+@pytest.mark.parametrize("viewport", [PHONE, DESKTOP], ids=_ids)
+def test_what_a_plot_shows_is_one_button_away(landing, viewport):
+    page = landing(viewport)
+    if viewport is PHONE:
+        page.locator("#map-panel-toggle").click()
+        _settle(page)
+    button = page.get_by_role("button", name="What the plot shows")
+    text = page.locator("#plot-help")
+    expect(text).to_be_hidden()
+    expect(page.locator("#cityScatter")).to_have_attribute("aria-describedby", "plot-help")
+    button.click()
+    expect(text).to_contain_text("A tenth of the panoramas")
+    expect(button).to_have_attribute("aria-expanded", "true")
+    _choose(page, "years")
+    expect(text).to_contain_text("available now")
     page.locator('input[name="provider"][value="mapillary"]').check()
+    expect(text).to_contain_text("How many years")
+    expect(text).not_to_contain_text("available now")
+    # Both texts open: Escape closes the one the focus is beside, and only that.
+    page.locator("#info-toggle").click()
+    button.focus()
+    page.keyboard.press("Escape")
+    expect(text).to_be_hidden()
+    expect(button).to_be_focused()
+    expect(button).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#provider-help")).to_be_visible()
+    if viewport is DESKTOP:
+        # Out of sight with the plot closed, it is not what Escape closes.
+        button.click()
+        toggle = page.locator("#chart-drawer-toggle")
+        toggle.click()
+        toggle.focus()
+        page.keyboard.press("Escape")
+        expect(toggle).to_be_focused()
+        toggle.click()
+        expect(text).to_be_visible()
+
+
+def test_a_plot_without_a_city_says_so(landing, made):
+    empty = copy.deepcopy(made)
+    for walk in empty["streetwalks.json.gz"]["walks"]:
+        for road in walk["coverage_by_highway"].values():
+            road["median_covered_age_years"] = None
+    for city in empty["cities.json.gz"]["cities"]:
+        del city["providers"]["panoramax"]
+    page = landing(DESKTOP, "?metric=streets", served=empty)
+    note, canvas = page.get_by_text("No cities to plot"), page.locator("#cityScatter")
+    expect(note).to_be_hidden()
+    _choose(page, "roadAge")
+    expect(note).to_be_visible()
+    expect(canvas).to_be_hidden()
+    _choose(page, "roads")
+    expect(note).to_be_hidden()
+    expect(canvas).to_be_visible()
+    page.locator('input[name="provider"][value="panoramax"]').check()
+    expect(note).to_be_visible()
+    expect(canvas).to_be_hidden()
+    page.locator('input[name="provider"][value="gsv"]').check()
+    expect(canvas).to_be_visible()
+
+
+@pytest.mark.parametrize("zero", [30, 20])
+def test_a_pile_of_cities_at_zero_is_counted(landing, made, zero):
+    piled = copy.deepcopy(made)
+    walks = piled["streetwalks.json.gz"]["walks"]
+    for i, walk in enumerate(walks):
+        at_zero = i // 4 % 10 < zero / 10  # four walks a city, one per provider
+        for road in walk["coverage_by_highway"].values():
+            road["length_km"] = 10
+            road["length_km_covered"] = 0 if at_zero else 5
+        walk["coverage_pct_by_length"] = 0 if at_zero else 50
+    page = landing(DESKTOP, "?metric=streets", served=piled)
+    pile = page.locator("#plot-pile")
+    if zero < 25:
+        expect(pile).to_be_hidden()
+        return
+    expect(pile).to_be_visible()
+    n, of = (int(part.replace(",", "")) for part in re.findall(r"[\d,]+(?=\s)", pile.inner_text()))
+    assert of == len(walks) // 4 and n == pytest.approx(of * zero / 100, abs=10)
+    box, plot = page.evaluate("""() => {
+      const r = document.getElementById("plot-pile").getBoundingClientRect();
+      const c = scatterChart.canvas.getBoundingClientRect(), a = scatterChart.chartArea;
+      return [[r.left, r.top, r.right, r.bottom],
+              [c.left + a.left, c.top + a.top, c.left + a.right, c.top + a.bottom]];
+    }""")
+    assert box[0] >= plot[0] and box[1] >= plot[1] and box[2] <= plot[2] and box[3] <= plot[3]
+    page.mouse.move(1290, 750)
+    page.mouse.wheel(0, -300)
+    reset = page.get_by_role("button", name="Reset zoom")
+    expect(reset).to_be_visible()
+    expect(pile).to_be_hidden()
+    reset.click()
+    expect(pile).to_be_visible()
+    _choose(page, "providers")
+    expect(pile).to_be_hidden()
+
+
+def test_the_page_of_526_closes_its_plot_with_this_stylesheet_too(landing):
+    """A browser can have that page and its scripts cached, and fetch this file."""
+    page = landing(DESKTOP)
+    page.evaluate("""() => {
+      document.getElementById("plot-select").outerHTML =
+        '<fieldset id="scatter-toggle" class="seg"><label>City size</label></fieldset>';
+      document.getElementById("plot-info").remove();
+      document.getElementById("plot-help").remove();
+    }""")
     page.locator("#chart-drawer-toggle").click()
-    assert page.evaluate(axis).startswith("Panoramas")
-    expect(page.locator('input[name="scatter-x"][value="panos"]')).to_be_checked()
-    assert page.evaluate("() => scatterChart.options.scales.y.title.text") == "Coverage (%)"
+    box = page.locator(".chart-container").bounding_box()
+    assert box["width"] <= 44 and box["height"] <= 44
 
 
 def test_the_plot_s_tooltip_names_one_city_however_many_are_there(landing):
@@ -2456,10 +2878,12 @@ def test_a_click_on_a_dot_goes_to_its_city(landing):
     _assert_popup_in_the_open(page, "from the plot")
 
 
-def test_a_tap_on_a_dot_shows_its_city_and_the_next_one_goes_there(landing):
+@pytest.mark.parametrize("plot", ["spread", "roadAge"])
+def test_a_tap_on_a_dot_shows_its_city_and_the_next_one_goes_there(landing, plot):
     page = landing(PHONE)
     page.locator("#map-panel-toggle").click()
     _settle(page)
+    _choose(page, plot)
     _middle(page, "#cityScatter")
     _settle(page)
     name = LONELY["name"]
@@ -2498,11 +2922,11 @@ def test_the_keyboard_steps_through_the_plot(landing):
     canvas = page.locator("#cityScatter")
     canvas.focus()
     page.keyboard.press("ArrowRight")
-    city = "() => [highlightedCity.search_area_km2, METRICS.age.valueOf(highlightedCity)]"
+    city = "() => scatterChart.getActiveElements()[0].element.$context.raw.values"
     first = page.evaluate(city)
     page.keyboard.press("ArrowRight")
     second = page.evaluate(city)
-    assert first[0] <= second[0] and int(first[1]) == int(second[1]) == 3, "inside the filter"
+    assert first <= second and int(first[0]) == int(second[0]) == 3, "inside the filter"
     name = page.evaluate("() => getCityLabel(highlightedCity)")
     expect(page.locator("#plot-status")).to_contain_text(name)
     expect(page.locator("#city-highlight .city-name")).to_have_text(name)

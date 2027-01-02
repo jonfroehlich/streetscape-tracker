@@ -20,6 +20,10 @@ Usage:
     git archive origin/main www | tar x -C /tmp/before
     python scripts/measure_www_layout.py --data-dir /tmp/payload \\
         --before /tmp/before/www --out docs/experiments/www-responsive-layout_metrics.json
+
+    # Only the landing page's plot, with the text about it closed and open (#529).
+    python scripts/measure_www_layout.py --data-dir /tmp/payload --plots \\
+        --out docs/experiments/landing-plot-pairs_layout.json
 """
 
 import argparse
@@ -147,6 +151,37 @@ def _context(browser, viewport, data_dir):
     return context
 
 
+def _measure_plots(browser, www, data_dir):
+    """Each plot with its text closed and open, where it is in the first view."""
+    httpd, base = _serve(www)
+    out = {}
+    for viewport in VIEWPORTS:
+        context = _context(browser, viewport, data_dir)
+        page = context.new_page()
+        page.goto(f"{base}/index.html")
+        page.wait_for_function("() => mapRectangles.length > 0")
+        page.wait_for_timeout(1000)
+        info = page.locator("#plot-info")
+        views = {} if info.is_visible() else None
+        for text in ("closed", "open") if info.is_visible() else ():
+            if text == "open":
+                info.click()
+            for plot in page.evaluate("() => Object.keys(PLOTS)"):
+                page.locator("#plot-select").select_option(plot)
+                page.wait_for_timeout(400)
+                found = page.evaluate(LANDING_JS)
+                kept = ("cities_on_screen", "cities_in_the_open", "overlaps", "outside_the_window")
+                height = page.locator(".chart-container").bounding_box()["height"]
+                views.setdefault(plot, {})[text] = {
+                    "plot_height_px": round(height),
+                    **{key: found[key] for key in kept},
+                }
+        out[f"{viewport[0]}x{viewport[1]}"] = views or "the plot is not in the first view"
+        context.close()
+    httpd.shutdown()
+    return out
+
+
 def _measure(browser, www, data_dir, pages):
     httpd, base = _serve(www)
     out = {}
@@ -181,18 +216,25 @@ def _measure(browser, www, data_dir, pages):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--data-dir", required=True, help="the published .json.gz files")
-    parser.add_argument("--before", required=True, help="the www/ directory to compare with")
+    parser.add_argument("--before", help="the www/ directory to compare with")
+    parser.add_argument(
+        "--plots", action="store_true", help="measure only the landing page's plot, as it is now"
+    )
     parser.add_argument("--before-ref", default="origin/main", help="the commit --before is from")
     parser.add_argument("--out", help="write the JSON here instead of to stdout")
     args = parser.parse_args()
+    if args.plots == bool(args.before):
+        parser.error("give one of --before and --plots")
     from playwright.sync_api import sync_playwright
 
     with gzip.open(os.path.join(args.data_dir, "cities.json.gz")) as f:
         payload = json.load(f)
-    command = (
-        f"python scripts/measure_www_layout.py --data-dir {_portable(os.path.abspath(args.data_dir))}"
-        f" --before {_portable(os.path.abspath(args.before))} --before-ref {args.before_ref}"
-    )
+    command = f"python scripts/measure_www_layout.py --data-dir {_portable(os.path.abspath(args.data_dir))}"
+    if args.plots:
+        command += " --plots"
+    else:
+        command += f" --before {_portable(os.path.abspath(args.before))}"
+        command += f" --before-ref {args.before_ref}"
     if args.out:
         command += f" --out {_portable(os.path.abspath(args.out))}"
     doc = {
@@ -201,18 +243,27 @@ def main():
             "generated_at": payload["generated_at"],
             "cities": payload["cities_count"],
         },
-        "snap_radius_px": SNAP_RADIUS_PX,
-        "before_commit": _git("rev-parse", args.before_ref),
+        **(
+            {}
+            if args.plots
+            else {
+                "snap_radius_px": SNAP_RADIUS_PX,
+                "before_commit": _git("rev-parse", args.before_ref),
+            }
+        ),
         "after_commit": _git("rev-parse", "HEAD"),
         "after_www_dirty": bool(_git("status", "--porcelain", "--", "www")),
     }
     with sync_playwright() as p:
         browser = p.chromium.launch()
         doc["chromium"] = browser.version
-        doc["before"] = _measure(browser, args.before, args.data_dir, ("index", *TABLE_PAGES))
-        doc["after"] = _measure(
-            browser, os.path.join(_PROJECT_ROOT, "www"), args.data_dir, ("index", *TABLE_PAGES)
-        )
+        www = os.path.join(_PROJECT_ROOT, "www")
+        if args.plots:
+            doc["plots"] = _measure_plots(browser, www, args.data_dir)
+        else:
+            pages = ("index", *TABLE_PAGES)
+            doc["before"] = _measure(browser, args.before, args.data_dir, pages)
+            doc["after"] = _measure(browser, www, args.data_dir, pages)
         browser.close()
     text = json.dumps(doc, indent=1) + "\n"
     if args.out:

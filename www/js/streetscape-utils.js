@@ -12,9 +12,9 @@
  */
 
 // Asked for by a page of another build: replace it (docs/frontend.md).
-if (globalThis.document?.currentScript?.src.endsWith("?v=526") === false) {
+if (globalThis.document?.currentScript?.src.endsWith("?v=529") === false) {
   document.head.append(Object.assign(document.createElement("script"),
-    { src: "js/refresh-page.js?v=526" }));
+    { src: "js/refresh-page.js?v=529" }));
 }
 
 /** Base URL for all Streetscape Tracker data files. */
@@ -501,6 +501,8 @@ function coverageColor(pct) {
  * a metric (e.g. street coverage, #102) is one new entry here.
  *
  * Contract per metric:
+ *   dataset        → "grid" or "walk": where its numbers come from, which decides
+ *                    the plots that may be drawn beside it (PLOTS)
  *   valueOf(city)  → the adapted city record's value, or null when absent
  *                    (null renders as the no-data gray and joins the
  *                    "No data" legend entry)
@@ -516,7 +518,6 @@ function coverageColor(pct) {
  *   sliderLabel    → metric noun for the range-slider thumbs' aria-labels,
  *                    e.g. "Minimum median age (years)"
  *   formatValue(value) → tooltip text, e.g. "4.2 years" / "51.2%"
- *   yMax           → scatter y-axis cap (null = auto)
  *   description    → one short sentence, always shown under the buttons: what the
  *                    value is. One line at the panel's width
  *   axisTicks      → [column, text] pairs under the legend's bars, where the
@@ -533,10 +534,9 @@ function coverageColor(pct) {
 const METRICS = {
   age: {
     label: "Median age",
+    dataset: "grid",
     legendTitle: "Median Age (years)",
     titleNoun: "Median Age",
-    axisTitle: "Median age (years)",
-    yMax: null,
     valueOf: (city) => city.pano_age_stats?.median_pano_age_years ?? null,
     color: (value, provider) => getColor(value, provider),
     bucketOf: (value) => Math.floor(value),
@@ -558,10 +558,9 @@ const METRICS = {
   },
   coverage: {
     label: "Coverage",
+    dataset: "grid",
     legendTitle: "Grid Coverage (%)",
     titleNoun: "Coverage %",
-    axisTitle: "Coverage (%)",
-    yMax: 100,
     valueOf: (city) => city.coverage_rate_percent ?? null,
     // Coverage is cross-provider comparable (same frozen grid), so its
     // color scale is provider-independent — unlike the age scale, which
@@ -596,7 +595,6 @@ METRICS.coverage_any = {
   label: "Any imagery",
   legendTitle: "Any-Imagery Coverage (%)",
   titleNoun: "Any-Imagery Coverage %",
-  axisTitle: "Any imagery (%)",
   valueOf: (city) =>
     city.any_imagery_coverage_rate_percent ?? city.coverage_rate_percent ?? null,
   sliderLabel: "any-imagery coverage (%)",
@@ -616,9 +614,9 @@ METRICS.coverage_any = {
 METRICS.streets = {
   ...METRICS.coverage,
   label: "Street coverage",
+  dataset: "walk",
   legendTitle: "Street Coverage (% of street-km)",
   titleNoun: "Street Coverage %",
-  axisTitle: "Street coverage (%)",
   valueOf: (city) => city.street_coverage_pct_by_length ?? null,
   sliderLabel: "street coverage (%)",
   description: "Share of street length with 360° imagery.",
@@ -659,10 +657,9 @@ function recencyColor(bucket) {
 
 METRICS.freshness = {
   label: "Freshness",
+  dataset: "grid",
   legendTitle: "Data Freshness (last collected)",
   titleNoun: "Data Age",
-  axisTitle: "Months since collection",
-  yMax: null,
   // Months since the latest run. panoDateOrNull parses the date-only run
   // date at LOCAL midnight (the UTC-shift guard all date reads share).
   valueOf: (city) => {
@@ -1234,6 +1231,26 @@ function bestAreaSentence(block) {
 }
 
 /**
+ * Every drive walk of the manifest by `provider|city_id`. The first of a
+ * duplicate stays, as in `lookupStreetwalk`.
+ *
+ * @param {?Object} manifest - The parsed streetwalks.json.gz, or null.
+ * @returns {Map<string, Object>}
+ */
+function walkIndex(manifest) {
+  const byKey = new Map();
+  if (!Array.isArray(manifest?.walks)) return byKey;
+  for (const walk of manifest.walks) {
+    if ((walk.network_type ?? DEFAULT_STREET_NETWORK_TYPE) !== DEFAULT_STREET_NETWORK_TYPE) {
+      continue;
+    }
+    const key = `${walk.provider}|${walk.city_id}`;
+    if (!byKey.has(key)) byKey.set(key, walk);
+  }
+  return byKey;
+}
+
+/**
  * Attach each city's road-walk record from the manifest, in place.
  *
  * Adapted city records carry the canonical `city_id` and `provider`, which is
@@ -1244,8 +1261,6 @@ function bestAreaSentence(block) {
  * Indexes the walks once instead of scanning them per city: street collection
  * is scheduled across the whole catalog, so both sides of this join grow to
  * ~1,150 cities × 2 providers, and it re-runs on every provider/metric toggle.
- * The index keeps the FIRST walk per key, matching what `lookupStreetwalk`'s
- * `find` returns for a manifest that somehow carries duplicates.
  *
  * Only DRIVE walks are joined. METRICS.streets compares cities to each other,
  * and drive vs all_public coverage are not comparable numbers — they divide by
@@ -1266,17 +1281,7 @@ function bestAreaSentence(block) {
  *   const walked = mergeStreetwalkStats(cities, manifest);  // → 1
  */
 function mergeStreetwalkStats(cities, manifest) {
-  const byKey = new Map();
-  if (manifest && Array.isArray(manifest.walks)) {
-    for (const walk of manifest.walks) {
-      if ((walk.network_type ?? DEFAULT_STREET_NETWORK_TYPE) !== DEFAULT_STREET_NETWORK_TYPE) {
-        continue;
-      }
-      const key = `${walk.provider}|${walk.city_id}`;
-      if (!byKey.has(key)) byKey.set(key, walk);
-    }
-  }
-
+  const byKey = walkIndex(manifest);
   let matched = 0;
   for (const city of cities) {
     const walk = byKey.get(`${city.provider}|${city.city_id}`) ?? null;
@@ -1285,6 +1290,276 @@ function mergeStreetwalkStats(cities, manifest) {
     if (walk) matched += 1;
   }
   return matched;
+}
+
+// ---------------------------------------------------------------------------
+// The landing page's scatter plots (issue #529). What each shows, and why these:
+// docs/experiments/landing-plot-pairs.md.
+// ---------------------------------------------------------------------------
+
+/**
+ * OpenStreetMap's street classes as the road plots group them. `unclassified`, a
+ * minor through road, is in neither. scripts/landing_plot_pairs.py has the same
+ * lists and limits, and a test holds the two together.
+ */
+const MAIN_ROAD_CLASSES = ["motorway", "trunk", "primary", "secondary", "tertiary"];
+const RESIDENTIAL_CLASSES = ["residential", "living_street"];
+
+/** A group of streets has a value only from more than this many kilometres. */
+const MIN_ROAD_KM = 1;
+
+/** A capture year counts from this share of the city's panoramas. */
+const MIN_YEAR_SHARE = 0.01;
+
+/**
+ * How many capture years a city's panoramas are from.
+ *
+ * @param {?Object<string, number>} counts - Panoramas by year.
+ * @returns {?number} null without any.
+ */
+function captureYears(counts) {
+  const panos = Object.values(counts ?? {});
+  const total = panos.reduce((sum, n) => sum + n, 0);
+  return total > 0 ? panos.filter((n) => n / total >= MIN_YEAR_SHARE).length : null;
+}
+
+/** A walk's records for some street classes, without the classes it lacks. */
+function roadClasses(walk, classes) {
+  return classes.map((name) => walk?.coverage_by_highway?.[name]).filter(Boolean);
+}
+
+const sumOf = (rows, key) => rows.reduce((sum, row) => sum + row[key], 0);
+
+/**
+ * Share of some street classes' length that has 360° imagery. It adds up
+ * kilometres: a mean of the classes' percentages would count 1 km of motorway
+ * as much as 99 km of side streets.
+ *
+ * @param {?Object} walk - A walk of the manifest.
+ * @param {string[]} classes
+ * @returns {?number} Percent; null without over MIN_ROAD_KM of such streets.
+ */
+function roadClassCoverage(walk, classes) {
+  const rows = roadClasses(walk, classes);
+  const km = sumOf(rows, "length_km");
+  return km > MIN_ROAD_KM ? (100 * sumOf(rows, "length_km_covered")) / km : null;
+}
+
+/**
+ * Age of the imagery on some street classes: the mean of the classes' medians,
+ * by covered length. Of one class alone it is that class's median.
+ *
+ * @param {?Object} walk - A walk of the manifest.
+ * @param {string[]} classes
+ * @returns {?number} Years; null without over MIN_ROAD_KM covered.
+ */
+function roadClassAge(walk, classes) {
+  const rows = roadClasses(walk, classes).filter((row) => row.median_covered_age_years != null);
+  const km = sumOf(rows, "length_km_covered");
+  if (!(km > MIN_ROAD_KM)) return null;
+  return rows.reduce((sum, row) =>
+    sum + row.median_covered_age_years * row.length_km_covered, 0) / km;
+}
+
+/**
+ * The numbers to write on an axis: the usual ones in view or, zoomed in too far
+ * for those, the roundest that leave at least three.
+ */
+function axisTicks(usual, least, min, max) {
+  const shown = usual.filter((v) => v >= min && v <= max);
+  if (shown.length >= least || !(max > min)) return shown;
+  const power = 10 ** Math.floor(Math.log10((max - min) / 3));
+  const within = (step) => [Math.ceil(min / step), Math.floor(max / step)];
+  const step = [5, 2, 1].map((n) => n * power).find((s) => {
+    const [first, last] = within(s);
+    return last - first >= 2;
+  });
+  const [first, last] = within(step);
+  return Array.from({ length: last - first + 1 }, (_, i) =>
+    Number(((first + i) * step).toPrecision(6)));
+}
+
+const sameValue = (v) => v;
+
+/**
+ * How an axis places its values. Ages are mostly under three years and go up to
+ * twenty: a straight axis crushes the first into a corner, and a logarithm
+ * spends half of itself on ages under one.
+ *
+ * @param {string} kind - "sqrt", "log" (Chart.js's own), "percent" or "count".
+ * @returns {{to: Function, from: Function, ticks: ?function(number, number): number[]}}
+ *   `to` and `from` are between a value and its place on a linear scale; `ticks`
+ *   gives the numbers for a range of values, null to leave them to Chart.js.
+ *
+ * @example
+ *   plotAxisScale("sqrt").ticks(1.05, 1.95); // [1.2, 1.4, 1.6, 1.8]
+ */
+function plotAxisScale(kind) {
+  if (kind === "sqrt") {
+    return {
+      to: Math.sqrt,
+      from: (place) => Math.max(0, place) ** 2,
+      ticks: (min, max) => axisTicks([0, 1, 2, 5, 10, 20], 3, min, max),
+    };
+  }
+  const powers = Array.from({ length: 12 }, (_, i) => 10 ** i);
+  return {
+    to: sameValue,
+    from: sameValue,
+    ticks: kind === "log" ? (min, max) => axisTicks(powers, 2, min, max) : null,
+  };
+}
+
+const formatYears = (v) => `${v.toFixed(1)} years`;
+const formatPercent = (v) => `${v.toFixed(1)}%`;
+const formatCount = (v) => v.toLocaleString();
+
+/** The plots' menu groups, which are also the two data sets, never on one plot. */
+const PLOT_GROUPS = { grid: "City grid", walk: "Streets" };
+
+/**
+ * The landing page's scatter plots, in the order of their menu: one dot per city.
+ *
+ *   dataset    → a PLOT_GROUPS key; the map shows a metric of the same one
+ *   name       → in the menu, which is also the plot's heading
+ *   line       → draw y = x: both axes have one unit and one scale
+ *   pile       → say how many cities are at (0, 0), where they look like one
+ *   help(provider) → what is behind the (i), for a PROVIDERS entry
+ *   x, y       → axes:
+ *     title    → with its unit in brackets
+ *     noun     → the same in a sentence, for a screen reader
+ *     scale    → as plotAxisScale takes it
+ *     valueOf(city, ctx) → of an adapted city record, or null. `ctx` is
+ *                {provider, walkOf(provider, cityId)}
+ *     format(value) → for the tooltip
+ *     metricOf(provider) → the METRICS key this axis shows, if it is one
+ */
+const PLOTS = {
+  spread: {
+    dataset: "grid",
+    name: "Median vs. oldest age",
+    line: true,
+    help: () => "A tenth of the panoramas are at least this old. " +
+      "The higher above the line, the older the parts left behind.",
+    x: {
+      title: "Median age (years)", noun: "median age", scale: "sqrt", format: formatYears,
+      valueOf: (city) => city.pano_age_stats?.median_pano_age_years ?? null,
+      metricOf: () => "age",
+    },
+    y: {
+      title: "Oldest tenth (years)", noun: "oldest tenth", scale: "sqrt", format: formatYears,
+      valueOf: (city) => city.pano_age_stats?.age_percentiles_years?.p90 ?? null,
+    },
+  },
+  years: {
+    dataset: "grid",
+    name: "Capture years",
+    line: false,
+    // A sample has the panorama served today at each point, a census every upload.
+    help: (provider) => `How many years the panoramas ${
+      provider.panoCountingModel === "sample" ? "available now " : ""
+    }date from, counting years with at least 1% of them.`,
+    x: {
+      title: "Panoramas", noun: "panoramas", scale: "log", format: formatCount,
+      valueOf: (city) => city.pano_count ?? null,
+    },
+    y: {
+      title: "Capture years", noun: "capture years", scale: "count", format: formatCount,
+      valueOf: (city) => captureYears(city.capture_year_histogram?.counts),
+    },
+  },
+  roads: {
+    dataset: "walk",
+    name: "Main vs. side: coverage",
+    line: true,
+    pile: true,
+    help: () => "Share of street length with 360° imagery. " +
+      "Main: motorway to tertiary. Residential: residential and living streets.",
+    x: {
+      title: "Main roads, 360° (%)", noun: "main roads", scale: "percent", format: formatPercent,
+      valueOf: (city) => roadClassCoverage(city.street_walk, MAIN_ROAD_CLASSES),
+    },
+    y: {
+      title: "Residential streets, 360° (%)", noun: "residential streets", scale: "percent",
+      format: formatPercent,
+      valueOf: (city) => roadClassCoverage(city.street_walk, RESIDENTIAL_CLASSES),
+    },
+  },
+  roadAge: {
+    dataset: "walk",
+    name: "Main vs. side: age",
+    line: true,
+    help: () => "Median age of the imagery on covered streets. " +
+      "Main roads: each class's median, averaged by covered length.",
+    x: {
+      title: "Main roads, age (years)", noun: "age on main roads", scale: "sqrt",
+      format: formatYears,
+      valueOf: (city) => roadClassAge(city.street_walk, MAIN_ROAD_CLASSES),
+    },
+    y: {
+      // Residential streets alone: one class's median needs no averaging.
+      title: "Residential streets, age (years)", noun: "age on residential streets",
+      scale: "sqrt", format: formatYears,
+      valueOf: (city) => roadClassAge(city.street_walk, ["residential"]),
+    },
+  },
+  providers: {
+    dataset: "walk",
+    name: "Google vs. Mapillary",
+    line: true,
+    help: () => "Share of street length with 360° imagery, from each provider.",
+    x: {
+      title: "Google 360° (%)", noun: "Google's street coverage", scale: "percent",
+      format: formatPercent,
+      valueOf: (city, ctx) => ctx.walkOf("gsv", city.city_id)?.coverage_pct_by_length ?? null,
+      metricOf: (provider) => (provider === "gsv" ? "streets" : null),
+    },
+    y: {
+      title: "Mapillary 360° (%)", noun: "Mapillary's street coverage", scale: "percent",
+      format: formatPercent,
+      valueOf: (city, ctx) => ctx.walkOf("mapillary", city.city_id)?.coverage_pct_by_length ?? null,
+      metricOf: (provider) => (provider === "mapillary" ? "streets" : null),
+    },
+  },
+};
+
+/**
+ * The cities of a plot. One without a value on either axis, or for the map's
+ * metric, is left out: zero is a measurement, and a dot without a color means
+ * nothing.
+ *
+ * @param {Object[]} cities - Adapted records, after mergeStreetwalkStats.
+ * @param {Object} plot - A PLOTS entry.
+ * @param {Object} metric - The METRICS entry the map is colored by.
+ * @param {{provider: string, walkOf: Function}} ctx - See PLOTS.
+ * @returns {{x: number, y: number, city: Object}[]} In the order given.
+ */
+function plotPoints(cities, plot, metric, ctx) {
+  return cities
+    .map((city) => ({ x: plot.x.valueOf(city, ctx), y: plot.y.valueOf(city, ctx), city }))
+    .filter(({ x, y, city }) => x != null && y != null && metric.valueOf(city) != null);
+}
+
+/** "842 of 854 cities at 0%" where at least a quarter of them are; else null. */
+function plotPileText(plot, points) {
+  const piled = points.filter((p) => p.x === 0 && p.y === 0).length;
+  return plot.pile && piled > 0 && piled >= points.length / 4
+    ? `${formatCount(piled)} of ${formatCount(points.length)} cities at 0%` : null;
+}
+
+/**
+ * The metric the map shows once a plot is chosen: the one it has, if that is of
+ * the plot's data set.
+ *
+ * @param {string} plot - PLOTS key.
+ * @param {string} metric - METRICS key shown now.
+ * @param {string} lastGridMetric - The grid metric shown last.
+ * @returns {string} METRICS key.
+ */
+function metricForPlot(plot, metric, lastGridMetric) {
+  const { dataset } = PLOTS[plot];
+  if (METRICS[metric].dataset === dataset) return metric;
+  return dataset === "walk" ? "streets" : lastGridMetric;
 }
 
 // ---------------------------------------------------------------------------
@@ -2106,6 +2381,20 @@ if (typeof module !== "undefined" && module.exports) {
     isKnownStreetNetworkType,
     lookupStreetwalk,
     mergeStreetwalkStats,
+    walkIndex,
+    MAIN_ROAD_CLASSES,
+    RESIDENTIAL_CLASSES,
+    MIN_ROAD_KM,
+    MIN_YEAR_SHARE,
+    captureYears,
+    roadClassCoverage,
+    roadClassAge,
+    plotAxisScale,
+    PLOT_GROUPS,
+    PLOTS,
+    plotPoints,
+    plotPileText,
+    metricForPlot,
     providerScreenUrl,
     fetchProviderScreen,
     screenedProviders,
