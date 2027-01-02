@@ -153,6 +153,8 @@ const POPUP_TALL_PX = 520;
 
 /** A popup's content never gets less height than this. */
 const POPUP_MIN_PX = 160;
+/** Unless the window is lower than that: its title, date and button. */
+const POPUP_LEAST_PX = 110;
 
 /**
  * Name the current layout.
@@ -257,6 +259,7 @@ function currentChromePadding(besideCharts = true) {
 /** The same padding, as the options Leaflet's fitBounds and flyToBounds take. */
 function chromeFitOptions() {
   const { topLeft, bottomRight } = currentChromePadding();
+  if (topLeft[1] + bottomRight[1] >= map.getSize().y) return {}; // as in showOpeningView
   return { paddingTopLeft: topLeft, paddingBottomRight: bottomRight };
 }
 
@@ -362,8 +365,10 @@ let openingMove = false; // while the map is on its way there
 function showOpeningView(animate, duration = 1.2) {
   if (!allCityBounds) return;
   const padding = currentChromePadding(false);
-  const zoom = map.getBoundsZoom(allCityBounds, false,
-    L.point(padding.topLeft).add(L.point(padding.bottomRight)));
+  const covered = L.point(padding.topLeft).add(L.point(padding.bottomRight));
+  // A very low window may be all controls, and nothing fits in less than nothing.
+  const zoom = covered.y < map.getSize().y
+    ? map.getBoundsZoom(allCityBounds, false, covered) : map.getMinZoom();
   const { x, y } = openingCenter({
     points: mapRectangles.map((r) => map.project(toLatLngBounds(r.city.bounds).getCenter(), zoom)),
     size: { width: map.getSize().x, height: map.getSize().y },
@@ -636,11 +641,10 @@ function setPopupAlone(alone) {
  */
 function openCityPopup(rect, latlng) {
   if (layoutMode() === "sheet") setPanelOpen(false);
-  const needed = POPUP_MIN_PX + POPUP_ENDS_PX;
-  const fits = ({ topLeft, bottomRight }) =>
-    map.getSize().y - topLeft[1] - bottomRight[1] >= needed;
+  const roomIn = ({ topLeft, bottomRight }) =>
+    map.getSize().y - topLeft[1] - bottomRight[1] - POPUP_ENDS_PX;
   setPopupAlone(false);
-  const alone = layoutMode() === "sheet" && !fits(currentChromePadding());
+  const alone = layoutMode() === "sheet" && roomIn(currentChromePadding()) < POPUP_MIN_PX;
   setPopupAlone(alone);
   const near = latlng?.lng ?? copyInView(rect.city).lng;
   const at = latlng && !rect.isDot ? latlng : boundsNear(rect.city.bounds, near).getCenter();
@@ -653,7 +657,9 @@ function openCityPopup(rect, latlng) {
     wanted: padding.maxHeight + POPUP_ENDS_PX,
   });
   let side = placed();
-  for (let i = 0; fits(padding) && i < 3 && side.room < needed; i++) {
+  const least = Math.max(POPUP_LEAST_PX, Math.min(POPUP_MIN_PX, roomIn(padding)));
+  const needed = least + POPUP_ENDS_PX;
+  for (let i = 0; roomIn(padding) >= least && i < 3 && side.room < needed; i++) {
     // A low window, zoomed out: a step closer and the map has room to move.
     map.setView(at, map.getZoom() + 1, { animate: false });
     side = placed();
@@ -661,7 +667,7 @@ function openCityPopup(rect, latlng) {
   const container = map.getContainer();
   container.style.setProperty("--popup-w", `${padding.maxWidth}px`);
   container.style.setProperty("--popup-max-h",
-    `${Math.min(padding.maxHeight, Math.max(POPUP_MIN_PX, side.room - POPUP_ENDS_PX))}px`);
+    `${Math.min(padding.maxHeight, Math.max(least, side.room - POPUP_ENDS_PX))}px`);
   rect.openPopup(at);
   setPopupAlone(alone); // closing another city's popup has ended it
   const popup = rect.getPopup().getElement();

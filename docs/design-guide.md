@@ -78,6 +78,8 @@ The landing page has four layouts, named in `LAYOUT_QUERIES` (`index.js`) and mi
 
 Check every change at 320x568, 360x740, 390x844, 844x390, 768x1024, 1024x768, 1280x800, 1440x900 and 1920x1080.
 `tests/e2e/test_responsive.py` opens all nine.
+A browser's own bars leave less than a phone's screen, so check what opens on a phone at 390x664 too.
+Where something does not fit, cut between rows, never through a button.
 
 A default that depends on the window is never saved; only what a person chose is.
 

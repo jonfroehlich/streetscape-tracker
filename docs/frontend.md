@@ -37,9 +37,13 @@ Five separate floating boxes became one panel, because on a phone they lay on to
 - **Four layouts** (`layoutMode`): `sheet`, `short`, `side`, `wide`.
   The CSS places the parts; `applyLayout` does only what CSS cannot: open or close the panel for the new layout, and move the scatter plot between the panel and the bottom-right corner (Chart.js resizes it itself).
   Only `wide` starts with the panel open.
+  On a tablet (`side`) the open panel would lie over the most crowded part of the first view, so opening or closing it shows that view again for the room there is (`togglePanel`).
+  A map the visitor has moved, or one with a popup open, stays where it is.
 - **The phone's sheet has three places**: closed, half and full (`sheetHeights`).
-  It opens half way, with the imagery and color choices and the metric's sentence in reach and at least half the window above them, so a choice can be seen to change the map.
-  The legend and its slider are one drag or button press further: together with the choices they would cover more than half of a phone.
+  It opens half way, with the imagery and color choices and the metric's sentence in reach and at least 80px of map between it and the zoom bar, so a choice can be seen to change the map.
+  That is just under half of a 390x844 window, and more of one whose browser keeps its bars (about 390x664); every choice and the sentence are in view from about 620px of height up.
+  A lower window (320x568, or a phone on its side) has no room for them all: the sheet then ends under a whole row (`stops`), never through a button, and scrolls to the rest.
+  The legend and its slider are one drag or button press further.
   Dragging its head moves it, with a flick or to the nearest place (`sheetRest`), and a button switches half and full.
   Only the head drags, so the sheet's own scrolling, the plot and the slider keep their gestures.
   Where half and full would be under 64px apart, as on a small phone on its side, there are two places and no button.
@@ -53,6 +57,8 @@ Five separate floating boxes became one panel, because on a phone they lay on to
   `panPopupIntoView` then does the panning: Leaflet's `autoPan` is off, because it knows neither a popup below its city nor the map's edge.
   Its "Since" row has the coverage change, and for a census also the panoramas added and removed; a sample keeps the nearest panorama to each grid point, so its counts are mostly the same streets seen from another one.
   A popup is as tall as what it holds if there is room; if not, its rows and chart scroll and the details button stays.
+  A phone on its side has no room for a popup beside the controls, so the search, the zoom bar and the sheet go until it closes (`setPopupAlone`), and its title and button can be reached.
+  An open popup is fitted again when the window changes.
   A popup reached from the search box takes the focus, and Escape gives it back.
 - **The attribution rides on the sheet** (`liftAttribution`), because CARTO's, OpenStreetMap's and the providers' terms all want it visible.
 - **The legend has one form for every metric**: a bar per bucket in the bucket's colour, standing on the whole ramp.

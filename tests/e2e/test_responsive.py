@@ -410,6 +410,18 @@ def test_the_opening_view_is_the_computed_one_at_any_height(landing, viewport):
     assert page.evaluate(_VIEW_JS) == pytest.approx(fresh.evaluate(_VIEW_JS), abs=0.5)
 
 
+@pytest.mark.parametrize("viewport", [(568, 232, True), (700, 260, True)], ids=_ids)
+def test_a_window_of_controls_alone_still_opens_on_the_world(landing, viewport):
+    """No room is left between them for any city: a bounds fit would zoom in for ever."""
+    page = landing(viewport)
+    assert page.evaluate("() => map.getZoom() === map.getMinZoom()")
+    assert page.evaluate("() => Math.abs(map.getCenter().lat)") < 86
+    page.locator("#city-search-input").fill("lonely")
+    page.locator("#city-search-results li").first.click()
+    expect(page.locator(".leaflet-popup h3")).to_contain_text(LONELY["name"])
+    assert page.evaluate("() => map.getZoom()") < 12
+
+
 def test_every_window_height_has_its_own_smallest_zoom(landing):
     """One page, resized: a visitor who leaves the map alone stays at its opening view."""
     page = landing((1280, 500, False))
@@ -1300,9 +1312,7 @@ def test_a_popup_near_the_edge_of_the_map_is_in_the_open(landing, viewport, lat)
     assert gap[0] <= 10 and gap[1] <= 2 and gap[2] <= 2, gap
 
 
-@pytest.mark.parametrize(
-    "viewport", [(667, 375, True), (640, 360, True), (568, 320, True), (700, 400, True)], ids=_ids
-)
+@pytest.mark.parametrize("viewport", [(568, 232, True), (740, 232, True)], ids=_ids)
 def test_a_popup_does_not_zoom_where_no_zoom_makes_it_room(landing, viewport):
     page = landing(viewport)
     before = page.evaluate("() => map.getZoom()")
@@ -1334,7 +1344,12 @@ def _assert_popup_has_the_low_window(page, what):
     _assert_no_band(page, what)
 
 
-@pytest.mark.parametrize("viewport", [*LOW_SHEETS[1:], (640, 360, True)], ids=_ids)
+# The last two are a phone on its side less its browser's bars.
+@pytest.mark.parametrize(
+    "viewport",
+    [*LOW_SHEETS[1:], (640, 360, True), (640, 280, True), (740, 300, True)],
+    ids=_ids,
+)
 def test_a_low_window_gives_its_whole_height_to_a_popup(landing, viewport):
     page = landing(viewport)
     controls = page.locator(".city-search, #map-panel, .leaflet-control-zoom")
@@ -1342,6 +1357,8 @@ def test_a_low_window_gives_its_whole_height_to_a_popup(landing, viewport):
     for name in names:
         page.evaluate("(n) => openCityPopup(mapRectangles.find((r) => r.city.city === n))", name)
         _assert_popup_has_the_low_window(page, name)
+    # One step closer, which gave the map room to move, and no more.
+    assert page.evaluate("() => map.getZoom() - map.getMinZoom()") < 1.5
     page.keyboard.press("Escape")
     page.evaluate("() => map.closePopup()")
     expect(page.locator(".leaflet-popup")).to_have_count(0)
