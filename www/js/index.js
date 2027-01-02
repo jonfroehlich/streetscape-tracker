@@ -678,6 +678,10 @@ function openCityPopup(rect, latlng) {
   rect.openPopup(at);
   setPopupAlone(alone); // closing another city's popup has ended it
   const popup = rect.getPopup().getElement();
+  const focused = document.activeElement;
+  if (focused !== document.body && focused.getClientRects().length === 0) {
+    popup.focus({ preventScroll: true }); // it was in a control that is hidden now
+  }
   popup.classList.toggle("popup-below", side.below);
   panPopupIntoView(popup, free);
   popupCity = rect.city;
@@ -1743,7 +1747,7 @@ function selectCity(city) {
   ], { ...chromeFitOptions(), duration: 1.2, animate: !prefersReducedMotion() });
 }
 
-// True while the open popup was reached from the search box, so that Escape
+// True while the open popup was reached from the search box, so that closing it
 // goes back there.
 let popupReturnsFocus = false;
 
@@ -1757,13 +1761,19 @@ function initPopupKeyboard() {
     el.onkeydown = (e) => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
-      const toSearch = popupReturnsFocus;
       map.closePopup();
-      if (toSearch) document.getElementById("city-search-input").focus();
-      else map.getContainer().focus({ preventScroll: true });
     };
   });
-  map.on("popupclose", () => { popupReturnsFocus = false; });
+  map.on("popupclose", ({ popup }) => {
+    const focused = document.activeElement;
+    if (popup.getElement().contains(focused)) {
+      // To the search only for a keyboard: on a phone it would bring one up.
+      const toSearch = popupReturnsFocus && focused.matches(":focus-visible");
+      const back = toSearch ? document.getElementById("city-search-input") : map.getContainer();
+      back.focus({ preventScroll: true });
+    }
+    popupReturnsFocus = false;
+  });
 }
 
 // Search state shared across provider re-renders: the entry list is

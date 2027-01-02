@@ -1541,6 +1541,49 @@ def test_a_popup_opened_by_search_is_in_the_open_and_takes_focus(landing, viewpo
     expect(search).to_be_focused()
 
 
+@pytest.mark.parametrize("opened_by", ["search", "map"])
+def test_a_popup_closed_with_its_button_gives_the_focus_back(landing, opened_by):
+    page = landing(LAPTOP)
+    if opened_by == "search":
+        page.locator("#city-search-input").fill("lonely")
+        page.keyboard.press("Enter")
+    else:
+        page.mouse.click(*_city_point(page, LONELY["name"]))
+    expect(page.locator(".leaflet-popup h3")).to_contain_text(LONELY["name"])
+    page.locator(".leaflet-popup-close-button").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator(".leaflet-popup")).to_have_count(0)
+    back = "#city-search-input" if opened_by == "search" else "#map"
+    expect(page.locator(back)).to_be_focused()
+
+
+def test_a_finger_on_the_close_button_opens_no_keyboard(landing):
+    page = landing(PHONE)
+    page.locator("#city-search-input").fill("lonely")
+    page.locator("#city-search-results li").first.tap()
+    _assert_popup_in_the_open(page, "searched")
+    page.locator(".leaflet-popup-close-button").tap()
+    expect(page.locator(".leaflet-popup")).to_have_count(0)
+    expect(page.locator("#map")).to_be_focused()
+
+
+@pytest.mark.parametrize("control", ["#city-search-input", ".leaflet-control-zoom-in"])
+def test_focus_in_a_control_a_popup_hides_goes_to_the_popup(landing, control):
+    """A turn of the phone can leave no room for the controls beside the popup."""
+    page = landing((375, 667, True))
+    page.evaluate(
+        "(n) => openCityPopup(mapRectangles.find((r) => r.city.city === n))", LONELY["name"]
+    )
+    page.wait_for_timeout(500)
+    page.locator(control).focus()
+    page.set_viewport_size({"width": 667, "height": 375})
+    expect(page.locator(control)).to_be_hidden()
+    expect(page.locator(".leaflet-popup")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator(control)).to_be_visible()
+    expect(page.locator("#map")).to_be_focused()
+
+
 def test_search_opens_the_popup_without_an_animation_too(landing):
     """Reduced motion: the map's moveend fires during the call that moves it."""
     page = landing(LAPTOP, reduced_motion="reduce")
