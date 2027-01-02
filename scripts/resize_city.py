@@ -15,6 +15,14 @@ baseline-only city has no diffs to lose, so resizing it is free. Bias BIGGER:
 oversampling is free (GSV metadata has no quota) and clips to the polygon later;
 undersampling loses coverage permanently.
 
+A city that holds a frozen street network is refused too (issue #185): the
+network covers the OLD window, and a walk would go on using it. Pass
+``--retire-networks`` to set it aside: each GraphML is renamed to
+``<name>.retired-<UTC date>`` (never over an earlier one), its catalog row is
+dropped with the geometry write, and the next scheduled pass or walk fetches the
+new window from Overpass. No tool reads a retired file, so the city's earlier
+walks cannot be recomputed unless someone puts it back.
+
 Makes ZERO provider API calls — it only edits the catalog. After resizing,
 preview with::
 
@@ -37,15 +45,18 @@ Usage:
 """
 
 import argparse
+import glob
 import logging
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streetscape_metadata_tracker import db  # noqa: E402
+from streetscape_metadata_tracker import clock, db  # noqa: E402
 from streetscape_metadata_tracker.checkpointing import orphaned_checkpoint_lines  # noqa: E402
+from streetscape_metadata_tracker.naming import network_cache_path  # noqa: E402
 from streetscape_metadata_tracker.paths import get_default_data_dir  # noqa: E402
+from streetscape_metadata_tracker.scheduler import _run_due_in_flight  # noqa: E402
 
 logger = logging.getLogger("resize_city")
 
@@ -57,6 +68,28 @@ RESIZE_NOTE = db.MANUAL_RESIZE_NOTE
 def _grid_points(width_m: float, height_m: float, step_m: float) -> int:
     """Number of grid sample points for a rectangle at a given step."""
     return (int(width_m / step_m) + 1) * (int(height_m / step_m) + 1)
+
+
+def _network_files(conn, city_id: str, data_dir: str) -> list[str]:
+    """The GraphML path of each network the city holds, cataloged or not."""
+    held = db.cities_holding_networks(conn, [city_id], data_dir).get(city_id, [])
+    return [network_cache_path(city_id, data_dir, network_type) for network_type in held]
+
+
+def _retire_file(path: str) -> str | None:
+    """Rename a frozen network aside and return its new path; None when it is
+    already gone (an earlier attempt renamed it and stopped before the catalog
+    write). Never overwrites: the retired file is the only copy of the network
+    the city's earlier walks were sampled on."""
+    if not os.path.exists(path):
+        return None
+    base = target = f"{path}.retired-{clock.snapshot_date_today()}"
+    n = 1
+    while os.path.exists(target):
+        n += 1
+        target = f"{base}-{n}"
+    os.rename(path, target)
+    return target
 
 
 def _resolve_recenter(city_query: str, lat: float, lon: float) -> tuple[float, float]:
@@ -97,6 +130,12 @@ def main() -> int:
         "--force",
         action="store_true",
         help="Resize even if the city has real (non-baseline) runs — breaks diff continuity",
+    )
+    parser.add_argument(
+        "--retire-networks",
+        action="store_true",
+        help="Set the city's frozen street network(s) aside so the next pass fetches the new "
+        "window (an Overpass query); refused while a run-due is in flight",
     )
     parser.add_argument("--data-dir", default=get_default_data_dir())
     parser.add_argument(
@@ -172,11 +211,56 @@ def main() -> int:
     for line in orphaned_checkpoint_lines([city.city_id]):
         print(line)
 
+    # An unchanged window keeps its networks, whatever the flag says.
+    changed = (new_lat, new_lon, int(args.width), int(args.height)) != (
+        city.center_lat,
+        city.center_lon,
+        city.grid_width_m,
+        city.grid_height_m,
+    )
+    networks = _network_files(conn, city.city_id, args.data_dir) if changed else []
+    for path in networks:
+        gone = "" if os.path.exists(path) else "  (already set aside)"
+        print(f"  frozen street network of the old window: {path}{gone}")
+        # Gone with no retired copy is not an interrupted retire. Dropping the row
+        # would hide a network still sitting in the right data directory.
+        if gone and not glob.glob(f"{glob.escape(path)}.retired-*"):
+            print(
+                f"REFUSING: {path} is not on disk and was never retired. Check --data-dir.",
+                file=sys.stderr,
+            )
+            conn.close()
+            return 2
+    if networks and not args.retire_networks:
+        print(
+            f"REFUSING: '{city.display_name}' holds {len(networks)} frozen street network(s) "
+            "covering the old window. Re-run with --retire-networks to set them aside.",
+            file=sys.stderr,
+        )
+        conn.close()
+        return 2
+
     if not args.execute:
         print("\nDRY RUN — no catalog changes. Re-run with --execute to apply.")
         print(f'Then preview: python streetscape_tracker.py "{args.city}" --check-boundary')
         conn.close()
         return 0
+
+    if networks:
+        in_flight = _run_due_in_flight()
+        if in_flight:
+            print(
+                f"REFUSING: a run-due is in flight on this machine ({in_flight}); its walks may "
+                "be reading the network. Wait for it to finish.",
+                file=sys.stderr,
+            )
+            conn.close()
+            return 2
+        # Files first, rows with the geometry: a crash between the two leaves the
+        # city with no network, never with one for the wrong window.
+        for path in networks:
+            retired = _retire_file(path)
+            print(f"  retired: {retired}" if retired else f"  already set aside: {path}")
 
     db.update_city_geometry(
         conn,
@@ -186,6 +270,9 @@ def main() -> int:
         grid_width_m=args.width,
         grid_height_m=args.height,
         notes=RESIZE_NOTE,
+        # Not the flag: a network frozen since the check has a live file, so it must
+        # refuse the move rather than lose its row.
+        drop_networks=bool(networks),
     )
     conn.close()
     print("\nApplied.")

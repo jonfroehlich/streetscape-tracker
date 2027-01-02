@@ -22,7 +22,7 @@ import argparse
 import logging
 import sys
 
-from streetscape_metadata_tracker.diff import compute_run_diff, write_diff_detail
+from streetscape_metadata_tracker.diff import compute_run_diff, window_moved, write_diff_detail
 from streetscape_metadata_tracker.fileutils import load_city_csv_file
 
 
@@ -49,10 +49,16 @@ def main() -> int:
         logging.info(f"Loading {args.file_new}...")
         df_new = load_city_csv_file(args.file_new)
 
+        moved = window_moved(df_old, df_new)
         diff = compute_run_diff(df_old, df_new)
 
         print(f"\nComparison: {args.file_old} -> {args.file_new}")
         print("=" * 60)
+        if moved:
+            print(
+                f"WARNING: {moved} between these files, so panos counted as added or "
+                "removed may only be on ground one of them never sampled."
+            )
         print(f"Panos added:            {diff.panos_added:,}")
         print(f"Panos removed:          {diff.panos_removed:,}")
         print(f"Panos persisted:        {diff.panos_persisted:,}")

@@ -916,9 +916,22 @@ Once the 180-day cycle is deployed it no longer describes production: the Mapill
 - **What the step still gives**: 300 more requests in a rolling 24 h for new cities, and 150 more for the fill.
 - **Nights will seldom reach the 1,125 design point at first.**
   The due slate is almost empty, and the fill alone stops at 750, so until new cities or returning pairs (the first `mapillary_streets` ones fall due on 2027-02-09) fill the pool, a night is short for lack of work.
-- So the two-pair sunset below, and step 2's gate, will probably wait for that work, and the run-position-5/6 clause stays in force meanwhile.
+- So step 2's gate will probably wait for that work, and so will the two-pair sunset below, with the run-position-5/6 clause in force meanwhile.
+  One thing would complete the sunset sooner: pre-deploy pairs count, and Fri 01-01 served 1,200 at run position 5, so a clean Sat 01-02 at 900 or more is the second pair.
+  Record it under "Sunset pairs recorded so far" if it forms.
 - A night with nothing due and no room or candidate for the fill sends no tile request, which resets the run position.
 - **A quiet stretch at that volume is not evidence that 1,500 is safe.**
+
+**Decided by the Maintainer, 2027-01-01: the step is taken now, as headroom for new cities, knowing that current need does not require it.**
+
+- **The need, against the old pool of 1,200**: existing cities average 447 requests a day, about 522 a night over six nights, and the 25 places of the third discovery round are 635 once ([`mapillary-discovery-round3.md`](experiments/mapillary-discovery-round3.md)).
+  Together that is about 1,157, still under 1,200.
+  The 522 is an average, and existing cities fall due in waves, so single nights will ask for more.
+- **The costs, known when it was taken:**
+  - quiet nights say nothing about whether 1,500 is safe (above);
+  - step 2's gate stays open longer, and so does the sunset unless 01-02 completes it;
+  - the late pool pass stays out while step 2's gate is open, unless the undecided question below ("The late pool pass adds presence, not volume") is answered otherwise;
+  - the first full night may come after a quiet stretch, which is a larger jump than the schedule's +25% from the level last measured.
 
 **Two short nights, and why they say nothing about the host.**
 12-04 served 622 and 12-05 served 800, the only active nights from 12-01 to 12-08 below the design point (the three later ones are listed in "The gate" above; their logs were not read for a cause).
@@ -1078,7 +1091,8 @@ Volume step 1 does raise the pool (1,200 â†’ 1,500) and the fill ceiling (600 â†
   A reading of that population taken after the deploy says nothing about whether the pool is large enough, and it must not be read against the ones before it.
 - **So #444's remaining volume steps have to be argued again from what new cities need**, not from this backlog.
   Whether to take one is a separate decision that this note does not make.
-  For step 1, what is left of its case is in "Volume step 1", "What the 180-day cycle changes here".
+  **Step 1 was decided on 2027-01-01**: taken as headroom for new cities, without a current need ("Volume step 1", "What the 180-day cycle changes here").
+  This still stands for step 2 and every later one.
 - Mapillary nights stay at the rolling pool only while the due slate holds that much work; the fill alone is held to its own ceiling.
 
 ## The scheduled discovery scan runs from a desktop (issue #383, 2026-12-30)

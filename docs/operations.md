@@ -649,6 +649,28 @@ It names the series that are stale under the current coverage definition, and th
 **After deploying, run `scheduler status` once with production's `--config`**: connecting is what migrates the catalog, and until something does, the dry runs of the backfill and the recompute exit 64 on the old schema version (neither ever migrates).
 After that the same recompute dry run lists every older walk, because each lacks the best-area block; the report puts those under "Walks that lack only the best-area figure", but the run on the old code is the clean read.
 
+## Moving a city that has a frozen street network (issue #185)
+
+A frozen network covers the window it was fetched for, so every geometry script refuses a city that holds one, whether the catalog has a row for it or only the file is in `osm_cache/`.
+`cap_oversized_grids.py`, `reregister_boundaries.py` and `apply_decisions.py` check all their targets before the first write and refuse the whole batch under `--execute` (exit 2), naming the cities; their dry runs name them and go on.
+Move such a city on its own:
+
+```bash
+# Dry run: the new window, and each network that would be set aside.
+python scripts/resize_city.py CITY --width W --height H --center-lat LAT --center-lon LON --retire-networks --data-dir "$DATA"
+# Apply, with no run-due, prefreeze pass or hand-run walk in flight. Only run-due is detected.
+python scripts/resize_city.py CITY --width W --height H --center-lat LAT --center-lon LON --retire-networks --data-dir "$DATA" --execute
+```
+
+- **Each GraphML is renamed** to `<name>.graphml.retired-<UTC date>`, with `-2`, `-3` and so on rather than over an earlier copy, and its catalog row is dropped in the same transaction as the geometry write.
+  The rename comes first, so an interrupted run leaves the city with no network, never with the old one; run the same command again to finish.
+- **The city then reads as cold**, so the next prefreeze pass or walk fetches the new window: one Overpass query per network, which is what the flag asks for.
+- **A network the catalog names but this `--data-dir` lacks is refused**, unless a retired copy sits beside it.
+- **No tool reads a retired file.** The city's earlier walks can be recomputed only after someone puts it back under its old name.
+- **The next grid run and the next walk record no diff**, and later ones do.
+  The city page still shows "Since <date>" and "Show changes on map" for that one grid pair, and the button answers "Change detail not published for this run."
+- **A network frozen before #185 records no window**, so one that was already on the wrong window after an earlier resize is not detected by anything here.
+
 ## Backfilling the best area (issue #493)
 
 `scripts/backfill_streetwalk_best_area.py` computes the figure for every walk whose `best_area_status` is NULL, from the coverage artifact and the snapshot CSV on disk.
@@ -1501,6 +1523,7 @@ If neither happens, deploy anyway and record that Melbourne's Mapillary and Kart
 
 **2. Deploy (needs approval).**
 Not on a day whose next 02:00 night is a Sunday, the tile CDN's rest day.
+**First, for volume step 1: re-read Mapillary's API documentation (rate limits, changelog) and its forum** if the deploy is on a later day than the last re-read recorded in [`provider-access.md`](provider-access.md), "Volume step 1" (2027-01-01), and record the new one there.
 
 ```bash
 git merge --ff-only origin/main
@@ -1510,6 +1533,8 @@ $PY -m streetscape_metadata_tracker.scheduler --config $CFG run-due --dry-run   
 
 **`Would FILL (... fill_min_days=90; 0 eligible ...)` is right in the first days of January**: on the extract no city has every channel 90 days old on 01-04, 76 have on 01-11 and 110 on 01-18.
 Until then the nights hold little but the crawls step 4 adopts, and new cities.
+
+**After the first night, record its date** in `provider-access.md`, "Volume step 1", "Reading the step": it is volume step 1's first night, and the `--since` of step 2's gate.
 
 **3. List the paused crawls this change leaves waiting (writes nothing).**
 A pair whose crawl paused and whose last success is 83 to 172 days old was due yesterday and is not due today.
@@ -1599,7 +1624,12 @@ Keep the line, and run it only before the next night.
 
 **5. Register and enable round 3's 25 places (enabling needs approval).**
 **Not until the adopted Mapillary crawls have finished**: these places are 635 Mapillary tiles of due work, which leaves the fill (at most 750 in 24 h, due work included) at most 115 that night, and no more the next while those tiles are still inside the 24 h.
-Admission prices the adopted Mapillary crawls at 964 requests together (without the two cities of step 1b; Dar es Salaam adds 648 if it was adopted), so they take at least two nights, usually with an empty one between.
+How many nights they take depends on what the last 24 h already spent.
+Admission prices each crawl whole, 964 requests together without the two cities of step 1b, but it counts earlier crawls at what they really spent, and on the extract they had 246 tiles left between them.
+So one night with an empty window can finish them all, and `run-due --dry-run`, which counts earlier crawls at their full price, shows fewer fitting than will run.
+**An adopted Dar es Salaam (648, with 201 tiles left) holds this step back until it finishes**, and it is declined on any night that has less than 648 left when its turn comes.
+If the others go first, their 246 leave it at most 504 that night and the next, so expect it on the third night at the earliest.
+If volume step 1 is reverted while it waits, it no longer fits the 600 and the saved listing never flagged it: leave its pair out of the count below by hand, or the reading cannot reach 0 before 2027-03-30.
 What opens this step is this reading `0 of N still waiting`, where N is the Mapillary pairs step 3 listed, less those of cities it flagged `DOES NOT FIT`.
 **A flagged city does not hold round 3 back**: the fill declines it every night, so it clears only when it falls due (2027-03-30 for Melbourne, if step 1b did not finish it), and the query prints how many such pairs it skipped.
 `0 of 0` with 0 skipped means the saved listing is empty or was overwritten, and opens nothing:
@@ -1680,6 +1710,9 @@ grep -h 'Done: ' $(ls -tr logs/streetscape_scheduler.log*) | tail -3   # oldest 
 $PY scripts/mapillary_night_report.py --config $CFG --since 2027-01-01        # served, refusals, 429/5xx
 ```
 
+**Ignore the report's `criterion` line here**: that window spans the deploy, so it judges nights under the 1,200 pool against 1,125.
+It is not step 2's gate, which is read with `--since` volume step 1's first night.
+
 Expect the fill to serve at most 750 Mapillary requests less whatever the last 24 h already spent, due work and the previous night's fill included: on the night the new places are collected, and on the one after, that is about 115 or less.
 A fill clause of few or `0 cities`, on a night that was not a Sunday, reads one of two ways:
 
@@ -1690,6 +1723,7 @@ A fill clause of few or `0 cities`, on a night that was not a Sunday, reads one 
 **Rollback.**
 Set `cycle_days` back to 90 and `fill_min_days` to 30 in a PR and deploy it.
 Volume step 1's three values are not part of this rollback; they have their own revert rule.
+**With them still in place, the pairs that fall due again run at the 1,500 pool**: probably that step's first nights at full volume, up to six in a row, with its run-position rule live unless the sunset is met.
 Three things do not come back: every pair 83 to 172 days old falls due at once (the pool bounds what a night collects, so nights return to the deadline), `early_refreshes` rows written under the 173-day wall stay, and the fill prunes `fill_attempts` rows older than 83 days, by when their pairs are due anyway.
 
 ## Keeping Overpass out of the night: `scripts/prefreeze_street_networks.py` (issue #341)

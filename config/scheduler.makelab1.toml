@@ -952,7 +952,8 @@ network_type = "drive"
 # this step, more slowly (the doc's conclusion). Those figures are at the
 # 90-day cycle: with cycle_days = 180 above, existing cities need ~447 a day,
 # that backlog leaves the queue, and what this step adds is room for new cities
-# and the fill (the doc's "What the 180-day cycle changes here"). The revert rule, stated
+# and the fill: taken 2027-01-01 as that headroom, not because current need
+# requires it (the doc's "What the 180-day cycle changes here"). The revert rule, stated
 # here once; the doc's "Volume step 1", "Revert triggers" is authoritative
 # and defines run position, design point and pairs (decided 2026-12-17).
 # While this step is deployed, a tile-CDN `refused` row reverts by the
