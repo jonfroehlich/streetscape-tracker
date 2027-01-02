@@ -781,6 +781,7 @@ _LEGEND_JS = """() => {
     buckets: columns.map((c) => Number(c.dataset.bucket)),
     at: Object.fromEntries(columns.map((c) => [c.dataset.bucket, x(c)])),
     ticks: [...document.querySelectorAll(".legend-axis span")].map((e) => e.textContent),
+    tickAt: [...document.querySelectorAll(".legend-axis span")].map(x),
     ends: [...document.querySelectorAll("#panel-ramp .ramp-end")].map((e) => e.textContent),
     strip: document.querySelector(".ramp-strip").style.background,
   };
@@ -809,6 +810,11 @@ def test_the_best_value_is_at_the_right_of_every_legend(landing, metric, viewpor
     last = len(legend["buckets"]) - 1
     ends = {"age": ["20 yr", "0"], "freshness": [">18 mo", "<3 mo"]}.get(metric, ["0%", "100%"])
     assert [legend["ticks"][0], legend["ticks"][-1]] == ends == legend["ends"]
+    under = {"age": {"5": 5, "10": 10, "15": 15}, "freshness": {"12–18": 3, "3–6": 1}}
+    for text, bucket in under.get(metric, {"50%": 4.5}).items():
+        at = legend["at"]
+        want = (at[str(math.floor(bucket))] + at[str(math.ceil(bucket))]) / 2
+        assert legend["tickAt"][legend["ticks"].index(text)] == pytest.approx(want, abs=1)
     best = page.evaluate(
         "([m, b]) => METRICS[m].bucketColor(b, 'gsv')", [metric, 0 if flipped else last]
     )
