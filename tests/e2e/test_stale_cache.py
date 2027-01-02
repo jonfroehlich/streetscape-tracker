@@ -191,10 +191,11 @@ def test_a_page_the_server_cannot_give_says_so(visit_twice):
     assert site.served == ["grid.html"], "no reload into an error page"
 
 
-def test_a_new_stylesheet_alone_can_only_say_so(visit_twice):
-    """The old landing page runs no new script then, and looks wrong."""
-    site = _Site(replaced=["css/index.css"])
-    tab = visit_twice(site, "index.html")
+@pytest.mark.parametrize("name", ["index", "city"])
+def test_a_new_stylesheet_alone_can_only_say_so(visit_twice, name):
+    """The old map page runs no new script then, and looks wrong."""
+    site = _Site(replaced=[f"css/{name}.css"])
+    tab = visit_twice(site, next(p for p in PAGES if p.startswith(name)))
     tab.wait_for_timeout(3300)
     said = tab.evaluate("""() => {
       const s = getComputedStyle(document.body, "::after");

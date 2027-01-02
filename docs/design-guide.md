@@ -4,8 +4,8 @@ How the pages in `www/` should look and behave, and where each rule lives in the
 Read it before adding a control, a colour or a page.
 The layout of each page is in [`frontend.md`](frontend.md); this file is what they share.
 
-**Status (#526).** The landing page follows all of it.
-The three table pages have the font and the header, and their own older styles below that; `city.html` has only the header, in its own font below it.
+**Status (#535).** The landing page and the city page follow all of it.
+The three table pages have the font and the header, and their own older styles below that.
 
 ## Principles
 
@@ -68,17 +68,17 @@ Use the native element first: a radio group, a range input and a `<button>` alre
 ## Window sizes
 
 Write media queries with range syntax (`width <= 700px`).
-The landing page has four layouts, named in `LAYOUT_QUERIES` (`index.js`) and mirrored in `index.css`, which a test keeps in step:
+The two map pages have the same four layouts, named in `LAYOUT_QUERIES` (`map-panel.js`) and mirrored in `map-panel.css`, which a test keeps in step:
 
 | Name | When | Controls |
 |---|---|---|
 | `sheet` | up to 700px wide | a sheet at the bottom: closed at first, then half, then full |
 | `short` | up to 500px tall | a panel at the left, closed at first |
 | `side` | under 1100px wide | a panel at the left, closed at first |
-| `wide` | the rest | the same, open, with the plot at the bottom right |
+| `wide` | the rest | the same, open, with the charts at the bottom right |
 
 Check every change at 320x568, 360x740, 390x844, 844x390, 768x1024, 1024x768, 1280x800, 1440x900 and 1920x1080.
-`tests/e2e/test_responsive.py` opens all nine.
+`tests/e2e/test_responsive.py` and `test_city_layout.py` open all nine.
 A browser's own bars take up to a quarter of a phone's height, so check what opens on a phone in a window that much lower too.
 Where something does not fit, cut between rows, never through a button.
 
@@ -92,6 +92,7 @@ A default that depends on the window is never saved; only what a person chose is
 - A text input is 16px on touch, or iOS zooms the page into it.
 - Never block page zoom.
 - Keep hover styles in `@media (hover: hover)`, or they stay after a tap.
+- A row of bars too narrow for a finger has previous and next buttons under it that do the same.
 - What can be dragged also has a button, and only its handle takes the drag: what is inside scrolls.
 - Every focusable thing shows the focus ring: `--focus` on white, `--focus-on-map` on the map.
   To fade a control, fade what is inside it, or the ring fades too.
@@ -110,7 +111,7 @@ The ramps are functions in `streetscape-utils.js`, shared by the map, the legend
 - Show a pale ramp on the map's own tone, in the legend and the charts too; yellow on white cannot be read.
 - Colour is never the only sign of something: the legend has numbers, and the popup gives the value in text.
 - The best value is at the right of every legend: 100%, or the newest.
-- The legend's bars have their bucket's colour and stand on the whole ramp, so an empty bucket keeps its place and its colour but has no bar.
+- The legend's bars, and the city page's capture years, have their bucket's colour and stand on the whole ramp, so an empty bucket keeps its place and its colour but has no bar.
   Their heights are on a square-root scale, so a few cities can be told from dozens beside a bucket of hundreds.
 - Point at one thing with one look everywhere: on the map a large ringed dot with its name, in a plot the same ring.
   If it is out of sight, point to it from the edge; never move the map for a hover.
@@ -119,7 +120,7 @@ The ramps are functions in `streetscape-utils.js`, shared by the map, the legend
 
 - A framework, a build step or an icon font. Icons are inline SVG.
 - A hover-only explanation.
-- A second panel on the landing page: put the control in the one that is there.
+- A second panel on a map page: put the control in the one that is there.
 - An outline to mean "selected", "no data" or "approximate". It reads as another kind of data.
 - A second chart that shows the same cities with another axis: give one chart a switch or a menu.
 - Dark mode, unless it is asked for. It would double the colours to keep in step.

@@ -2000,10 +2000,8 @@ The e2e side (`test_city_page_folds_street_coverage_into_the_legend_and_layer_co
 Panoramas is asserted as an ink DROP on the overlay pane, never `== 0`, because the dots share that canvas with the bounds polygon (wire the proxy backwards).
 Streets is toggled with Space on the focused checkbox, both ways.
 Highlight gaps is toggled from the keyboard and `document.activeElement` must still be the checkbox after the legend rebuild (restore focus for year buttons only, as before).
-The chart panel must sit above the capture-date panel and right-aligned with it, and collapse on its own; the legend's box must end above the stack (make `fitLegendAboveBottomPanels` a no-op — removing only its first call is an equivalent mutant, since `ResizeObserver` delivers an initial observation).
-`test_a_tall_street_chart_never_covers_the_legend` (1440×900 and 1280×720) grows the chart wrap to the 17-row height an `all_public` walk produces, because the fixture's 2-row chart could not tell a fit that yields the stack from one that slides the legend under it; it asserts the legend ends above the stack with at least its 160px floor, the chart body scrolls to its last row, and the Highlight-gaps checkbox is the topmost element at its own centre (restore the legend-only fit — both viewports go red).
-`test_the_street_chart_starts_collapsed_when_not_even_one_row_fits` (1280×520) pins the auto-collapse, its title note, that it is not persisted, and that expanding it gives a body of at least one row (84px) with the legend still clear (start expanded regardless of room; drop the one-row floor on the body cap, which left a 10px padding-only body); `test_a_short_street_chart_does_not_start_collapsed` is its negative at 1280×720 (collapse unconditionally).
-`test_a_capped_stack_scrolls_rather_than_clipping_its_panels` (1280×420, where even the capture-date panel does not fit) asserts the stack's `scrollHeight` exceeds its `clientHeight` and that, scrolled to the end, the capture-date canvas is whole and its bottom inside the stack (drop `#bottom-right-panels > .map-panel { flex-shrink: 0 }`, and the panels shrink to the cap and clip); it then expands the auto-collapsed street chart inside that capped stack and asserts the body was capped at its one-row floor, which only the toggle's own refit does, since the stack's box does not change and the ResizeObserver never fires (delete that refit).
+The street chart must sit above the capture-date chart and right-aligned with it, and collapse on its own.
+How the docked charts share their corner is in "The city page's layout" below.
 `test_street_chart_click_pins_a_spotlight_that_clear_and_highlight_gaps_unpin` clicks a real bar (make `onClick`'s `setSelection` a no-op) and, after "clear", reads the widths the streets are drawn with (unpin before repainting the chart, whose replayed mouse event then previews the bar for good), and `test_color_by_radios_keep_focus_and_rove_with_the_arrow_keys` pins focus landing back on the same radio after Enter (delete the `dataset.mode` branch of `legendFocusSelectorFor`) and the arrow-key roving.
 `test_hovering_a_street_opens_its_tooltip_under_the_dots` moves the real mouse onto a street that the dots' canvas covers, and again with the change dots' canvas on top, and requires the street's own tooltip (drop `relayHoverToStreets`); then puts the same street under the legend (relay every event), leaves the map (drop the `mouseleave` listener) and turns the layer off, and requires none.
 On the node side, `the clear button shows exactly while a spotlight is pinned` (hard-code `btn.hidden = true`) and `setGaps(true) clears a pinned spotlight` (drop that branch) run against a stub document carrying only the clear button, and `nextStreetMode` pins the order, the wrap and that every non-arrow key is null.
@@ -2127,7 +2125,7 @@ Every assertion above was mutation-checked; the table is in the PR body.
 `captureHistoryYears` returns ascending numbers, and `[]` for a missing summary or an empty histogram (its explicit sort is defensive: JS enumerates integer-like keys ascending anyway, so deleting it is an equivalent mutation).
 `captureHistoryBars` gap-fills with zero bars through the HARVEST's year, not the viewer's: a 2026 harvest viewed in 2028 ends at 2026 (filling through `currentYear` fails it), and each bar is coloured by its AGE against the viewer's year (2009 in 2028 is `color(19,gsv)`; colouring by index, or by age against the harvest year, fails it).
 `captureHistoryEndYear` falls back to the viewer's year only for a missing or unreadable harvest date, and never ends before the newest year the summary holds.
-`captureHistoryLegendHtml` is empty without a harvest; otherwise it carries the canvas id, `role="img"`, an `aria-label` naming both dates, one table row per year WITH imagery (4, not the 18 filled bars), the caveat verbatim, and the dropped-dates line only when dates were dropped, worded "implausible or unreadable" because the count includes NaT; a hostile caveat and harvest date are escaped.
+`captureHistoryLegendHtml` is empty without a harvest; otherwise it carries the canvas id, `role="img"`, an `aria-label` naming both dates, one table row per year WITH imagery (4, not the 18 filled bars), the caveat verbatim (behind an (i)), and the dropped-dates line only when dates were dropped, worded "implausible or unreadable" because the count includes NaT; a hostile caveat and harvest date are escaped.
 A summary with a `coverage` block reads "(partial harvest)" and "found", with its note verbatim, escaped and above the chart, and a partial `aria-label`; one whose block says `complete` is not called partial, and one with no block renders none of it (gating on the block's presence alone, or showing the label always, fails one of the three).
 `streetscape-utils.test.js` pins `adaptCityRecord.capture_history`: the gsv block's own pointer, null for the same city's Mapillary view (a record-level read fails it), and null — never undefined — on v1 and unharvested records; and that a harvest filename resolves to no provider and is not a valid run.
 The Python half of that last pin is `test_a_history_artifact_is_not_a_run_file_in_either_language` in `tests/test_naming.py`, which runs the JS `RUN_FILENAME_RE` itself (widening its token class to `[a-z_]+` fails it).
@@ -2152,12 +2150,12 @@ The Python half of that last pin is `test_a_history_artifact_is_not_a_run_file_i
   "an open popup's pano is kept on every re-plan" runs the pin through a move, a date, the flat toggle and a Render-all round trip in both tiers, and drops it when it leaves the population (ignoring `inPopulation`, or never adding the pin, fails it).
   "drawnNoticeText makes no claim the overview tier's own band falsifies" is the review's reproduction (1,791 in view, 2,577 in the padded area, budget 2,000, still over): the old "all are drawn once N or fewer are in view" fails it.
 - **Added by the PR's second review.**
-  "drawnNoticeText says, in words" also requires the complete tier under a year to say "of this year in view" (dropping the `yearFiltered` clause fails it).
+  "drawnNoticeText: one short line for each thing the map can show" lists every state's line, the year named in each that a year filter changes (dropping it from any fails).
 - **Added by the PR's third review.**
   "a 'complete' from mode all earns no band" is the review's reproduction (a 45,000-pano city drawn whole, then planned from the same view): the next plan must be the overview, after "Render all" too and on a frozen auto-pan, while a "complete" the view earned keeps its band and the Panoramas layer off and on preserves either (`completeFromView` always true fails it; so does a hidden plan that forgets the plan it hid).
 - **Added by the PR's fourth review.**
   The same test requires the frozen auto-pan that `completeFromView` refused to announce its change to the overview (suppressing every announcement on a frozen move, as before, fails it).
-  "under a year filter the announcement says 'of this year'" requires the year wording for both tier changes and for "Render all" (mode "all"), and the same mode and tier with or without it (ignoring `yearFiltered` fails it); "drawnNoticeText says, in words" also requires the squares' notice under a year to say "of this year" (dropping that clause fails it).
+  "under a year filter the announcement says 'of this year'" requires the year wording for both tier changes and for "Render all" (mode "all"), and the same mode and tier with or without it (ignoring `yearFiltered` fails it).
 - **Added by #478.**
   "the band holds only while the zoom is unchanged" enters complete at zoom 16 and re-plans at the band's limit: the same zoom stays complete, one level out and one level in are the overview (out announced), and one level out within the budget stays complete.
   Ignoring the zoom fails it, a plan that does not record its zoom fails the same-zoom case, and gating only a zoom-out fails the zoom-in case.
@@ -2461,8 +2459,27 @@ The e2e CI job is advisory, so what must block is elsewhere:
 
 - `www/js/__tests__/index.test.js` has the arithmetic: the layout names, the popup's padding, the sheet's places, the nearest copy of a city, the dot size, when an area is drawn, the tap radius, the draw order, the smallest zoom, the opening view's centre and the side a popup goes on.
 - `www/js/__tests__/streetscape-utils.test.js` computes each ramp's contrast with the basemap and its direction; the old freshness ramp failed it at 1.63:1.
-- `tests/test_www_design_system.py` refuses a hex or `rgb()` colour outside the tokens in `index.css` and `streetscape-shared.css`, a `var()` nobody defined, a token nobody uses, a page that blocks zooming, a hover style that a touch screen would keep after a tap, and a breakpoint or map tone spelled differently in `index.js` and the stylesheets.
+- `tests/test_www_design_system.py` refuses a hex or `rgb()` colour outside the tokens in a converted stylesheet, a `var()` nobody defined, a token nobody uses, a page that blocks zooming, a hover style that a touch screen would keep after a tap, and a breakpoint or map tone spelled differently in the scripts and the stylesheets.
   It also refuses a page or script with another `?v=` than the rest, or a script that does anything before it checks that number, and checks that `scripts/measure_www_layout.py` measures the same window sizes.
+
+## The city page's layout (issue #535)
+
+**Added after the 2026-08-22 split.**
+
+`tests/e2e/test_city_layout.py` opens the city page at the nine sizes above and at 1280x720, for two cities: the fixture's Alpha City, and the same city made longest in memory (a strip of 20 years with two empty ones, 4 snapshots, 17 street types, a capture history, a 55-character name, and more panoramas than a lowered `RENDER_CAP`).
+`_assert_longest` fails every test that uses it if that shape is lost.
+
+- **Layout**: no two floating parts meet, the page never scrolls, the whole city is in the clear at the first view and after a turn of the window, and a small window opens on the map with at least 80% of it free (75% at 320x568).
+  Every section can be scrolled to, which is asked of `elementFromPoint`.
+- **The docked charts**: the street chart scrolls and the capture-date chart is whole; without room for one row the street chart starts collapsed, and that is never stored.
+- **Fingers**: a tap 6px off a lone dot opens it, a tap in a crowd opens a dot within reach, and a tap on a bare street names it.
+  Every target is 44px but the strip's bars, which the buttons under them stand in for.
+- **Popups**: the three kinds open clear of everything at four sizes, 568x320 among them, where the panel has to go.
+- **State**: focus stays on each control that rebuilds the panel, an open definition stays open, and the first Escape clears the date.
+- **Absence**: each provider, a city without a walk and one without imagery show the sections they have and no others.
+
+`www/js/__tests__/year-strip.test.js` and `map-panel.test.js` have the arithmetic, and `tests/test_www_design_system.py` refuses a colour outside the tokens in `city.css` and `map-panel.css`.
+`test_stale_cache.py` opens the cached landing page and the cached city page with only the new stylesheet, which must say that the page was updated.
 
 ## The landing page's scatter plots (issue #529)
 

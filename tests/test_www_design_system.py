@@ -96,6 +96,12 @@ def test_the_layout_record_covers_the_window_sizes_the_guide_names():
     for version in ("before", "after"):
         for page in ("index", *measure_www_layout.TABLE_PAGES):
             assert list(record[version][page]) == sizes
+    city = json.loads(
+        (root / "docs/experiments/www-responsive-layout_city.json").read_text(encoding="utf-8")
+    )
+    for version in ("before", "after"):
+        for name in measure_www_layout.CITY_RUNS:
+            assert list(city[version][name]) == sizes
 
 
 def _build():
