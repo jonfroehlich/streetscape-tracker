@@ -1,0 +1,264 @@
+{
+ "generated_by": "python scripts/measure_www_layout.py --data-dir <outside-repo> --plots --out docs/experiments/landing-plot-pairs_layout.json",
+ "payload": {
+  "generated_at": "2026-12-31T22:05:27.888824+00:00",
+  "cities": 1335
+ },
+ "after_commit": "b91797cb4390a254b8a88badcea646ce669e5171",
+ "after_www_dirty": false,
+ "chromium": "149.0.7827.55",
+ "plots": {
+  "320x568": "the plot is not in the first view",
+  "360x740": "the plot is not in the first view",
+  "390x844": "the plot is not in the first view",
+  "844x390": "the plot is not in the first view",
+  "768x1024": "the plot is not in the first view",
+  "1024x768": "the plot is not in the first view",
+  "1280x800": {
+   "spread": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1332,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 356,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1331,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   },
+   "years": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1332,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 340,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1332,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   },
+   "roads": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1332,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 356,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1331,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   },
+   "roadAge": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1332,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 356,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1331,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   },
+   "providers": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1332,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 340,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1332,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   }
+  },
+  "1440x900": {
+   "spread": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 356,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1334,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   },
+   "years": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 340,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   },
+   "roads": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 356,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1334,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   },
+   "roadAge": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 356,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1334,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   },
+   "providers": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 340,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   }
+  },
+  "1920x1080": {
+   "spread": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 356,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   },
+   "years": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 340,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   },
+   "roads": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 356,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   },
+   "roadAge": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 356,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   },
+   "providers": {
+    "closed": {
+     "plot_height_px": 300,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    },
+    "open": {
+     "plot_height_px": 340,
+     "cities_on_screen": 1335,
+     "cities_in_the_open": 1335,
+     "overlaps": [],
+     "outside_the_window": []
+    }
+   }
+  }
+ }
+}

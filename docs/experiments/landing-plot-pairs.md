@@ -183,6 +183,13 @@ Zooming in separates them, except where cities have the same values.
 
 `spread` and `roadAge` use square-root axes: 1,187<!-- plots/spread/gsv/median_at_most_3_years --> of 1,298<!-- plots/spread/gsv/n --> Google cities have a median of 3 years or less, which is 15% of a linear axis that ends at 20 and 39% of a square-root one.
 
+## Does the text about a plot fit?
+
+Opening it makes the docked plot grow upward over the map, from 300 px to at most 356 px.
+At 1280x800, 1440x900 and 1920x1080 no two floating parts overlap with it open, and it hides at most one more of the 1,335 cities.
+In smaller windows the plot is inside the map's panel, which scrolls.
+Measured with `scripts/measure_www_layout.py --plots` into [`landing-plot-pairs_layout.json`](landing-plot-pairs_layout.json).
+
 ## Looked at and not shipped
 
 - **Google's median age vs. Mapillary's**: +0.05<!-- rejected/google_with_mapillary_median_age/rho --> over 643<!-- rejected/google_with_mapillary_median_age/n --> cities. Mapillary is newer in 250<!-- rejected/google_with_mapillary_median_age/of_those_mapillary_newer --> of the 521<!-- rejected/google_with_mapillary_median_age/n_with_1000_mapillary_panos --> with at least 1,000 panoramas.
