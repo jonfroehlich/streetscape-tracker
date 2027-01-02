@@ -39,6 +39,7 @@ from tests.e2e.test_smoke import (  # noqa: E402, F401
     ALPHA_LATEST,
     ALPHA_MAPILLARY_LATEST,
     ALPHA_PANORAMAX_LATEST,
+    CORE_LATEST,
     FIXTURE_DIR,
     _is_ignorable_console,
     base_url,
@@ -312,6 +313,9 @@ def test_every_section_can_be_scrolled_to(city, viewport):
     if page.locator("#map-panel-toggle").get_attribute("aria-expanded") == "false":
         page.locator("#map-panel-toggle").click()
         _settle(page)
+    # A script can scroll what a finger cannot.
+    overflow = "() => getComputedStyle(document.querySelector('.panel-scroll')).overflowY"
+    assert page.evaluate(overflow) == "auto"
     charts = ["#temporal-plot", "#street-coverage-chart"]
     for selector in [*_SECTIONS, "#city-history", "#city-details", *charts]:
         at = page.evaluate(
@@ -337,10 +341,12 @@ def test_the_street_chart_gives_way_to_the_date_chart(city, viewport):
       body.scrollTop = body.scrollHeight;
       return { dates: box("#temporal-plot"), body: box("#street-chart-body"),
         end: box("#street-coverage-chart").bottom, scrolled: body.scrollTop,
-        wide: stack.clientWidth, stack: stack.scrollHeight - stack.clientHeight };
+        overflow: getComputedStyle(body).overflowY,
+        stack: stack.scrollHeight - stack.clientHeight };
     }""")
     assert got["dates"]["height"] >= 130 and got["dates"]["bottom"] <= viewport[1], got
-    assert got["scrolled"] > 0 and got["end"] <= got["body"]["bottom"] + 1, got
+    assert got["overflow"] == "auto" and got["scrolled"] > 0, got
+    assert got["end"] <= got["body"]["bottom"] + 1, got
     assert got["body"]["height"] >= 84 and got["stack"] <= 1, got
 
 
@@ -488,14 +494,28 @@ def test_a_finger_in_a_crowd_opens_a_dot_it_covers(city):
 
 
 def test_a_tap_on_a_bare_street_names_it_and_a_dot_takes_over(city):
-    page = city(PHONE)
-    at = page.evaluate("""() => { const [a, b] = [[44.0006, -121], [44.0001, -120.9999]]
-      .map((ll) => map.latLngToContainerPoint(ll)); return [a.x, a.y, b.x, b.y]; }""")
+    """In Core City, whose grid's outline is as large as the city: a tap inside it is a
+    click on the outline, at which Leaflet closes every tooltip on a touch screen."""
+    page = city(PHONE, file=CORE_LATEST)
+    dots = page.evaluate(_DOTS_JS)
+    street = page.evaluate(
+        """(dots) => { const found = [];
+          streetController.layer.eachLayer((l) => { const ll = l.getLatLngs().flat();
+            const p = map.latLngToContainerPoint(L.latLngBounds(ll[0], ll[1]).getCenter());
+            const near = Math.min(...dots.map((d) => Math.hypot(d.x - p.x, d.y - p.y)));
+            const over = document.elementFromPoint(p.x, p.y)?.tagName;
+            if (ll.length === 2 && near > 16 && over === "CANVAS") found.push([p.x, p.y]); });
+          return found[0] ?? null; }""",
+        dots,
+    )
+    assert street, "precondition: a street with no dot near it"
     tooltip = page.locator(".leaflet-tooltip")
-    page.touchscreen.tap(at[0], at[1])
-    expect(tooltip).to_contain_text("residential · covered 100%")
+    page.touchscreen.tap(*street)
+    page.wait_for_timeout(300)
+    expect(tooltip).to_contain_text(re.compile(r"\w+ · (covered|no coverage)"))
     expect(page.locator(".leaflet-popup")).to_have_count(0)
-    page.touchscreen.tap(at[2], at[3])
+    dot = min(dots, key=lambda d: abs(d["x"] - 195) + abs(d["y"] - 420))
+    page.touchscreen.tap(dot["x"], dot["y"])
     expect(page.locator(".leaflet-popup-content")).to_be_visible()
     expect(tooltip).to_have_count(0)
 
