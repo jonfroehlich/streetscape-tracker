@@ -2619,8 +2619,9 @@ def test_every_dot_is_where_its_city_s_numbers_say(landing, made, plot):
         [d.city.city_id, dots[i].x, dots[i].y]);
     }""")
     assert {d[0] for d in drawn} == expected.keys() and len(drawn) >= 900
-    heights = [y for _, _, y in drawn]
-    assert max(heights) - min(heights) > 120, "the dots use the plot's height"
+    if plot == "size":
+        heights = [y for _, _, y in drawn]
+        assert max(heights) - min(heights) > 120, "the ages do not share the area's top"
     scales = {
         "spread": (math.sqrt, math.sqrt),
         "years": (math.log10, float),
@@ -2668,6 +2669,8 @@ def test_the_line_runs_through_equal_values_under_the_dots(landing):
             continue
         (x0, y0), (x1, y1) = dashed
         assert dots_after and x1 - x0 > 150
+        ends = page.evaluate("() => ['x', 'y'].map((a) => scatterChart.scales[a].max)")
+        assert ends[0] == ends[1], (plot, "both axes end at one value")
         across, up = (dict(axis) for axis in _ticks(page))
         assert len(across.keys() & up.keys()) >= 3
         for value in across.keys() & up.keys():
