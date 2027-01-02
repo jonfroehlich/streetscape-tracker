@@ -710,6 +710,21 @@ def test_the_dense_city_is_named_by_the_generator_and_holds_what_it_says(
         assert 0 < contributor < len(ok)
 
 
+def test_the_dense_citys_ids_take_the_width_asked_for(tmp_path):
+    """The measurement asks for ids as long as GSV's 22 characters, so that what
+    the page keeps of them is not understated; the browser suite's stay as they
+    were (its tests name ``dense<n>`` by position)."""
+    for width, first in ((None, "dense0"), (22, "dense" + "0" * 17)):
+        out = tmp_path / str(width)
+        out.mkdir()
+        info = build_fixture.write_dense_city(str(out), 500, id_width=width)
+        df = load_city_csv_file(str(out / info["csv"]))
+        ids = df.loc[df["status"] == "OK", "pano_id"]
+        assert ids.iloc[0] == first
+        assert ids.is_unique and len(ids) == 500
+        assert width is None or set(ids.str.len()) == {width}
+
+
 # --------------------------------------------------------------------------
 # The committed fixture is what the builder writes today (issue #474).
 #

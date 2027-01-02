@@ -174,7 +174,7 @@ def _measure(browser, base, data_dir, csv, cap):
 
     page.route("**/streetscape-tracker/data/**", data)
     if cap is not None:
-        page.route("**/js/streetscape-utils.js", lowered)
+        page.route("**/js/streetscape-utils.js*", lowered)
     for host in ("basemaps.cartocdn.com", "googletagmanager.com", "google-analytics.com"):
         page.route(f"**/*{host}/**", lambda r: r.abort())
     page.goto(f"{base}/city.html?file={csv}")

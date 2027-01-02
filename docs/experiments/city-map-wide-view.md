@@ -55,7 +55,8 @@ Zooming in, Leaflet asks the squares' layer for the new zoom's tiles before the 
 
 Load is 9% to 12% faster, presumably because no sample is added to the map.
 **Memory is what it was**: one Leaflet marker per panorama is still built while the run streams, whether or not it is ever drawn.
-The squares read none of them, so building a marker only when it is first drawn (the next step on #77) no longer has a wide view to serve.
+That has since changed: [`city-map-viewport-dots.md`](city-map-viewport-dots.md), section 5.
+The squares read none of them, so building a marker only when it is first drawn (the last step on #77) no longer has a wide view to serve.
 
 ## 3. How small a square can be
 
@@ -121,7 +122,7 @@ The first three columns are shares of the lit pixels (pixels inside a lit square
 
 Draw the wide view as squares, built synchronously, with a floor of 14 m for GSV and 3.5 m for the census providers.
 Draw them over the covered streets, thinned, and under the streets with no imagery; "Highlight gaps" and a street-type spotlight bring all the streets on top.
-The next work on #77 is lazy markers: load and memory are still one marker per panorama.
+The next work on #77 was lazy markers, since load and memory were still one marker per panorama; [`city-map-viewport-dots.md`](city-map-viewport-dots.md), section 5, measures it.
 
 ## Replicate
 
