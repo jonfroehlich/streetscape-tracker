@@ -17,7 +17,7 @@ _WWW = Path(__file__).resolve().parents[1] / "www"
 _SHARED = _WWW / "css" / "streetscape-shared.css"
 # Stylesheets whose colours are all tokens. city.css is not one of them yet, and
 # the table pages' sheets join when those pages are redesigned.
-_TOKEN_ONLY = ["index.css", "streetscape-shared.css"]
+_TOKEN_ONLY = ["index.css", "map-panel.css", "streetscape-shared.css"]
 _PAGES = sorted(p.name for p in _WWW.glob("*.html"))
 
 
@@ -73,13 +73,14 @@ def test_the_fonts_are_served_from_here_with_their_licence():
         assert (_WWW / "fonts" / name).stat().st_size > 1000, name
 
 
-def test_index_js_and_index_css_agree_on_the_breakpoints():
+def test_the_panel_s_script_and_stylesheets_agree_on_the_breakpoints():
     """The script moves the charts and sets defaults at the sizes the CSS lays out."""
-    js = (_WWW / "js" / "index.js").read_text(encoding="utf-8")
-    css = _css(_WWW / "css" / "index.css")
+    js = (_WWW / "js" / "map-panel.js").read_text(encoding="utf-8")
+    css = _css(_WWW / "css" / "map-panel.css")
     assert '["sheet", "(width <= 700px)"]' in js and "@media (width <= 700px)" in css
     assert '["short", "(height <= 500px)"]' in js and '["side", "(width < 1100px)"]' in js
-    assert "@media (width >= 1100px) and (height > 500px)" in css
+    assert "@media (width >= 1100px) and (height > 500px)" in _css(_WWW / "css" / "index.css")
+    js = (_WWW / "js" / "index.js").read_text(encoding="utf-8")
     tone = re.search(r'MAP_SURFACE_COLOR = "(#\w+)"', js).group(1)
     assert f"--map-surface: {tone};" in css + _css(_SHARED)
 

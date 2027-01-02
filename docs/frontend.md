@@ -120,7 +120,7 @@ The web server sends no cache lifetime, so a browser guesses one for each file f
 A returning visitor can then run today's `city.js` with last month's `pano-overview.js`, which stopped the city page from loading.
 
 - **Every page names its scripts and styles with the same `?v=`**, so a new page never gets an old file.
-  Raise the number in all pages and scripts together whenever a deploy changes files that depend on each other: `grep -rl 'v=529' www tests | xargs sed -i '' 's/v=529/v=530/g'`.
+  Raise the number in all pages and scripts together whenever a deploy changes files that depend on each other: `grep -rl 'v=535' www tests | xargs sed -i '' 's/v=535/v=536/g'`.
 - **Every script first checks that number against the URL it was asked for by**, because on a cached page any of them may be the only new one.
   If they differ it loads `refresh-page.js`, which asks for the page and its files past the cache and reloads, once; if that did not help, it says "This page was updated. Please reload it."
   No cached page names that file, so no old copy of it can be in the way.

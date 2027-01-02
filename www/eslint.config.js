@@ -155,6 +155,19 @@ const tableControlGlobals = {
   wireSidebarDisclosure: "readonly",
 };
 
+// Symbols map-panel.js DEFINES and the two map pages CONSUME (issue #535).
+// Loaded after streetscape-utils.js and before the page script.
+const mapPanelGlobals = {
+  CHROME_GAP_PX: "readonly",
+  layoutMode: "readonly",
+  prefersReducedMotion: "readonly",
+  isPanelClosed: "readonly",
+  fitSheet: "readonly",
+  setPanelOpen: "readonly",
+  liftAttribution: "readonly",
+  initMapPanel: "readonly",
+};
+
 const browserRules = {
   "no-undef": "error",
   "no-unused-vars": ["error", { args: "none" }],
@@ -183,7 +196,7 @@ module.exports = [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "script",
-      globals: { ...globals.browser, ...vendorGlobals, ...sharedGlobals },
+      globals: { ...globals.browser, ...vendorGlobals, ...sharedGlobals, ...mapPanelGlobals },
     },
     rules: browserRules,
   },
@@ -285,6 +298,17 @@ module.exports = [
     // What a city over the cap draws (issue #77): pure index, binning and planner, no
     // globals consumed. Node export shim (`module`) for the unit tests.
     files: ["js/pano-overview.js", "js/refresh-page.js"],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: "script",
+      globals: { ...globals.browser, module: "readonly" },
+    },
+    rules: browserRules,
+  },
+  {
+    // The map pages' panel (issue #535): no shared globals consumed, it is given
+    // its map. Node export shim (`module`) for the unit tests.
+    files: ["js/map-panel.js"],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "script",
